@@ -9,7 +9,8 @@
   8 px 16 px 16 px (4 px on top under a header); the footer pads 12 px 16 px under a border, its
   actions at least 72 px wide and 8 px apart at the end.
 - **1.3** The body scrolls when the dialog would grow past 800 px or the screen, keeping the
-  header and footer in view. `BodyLayout::Column` lays the body out as a column of fields.
+  header and footer in view. A non-modal dialog and a sheet grow with their content up to that limit
+  too (a sheet up to the screen). `BodyLayout::Column` lays the body out as a column of fields.
 - **1.4** Sizes `Sm`, `Md` (the default), `Lg`, `Xl` and `Full` are 400, 560, 800, 1120 px wide
   and the whole screen; a dialog stays 16 px inside the screen and centred.
 
@@ -22,6 +23,8 @@
 - **2.3** `dismiss_disabled` refuses every way of dismissing it: Cancel and the close button are
   disabled, Escape and outside presses ignored; actions and the content can still close it.
 - **2.4** A pending action keeps the dialog open against every dismissal.
+- **2.5** An Escape the dialog refuses, because of 2.2, 2.3 or 2.4, leaves keyboard focus where it
+  was.
 
 ## RC-DIALOG-3 Focus
 
@@ -32,7 +35,8 @@
 
 ## RC-DIALOG-4 Naming
 
-- **4.1** The title names the dialog; without one, `label` does. The description describes it.
+- **4.1** The title, a level 2 heading, names the dialog; without one, `label` does. Headings in
+  the content start at level 3. The description describes it.
 - **4.2** The close button is an icon button named "Close".
 - **4.3** A tone draws its glyph before the title (info, success and warning by default; `icon`
   replaces or removes it), and danger makes the primary action destructive.
@@ -41,8 +45,8 @@
 
 - **5.1** The primary action is rightmost, the secondary before it and Cancel first. Cancel shows
   by default whenever another action does; `cancel_action(None)` leaves it out.
-- **5.2** A pending action shows a spinner and refuses presses; the other action is disabled
-  meanwhile.
+- **5.2** A pending action shows a spinner and refuses presses; the other action is disabled,
+  and so is the shortcut of the primary one, meanwhile.
 - **5.3** An error shows in the footer, in the danger color, announced as an assertive alert.
 - **5.4** Pressing an action reports it; the dialog stays open until the caller closes it, except
   Cancel, which closes it.
@@ -52,7 +56,9 @@
 
 ## RC-DIALOG-6 Keyboard
 
-- **6.1** Control+Enter (Command+Enter on macOS) runs the primary action when it can run.
+- **6.1** Control+Enter (Command+Enter on macOS) runs the primary action when it can run, once
+  however long it is held, and does nothing to the control that has focus: no button is pressed
+  and no list, menu or calendar opens. A text box reads its keys first.
 - **6.3** `DialogControl::run_primary_action` runs it from the content as a press would, and
   `DialogControl::close` closes the dialog.
 

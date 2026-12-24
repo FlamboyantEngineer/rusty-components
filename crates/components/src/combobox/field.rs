@@ -134,7 +134,8 @@ impl<'a> ComboboxField<'a> {
             .label_layout(self.layout)
             .density(self.density)
             .required(self.required)
-            .size(self.size);
+            .size(self.size)
+            .enabled(self.combobox.enabled);
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }

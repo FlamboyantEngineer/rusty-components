@@ -2,16 +2,19 @@
 //! `DockPanelUserMenu` and `DockPanelUserAppearance` (specs/DOCK-PANEL.md, RC-DOCK-PANEL-5).
 
 use egui::{
-    Align2, Id, ImageSource, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, Sense,
-    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
-    epaint::text::{LayoutJob, TextFormat, TextWrapping},
+    Align2, CornerRadius, Id, ImageSource, Popup, PopupCloseBehavior, Rect, RectAlign, Response,
+    Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
+    epaint::text::{LayoutJob, TextFormat},
     pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::{focus_visible, galley, paint_focus_halo};
+use crate::common::{focus_visible, galley, paint_focus_halo, paint_focus_inset};
+use crate::fit::one_line_job;
 use crate::glyph::Glyph;
-use crate::menu::{Band, Menu, Trigger, show_menu_band, show_menu_band_leaving, show_menu_placed};
+use crate::menu::{
+    Band, Menu, Trigger, note_item, show_menu_band, show_menu_band_leaving, show_menu_placed,
+};
 use crate::motion::{self, Ease};
 use crate::people::{Avatar, AvatarVariant};
 use crate::strings;
@@ -173,7 +176,7 @@ impl<'a> DockUserMenu<'a> {
         } else {
             root.shrink2(vec2(12.0, 8.0))
         };
-        let mut response = ui.interact(button_rect, popup_id.with("button"), Sense::click());
+        let mut response = crate::common::press::button(ui, button_rect, popup_id.with("button"));
         let name = match (&self.label, compact, &self.description) {
             (Some(label), _, _) => label.clone(),
             (None, true, _) => strings::user_menu_for(&self.name),
@@ -207,6 +210,8 @@ impl<'a> DockUserMenu<'a> {
             .clone()
             .unwrap_or_else(|| strings::USER_ACTIONS.to_owned());
         ctx.data_mut(|data| data.remove::<bool>(keep_open_id()));
+        let on_screen = |rect| crate::common::layer::on_screen(&ctx, ui.layer_id(), rect);
+        let root = on_screen(root);
         if compact && !placement.can_expand {
             show_floating(ui, &response, popup_id, root, menu_label, self.content);
         } else {
@@ -216,7 +221,7 @@ impl<'a> DockUserMenu<'a> {
                 ui,
                 &response,
                 popup_id,
-                (root, placement.panel),
+                (root, on_screen(placement.panel)),
                 opening,
                 menu_label,
                 self.content,
@@ -237,18 +242,12 @@ impl<'a> DockUserMenu<'a> {
             pos2(rect.min.x, rect.center().y - side / 2.0),
             Vec2::splat(side),
         );
-        let mut avatar = Avatar::new(self.name.clone())
+        let mut avatar = Avatar::of(&self.name, self.initials.as_ref(), self.color_key.as_ref())
             .size(if compact { Size::Md } else { Size::Sm })
             .variant(AvatarVariant::Outlined)
             .decorative(true);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
         if let Some(image) = &self.image {
             avatar = avatar.image(image.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
         }
         avatar.paint(ui, avatar_rect);
         if compact {
@@ -303,11 +302,14 @@ impl<'a> DockUserMenu<'a> {
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         });
         let description_width = description.as_ref().map_or(0.0, |text| text.size().x + 4.0);
-        let name = elided(
+        let name = one_line_job(
             ui,
-            &self.name,
-            theme.font(tokens.font_size_md, Weight::Regular),
-            (end - start - description_width).max(0.0),
+            LayoutJob::simple_singleline(
+                self.name.clone(),
+                theme.font(tokens.font_size_md, Weight::Regular),
+                ui.visuals().text_color(),
+            ),
+            end - start - description_width,
         );
         painter.galley(
             Align2::LEFT_CENTER
@@ -459,21 +461,9 @@ fn popup_id(panel: Id) -> Id {
     panel.with("user-menu")
 }
 
-/// `text` on one line of at most `width`, ending in an ellipsis when it is cut.
-fn elided(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, ui.visuals().text_color());
-    job.wrap = TextWrapping {
-        max_width: width,
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
-}
-
-/// The user menu's appearance row, the title of a menu section: its label at the start and a
-/// bordered group of three 24 px mode buttons (light, dark, system) at the end, the picked one
-/// pressed (RC-DOCK-PANEL-5.3). A press keeps the menu open.
+/// The user menu's appearance row, a section of the menu: its label at the start and three
+/// checkable items (light, dark, system) at the end, joined in one border, the picked one ringed
+/// (RC-DOCK-PANEL-5.3). Choosing one keeps the menu open.
 #[must_use = "add it with `menu.ui().add(row)`"]
 pub struct DockUserAppearance<'m> {
     mode: &'m mut AppearanceMode,
@@ -491,7 +481,7 @@ impl<'m> DockUserAppearance<'m> {
         }
     }
 
-    /// The row's label instead of "Theme".
+    /// The row's label instead of "Theme"; it names the three items' group.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
@@ -508,105 +498,126 @@ impl Widget for DockUserAppearance<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        // The section title's 4 by 8 px padding around the row's own 6 by 8.
+        // `.ui-dock-panel-user-appearance { padding: 6px 8px }`.
+        let height = CELL + 12.0;
         let (outer, mut response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
-        let row =
-            egui::Rect::from_min_size(outer.min + vec2(8.0, 4.0), vec2(outer.width() - 16.0, 42.0))
-                .shrink2(vec2(8.0, 6.0));
-        // The section title's strong weight at the row's small size.
+            ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let row = outer.shrink2(vec2(8.0, 6.0));
         let label = galley(
             ui,
             self.label.as_str(),
-            theme.font(tokens.font_size_sm, Weight::Strong),
+            theme.font(tokens.font_size_sm, Weight::Regular),
         );
-        let label_color = if self.enabled {
-            theme.muted()
-        } else {
-            theme.disabled(theme.muted())
-        };
         ui.painter().galley(
             Align2::LEFT_CENTER
                 .anchor_size(pos2(row.min.x, row.center().y), label.size())
                 .min,
             label,
-            label_color,
+            theme.muted(),
         );
-        let group = egui::Rect::from_min_size(
-            pos2(row.max.x - 82.0, row.center().y - 15.0),
-            vec2(82.0, 30.0),
-        );
-        let corner = rusty_theme::radius(tokens.radius);
-        ui.painter().rect_stroke(
-            group,
-            corner,
-            Stroke::new(1.0, theme.border()),
-            StrokeKind::Inside,
-        );
-        let group_response = ui.interact(group, response.id.with("modes"), Sense::hover());
-        group_response
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, strings::APPEARANCE_MODES));
-        ui.ctx()
-            .accesskit_node_builder(group_response.id, |node| node.set_role(Role::Group));
+        let group = Rect::from_min_max(pos2(row.max.x - 3.0 * CELL, row.min.y), row.max);
+        let name = if self.label.is_empty() {
+            strings::APPEARANCE_MODES
+        } else {
+            self.label.as_str()
+        };
+        ui.interact(group, response.id.with("modes"), Sense::hover())
+            .widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
         for (index, mode) in AppearanceMode::ALL.into_iter().enumerate() {
-            let rect = egui::Rect::from_min_size(
-                group.min + vec2(3.0 + index as f32 * 26.0, 3.0),
-                Vec2::splat(24.0),
+            let cell = Rect::from_min_size(
+                group.min + vec2(index as f32 * CELL, 0.0),
+                Vec2::splat(CELL),
             );
-            let sense = if self.enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            };
-            let button = ui.interact(rect, response.id.with(mode.name()), sense);
-            let selected = *self.mode == mode;
-            button.widget_info(|| {
-                WidgetInfo::selected(Role::Button, self.enabled, selected, mode.label())
-            });
-            ui.ctx().accesskit_node_builder(button.id, |node| {
-                node.set_toggled(if selected {
-                    egui::accesskit::Toggled::True
-                } else {
-                    egui::accesskit::Toggled::False
-                });
-            });
-            if button.clicked() && !selected {
-                *self.mode = mode;
-                response.mark_changed();
-            }
-            if button.clicked() {
+            let checked = *self.mode == mode;
+            let item = mode_item(
+                ui,
+                &theme,
+                (cell, response.id.with(mode.name())),
+                mode,
+                (checked, self.enabled),
+            );
+            if item.clicked() {
                 ui.ctx()
                     .data_mut(|data| data.insert_temp(keep_open_id(), true));
+                if !checked {
+                    *self.mode = mode;
+                    response.mark_changed();
+                }
             }
-            let hovered = button.hovered() && self.enabled;
-            let active = hovered || button.is_pointer_button_down_on();
-            // Inside the menu's section title the mode buttons draw bare: a hover fill, and the
-            // pressed one filled with a ring of its text color (`inset 0 0 0 1px currentColor`).
-            let mut fill = if selected || active {
-                theme.hover()
-            } else {
-                egui::Color32::TRANSPARENT
-            };
-            let mut ink = theme.text();
-            if !self.enabled {
-                fill = theme.disabled(fill);
-                ink = theme.disabled(ink);
-            }
-            let painter = ui.painter();
-            painter.rect_filled(rect, corner, fill);
-            if selected {
-                painter.rect_stroke(rect, corner, Stroke::new(1.0, ink), StrokeKind::Inside);
-            }
-            mode.glyph().paint(
-                painter,
-                egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
-                ink,
-            );
-            if focus_visible(&button) {
-                paint_focus_halo(painter, rect, corner, &theme);
-            }
-            let _ = tooltip(button, mode.title());
         }
+        let mut border = theme.border();
+        if !self.enabled {
+            border = theme.disabled(border);
+        }
+        ui.painter().rect_stroke(
+            group,
+            rusty_theme::radius(tokens.radius),
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
         response
     }
+}
+
+/// `.ui-dock-panel-user-appearance__mode { width: 28px; min-height: 28px }`.
+const CELL: f32 = 28.0;
+
+/// One mode of the appearance row: an item of the menu like its rows, drawn as an icon in `cell`.
+fn mode_item(
+    ui: &Ui,
+    theme: &Theme,
+    (cell, id): (Rect, Id),
+    mode: AppearanceMode,
+    (checked, enabled): (bool, bool),
+) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let item = crate::common::press::once(ui.interact(cell, id, sense));
+    item.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, enabled, checked, mode.label()));
+    if enabled {
+        note_item(ui, &item, mode.title(), checked);
+    }
+    let radius = rusty_theme::radius(theme.tokens.radius);
+    let square = CornerRadius::ZERO;
+    let corner = match mode {
+        AppearanceMode::Light => CornerRadius {
+            nw: radius.nw,
+            sw: radius.sw,
+            ..square
+        },
+        AppearanceMode::Dark => square,
+        AppearanceMode::System => CornerRadius {
+            ne: radius.ne,
+            se: radius.se,
+            ..square
+        },
+    };
+    let painter = ui.painter();
+    if enabled && item.is_pointer_button_down_on() {
+        painter.rect_filled(cell, corner, theme.pressed());
+    } else if enabled && (item.hovered() || item.has_focus()) {
+        painter.rect_filled(cell, corner, theme.hover());
+    }
+    let mut ink = theme.text();
+    if !enabled {
+        ink = theme.disabled(ink);
+    }
+    let icon = Rect::from_center_size(cell.center(), Vec2::splat(14.0));
+    if checked {
+        // `span { padding: 3px } … box-shadow: inset 0 0 0 1px currentColor`.
+        painter.rect_stroke(
+            icon.expand(3.0),
+            rusty_theme::radius(theme.tokens.radius_sm),
+            Stroke::new(1.0, ink),
+            StrokeKind::Inside,
+        );
+    }
+    mode.glyph().paint(painter, icon, ink);
+    if focus_visible(&item) {
+        paint_focus_inset(painter, cell, corner, theme);
+    }
+    tooltip(item, mode.title())
 }

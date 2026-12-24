@@ -27,6 +27,11 @@ fn scheme(compact: &str) -> Option<&str> {
         .map(|(at, _)| compact.get(..at).unwrap_or_default())
 }
 
+/// Whether opening `url` runs it as script, in the page's own name in a web page.
+pub(crate) fn runs_script(url: &str) -> bool {
+    scheme(&compact(url)).is_some_and(|scheme| lists(&["javascript", "vbscript"], scheme))
+}
+
 fn lists(schemes: &[&str], scheme: &str) -> bool {
     schemes
         .iter()

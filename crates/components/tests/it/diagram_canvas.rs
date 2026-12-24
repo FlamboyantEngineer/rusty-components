@@ -1103,3 +1103,97 @@ fn rc_diagram_canvas_4_2_a_shift_drag_on_the_background_selects_what_it_touches(
         BTreeSet::from(["a".to_owned(), "c".to_owned()])
     );
 }
+
+// RC-FOCUS-3.3: a node, a connection or a palette item let go while the canvas is not drawn: the
+// node is drawn where it is, and no later click connects or adds.
+#[test]
+fn a_drag_let_go_unseen_changes_no_diagram() {
+    let center = |harness: &Harness<'static, Owner>, role, label: &str| {
+        harness.get_by_role_and_label(role, label).rect().center()
+    };
+    let over = |name: &str, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
+        super::drags::assert_a_drag_let_go_unseen_is_over(
+            name,
+            || canvas(true),
+            spots,
+            |harness| {
+                let owner = harness.state();
+                format!(
+                    "{:?} {:?} {:?} {:?}",
+                    center(harness, Role::Group, "Outlet"),
+                    owner.nodes.iter().map(|n| (n.x, n.y)).collect::<Vec<_>>(),
+                    owner.connected,
+                    owner.added
+                )
+            },
+        );
+    };
+    over("node", &|harness| {
+        let from = center(harness, Role::Group, "Outlet");
+        (from, from + vec2(60.0, 40.0))
+    });
+    over("port", &|harness| {
+        let port = harness
+            .get_all_by_role(Role::Button)
+            .find(|node| {
+                let label = node.accesskit_node().label().unwrap_or_default();
+                label.starts_with("Inlet")
+            })
+            .expect("a port of the inlet");
+        (
+            port.rect().center(),
+            center(harness, Role::Group, "Outlet") + vec2(20.0, 12.0),
+        )
+    });
+    over("palette", &|harness| {
+        (center(harness, Role::Button, "Tank"), pos2(500.0, 400.0))
+    });
+}
+
+// RC-DIAGRAM-CANVAS-6.1: nodes and edges out of view draw nothing and still have their names.
+#[test]
+fn nodes_and_edges_out_of_view_draw_nothing() {
+    let shapes = |count: usize, away: f32| {
+        let mut nodes: Vec<DiagramNode> = (0..count)
+            .map(|at| {
+                let label = format!("Node {at}");
+                DiagramNode::new(at.to_string(), label, away, 60.0 * at as f32)
+            })
+            .collect();
+        let mut edges: Vec<DiagramEdge> = (1..count)
+            .map(|at| {
+                let from = (at - 1).to_string();
+                DiagramEdge::new(format!("edge {at}"), from, at.to_string()).label("next")
+            })
+            .collect();
+        let mut selection = BTreeSet::new();
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 500.0))
+            .build_ui(move |ui| {
+                let _ = DiagramCanvas::new("Plan", &mut nodes, &mut edges)
+                    .selection(&mut selection)
+                    .default_viewport(DiagramViewport::default())
+                    // The map shows every node.
+                    .minimap(false)
+                    .show(ui);
+            });
+        harness.run();
+        assert_eq!(
+            harness
+                .query_all_by_role(Role::Group)
+                .filter(|node| {
+                    node.accesskit_node()
+                        .label()
+                        .is_some_and(|label| label.starts_with("Node "))
+                })
+                .count(),
+            count
+        );
+        let shapes = harness.output().shapes.iter();
+        shapes
+            .filter(|clipped| !matches!(clipped.shape, egui::Shape::Noop))
+            .count()
+    };
+    assert_eq!(shapes(40, 5000.0), shapes(2, 5000.0), "out of view");
+    assert!(shapes(5, 20.0) >= shapes(2, 20.0) + 6, "in view");
+}

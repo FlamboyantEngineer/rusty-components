@@ -415,14 +415,21 @@ pub fn remove_form_layout_node<D>(
     layout: &mut Vec<FormLayoutNode<D>>,
     id: &str,
 ) -> Option<FormLayoutNode<D>> {
-    // Walks to the node itself: a stored layout may repeat its container's id.
-    if let Some(index) = layout.iter().position(|node| node.id == id) {
-        return Some(layout.remove(index));
+    // Walks to the first node in document order, the one every other function finds: a stored
+    // layout may repeat an id, at any level (RC-FORM-LAYOUT-1.3).
+    let mut at = 0;
+    while let Some(node) = layout.get_mut(at) {
+        if node.id == id {
+            return Some(layout.remove(at));
+        }
+        if let Some(children) = node.children.as_mut()
+            && let Some(removed) = remove_form_layout_node(children, id)
+        {
+            return Some(removed);
+        }
+        at += 1;
     }
-    layout
-        .iter_mut()
-        .filter_map(|node| node.children.as_mut())
-        .find_map(|children| remove_form_layout_node(children, id))
+    None
 }
 
 /// Inserts `node` at `place`, its index clamped to the container's children; `false`, leaving the

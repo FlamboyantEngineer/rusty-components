@@ -202,6 +202,22 @@ const DISPLAY_MATH: &[(&str, &str)] = &[
         "Accents and roots",
         r"\hat{x} + \vec{v} + \overline{ab} + \sqrt[3]{y}",
     ),
+    (
+        "An augmented matrix",
+        r"\left(\begin{array}{rr|r} 1 & -2 & 3 \\ 0 & 4 & 12 \end{array}\right)",
+    ),
+    (
+        "A ruled array",
+        r"\begin{array}{|l|c:c|} \hline n & n^2 & n^3 \\ \hline 2 & 4 & 8 \\ \hdashline 10 & 100 & 1000 \\ \hline \end{array}",
+    ),
+    (
+        "Styled letters",
+        r"\mathbf{\Sigma} \boldsymbol{\alpha} + \mathbf{\nabla} \hbar + \mathfrak{C} \in \mathbb{E} \subset \mathbb{R}, \quad \epsilon \phi",
+    ),
+    (
+        "Colors",
+        r"\color{red} a + b \color{black} = \textcolor{blue}{c} \quad \colorbox{yellow}{note}",
+    ),
 ];
 
 /// The math preview lab.

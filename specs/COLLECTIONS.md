@@ -71,7 +71,7 @@
   and "Next page" icon buttons around a ghost button per listed page, showing the number and
   named "Page n".
 - **1.2** The page is clamped to 1 to `page_count`, and `page_count` below 1 counts as 1. The
-  current page is drawn with the selection fill under an accent border and marked
+  current page is drawn with the selection fill and marked
   `aria-current="page"`.
 - **1.3** Pressing a page, previous or next sets the page and marks the response changed;
   pressing the current page does nothing. Previous is disabled on the first page and next on the

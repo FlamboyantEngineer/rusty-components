@@ -52,7 +52,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   and closed choices are kept per message. Decisions come out in the response with their
   message and part.
 - **1.6** Presets: `Standard` is a chat between people: no thinking line, approvals, questions,
-  ratings or Apply, no reasoning, tool call, question or plan parts, every message inset.
+  ratings or Apply, no reasoning, tool call, question or plan parts, every message inset. A message
+  with no other part is left out, before the days and groups are made, unless it streams, failed,
+  was deleted, has reactions or shows a status text.
   `Assistant` hides avatars and names, in the messages and the header (`show_header_identity`
   defaults to false, so a header shows only a title the host gives and its buttons), keeps the reader's messages inset in bubbles and replies plain and full
   width (`variants` wins), shows Thinking… until the reply has content and keeps activity closed,
@@ -148,7 +150,7 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   message into the composer under "Editing a queued message", and Up in the empty composer edits
   the newest one. Each change reports `queue_change` with the next queue and the operation
   (`Edit`, `Remove`, `Reorder`). The edit's start and its end (Save, Cancel, Escape, Remove, the
-  message leaving the queue, another edit or reply) report `queued_edit_changed`
+  message leaving the queue, another edit or reply, another conversation) report `queued_edit_changed`
   (`onQueuedEditChange`), only when it changes, so the host holds that message back meanwhile.
 - **4.6** While the host answers a send, a queue change or a steer (`submission` `Pending`), a
   progress line ("Sending…", "Queuing…", "Steering…", "Saving…", "Removing…") shows above the
@@ -237,8 +239,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   elapsed units (`now`, `3m`, `22h`, `4d`, `4w`, `1mo`, `1y`, using 30-day months and 365-day
   years). Missing or unreadable times leave no gap.
   Typing matches every term anywhere in the title, ignoring case and accents. An empty list
-  reads "No conversations yet" or, while filtering, "No matching conversations". The first
-  match starts highlighted. Up and Down wrap through results and scroll the highlight into
+  reads "No conversations yet" or, while filtering, "No matching conversations". The
+  current conversation starts highlighted and scrolled into view, or the first row when the list
+  does not hold it; typing highlights the first match. Up and Down wrap through results and scroll the highlight into
   view while focus stays in the search field. Enter or a click reports `history_selected` with
   the conversation id for the host to open. Selection, Escape and outside clicks close the menu.
   This dropdown is separate from searching the open conversation (5.3) and prompt recall (4.2).

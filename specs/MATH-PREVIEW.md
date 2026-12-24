@@ -42,6 +42,11 @@ hook classes.
   element is dropped with its content (scripts and styles whole), and so is any other attribute,
   `href`, `style`, `class` and event handlers included; `mathcolor` and `mathbackground` take a
   color word or hex value only. Only the markup's first `<math>` element is drawn.
+  `render_latex_math` says colors and rules with those attributes: `\color`, `\textcolor`,
+  `\colorbox` and the background of `\fcolorbox` (its frame does not draw); the columns of
+  `array` (`l`, `c`, `r`) and `matrix*`; `|` and `:` between and beside columns; and `\hline` and
+  `\hdashline` between, above and below rows, dashed ones in dashes. Several rules in one place
+  between rows draw as one, and rules around a table are solid.
   `render_latex_math` answers the parser's first error, as a sentence, for invalid source, and
   bounds macro expansion: math of more than 12,000 parts once its macros are expanded is
   `Invalid`, saying so. All the math a pass typesets with it shares a budget (100,000 bytes of

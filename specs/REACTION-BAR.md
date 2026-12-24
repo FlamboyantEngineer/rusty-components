@@ -9,7 +9,7 @@ Reference: ui-components `specs/REACTION-BAR.md`, `labs/reference/reaction-bar.c
   else the number of its people; one counting nobody draws no chip.
 - **1.2** Each chip is named, and shows in a tooltip, by its emoji, count and first `max_names`
   names (3 by default): `👍 5, reacted by Ana Lima, Ben Ode and 3 others`.
-- **1.3** A chip is a toggle, pressed (accent border, selected fill) while the reader reacted;
+- **1.3** A chip is a toggle, pressed (selected fill) while the reader reacted;
   pressing it reports the emoji and the opposite state. The bar holds no state.
 - **1.4** Toggling bars end with an add button (face glyph, "Add reaction") that opens an
   `EmojiPicker` in a popover (`specs/EMOJI-PICKER.md`, RC-EMOJI-PICKER-3); choosing an emoji the

@@ -13,9 +13,11 @@ locale collation (similar tags compare by the text matching fold: case and accen
   "{label} selected values", and a text input named by the label that wraps after them (at least
   80 pixels wide). The frame is `control-height` tall per line, padded 2/4/2/6; tags are 6 pixels
   shorter than the control. A press on the frame focuses the input. Each added, removed, edited or
-  restored change marks the field changed, and every change but a restore commits.
+  restored change marks the field changed, and every change but a restore commits. Without `committed`,
+  tags the caller changes while no part of the field has focus are the committed ones.
 - **1.2** Enter adds the typed text as tags, and with none typed submits the form around the field; a delimiter (`delimiters`, a comma by default) typed
-  or a line break adds the text before it and keeps the text after it. Text splits at every
+  or a line break adds the text before it and keeps the text after it, with the caret where it
+  was in that text. Text splits at every
   delimiter and line break, is trimmed, and empty parts are skipped.
 - **1.3** A tag past `max_values`, a duplicate (unless `allows_duplicates`; `DuplicateMatch`
   similar ignores case and accents only, exact compares text), or one `validate_tag` refuses, is not
@@ -23,9 +25,12 @@ locale collation (similar tags compare by the text matching fold: case and accen
   field shows why whatever its validation mode, while the input still holds that text. Given tags
   that repeat show the duplicate message.
 - **1.4** Backspace in the empty input, and Left with the caret at the start, move focus to the
-  last tag; Right on the last tag returns to the input. Removing a tag focuses the input.
-- **1.5** A paste holding a delimiter or line break adds its parts in place of the selection; other
-  pastes type. `add_on_blur` adds the typed text when focus leaves the field.
+  last tag; Right on the last tag returns to the input. Removing a tag focuses the input. A held
+  Backspace (a repeated key) stays where it is: one held to clear the text stops at the empty
+  input, and one held from the empty input stops at the last tag, so it never removes a tag.
+- **1.5** A paste holding a delimiter or line break adds its parts in place of the selection, the
+  caret staying before the text that followed it when refused tags leave that text; other pastes
+  type. `add_on_blur` adds the typed text when focus leaves the field.
   A text that assistive technology sets without focus is added at once.
 
 ## RC-TAGS-INPUT-2 Editing tags

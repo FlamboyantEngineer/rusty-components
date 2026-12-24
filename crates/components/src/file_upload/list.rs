@@ -69,7 +69,7 @@ pub(super) fn show(
             .or_else(|| index.checked_sub(1).and_then(|index| files.get(index)));
         match neighbour {
             Some(file) if options.removable => memory.focus_remove = Some(file.id.clone()),
-            _ => memory.focus_command(),
+            _ => memory.focus_command = true,
         }
     }
     let mut removed = None;
@@ -393,7 +393,7 @@ fn drag_feedback(
     rows: &[Rect],
     memory: &mut Memory,
 ) -> Option<FileUploadMove> {
-    let pointer = ui.input(|input| input.pointer.interact_pos());
+    let pointer = crate::common::layer::interact_pos(ui);
     let target = pointer.and_then(|pointer| {
         rows.iter()
             .position(|rect| rect.y_range().contains(pointer.y))

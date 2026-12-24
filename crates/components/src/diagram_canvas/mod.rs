@@ -397,14 +397,22 @@ impl<'a> DiagramCanvas<'a> {
         {
             announcements.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
         }
+        // A drag let go while no canvas drew is over; a connection a press began goes on
+        // (RC-FOCUS-3.3).
+        if crate::common::drag::over(ui.ctx()) {
+            memory.moving = None;
+            memory.palette_drag = None;
+            memory
+                .connecting
+                .take_if(|connecting| connecting.pointer.is_some());
+        }
         if let Some(connecting) = &memory.connecting {
             let drawn = self.nodes.iter().any(|node| {
                 node.id == connecting.node
                     && node.ports.iter().any(|port| port.id == connecting.port)
             });
             if !drawn {
-                memory.connecting = None;
-                announcements.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
+                canvas::cancel_connection(&mut memory, &mut announcements);
             }
         }
         if memory
@@ -529,10 +537,7 @@ fn toolbar(
             }
             let zoomed = control.show(ui).requested;
             if let Some(zoom) = zoomed {
-                let centre = state.memory.size.unwrap_or(Vec2::ZERO) / 2.0;
-                *state.viewport = state
-                    .viewport
-                    .zoomed((zoom as f32).clamp(MIN_ZOOM, MAX_ZOOM), centre.to_pos2());
+                canvas::zoom_about_centre(state, zoom);
             }
             let fit = ui.add(
                 crate::Button::icon(Glyph::ArrowsPointingIn, strings::DIAGRAM_FIT)

@@ -44,7 +44,6 @@ pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 # pixels, and the hayro-interpret and hayro-syntax it exports read the glyphs for the text layer, the
 # links and the outline.
 hayro = { version = "0.10", optional = true }
-# A code editor keeps the indentation on Enter, Tab, Shift+Tab, Backspace and closing brackets.
 # The rich text editor runs on the canvist engine (Unlicense): its ProseMirror-shaped document
 # model, commands, keymaps, history and input rules, and its layout (line breaking, hit testing,
 # caret motion, display lists), which this crate measures and paints with egui. canvist is young:

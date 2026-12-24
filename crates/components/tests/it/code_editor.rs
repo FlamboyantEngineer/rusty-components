@@ -991,3 +991,22 @@ fn a_wrapped_line_keeps_one_number() {
         "the second number sits below the wrapped rows: {numbers:?}"
     );
 }
+
+// RC-CODE-EDITOR-1.10: the laid-out lines outlast frames without an edit, so a key typed after a
+// pause lays out its own line and not the document.
+#[test]
+fn a_pause_keeps_the_laid_out_lines() {
+    let text = (0..300)
+        .map(|index| format!("let line_{index} = {index};"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut harness = harness(&text, |editor| editor.language("ts"));
+    focus(&mut harness, Role::MultilineTextInput);
+    for _ in 0..4 {
+        harness.step();
+    }
+    let all_kept = harness
+        .ctx
+        .fonts(|fonts| fonts.num_galleys_in_cache() >= 300);
+    assert!(all_kept, "a key would lay all 300 lines out again");
+}

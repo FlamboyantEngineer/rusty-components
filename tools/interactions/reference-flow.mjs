@@ -1,4 +1,7 @@
 // Jumps the Chat parts lab to its "References in running text" section through the outline.
+// Its points count the outline at the page's left.
+export const outline = true;
+
 export default async function interact(page) {
   for (let step = 0; step < 40; step += 1) {
     await page.mouse.move(600, 500);

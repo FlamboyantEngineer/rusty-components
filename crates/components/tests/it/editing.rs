@@ -1,7 +1,7 @@
 //! Behaviour of the editing fields (inline edit, tag group, tags input), driven by role and label
 //! with keys and clicks as a user would.
 
-use egui::{Key, Role};
+use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -827,4 +827,95 @@ fn a_focused_tag_draws_its_ring_outside() {
     let focus = rusty_components::Theme::of_ctx(&harness.ctx).focus();
     let rings = crate::drawing::rings_in(&harness.output().shapes, focus);
     assert_eq!(rings, [(tag.expand(3.0), 2.0)], "1 px clear of the tag");
+}
+
+/// Presses `key` as its first event, or as one that a held key repeats.
+fn press_or_hold(harness: &mut Harness<'_, Tags>, key: Key, repeat: bool) {
+    harness.event(Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+}
+
+fn release(harness: &mut Harness<'_, Tags>, key: Key) {
+    harness.event(Event::Key {
+        key,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+}
+
+// RC-TAGS-INPUT-1.4: Backspace held to clear the text stops at the empty input, and one held
+// from the empty input stops at the last tag, so a held key removes no tag; a fresh press does.
+#[test]
+fn a_held_backspace_removes_no_tag() {
+    let mut harness = tags_harness(&["one", "two", "three"]);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Labels");
+    field.focus();
+    field.type_text("ab");
+    harness.run();
+    press_or_hold(&mut harness, Key::Backspace, false);
+    for _ in 0..6 {
+        press_or_hold(&mut harness, Key::Backspace, true);
+    }
+    assert_eq!(input(&harness), "");
+    assert_eq!(harness.state().value, ["one", "two", "three"]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Labels")
+            .is_focused()
+    );
+    release(&mut harness, Key::Backspace);
+    press_or_hold(&mut harness, Key::Backspace, false);
+    for _ in 0..3 {
+        press_or_hold(&mut harness, Key::Backspace, true);
+    }
+    assert_eq!(harness.state().value, ["one", "two", "three"]);
+    release(&mut harness, Key::Backspace);
+    press_or_hold(&mut harness, Key::Backspace, false);
+    assert_eq!(harness.state().value, ["one", "two"]);
+}
+
+// RC-TAGS-INPUT-1.2: a comma typed inside the text leaves the caret before the rest; a paste of a
+// refused tag leaves it where the pasted text ended.
+#[test]
+fn a_split_keeps_the_caret_before_the_rest() {
+    let mut harness = tags_harness(&[]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    harness.event(Event::Text("foobar".to_owned()));
+    harness.run();
+    for _ in 0..3 {
+        press_or_hold(&mut harness, Key::ArrowLeft, false);
+    }
+    harness.event(Event::Text(",".to_owned()));
+    harness.run();
+    harness.event(Event::Text("X".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().value, ["foo"]);
+    assert_eq!(input(&harness), "Xbar");
+
+    let mut harness = tags_harness(&["a"]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    harness.event(Event::Text("b".to_owned()));
+    harness.run();
+    press_or_hold(&mut harness, Key::Home, false);
+    harness.event(Event::Paste("a,".to_owned()));
+    harness.run();
+    assert_eq!(input(&harness), "a");
+    harness.event(Event::Text("Q".to_owned()));
+    harness.run();
+    assert_eq!(input(&harness), "aQ");
 }

@@ -270,7 +270,7 @@ impl<'a> FacetList<'a> {
                                 // A press focuses the checkbox, as a browser does.
                                 response.request_focus();
                             }
-                            if response.clicked() && !option.disabled {
+                            if crate::form::flips(ui, &response) && !option.disabled {
                                 let mut ticked = value.clone();
                                 if let Some(at) =
                                     ticked.iter().position(|entry| *entry == option.value)

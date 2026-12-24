@@ -9,6 +9,8 @@
 
 use egui::{Context, Id, LayerId, Pos2, Rect, Ui};
 
+use super::layer::on_top;
+
 /// A widget that takes files.
 #[derive(Clone, Copy, Debug)]
 struct Zone {
@@ -69,10 +71,9 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
 
 /// The zone under the pointer: in sight there, on the layer on top there, the innermost first.
 fn zone_at(ctx: &Context, zones: &[Zone], pointer: Pos2) -> Option<Id> {
-    let top = ctx.layer_id_at(pointer);
     zones
         .iter()
-        .filter(|zone| zone.visible.contains(pointer) && top == Some(zone.layer))
+        .filter(|zone| zone.visible.contains(pointer) && on_top(ctx, zone.layer, pointer))
         .min_by(|a, b| a.visible.area().total_cmp(&b.visible.area()))
         .map(|zone| zone.id)
 }

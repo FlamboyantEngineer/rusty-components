@@ -120,8 +120,7 @@ pub(super) const COLOR_IMAGES: bool = cfg!(feature = "color-emoji");
 
 #[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
 mod images {
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
     use egui::{ColorImage, Context};
@@ -173,11 +172,8 @@ mod images {
         Err(LoadError::NotSupported)
     }
 
-    /// Decodes the bundled images on demand, keeping each once decoded.
-    #[derive(Default)]
-    struct EmojiImages {
-        decoded: Mutex<HashMap<String, Arc<ColorImage>>>,
-    }
+    /// Decodes the bundled images on demand; egui keeps the texture it makes of each.
+    struct EmojiImages;
 
     impl ImageLoader for EmojiImages {
         fn id(&self) -> &'static str {
@@ -193,42 +189,18 @@ mod images {
             let Some(glyph) = uri.strip_prefix(SCHEME) else {
                 return Err(LoadError::NotSupported);
             };
-            let mut decoded = self
-                .decoded
-                .lock()
-                .map_err(|_poisoned| LoadError::Loading("emoji images lock".to_owned()))?;
-            if let Some(image) = decoded.get(glyph) {
-                return Ok(ImagePoll::Ready {
-                    image: image.clone(),
-                });
-            }
             let bytes = asset(glyph)
                 .ok_or_else(|| LoadError::Loading(format!("no bundled image for {glyph}")))?;
             let image = Arc::new(decode(bytes)?);
-            decoded.insert(glyph.to_owned(), image.clone());
             Ok(ImagePoll::Ready { image })
         }
 
-        fn forget(&self, uri: &str) {
-            if uri.starts_with(SYSTEM_SCHEME) {
-                return;
-            }
-            if let (Some(glyph), Ok(mut decoded)) = (uri.strip_prefix(SCHEME), self.decoded.lock())
-            {
-                decoded.remove(glyph);
-            }
-        }
+        fn forget(&self, _uri: &str) {}
 
-        fn forget_all(&self) {
-            if let Ok(mut decoded) = self.decoded.lock() {
-                decoded.clear();
-            }
-        }
+        fn forget_all(&self) {}
 
         fn byte_size(&self) -> usize {
-            self.decoded.lock().map_or(0, |decoded| {
-                decoded.values().map(|image| image.pixels().len() * 4).sum()
-            })
+            0
         }
     }
 
@@ -236,7 +208,7 @@ mod images {
     pub fn install(ctx: &Context) {
         let id = egui::Id::unique("rusty-components-emoji-images");
         if ctx.data(|data| data.get_temp::<bool>(id)).is_none() {
-            ctx.add_image_loader(Arc::new(EmojiImages::default()));
+            ctx.add_image_loader(Arc::new(EmojiImages));
             ctx.data_mut(|data| data.insert_temp(id, true));
         }
     }

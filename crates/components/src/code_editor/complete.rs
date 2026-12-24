@@ -7,10 +7,10 @@ use egui::{Galley, Id, Key, Modifiers, Pos2, Rect, Ui, text::CCursor};
 
 use super::{
     CodeEditor, Memory, apply_edit, byte_to_char, changed_range,
-    edit::{edit, normalize_line_breaks},
-    tools::{select, selection},
+    edit::{edit, normalize_line_breaks, selection},
+    tools::select,
 };
-use crate::{Completion, CompletionList, completion_list::completion_option_id, match_completions};
+use crate::{Completion, CompletionList, completion_list::ListKeys, match_completions};
 
 /// What a completion source is asked (`completions` as a function).
 #[derive(Clone, Copy, Debug)]
@@ -77,7 +77,7 @@ pub type CodeCompletionSource<'a> = &'a dyn Fn(&CompletionRequest<'_>) -> Option
 
 /// Where the editor's completions come from.
 #[derive(Clone, Copy, Default)]
-pub(super) enum Completions<'a> {
+pub(crate) enum Completions<'a> {
     #[default]
     None,
     Vocabulary(&'a [Completion]),
@@ -267,7 +267,7 @@ impl CodeEditor<'_> {
     /// list. Answers whether the source changed.
     pub(super) fn completion_keys(&mut self, ui: &Ui, text_id: Id, memory: &mut Memory) -> bool {
         let hash = egui::util::hash(self.value.as_str());
-        let current = selection(ui, text_id, self.value);
+        let current = selection(ui, text_id, self.value).unwrap_or_default();
         let open = memory
             .completion
             .open
@@ -322,33 +322,20 @@ impl CodeEditor<'_> {
             .open
             .as_ref()
             .map_or(0, |open| open.options.len());
-        let (down, up, enter, tab, escape) = ui.input_mut(|input| {
-            (
-                input.consume_key(Modifiers::NONE, Key::ArrowDown),
-                input.consume_key(Modifiers::NONE, Key::ArrowUp),
-                input.consume_key(Modifiers::NONE, Key::Enter),
-                input.consume_key(Modifiers::NONE, Key::Tab),
-                input.consume_key(Modifiers::NONE, Key::Escape),
-            )
-        });
-        if tab {
+        let keys = ListKeys::take(ui);
+        if keys.choose {
             keep_focus(ui);
         }
-        let choose = enter || tab;
         let completion = &mut memory.completion;
-        if count > 0 && (down || up) {
-            completion.active = if down {
-                (completion.active + 1) % count
-            } else {
-                (completion.active + count - 1) % count
-            };
+        if keys.step != 0 {
+            completion.active = keys.step_from(completion.active, count);
             completion.scroll = true;
         }
-        if escape {
+        if keys.dismiss {
             completion.open = None;
             return false;
         }
-        if choose && completion.shown {
+        if keys.choose && completion.shown {
             let index = completion.active;
             return self.insert(ui, text_id, index, memory);
         }
@@ -536,30 +523,16 @@ impl CodeEditor<'_> {
             .pos_from_cursor(CCursor::new(byte_to_char(self.value, open.caret)))
             .translate(galley_pos.to_vec2());
         let anchor = Rect::from_min_max(caret.min, caret.max + egui::vec2(1.0, 0.0));
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor);
         let items: Vec<&Completion> = open.options.iter().collect();
         let list_id = id.with("completions");
         let shown = CompletionList::new(list_id, anchor, &items)
-            .active(Some(memory.completion.active))
             .flip(self.flip_completions)
             .scroll_to_active(std::mem::take(&mut memory.completion.scroll))
-            .show(ui.ctx());
+            .show_for(ui, text_id, &mut memory.completion.active);
         memory.completion.shown = shown.is_some();
         memory.completion.list_rect = shown.as_ref().map(|shown| shown.rect);
-        let active = memory.completion.active;
-        ui.ctx().accesskit_node_builder(text_id, |node| {
-            node.set_active_descendant(completion_option_id(list_id, active).accesskit_id());
-            node.push_controlled(list_id.accesskit_id());
-        });
-        let Some(shown) = shown else {
-            return false;
-        };
-        if let Some(index) = shown.hovered {
-            memory.completion.active = index;
-        }
-        if shown.pressed_inside {
-            ui.memory_mut(|m| m.request_focus(text_id));
-        }
-        if let Some(index) = shown.action {
+        if let Some(index) = shown.and_then(|shown| shown.action) {
             ui.ctx().request_repaint();
             return self.insert(ui, text_id, index, memory);
         }

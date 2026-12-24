@@ -11,7 +11,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::{Tone, focus_visible, live_region, paint_focus_halo, zoom_or_fit};
+use crate::common::{Tone, dashed_rect, focus_visible, live_region, paint_focus_halo, zoom_or_fit};
 use crate::image::ImageStatus;
 use crate::layout::size_or;
 use crate::strings;
@@ -378,7 +378,7 @@ fn hotspot_id(id: egui::Id, hotspot: &Hotspot) -> egui::Id {
 /// whether it was pressed (RC-IMAGE-HOTSPOTS-1.4 to 1.6).
 fn hotspot_button(ui: &Ui, id: egui::Id, hotspot: &Hotspot, canvas: Rect, theme: &Theme) -> bool {
     let rect = hotspot.rect.clamped().on(canvas);
-    let response = ui.interact(rect, hotspot_id(id, hotspot), Sense::click());
+    let response = crate::common::press::button(ui, rect, hotspot_id(id, hotspot));
     if response.gained_focus() {
         zoom_view::reveal(ui.ctx(), id, rect.translate(-canvas.min.to_vec2()));
     }
@@ -431,7 +431,9 @@ fn hotspot_button(ui: &Ui, id: egui::Id, hotspot: &Hotspot, canvas: Rect, theme:
     if enabled {
         painter.rect_stroke(rect, corner, Stroke::new(2.0, tone), StrokeKind::Inside);
     } else {
-        dashed_border(painter, rect, tone);
+        // `border-style: dashed`.
+        let stroke = Stroke::new(2.0, tone);
+        painter.extend(dashed_rect(rect.shrink(1.0), stroke, 6.0, 4.0));
     }
     if focus_visible(&response) {
         paint_focus_halo(painter, rect, corner, theme);
@@ -440,24 +442,6 @@ fn hotspot_button(ui: &Ui, id: egui::Id, hotspot: &Hotspot, canvas: Rect, theme:
         paint_message(ui, rect, message, hotspot.tone, theme);
     }
     enabled && response.clicked()
-}
-
-/// `border-style: dashed` for a disabled hotspot.
-fn dashed_border(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let rect = rect.shrink(1.0);
-    let corners = [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
-    ];
-    painter.extend(egui::Shape::dashed_line(
-        &corners,
-        Stroke::new(2.0, color),
-        6.0,
-        4.0,
-    ));
 }
 
 /// The message hanging under its hotspot, in its tone (`.ui-image-hotspots__message`).

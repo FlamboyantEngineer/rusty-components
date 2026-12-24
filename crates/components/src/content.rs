@@ -74,15 +74,26 @@ impl Widget for Marker {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let color = theme.muted();
-        let text = galley(
-            ui,
-            self.text.as_str(),
-            theme.font(tokens.font_size_sm, Weight::Regular),
-        );
         let icon = tokens.icon_size_md;
         // gap: 8px between the glyph, the text and the rules.
         let gap = 8.0;
-        let content_width = text.size().x + self.glyph.map_or(0.0, |_| icon + gap);
+        let lead = self.glyph.map_or(0.0, |_| icon + gap);
+        // .ui-marker__content { overflow-wrap: anywhere }, and of the separator max-inline-size: 80%.
+        let separator = self.variant == MarkerVariant::Separator;
+        let room = ui.available_width() * if separator { 0.8 } else { 1.0 };
+        let mut job = egui::text::LayoutJob::simple(
+            self.text.clone(),
+            theme.font(tokens.font_size_sm, Weight::Regular),
+            egui::Color32::PLACEHOLDER,
+            (room - lead).max(1.0),
+        );
+        let mut text = ui.fonts_mut(|fonts| fonts.layout_job(job.clone()));
+        if separator && text.rows.len() > 1 {
+            // text-align: center
+            job.halign = egui::Align::Center;
+            text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        }
+        let content_width = text.size().x + lead;
         // min-height: 16px.
         let line = text.size().y.max(icon).max(16.0);
         // The border variant: padding-bottom 8px over a 1px rule.
@@ -120,6 +131,8 @@ impl Widget for Marker {
             );
             x += icon + gap;
         }
+        // Centred lines run both ways from the galley's own middle.
+        x -= text.rect.min.x;
         painter.galley(pos2(x, mid - text.size().y / 2.0), text, color);
         match self.variant {
             MarkerVariant::Default => {}

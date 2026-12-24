@@ -18,7 +18,10 @@ use super::sequence_layout::{
     layout_sequence,
 };
 use super::{StateCount, StateMachineState, StateMachineTransition, describe_state};
-use crate::{Badge, BadgeVariant, Glyph, Size, Tone, common::paint_focus_halo, strings};
+use crate::{
+    Badge, BadgeVariant, Glyph, Size, Tone, common::paint_focus_halo, menu::context_menu_shortcut,
+    strings,
+};
 
 /// `clip-path: polygon(… calc(100% - 12px) 0, 100% 50% …, 12px 50%)`: the chevron's point and
 /// notch.
@@ -44,7 +47,8 @@ pub enum SequenceMenuTarget {
 }
 
 /// A context menu request (`StateMachineContextMenuEvent`): the owner opens its own menu at
-/// `anchor`, the pointer for a secondary click or the target's corner for Shift+F10.
+/// `anchor`, the pointer for a secondary click or the target's corner for Shift+F10 or the Context
+/// Menu key.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SequenceContextMenu {
     /// What the request reached.
@@ -687,7 +691,7 @@ fn state_row(
         } else {
             Sense::CLICK
         };
-        let mut response = ui.interact(rect, widget, sense);
+        let mut response = crate::common::press::once(ui.interact(rect, widget, sense));
         if !state.disabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
@@ -725,10 +729,6 @@ fn state_row(
             response.request_focus();
             memory.pending = None;
         }
-        if response.gained_focus() {
-            // A state reached by keyboard scrolls into a narrow row's view.
-            response.scroll_to_me(None);
-        }
         if response.has_focus() {
             memory.focused = Some(state.id.clone());
             if let Some(at) = enabled.iter().position(|&i| i == index) {
@@ -759,13 +759,6 @@ fn state_row(
                     moved = Some(state.id.clone());
                 }
             }
-            if ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10)) {
-                result.context_menu = Some(SequenceContextMenu {
-                    target: SequenceMenuTarget::State(state.id.clone()),
-                    anchor: rect.left_bottom(),
-                    keyboard: true,
-                });
-            }
         }
         if response.clicked() && !state.disabled {
             if !response.has_focus() {
@@ -778,14 +771,9 @@ fn state_row(
             }
             result.state_action = Some(state.id.clone());
         }
-        if response.secondary_clicked() {
-            result.context_menu = Some(SequenceContextMenu {
-                target: SequenceMenuTarget::State(state.id.clone()),
-                anchor: response
-                    .interact_pointer_pos()
-                    .unwrap_or(rect.left_bottom()),
-                keyboard: false,
-            });
+        let target = || SequenceMenuTarget::State(state.id.clone());
+        if let Some(request) = menu_request(&response, target) {
+            result.context_menu = Some(request);
         }
         responses.push((index, response));
     }
@@ -833,8 +821,7 @@ fn label_responses(
         };
         let rect = label_rect(pass, route);
         let widget = pass.id.with(("transition", &transition.id));
-        let mut response = ui
-            .interact(rect, widget, Sense::click())
+        let mut response = crate::common::press::button(ui, rect, widget)
             .on_hover_cursor(CursorIcon::PointingHand);
         let hint = sequence
             .transition_hint
@@ -868,20 +855,9 @@ fn label_responses(
             }
             result.transition_action = Some(transition.id.clone());
         }
-        let keyed = response.has_focus()
-            && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10));
-        if response.secondary_clicked() || keyed {
-            result.context_menu = Some(SequenceContextMenu {
-                target: SequenceMenuTarget::Transition(transition.id.clone()),
-                anchor: if keyed {
-                    rect.left_bottom()
-                } else {
-                    response
-                        .interact_pointer_pos()
-                        .unwrap_or(rect.left_bottom())
-                },
-                keyboard: keyed,
-            });
+        let target = || SequenceMenuTarget::Transition(transition.id.clone());
+        if let Some(request) = menu_request(&response, target) {
+            result.context_menu = Some(request);
         }
         responses.push((at, response));
     }
@@ -1064,20 +1040,21 @@ fn paint_labels(
             continue;
         };
         let rect = label_rect(pass, route);
-        let marked = Some(transition.id.as_str()) == selected_transition
-            || Some(transition.from.as_str()) == selected;
+        let outgoing = Some(transition.from.as_str()) == selected;
         let corner = rusty_theme::radius(theme.tokens.radius_sm);
         painter.rect(
             rect,
             corner,
             if response.hovered() {
                 theme.raised()
+            } else if Some(transition.id.as_str()) == selected_transition {
+                theme.selected()
             } else {
                 theme.surface()
             },
             Stroke::new(
                 1.0,
-                if marked {
+                if outgoing {
                     theme.accent()
                 } else {
                     theme.border_strong()
@@ -1137,16 +1114,23 @@ fn empty_note(
     if crate::focus_visible(&response) {
         paint_focus_halo(ui.painter(), rect, corner, theme);
     }
-    let keyed =
-        response.has_focus() && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10));
+    menu_request(&response, || SequenceMenuTarget::Background)
+}
+
+/// The context menu asked for on `response`: at the pointer for a secondary click, at its lower
+/// left corner for Shift+F10 or the Context Menu key while it has focus.
+fn menu_request(
+    response: &Response,
+    target: impl FnOnce() -> SequenceMenuTarget,
+) -> Option<SequenceContextMenu> {
+    let keyed = context_menu_shortcut(&response.ctx, response.has_focus());
+    let corner = response.rect.left_bottom();
     (response.secondary_clicked() || keyed).then(|| SequenceContextMenu {
-        target: SequenceMenuTarget::Background,
+        target: target(),
         anchor: if keyed {
-            rect.left_bottom()
+            corner
         } else {
-            response
-                .interact_pointer_pos()
-                .unwrap_or(rect.left_bottom())
+            response.interact_pointer_pos().unwrap_or(corner)
         },
         keyboard: keyed,
     })

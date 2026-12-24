@@ -44,11 +44,27 @@ pub(crate) struct Bar {
     /// Whether Left or Right was pressed when the bar began.
     arrow: bool,
     rove: Rove,
+    /// The layer whose first or last control Tab goes on to where nothing follows the bar.
+    beyond: LayerId,
 }
 
 /// Notes that `control`, which has focus, uses the arrow keys itself, for the bar it may stand in.
 pub(crate) fn keep_arrows(ctx: &Context, control: Id) {
     memory::store(ctx, claim_id(ctx), Claim(control, ctx.cumulative_pass_nr()));
+}
+
+/// Whether the control with focus uses Left and Right itself: a text field, a slider or grip, or
+/// one that called [`keep_arrows`] in this pass. Ask once the controls drew.
+pub(crate) fn uses_arrows(ctx: &Context) -> bool {
+    let Some(focused) = ctx.memory(egui::Memory::focused) else {
+        return false;
+    };
+    ctx.text_edit_focused()
+        || ctx
+            .read_response(focused)
+            .is_some_and(|response| response.sense.senses_drag())
+        || memory::load::<Claim>(ctx, claim_id(ctx))
+            == Some(Claim(focused, ctx.cumulative_pass_nr()))
 }
 
 /// The control that called [`keep_arrows`], and the pass it did in.
@@ -78,6 +94,7 @@ pub(crate) fn begin(ui: &Ui, id: Id, rove: Rove) -> Bar {
         start: ctx.viewport(|viewport| viewport.this_pass.widgets.get_layer(layer).count()),
         arrow: sideways(ctx),
         rove,
+        beyond: layer,
     }
 }
 
@@ -90,6 +107,13 @@ struct Control {
 }
 
 impl Bar {
+    /// Lets Tab go on to the controls of `layer`, for a bar that floats over them on a layer of
+    /// its own.
+    pub(crate) fn leaving_to(mut self, layer: LayerId) -> Self {
+        self.beyond = layer;
+        self
+    }
+
     /// Moves the focus the keys of this pass ask for: call it once the bar's controls drew.
     pub(crate) fn end(self, ui: &Ui) {
         let ctx = ui.ctx();
@@ -211,7 +235,7 @@ impl Bar {
                 focus_by_key(ctx, previous);
             } else {
                 ctx.memory_mut(|memory| memory.surrender_focus(control.id));
-                reveal::turn(ctx, self.layer, Turn::Back);
+                reveal::turn(ctx, self.beyond, Turn::Back);
             }
         } else if consume(Modifiers::NONE) {
             kept.inside = false;
@@ -220,7 +244,7 @@ impl Bar {
                 // The next control that draws takes it.
                 memory.move_focus(FocusDirection::Next);
             });
-            reveal::turn(ctx, self.layer, Turn::Forward);
+            reveal::turn(ctx, self.beyond, Turn::Forward);
         }
         kept
     }

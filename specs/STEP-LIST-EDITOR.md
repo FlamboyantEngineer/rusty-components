@@ -34,7 +34,8 @@ saved. The owner keeps the steps as plain data (`Vec<EditorStep>`).
   moves to the new step's first field; after a deletion to the first field of the step that took
   its place, else of the step before it, else to the add button.
 - **2.2** "Move up" and "Move down" move the step one place and are disabled on the first and the
-  last step; focus moves to the moved step's menu button.
+  last step; focus moves to the moved step's menu button. A step the owner does not keep
+  takes no focus.
 - **2.3** Alt+Arrow Up and Alt+Arrow Down (with no other modifier) on a step's handle or menu
   button move the step one place, doing nothing at either end; focus stays where it was and the
   move is announced politely, "Step moved to position P of N", through `announcer` or the

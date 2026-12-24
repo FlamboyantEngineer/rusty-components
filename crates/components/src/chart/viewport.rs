@@ -1,14 +1,16 @@
 //! The numeric viewport shared by the linked line chart and the event chart (RC-CHART-14): a
 //! visible x range over the data's extent, panned, zoomed and reset by pointer and keyboard.
 
-use crate::common::{access, drag};
+use crate::common::layer::{in_layer, pointer_over};
+use crate::common::{access, drag, drag_dropped};
 use egui::{
     CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo,
 };
 use rusty_theme::Theme;
 
-use super::format;
+use super::frame::Tick;
 use super::scale::{Linear, fraction, tick_count};
+use super::{Spread, format};
 
 /// How an x axis spaces its values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,6 +70,14 @@ impl Axis {
         Some(left + fraction(shown, (low, high)) as f32 * (right - left))
     }
 
+    /// `ticks` with their places, as an axis paints them; one the scale cannot show is left out.
+    pub fn tick_marks(&self, ticks: Vec<(f64, String)>) -> Vec<Tick> {
+        let ticks = ticks.into_iter();
+        ticks
+            .filter_map(|(value, label)| self.map(value).map(|position| Tick { position, label }))
+            .collect()
+    }
+
     /// The source value at `position`.
     pub fn invert(&self, position: f32) -> f64 {
         let (low, high) = self.shown();
@@ -108,7 +118,7 @@ impl Axis {
         let label = |value: f64, linear: &Linear| match format_x {
             Some(format_x) => format_x(value),
             None if self.scale == AxisScale::Linear => linear.label(value),
-            None => format::number(value),
+            None => format::reading(value),
         };
         match self.scale {
             AxisScale::Linear => {
@@ -168,12 +178,7 @@ impl Axis {
 
 /// The lowest and highest of `values` that `scale` can show.
 pub(crate) fn extent(values: impl Iterator<Item = f64>, scale: AxisScale) -> Option<(f64, f64)> {
-    let (low, high) = values
-        .filter(|value| scale.forward(*value).is_some())
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
-            (low.min(value), high.max(value))
-        });
-    (low <= high).then_some((low, high))
+    Spread::of(values.filter(|value| scale.forward(*value).is_some())).range()
 }
 
 /// The extent an axis shows for data from `low` to `high`: a single place widens by a twentieth of
@@ -232,7 +237,7 @@ impl ViewOptions {
     pub fn write(&self, value: f64) -> String {
         self.format_x
             .as_ref()
-            .map_or_else(|| format::number(value), |format_x| format_x(value))
+            .map_or_else(|| format::reading(value), |format_x| format_x(value))
     }
 
     /// The axis's name, `x` by default.
@@ -506,6 +511,7 @@ pub(crate) fn viewport(
     if response.drag_stopped() {
         if let (Some(Drag::Select { from }), Some(pos)) = (state.drag, pointer)
             && (pos.x - from).abs() > 3.0
+            && drag_dropped(&response)
         {
             let axis = axis_now(state);
             let (from, to) = (axis.invert(on_axis(from)), axis.invert(on_axis(pos.x)));
@@ -521,11 +527,12 @@ pub(crate) fn viewport(
         }
     }
     // Ctrl+wheel and pinches arrive as zoom, over the cursors, points and events on the plot too.
-    if ui.rect_contains_pointer(rect) {
+    if pointer_over(ui, rect) {
         let zoom = ui.input(egui::InputState::zoom_delta);
         if (zoom - 1.0).abs() > f32::EPSILON
             && let Some(pos) = ui.ctx().pointer_hover_pos()
         {
+            let pos = in_layer(ui.ctx(), ui.layer_id(), pos);
             let anchor = shown_at(state, pos.x);
             state.zoom(scale, extent, 1.0 / f64::from(zoom), anchor);
         }

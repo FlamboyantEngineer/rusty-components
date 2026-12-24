@@ -86,7 +86,8 @@ impl Reader<'_> {
     }
 }
 
-struct Builder {
+/// Builds subpaths, flattening the curves to segments no longer than about `tolerance`.
+pub(crate) struct Builder {
     tolerance: f32,
     subpaths: Vec<Subpath>,
     current: Subpath,
@@ -94,17 +95,31 @@ struct Builder {
 }
 
 impl Builder {
+    pub(crate) fn new(tolerance: f32) -> Self {
+        Self {
+            tolerance,
+            subpaths: Vec::new(),
+            current: Subpath::default(),
+            start: Pos2::ZERO,
+        }
+    }
+
+    /// The points of the subpath under way.
+    pub(crate) fn into_points(self) -> Vec<Pos2> {
+        self.current.points
+    }
+
     fn last(&self) -> Pos2 {
         self.current.points.last().copied().unwrap_or(self.start)
     }
 
-    fn move_to(&mut self, to: Pos2) {
+    pub(crate) fn move_to(&mut self, to: Pos2) {
         self.finish();
         self.start = to;
         self.current.points.push(to);
     }
 
-    fn line_to(&mut self, to: Pos2) {
+    pub(crate) fn line_to(&mut self, to: Pos2) {
         if self.current.points.is_empty() {
             self.current.points.push(self.start);
         }
@@ -115,7 +130,7 @@ impl Builder {
         ((length / self.tolerance).sqrt().ceil() as usize).clamp(2, 64)
     }
 
-    fn cubic(&mut self, c1: Pos2, c2: Pos2, to: Pos2) {
+    pub(crate) fn cubic(&mut self, c1: Pos2, c2: Pos2, to: Pos2) {
         let from = self.last();
         let length = (c1 - from).length() + (c2 - c1).length() + (to - c2).length();
         let count = self.segments(length);
@@ -217,7 +232,6 @@ impl Builder {
     }
 }
 
-/// Flattens SVG path data into subpaths, with curve segments no longer than about `tolerance`.
 /// Flattened path data by the address and length of its text.
 type Flattened = HashMap<(usize, usize), Arc<[Subpath]>>;
 
@@ -235,17 +249,13 @@ pub(crate) fn flattened(data: &'static str) -> Arc<[Subpath]> {
     )
 }
 
+/// Flattens SVG path data into subpaths, with curve segments no longer than about `tolerance`.
 pub(crate) fn flatten(data: &str, tolerance: f32) -> Vec<Subpath> {
     let mut reader = Reader {
         bytes: data.as_bytes(),
         at: 0,
     };
-    let mut builder = Builder {
-        tolerance,
-        subpaths: Vec::new(),
-        current: Subpath::default(),
-        start: Pos2::ZERO,
-    };
+    let mut builder = Builder::new(tolerance);
     // The previous curve's second control point, for S and T.
     let mut last_control: Option<Pos2> = None;
     let mut command = b'M';

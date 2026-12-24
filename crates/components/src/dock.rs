@@ -9,12 +9,13 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight, radius};
 
 use crate::button::{Button, Variant};
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
 use crate::layout::{bound, finite_area, length_or};
 use crate::overlay::Edge;
-use crate::split::{KeyStep, paint_handle};
+use crate::split::{Moves, describe_separator, paint_handle, resize};
 use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
 
@@ -130,7 +131,9 @@ pub struct DockState {
     pub expanded: bool,
     /// The docked panel's size along its axis, in pixels.
     pub size: f32,
-    /// Whether the drawer is open (in a frame narrower than `overlay_below`).
+    /// Whether the drawer is open (in a frame narrower than `overlay_below`). It is not saved: a
+    /// restart begins without it over the window (RC-DOCK-PANEL-3.5).
+    #[cfg_attr(feature = "persistence", serde(skip))]
     pub drawer_open: bool,
 }
 
@@ -403,7 +406,7 @@ impl<'a> DockPanel<'a> {
         );
         panel_ui.set_clip_rect(inner.intersect(ui.clip_rect()));
         if docked_expanded {
-            self.expanded_ui(&mut panel_ui, &mut state, &events, &mut content);
+            self.expanded_ui(&mut panel_ui, &mut state, &mut content);
         } else {
             self.rail_ui(
                 &mut panel_ui,
@@ -541,7 +544,6 @@ impl<'a> DockPanel<'a> {
         &self,
         ui: &mut Ui,
         state: &mut DockState,
-        events: &Events,
         content: &mut impl FnMut(DockPaneUi<'_>),
     ) {
         let theme = Theme::of(ui);
@@ -589,7 +591,6 @@ impl<'a> DockPanel<'a> {
                 .max_rect(body)
                 .layout(Layout::top_down(Align::Min)),
         );
-        let _ = events;
         let pane = DockPaneUi {
             ui: &mut body_ui,
             id: selected,
@@ -720,7 +721,7 @@ impl<'a> DockPanel<'a> {
         let scrolled = scroll
             .id_salt("launchers")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut strip_ui, |ui| {
+            .show_revealing(&mut strip_ui, |ui| {
                 if vertical {
                     ui.spacing_mut().item_spacing.y = 2.0;
                 } else {
@@ -754,7 +755,6 @@ impl<'a> DockPanel<'a> {
             .map(|(i, _)| i)
             .collect();
         let mut focus = None;
-        let _ = events;
         for (index, pane) in self.panes.iter().enumerate() {
             let usable = !pane.disabled && !forced;
             let label = galley(ui, pane.label.as_str(), font.clone());
@@ -780,7 +780,7 @@ impl<'a> DockPanel<'a> {
             };
             let id = ui.scope_id().with(("launcher", &pane.id));
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let response = ui.interact(
+            let response = crate::common::press::once(ui.interact(
                 rect,
                 id,
                 if usable {
@@ -788,7 +788,7 @@ impl<'a> DockPanel<'a> {
                 } else {
                     Sense::hover()
                 },
-            );
+            ));
             crate::focus::watch(&response, self.id);
             let selected = state.selected.as_deref() == Some(pane.id.as_str());
             crate::common::access::widget_info(&response, &|| {
@@ -887,26 +887,8 @@ impl<'a> DockPanel<'a> {
                 along += text_size.x + gap;
             }
             if let (Some(count), Some(size)) = (count, count_size) {
-                let extent = if vertical { vec2(size.x, size.y) } else { size };
-                let area = place(
-                    along,
-                    if vertical {
-                        vec2(size.x, size.y)
-                    } else {
-                        extent
-                    },
-                );
-                let area = if vertical {
-                    // An upright badge wider than the rail is centred on it.
-                    Rect::from_center_size(area.center(), size)
-                } else {
-                    area
-                };
-                count.paint(ui, area);
-            }
-            if selected && !overlay {
-                // `data-selected`: the selected pane's launcher keeps its text color.
-                let _ = selected;
+                // An upright badge wider than the rail is centred on it.
+                count.paint(ui, place(along, size));
             }
             if focus_visible(&response) {
                 paint_focus_inset(ui.painter(), rect, corner, &theme);
@@ -947,65 +929,49 @@ impl<'a> DockPanel<'a> {
         let response = crate::common::drag::primary(response);
         // The size it is drawn at, which the frame may hold below the kept one.
         let drawn = state.size.clamp(self.min_size, max);
-        let start_id = id.with("start");
+        let opens = id.with("opens");
         if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(start_id, (drawn, collapsed)));
-        }
-        if response.dragged() {
-            let (start, was_collapsed): (f32, bool) = ui
-                .data(|data| data.get_temp(start_id))
-                .unwrap_or((drawn, collapsed));
-            let travel = crate::common::drag::travel(&response).map_or(0.0, |travel| travel[axis]);
-            if travel.abs() > 0.0 {
-                if was_collapsed {
-                    state.expanded = true;
-                }
-                let next = (start + self.position.growth() * travel).clamp(self.min_size, max);
-                if (next - state.size).abs() > f32::EPSILON {
-                    state.size = next;
-                    events.size_changed = true;
-                }
-            }
-        }
-        if response.drag_stopped() {
-            events.size_changed_end = true;
+            ui.data_mut(|data| data.insert_temp(opens, collapsed));
         }
         // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2: the
         // split's keys over a 200 px extent.
-        if response.has_focus() && !collapsed {
-            let growth = self.position.growth();
-            let next = match crate::split::key_step(ui, id, axis, 200.0, 0.05, 0.01) {
-                Some(KeyStep::By(step)) => Some(drawn + growth * step),
-                Some(KeyStep::ToMin) => Some(self.min_size),
-                Some(KeyStep::ToMax) => Some(max),
-                Some(KeyStep::Toggle) | None => None,
-            };
-            if let Some(next) = next {
-                state.size = next.clamp(self.min_size, max);
-                events.size_changed = true;
-                events.size_changed_end = true;
-            }
-        }
         let reach = crate::common::access::Adjustable {
             min: f64::from(self.min_size),
             max: f64::from(max),
             step: 10.0,
         };
-        if !collapsed && let Some(asked) = reach.asked(&response, f64::from(drawn)) {
-            state.size = asked as f32;
+        let moves = Moves {
+            sign: self.position.growth(),
+            units_per_pixel: 1.0,
+            extent: 200.0,
+        };
+        let next = resize(ui, &response, axis, drawn, reach, moves);
+        if response.dragged() {
+            let travel = crate::common::drag::travel(&response).map_or(0.0, |travel| travel[axis]);
+            if travel.abs() > 0.0 {
+                if ui.data(|data| data.get_temp(opens)).unwrap_or(collapsed) {
+                    state.expanded = true;
+                }
+                if let Some(next) = next
+                    && (next - state.size).abs() > f32::EPSILON
+                {
+                    state.size = next;
+                    events.size_changed = true;
+                }
+            }
+        } else if let Some(next) = next
+            && !collapsed
+        {
+            state.size = next;
             events.size_changed = true;
             events.size_changed_end = true;
         }
-        let value = f64::from(state.size.clamp(self.min_size, max));
-        crate::common::access::widget_info(&response, &|| {
-            let mut info =
-                WidgetInfo::labeled(Role::Splitter, true, format!("Resize {}", self.label));
-            info.value = Some(value);
-            info
-        });
-        if !collapsed {
-            reach.describe(&response, value);
+        if response.drag_stopped() {
+            events.size_changed_end = true;
         }
+        let value = f64::from(state.size.clamp(self.min_size, max));
+        let label = format!("Resize {}", self.label);
+        describe_separator(&response, &label, value, (!collapsed).then_some(reach));
         // An opaque fill distinct from the surfaces beside it, with the split's lines and grip.
         let fill = Theme::mix(theme.surface(), theme.text(), 0.06);
         paint_handle(ui, handle, axis, Size::Md, &response, fill, draggable);

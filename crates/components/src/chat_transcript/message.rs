@@ -12,7 +12,10 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Avatar, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus, RelativeTime,
     Variant,
-    common::galley,
+    common::{
+        galley,
+        memory::{keep_drawn, recall_drawn},
+    },
     relative_time::{RelativeDescription, describe_relative_time},
     strings,
 };
@@ -197,13 +200,12 @@ impl ChatAuthor {
     }
 
     fn avatar(&self) -> Avatar {
-        let mut avatar = Avatar::new(self.display_name()).size(Size::Sm);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
-        }
+        let avatar = Avatar::of(
+            self.display_name(),
+            self.initials.as_ref(),
+            self.color_key.as_ref(),
+        )
+        .size(Size::Sm);
         match self.status {
             Some(status) => avatar.status(status),
             None => avatar.decorative(true),
@@ -303,7 +305,6 @@ pub struct ChatMessage<'a> {
 #[derive(Clone, Copy, Debug, Default)]
 struct Memory {
     rect: Option<Rect>,
-    bubble: Option<Rect>,
     /// The actions bar as drawn last frame: it floats outside the message's rect, so the pointer
     /// or focus on it still counts as on the message (RC-CHAT-TRANSCRIPT-2.7).
     actions: Option<Rect>,
@@ -615,7 +616,7 @@ impl<'a> ChatMessage<'a> {
         let tokens = theme.tokens;
         let id = Self::focus_id(self.row, &self.id, ui);
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = recall_drawn(ui.ctx(), memory_id).unwrap_or_default();
         if std::mem::take(&mut memory.takes_focus) {
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -623,7 +624,7 @@ impl<'a> ChatMessage<'a> {
         let hovered = [memory.rect, memory.actions]
             .into_iter()
             .flatten()
-            .any(|rect| ui.rect_contains_pointer(rect));
+            .any(|rect| crate::common::layer::pointer_over(ui, rect));
         let focus_within = focused == Some(id)
             || crate::common::focus_within(ui.ctx(), memory.rect)
             || crate::common::focus_within(ui.ctx(), memory.actions);
@@ -816,7 +817,6 @@ impl<'a> ChatMessage<'a> {
                     egui::StrokeKind::Outside,
                 );
             }
-            memory.bubble = Some(bubble_rect);
             retry |= self.footer(&mut body_ui, &theme, open, sent);
             if !self.deleted
                 && let Some(error) = self.error.clone()
@@ -967,7 +967,7 @@ impl<'a> ChatMessage<'a> {
             );
         }
         memory.rect = Some(rect);
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        keep_drawn(ui.ctx(), memory_id, memory);
         ChatMessageResponse {
             response,
             inner,
@@ -1178,13 +1178,11 @@ impl<'a> ChatMessage<'a> {
                 }
                 // `.ui-chat-message__error { gap: 8px; color: danger; font-size: sm }`.
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(error)
-                            .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                            .color(tokens.danger.color()),
-                    )
-                    .wrap(),
+                crate::common::text(
+                    ui,
+                    error,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                    tokens.danger.color(),
                 );
                 self.retry
                     && ui
@@ -1298,7 +1296,9 @@ fn paint_caret(ui: &Ui, theme: &Theme, at: egui::Pos2, line: f32) {
 /// Whether the reader clicked or tapped inside `rect` without dragging, and no control there
 /// took the click: selectable text takes a pointer, not focus.
 fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
-    if !ui.input(|input| input.pointer.primary_clicked()) || !ui.rect_contains_pointer(rect) {
+    if !ui.input(|input| input.pointer.primary_clicked())
+        || !crate::common::layer::pointer_over(ui, rect)
+    {
         return false;
     }
     let ctx = ui.ctx();

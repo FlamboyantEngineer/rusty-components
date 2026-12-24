@@ -45,7 +45,8 @@ in place of a choice's root).
 
 - **4.1** `MultiChoiceGroup::new(label, &mut values)` is a field around a group of checkboxes,
   one per choice, each a Tab stop, ticking values into a `Vec<K>`. Toggling a box commits the
-  new list; a disabled choice cannot be toggled.
+  new list; a disabled choice cannot be toggled. A read-only group draws its boxes with a
+  dashed edge, whether ticked or not.
 - **4.3** A required group with no listed choice ticked is invalid.
 - **4.4** `select_all(label)` draws a parent checkbox first, outside the value, over a divider:
   ticked while every enabled choice is, mixed while only some are. Pressing it ticks every

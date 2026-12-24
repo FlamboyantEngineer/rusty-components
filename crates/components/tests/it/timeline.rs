@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Shape, pos2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -469,11 +469,12 @@ fn only_the_primary_button_moves_a_bar() {
 
 #[test]
 fn items_far_apart_draw_what_shows() {
-    // RC-TIMELINE-1.2, 1.7: an item to the last supported day, another before it ends (so its
+    // RC-TIMELINE-1.2, 1.7: over all the supported days, an item to the last supported day, another before it ends (so its
     // connector is dashed across the whole axis), at every scale.
     let mut plan = plan();
     plan.items[0].end = Some(day("9998-12-31"));
     plan.items[1].start = day("0002-01-01");
+    plan.range = Some((day("0002-01-01"), day("9998-12-31")));
     let mut harness = timeline(plan);
     for scale in TimelineScale::ALL {
         harness.state_mut().scale = scale;
@@ -643,4 +644,187 @@ fn a_press_gives_an_item_focus_for_its_keys() {
         days(&harness, "interviews"),
         (day("2026-03-03"), day("2026-03-07"))
     );
+}
+
+// RC-LAYOUT-1.6: a row height or a tallest height that is no length counts as not given.
+#[test]
+fn a_timeline_keeps_its_heights_without_a_length() {
+    let height = |given: Option<f32>| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, height: &mut f32| {
+                let rows = [TimelineRow::new("a", "Alpha")];
+                let items = [TimelineItem::bar(
+                    "one",
+                    "a",
+                    "One",
+                    day("2026-03-02"),
+                    day("2026-03-04"),
+                )];
+                let mut timeline = Timeline::new("Plan", &rows, &items);
+                if let Some(given) = given {
+                    timeline = timeline.row_height(given).max_height(given);
+                }
+                *height = ui.scope(|ui| timeline.show(ui)).response.rect.height();
+            },
+            0.0,
+        );
+        harness.run();
+        *harness.state()
+    };
+    let default = height(None);
+    for bad in [f32::NAN, -5.0, f32::NEG_INFINITY] {
+        assert!((height(Some(bad)) - default).abs() < 0.5, "{bad}");
+    }
+    assert!(height(Some(f32::INFINITY)).is_finite());
+}
+
+// RC-TIMELINE-1.2: an item on a placeholder date far from the others neither stretches the axis
+// nor opens the chart on it: the axis spans at most 2,000 units, where the most items start.
+#[test]
+fn a_placeholder_date_does_not_stretch_the_axis() {
+    let left = |far: Option<&str>| {
+        let mut plan = plan();
+        if let Some(far) = far {
+            plan.items
+                .push(TimelineItem::milestone("far", "launch", "Far", day(far)));
+        }
+        let mut harness = timeline(plan);
+        harness.run();
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Far")
+                .is_none()
+        );
+        harness
+            .get_by_role_and_label(Role::Button, "Interviews")
+            .rect()
+            .left()
+    };
+    let near = left(None);
+    for far in ["0002-02-01", "9998-11-30"] {
+        assert!((left(Some(far)) - near).abs() < 0.5, "{far}");
+    }
+}
+
+// RC-TIMELINE-2.1: a drag under way when the timeline is disabled is given up: its release
+// reports nothing.
+#[test]
+fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 600.0))
+        .build_ui_state(
+            |ui, (plan, enabled): &mut (Plan, bool)| {
+                ui.add_enabled_ui(*enabled, |ui| {
+                    let response = Timeline::new("Plan", &plan.rows, &plan.items)
+                        .scale(plan.scale)
+                        .editable(true)
+                        .show(ui);
+                    plan.changes.extend(response.change);
+                });
+            },
+            (plan(), true),
+        );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Button, "Sketches")
+        .rect()
+        .center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(button(from, true));
+    harness.run();
+    let to = from + egui::vec2(64.0, 0.0);
+    for at in [from.lerp(to, 0.5), to] {
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    harness.state_mut().1 = false;
+    harness.run();
+    harness.event(button(to, false));
+    harness.run();
+    assert_eq!(harness.state().0.changes, []);
+    harness.state_mut().1 = true;
+    harness.run();
+    let after = harness
+        .get_by_role_and_label(Role::Button, "Sketches")
+        .rect();
+    assert!((after.center().x - from.x).abs() < 0.5);
+}
+
+/// A plan of `count` rows, each with an item that starts before the item it depends on ends.
+fn long_plan(count: usize) -> (Vec<TimelineRow>, Vec<TimelineItem>, Vec<TimelineDependency>) {
+    let rows = (0..count)
+        .map(|at| TimelineRow::new(format!("r{at}"), format!("Row {at}")))
+        .collect();
+    let items = (0..count)
+        .map(|at| {
+            let row = format!("r{at}");
+            let id = format!("i{at}");
+            if at % 2 == 0 {
+                TimelineItem::bar(
+                    id,
+                    row,
+                    format!("Task {at}"),
+                    day("2026-03-03"),
+                    day("2026-03-06"),
+                )
+            } else {
+                TimelineItem::milestone(id, row, format!("Task {at}"), day("2026-03-04"))
+            }
+        })
+        .collect();
+    let dependencies = (1..count)
+        .map(|at| TimelineDependency::new(format!("i{}", at - 1), format!("i{at}")))
+        .collect();
+    (rows, items, dependencies)
+}
+
+/// The shapes of the chart of [`long_plan`] that `keep` picks.
+fn drawn(count: usize, keep: impl Fn(&Shape) -> bool) -> usize {
+    let (rows, items, dependencies) = long_plan(count);
+    let mut harness = timeline(Plan {
+        rows,
+        items,
+        dependencies,
+        ..plan()
+    });
+    harness.run();
+    let shapes = &harness.output().shapes;
+    shapes.iter().filter(|clipped| keep(&clipped.shape)).count()
+}
+
+// RC-TIMELINE-1.7: a dependency out of view costs no shapes.
+#[test]
+fn only_the_dependencies_in_view_are_drawn() {
+    let dash = |shape: &Shape| matches!(shape, Shape::LineSegment { points: [a, b], .. } if a.distance(*b) <= 4.5);
+    let few = drawn(60, dash);
+    assert!(few > 20, "the lines in view are dashed");
+    assert_eq!(drawn(400, dash), few);
+}
+
+// RC-TIMELINE-1.5, 4.2: an item out of view costs no shapes, and is still there for a screen
+// reader.
+#[test]
+fn only_the_items_in_view_are_drawn() {
+    let label = |shape: &Shape| matches!(shape, Shape::Text(text) if text.galley.text().starts_with("Task"));
+    let few = drawn(60, label);
+    assert!(few > 5, "the items in view are drawn");
+    assert_eq!(drawn(400, label), few);
+
+    let (rows, items, dependencies) = long_plan(400);
+    let mut harness = timeline(Plan {
+        rows,
+        items,
+        dependencies,
+        ..plan()
+    });
+    harness.run();
+    let text = description(&harness, "Task 399");
+    assert!(text.contains("Task 398"), "{text}");
 }

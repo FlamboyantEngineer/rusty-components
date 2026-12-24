@@ -5,14 +5,22 @@ pub(crate) mod chips;
 pub(crate) mod list;
 pub mod tree;
 
+use std::sync::Arc;
+
 use egui::{
-    Align2, Color32, CornerRadius, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Align2, Color32, CornerRadius, Galley, Id, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
+    accesskit::Role, layers::ShapeIdx, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
-use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
+use unicode_normalization::UnicodeNormalization as _;
 
-use crate::{Glyph, TextMatch, TextMatchQuery, common::galley};
+use crate::{
+    Glyph, Placement, TextMatch, TextMatchQuery,
+    common::galley,
+    field::{FrameState, control_frame_shapes},
+    overlay::Float,
+    text_match::fold_base,
+};
 
 /// One choice in a picker: an id the value holds, the label it shows and optional parts
 /// (`PickerOption`, RC-COMBOBOX-2.1).
@@ -47,19 +55,14 @@ pub(crate) struct PickerAvatar {
 impl PickerAvatar {
     /// The decorative avatar of `size`.
     pub fn avatar(&self, size: Size) -> crate::Avatar {
-        let mut avatar = crate::Avatar::new(self.name.clone())
+        let avatar = crate::Avatar::of(&self.name, self.initials.as_ref(), self.color_key.as_ref())
             .size(size)
             .decorative(true);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
-        }
         if self.group {
-            avatar = avatar.kind(crate::AvatarKind::Group);
+            avatar.kind(crate::AvatarKind::Group)
+        } else {
+            avatar
         }
-        avatar
     }
 }
 
@@ -179,6 +182,14 @@ impl PickValue<'_> {
     pub(crate) fn is_multiple(&self) -> bool {
         matches!(self, Self::Multiple(_))
     }
+
+    /// Takes every pick out.
+    pub(crate) fn clear(&mut self) {
+        match self {
+            Self::Single(value) => **value = None,
+            Self::Multiple(values) => values.clear(),
+        }
+    }
 }
 
 /// Takes `picked` out of `values`, or adds it at the end; every id is held once afterwards.
@@ -256,24 +267,6 @@ pub(crate) fn fold_case(text: &str) -> String {
         .collect()
 }
 
-/// `text` folded for searching labels: case, accents and composition ignored, separators and spaces
-/// kept (React Aria's `contains` at the base sensitivity).
-fn fold_base(text: &str) -> String {
-    if text.is_ascii() {
-        return text.to_ascii_lowercase();
-    }
-    let bare = text.nfd().filter(|c| !is_combining_mark(*c));
-    let lower = bare.collect::<String>().to_lowercase();
-    lower
-        .chars()
-        .map(|c| match c {
-            'ς' => 'σ',
-            'ı' => 'i',
-            _ => c,
-        })
-        .collect()
-}
-
 /// A row of a picker's list.
 #[derive(Clone, Debug)]
 pub(crate) enum Row<'e> {
@@ -305,6 +298,13 @@ impl Row<'_> {
             Row::Header(_) | Row::Option(_) | Row::Message(_) => None,
         }
     }
+}
+
+/// Whether `rows` hold an option or the add row, disabled options too: a list without one says it
+/// is empty.
+pub(crate) fn lists_options(rows: &[Row<'_>]) -> bool {
+    rows.iter()
+        .any(|row| matches!(row, Row::Option(_) | Row::Create(_)))
 }
 
 /// The rows of `entries`: section headings and options in order.
@@ -526,9 +526,9 @@ pub(crate) fn option_row(
                 crate::choice::CheckMark {
                     checked,
                     indeterminate: look.tree.is_some_and(|tree| tree.partial),
-                    invalid: false,
                     hovered: look.highlighted,
                     enabled: !disabled,
+                    ..crate::choice::CheckMark::default()
                 },
                 &theme,
             );
@@ -714,6 +714,40 @@ pub(crate) fn popup_frame(theme: &Theme) -> egui::Frame {
         rusty_theme::radius(theme.tokens.radius),
         egui::Margin::ZERO,
     )
+}
+
+/// The popup of a field, 4 px from its trigger `anchor`: as wide as its content, up to 640 px.
+pub(crate) fn field_popup(theme: &Theme, anchor: Rect, placement: Placement) -> Float {
+    Float {
+        anchor: Some(anchor),
+        placement,
+        offset: 4.0,
+        cross_offset: 0.0,
+        flip: true,
+        arrow: false,
+        max_width: 640.0,
+        min_width: 0.0,
+        frame: popup_frame(theme),
+    }
+}
+
+/// Draws a field's trigger that holds a text: its frame, into the slot kept behind it, and
+/// `text`, centred in its height, from 9 px in to `end`.
+pub(crate) fn paint_trigger(
+    ui: &Ui,
+    slot: ShapeIdx,
+    rect: Rect,
+    state: FrameState,
+    (text, color): (Arc<Galley>, Color32),
+    end: f32,
+) {
+    let theme = Theme::of(ui);
+    let frame = Shape::Vec(control_frame_shapes(rect, &theme, state));
+    ui.painter().set(slot, frame);
+    let start = rect.left() + 9.0;
+    let clip = Rect::from_min_max(pos2(start, rect.top()), pos2(end, rect.bottom()));
+    let at = pos2(start, rect.center().y - text.size().y / 2.0);
+    ui.painter().with_clip_rect(clip).galley(at, text, color);
 }
 
 /// A small round of the trailing buttons' hover (`--ref-radius-sm`).

@@ -751,3 +751,61 @@ fn triggers_say_what_they_open() {
         "the option is the value"
     );
 }
+
+/// Types `text` as a keyboard does: a space is a key as well as its text.
+fn type_text<S>(harness: &mut Harness<'_, S>, text: &str) {
+    for letter in text.chars() {
+        if letter == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(egui::Event::Text(letter.to_string()));
+        harness.step();
+        if letter == ' ' {
+            harness.key_up(Key::Space);
+        }
+        harness.step();
+    }
+}
+
+// RC-MENU-3.6: a space typed during a search belongs to it, in a select and in a menu; with no
+// search running it picks the focused row.
+#[test]
+fn a_space_in_a_search_picks_nothing() {
+    let mut select = harness("oslo", |ui, city: &mut &'static str| {
+        let _ = ui.add(Select::new(
+            city,
+            [
+                ("oslo", "Oslo"),
+                ("delhi", "New Delhi"),
+                ("york", "New York"),
+            ],
+        ));
+    });
+    select.get_by_role(Role::ComboBox).focus();
+    select.run_steps(PASSES);
+    press(&mut select, Key::ArrowDown);
+    type_text(&mut select, "New Y");
+    assert_eq!(*select.state(), "oslo");
+    assert_eq!(focused(&select).as_deref(), Some("New York"));
+    press(&mut select, Key::Enter);
+    assert_eq!(*select.state(), "york");
+
+    let mut menu = harness(Vec::new(), |ui, chosen: &mut Vec<&'static str>| {
+        let _ = DropdownMenu::new("File").show(ui, |menu| {
+            for label in ["Open", "New file", "New window"] {
+                if menu.item(label).clicked() {
+                    chosen.push(label);
+                }
+            }
+        });
+    });
+    focus(&mut menu, "File");
+    press(&mut menu, Key::ArrowDown);
+    type_text(&mut menu, "New w");
+    assert_eq!(menu.state(), &Vec::<&str>::new());
+    assert_eq!(focused(&menu).as_deref(), Some("New window"));
+    // Past the pause no search runs, so a space is the row's own key.
+    menu.run_steps(100);
+    press(&mut menu, Key::Space);
+    assert_eq!(menu.state(), &["New window"]);
+}

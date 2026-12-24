@@ -331,3 +331,37 @@ fn a_step_removed_during_its_drag_ends_it() {
     assert!(harness.try_run().is_ok(), "the editor keeps repainting");
     assert_eq!(ids(&harness), ["a", "c"]);
 }
+
+// RC-STEP-LIST-EDITOR-2.2: a step the host refuses, or one with no field to focus, asks for no
+// more passes, and takes no focus should its id turn up later.
+#[test]
+fn a_refused_step_leaves_the_editor_at_rest() {
+    for count in [0, 2] {
+        let columns: Vec<StepColumn> = columns().into_iter().take(count).collect();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(700.0, 400.0))
+            .build_ui_state(
+                move |ui, (limit, steps): &mut (usize, Vec<EditorStep>)| {
+                    let _ = StepListEditor::new("steps", &columns).show(ui, steps);
+                    steps.truncate(*limit);
+                },
+                (3, steps()),
+            );
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Button, "Add step")
+            .click();
+        harness.run_steps(30);
+        assert!(!harness.ctx.has_requested_repaint(), "{count} columns");
+        assert_eq!(harness.state().1.len(), 3);
+        harness.state_mut().0 = 4;
+        for id in ["step-1", "step-2", "step-3", "step-4"] {
+            harness.state_mut().1.truncate(3);
+            harness.state_mut().1.push(EditorStep::new(id));
+            harness.run_steps(5);
+            let field = harness
+                .query_by(|node| node.is_focused() && node.role() == Role::MultilineTextInput);
+            assert!(field.is_none(), "{id} took the focus");
+        }
+    }
+}

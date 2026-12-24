@@ -137,7 +137,11 @@ impl<'a> FilterBar<'a> {
         let mut added = None;
         let has_search = search.is_some();
         let focus_add = std::mem::take(&mut memory.focus_add);
-        let mut open = memory.open.clone();
+        // An editor left open with its page stays behind with it (RC-OVERLAY-3.6).
+        let mut open = memory
+            .open
+            .clone()
+            .filter(|_| !crate::overlay::left_open(ui.ctx(), id));
         // A controlled host that removed the open chip's condition closes its editor for good.
         if let Some((field, occurrence)) = &open
             && conditions
@@ -243,6 +247,8 @@ impl<'a> FilterBar<'a> {
         // RC-FILTER-BAR-2.4: removing and clearing move focus to the add button.
         if let Some(index) = removed {
             conditions.remove(index);
+            // The next condition on the field takes this one's place in `open`.
+            open = None;
             changed = true;
             memory.focus_add = true;
         }
@@ -265,6 +271,7 @@ impl<'a> FilterBar<'a> {
         if memory.focus_add || changed {
             ui.ctx().request_repaint();
         }
+        crate::overlay::note_open(ui.ctx(), id, open.is_some());
         memory.open = open;
         ui.data_mut(|data| data.insert_temp(id, memory));
         FilterBarResponse {
@@ -296,7 +303,6 @@ fn chip(
     let tokens = theme.tokens;
     let text = filter_condition_text(condition, field);
     let incomplete = !condition.is_complete(field);
-    let height = Size::Sm.control_height(tokens);
     let font = theme.control_font(Size::Sm, Weight::Regular);
     let mut job = LayoutJob::default();
     let strong = theme.control_font(Size::Sm, Weight::Strong);
@@ -314,26 +320,18 @@ fn chip(
         );
     }
     // `.ui-filter-bar__chip-button { max-width: 320px; text-overflow: ellipsis }`.
-    // A small button's 8-pixel padding (`.ui-button[data-size='sm']`).
-    let padding = 8.0;
-    job.wrap.max_width = 320.0 - 2.0 * padding;
+    job.wrap.max_width = 320.0 - 2.0 * CHIP_PADDING;
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let button_width = galley.size().x + 2.0 * padding;
-    let remove_side = height - 4.0;
-    // `.ui-filter-bar__chip-remove { margin-inline-end: 2px }`, inside a 1-pixel border.
-    let size = vec2(button_width + remove_side + 2.0 + 2.0, height + 2.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let pill = rusty_theme::radius(tokens.radius_full);
+    let (frame, button_rect) = pill(ui, &theme, galley.size().x);
+    let corner = rusty_theme::radius(tokens.radius_full);
     let border = if *open {
         theme.accent()
     } else {
         theme.border()
     };
-    ui.painter().rect_filled(rect, pill, theme.surface());
-    let button_rect = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(button_width, height));
-    let button = ui.interact(button_rect, id.with("button"), Sense::click());
+    let button = crate::common::press::button(ui, button_rect, id.with("button"));
     let joined = text.joined();
     let expanded = *open;
     widget_info(&button, &|| {
@@ -347,33 +345,24 @@ fn chip(
         ui.painter().rect_filled(
             button_rect,
             CornerRadius {
-                nw: pill.nw,
-                sw: pill.sw,
+                nw: corner.nw,
+                sw: corner.sw,
                 ne: 0,
                 se: 0,
             },
             theme.hover(),
         );
     }
-    ui.painter().galley(
-        pos2(
-            button_rect.min.x + padding,
-            button_rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        theme.text(),
+    let at = pos2(
+        button_rect.min.x + CHIP_PADDING,
+        button_rect.center().y - galley.size().y / 2.0,
     );
+    ui.painter().galley(at, galley, theme.text());
     if focus_visible(&button) {
-        paint_focus_inset(ui.painter(), button_rect, pill, &theme);
+        paint_focus_inset(ui.painter(), button_rect, corner, &theme);
     }
     let button = button.on_hover_cursor(CursorIcon::PointingHand);
-    paint_border(ui, rect, pill, border, incomplete);
-
-    let remove_rect = Rect::from_min_size(
-        pos2(button_rect.max.x, rect.center().y - remove_side / 2.0),
-        Vec2::splat(remove_side),
-    );
-    let removed = remove_button(ui, remove_rect, &strings::remove_filter(&joined));
+    let removed = finish_pill(ui, (frame.rect, button_rect), (border, incomplete), &joined);
 
     let mut edited = condition.clone();
     let _ = Popover::new(id.with("editor"))
@@ -383,7 +372,7 @@ fn chip(
             &ui.ctx().clone(),
             open,
             Some(&button),
-            button.rect,
+            crate::common::layer::on_screen(&button.ctx, button.layer_id, button.rect),
             |ui, _| {
                 // `.ui-filter-bar__editor { min-width: 260px }`, body `gap: 10px`.
                 ui.set_min_width(260.0);
@@ -414,47 +403,58 @@ fn chip(
 /// A chip for a condition whose field the host no longer lists: its text and remove button.
 fn unavailable_chip(ui: &mut Ui, field: &str) -> ChipOutcome {
     let theme = Theme::of(ui);
-    let tokens = theme.tokens;
     let text = strings::condition_field_unavailable(field);
-    let height = Size::Sm.control_height(tokens);
-    let padding = 8.0;
-    let galley = crate::common::galley(
-        ui,
-        text.as_str(),
-        theme.control_font(Size::Sm, Weight::Strong),
-    );
-    let remove_side = height - 4.0;
-    let size = vec2(
-        galley.size().x + 2.0 * padding + remove_side + 4.0,
-        height + 2.0,
-    );
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    widget_info(&response, &|| {
+    let font = theme.control_font(Size::Sm, Weight::Strong);
+    let galley = crate::common::galley(ui, text.as_str(), font);
+    let (frame, text_rect) = pill(ui, &theme, galley.size().x);
+    widget_info(&frame, &|| {
         WidgetInfo::labeled(egui::Role::Label, true, &text)
     });
-    let pill = rusty_theme::radius(tokens.radius_full);
-    ui.painter().rect_filled(rect, pill, theme.surface());
-    ui.painter().galley(
-        pos2(
-            rect.min.x + 1.0 + padding,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        theme.muted(),
+    let at = pos2(
+        text_rect.min.x + CHIP_PADDING,
+        text_rect.center().y - galley.size().y / 2.0,
     );
-    paint_border(ui, rect, pill, theme.border(), true);
-    let remove_rect = Rect::from_min_size(
-        pos2(
-            rect.max.x - 3.0 - remove_side,
-            rect.center().y - remove_side / 2.0,
-        ),
-        Vec2::splat(remove_side),
-    );
-    let removed = remove_button(ui, remove_rect, &strings::remove_filter(&text));
+    ui.painter().galley(at, galley, theme.muted());
+    let border = (theme.border(), true);
     ChipOutcome {
         changed: false,
-        removed,
+        removed: finish_pill(ui, (frame.rect, text_rect), border, &text),
     }
+}
+
+/// A small button's padding around a chip's text (`.ui-button[data-size='sm']`).
+const CHIP_PADDING: f32 = 8.0;
+
+/// The filled pill of a chip with `text_width` of text, and the part of it the text stands in;
+/// the remove button follows.
+fn pill(ui: &mut Ui, theme: &Theme, text_width: f32) -> (Response, Rect) {
+    let height = Size::Sm.control_height(theme.tokens);
+    let text = vec2(text_width + 2.0 * CHIP_PADDING, height);
+    // `.ui-filter-bar__chip-remove { margin-inline-end: 2px }`, inside a 1-pixel border.
+    let size = vec2(text.x + height - 4.0 + 2.0 + 2.0, height + 2.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let corner = rusty_theme::radius(theme.tokens.radius_full);
+    ui.painter().rect_filled(rect, corner, theme.surface());
+    let text_rect = Rect::from_min_size(rect.min + vec2(1.0, 1.0), text);
+    (response, text_rect)
+}
+
+/// The border of a chip's pill, dashed while incomplete, and the button that removes the filter
+/// `name`; whether it was pressed.
+fn finish_pill(
+    ui: &mut Ui,
+    (rect, text): (Rect, Rect),
+    (border, dashed): (egui::Color32, bool),
+    name: &str,
+) -> bool {
+    let corner = rusty_theme::radius(Theme::of(ui).tokens.radius_full);
+    paint_border(ui, rect, corner, border, dashed);
+    let side = text.height() - 4.0;
+    let remove = Rect::from_min_size(
+        pos2(text.max.x, rect.center().y - side / 2.0),
+        Vec2::splat(side),
+    );
+    remove_button(ui, remove, &strings::remove_filter(name))
 }
 
 /// `.ui-filter-bar__chip-remove`: a small ghost icon button inside the chip, drawn in a child so

@@ -92,9 +92,7 @@ pub fn tooltip_with(
         .width(280.0)
         .show(|ui| {
             ui.style_mut().interaction.selectable_labels = false;
-            ui.add(
-                egui::Label::new(egui::RichText::new(text.text()).color(color).font(font)).wrap(),
-            );
+            crate::common::text(ui, text.text(), font, color);
         });
     response
 }

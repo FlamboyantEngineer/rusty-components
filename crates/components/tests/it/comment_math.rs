@@ -134,3 +134,17 @@ fn keeps_overlong_math_as_written() {
     harness.get_by_role_and_label(Role::Math, "y");
     assert_eq!(harness.query_all_by_role(Role::Math).count(), 1);
 }
+
+// RC-COMMENT-THREAD-3.7: prices and stray dollars never swallow the Markdown around them.
+#[test]
+fn stray_dollars_leave_the_markdown_around_them() {
+    let list = harness("- costs $5a\n- costs b$ more", MARKDOWN);
+    assert!(list.query_by_role(Role::Math).is_none());
+    assert_eq!(list.query_all_by_role(Role::ListItem).count(), 2);
+    let heading = harness("# Price $a\nText b$ here", MARKDOWN);
+    heading.get_by_role_and_label(Role::Heading, "Price $a");
+    heading.get_by_role_and_label(Role::Paragraph, "Text b$ here");
+    let currencies = harness("It is US$5 or **CA$** here, in **US$**", MARKDOWN);
+    assert!(currencies.query_by_role(Role::Math).is_none());
+    assert!(reads(&currencies, "It is US$5 or CA$ here, in US$"));
+}

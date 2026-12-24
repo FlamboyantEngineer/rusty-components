@@ -7,20 +7,49 @@ use egui::Color32;
 /// A color a swatch can draw: red, green and blue from 0 to 255, alpha from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SwatchColor {
-    red: f64,
-    green: f64,
-    blue: f64,
-    alpha: f64,
+    pub red: f64,
+    pub green: f64,
+    pub blue: f64,
+    pub alpha: f64,
 }
 
 impl SwatchColor {
     /// Reads a hex (`#369`, `#336699`, with or without alpha), comma-separated `rgb()`/`rgba()`,
     /// `hsl()`/`hsla()` or `hsb()`/`hsba()` string; anything else is no color.
     pub fn parse(text: &str) -> Option<Self> {
-        parse_hex(text)
+        text.strip_prefix('#')
+            .and_then(Self::from_hex)
             .or_else(|| parse_rgb(text))
             .or_else(|| parse_cylinder(text, "hsb").map(|[h, s, b, a]| hsb_to_rgb(h, s, b, a)))
             .or_else(|| parse_cylinder(text, "hsl").map(|[h, s, l, a]| hsl_to_rgb(h, s, l, a)))
+    }
+
+    /// Three, four, six or eight hex digits.
+    pub fn from_hex(digits: &str) -> Option<Self> {
+        if !matches!(digits.len(), 3 | 4 | 6 | 8) || !digits.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        let doubled: String = if digits.len() < 6 {
+            digits.chars().flat_map(|c| [c, c]).collect()
+        } else {
+            digits.to_owned()
+        };
+        let channel = |at: usize| {
+            u8::from_str_radix(doubled.get(at..at + 2).unwrap_or_default(), 16)
+                .ok()
+                .map(f64::from)
+        };
+        Some(Self {
+            red: channel(0)?,
+            green: channel(2)?,
+            blue: channel(4)?,
+            alpha: if doubled.len() == 8 {
+                channel(6)? / 255.0
+            } else {
+                1.0
+            },
+        })
     }
 
     /// The color to paint.
@@ -129,33 +158,6 @@ fn hue_name(lightness: f64, chroma: f64, hue: f64) -> (String, f64) {
         }
     }
     ("pink".to_owned(), lightness)
-}
-
-fn parse_hex(text: &str) -> Option<SwatchColor> {
-    let digits = text.strip_prefix('#')?;
-    if !matches!(digits.len(), 3 | 4 | 6 | 8) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    let doubled: String = if digits.len() < 6 {
-        digits.chars().flat_map(|c| [c, c]).collect()
-    } else {
-        digits.to_owned()
-    };
-    let channel = |at: usize| {
-        u8::from_str_radix(doubled.get(at..at + 2).unwrap_or_default(), 16)
-            .ok()
-            .map(f64::from)
-    };
-    Some(SwatchColor {
-        red: channel(0)?,
-        green: channel(2)?,
-        blue: channel(4)?,
-        alpha: if doubled.len() == 8 {
-            channel(6)? / 255.0
-        } else {
-            1.0
-        },
-    })
 }
 
 /// A JavaScript `Number()` of a trimmed part: finite decimal text, never empty.

@@ -4,7 +4,10 @@
 use std::collections::BTreeSet;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     DashboardGrid, DashboardItem, Date, DragTrigger, EditorStep, FileUpload, FileUploadItem,
     ListView, ListViewEntry, ListViewItem, Orientation, SplitTabs, SplitTabsNode, StepColumn,
@@ -299,6 +302,149 @@ fn escape_abandons_a_table_column_drag() {
                 labelled(harness, "Name").center(),
                 far(labelled(harness, "Note")),
             )
+        },
+    );
+}
+
+#[cfg(feature = "canvas")]
+mod diagram {
+    use egui::pos2;
+    use rusty_components::{
+        DiagramCanvas, DiagramCanvasResponse, DiagramNode, DiagramPaletteItem, DiagramPort,
+        DiagramPortSide, DiagramViewport,
+    };
+
+    use super::*;
+
+    /// A canvas of two joined nodes, `reports` reading what a pass did.
+    fn canvas(
+        reports: impl Fn(&DiagramCanvasResponse) -> bool + Clone,
+    ) -> impl FnMut(&mut Ui) -> bool + Clone {
+        let port = |side| DiagramPort::new("p", side, "Port");
+        let mut nodes = vec![
+            DiagramNode::new("a", "Inlet", 0.0, 0.0).ports(vec![port(DiagramPortSide::Right)]),
+            DiagramNode::new("b", "Outlet", 250.0, 0.0).ports(vec![port(DiagramPortSide::Left)]),
+        ];
+        let mut viewport = DiagramViewport {
+            x: 100.0,
+            y: 120.0,
+            zoom: 100.0,
+        };
+        move |ui| {
+            let shown = DiagramCanvas::new("Plant", &mut nodes, &mut Vec::new())
+                .editing(true)
+                .viewport(&mut viewport)
+                .minimap(false)
+                .palette(vec![DiagramPaletteItem::new("tank", "Tank")])
+                .show(ui);
+            reports(&shown)
+        }
+    }
+
+    fn node(harness: &Harness<'_, usize>, label: &str) -> Rect {
+        let node = harness.get_by_role_and_label(egui::Role::Group, label);
+        node.rect()
+    }
+
+    // RC-DIAGRAM-CANVAS-4.3, RC-FOCUS-3.2
+    #[test]
+    fn escape_abandons_a_node_drag() {
+        for focused in [false, true] {
+            assert_escape_abandons(canvas(|shown| shown.nodes_changed), |harness| {
+                if focused {
+                    // A node that reads Escape itself, drawn before the dragged one.
+                    harness
+                        .get_by_role_and_label(egui::Role::Group, "Inlet")
+                        .focus();
+                }
+                let from = node(harness, "Outlet").center();
+                (from, from + vec2(60.0, 40.0))
+            });
+        }
+    }
+
+    // RC-DIAGRAM-CANVAS-5.1, RC-FOCUS-3.2
+    #[test]
+    fn escape_abandons_a_connection_drag() {
+        assert_escape_abandons(canvas(|shown| shown.connected.is_some()), |harness| {
+            let port = harness
+                .get_all_by_role(egui::Role::Button)
+                .find(|node| {
+                    let label = node.accesskit_node().label().unwrap_or_default();
+                    label.starts_with("Inlet")
+                })
+                .expect("a port of the inlet");
+            (port.rect().center(), node(harness, "Outlet").center())
+        });
+    }
+
+    // RC-DIAGRAM-CANVAS-5.3, RC-FOCUS-3.2
+    #[test]
+    fn escape_abandons_a_palette_drag() {
+        assert_escape_abandons(canvas(|shown| shown.node_add.is_some()), |harness| {
+            (labelled(harness, "Tank").center(), pos2(400.0, 350.0))
+        });
+    }
+
+    // RC-DIAGRAM-CANVAS-4.2, RC-FOCUS-3.2
+    #[test]
+    fn escape_abandons_a_marquee() {
+        assert_escape_abandons(canvas(|shown| shown.selection_changed), |harness| {
+            harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+            let inlet = node(harness, "Inlet");
+            (inlet.min - vec2(30.0, 30.0), inlet.center())
+        });
+    }
+}
+
+// RC-CHART-14.2, RC-FOCUS-3.2
+#[cfg(feature = "charts")]
+#[test]
+fn escape_abandons_an_interval_dragged_on_a_chart() {
+    use rusty_components::{LinkedChannel, LinkedLineChart};
+    let mut before = None;
+    assert_escape_abandons(
+        move |ui| {
+            let values = (0..=100).map(|x| (f64::from(x), f64::from(x % 7)));
+            let range = LinkedLineChart::new("c", "Capture")
+                .channel(LinkedChannel::new("a", "Alpha", values))
+                .show(ui)
+                .view
+                .visible_range;
+            let last = before.replace(range);
+            last.is_some_and(|last| last != range)
+        },
+        |harness| {
+            harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+            let plot = harness.get_by_role(egui::Role::Pane).rect();
+            (
+                plot.lerp_inside(vec2(0.2, 0.5)),
+                plot.lerp_inside(vec2(0.8, 0.5)),
+            )
+        },
+    );
+}
+
+// RC-CAROUSEL-2.3, RC-FOCUS-3.2
+#[test]
+fn escape_abandons_a_swipe() {
+    use rusty_components::Carousel;
+    let mut index = 0;
+    assert_escape_abandons(
+        move |ui| {
+            let before = index;
+            let _ = Carousel::new("carousel", "Pictures", 3)
+                .index(&mut index)
+                .swiping(true)
+                .show(ui, |ui, index| {
+                    ui.label(format!("Slide {index}"));
+                    ui.allocate_space(vec2(100.0, 100.0));
+                });
+            index != before
+        },
+        |harness| {
+            let from = labelled(harness, "Slide 0").left_top() + vec2(300.0, 60.0);
+            (from, from - vec2(200.0, 0.0))
         },
     );
 }

@@ -14,7 +14,8 @@ refused paste (the description says it), tabular figures.
 - **1.2** The mask reads `9` as a digit, `a` a letter, `A` a letter written in upper case and `*`
   a letter or a digit; every other character is a literal, and `\` makes the next one literal.
   `token(key, MaskToken)` adds or replaces a token. A decimal digit of any script reads as its
-  ASCII digit. A value the caller gives may be raw or formatted.
+  ASCII digit. A value the caller gives may be raw or formatted;
+  showing it never changes it, and an edit writes the raw value the mask keeps.
 - **1.3** Typing and pasting keep only what each slot accepts, rewritten by its token (upper
   case for `A`); the caret stays after the same accepted characters.
 - **1.4** A value with empty slots is invalid ("Enter the complete value.", pattern mismatch)

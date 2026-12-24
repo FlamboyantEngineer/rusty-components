@@ -370,3 +370,20 @@ fn moving_away_from_a_failure_moves_focus_from_retry_to_the_stage() {
     assert_eq!(harness.state().selected, "notes");
     assert_eq!(focused(&harness).as_deref(), Some("notes.pdf, viewer"));
 }
+
+// RC-MEDIA-VIEWER-2.1: the stage has no border: its picture runs to its edge.
+#[test]
+fn the_stage_draws_no_border() {
+    let harness = harness(items());
+    let stage = harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .expect("the stage has focus")
+        .rect();
+    let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
+    let outlined = harness.output().shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Rect(rect)
+            if rect.stroke.color == border && (rect.rect.min - stage.min).length() < 1.5
+                && (rect.rect.max - stage.max).length() < 1.5)
+    });
+    assert!(!outlined, "a border around the stage at {stage:?}");
+}

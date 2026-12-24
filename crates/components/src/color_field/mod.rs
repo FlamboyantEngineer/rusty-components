@@ -17,11 +17,12 @@ use crate::{
     common::{
         focus_visible, galley,
         keys::{CommitRule, commit_keys},
+        press::pressed_within,
     },
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
-    overlay::{Float, abandoned},
-    picker::popup_frame,
+    field_value::{self, FieldOptions, field_option_setters},
+    overlay::left_popup,
+    picker::field_popup,
     strings,
 };
 
@@ -313,7 +314,7 @@ impl<'a> ColorField<'a> {
         } else {
             Sense::click()
         };
-        let trigger = ui.interact(rect, control_id, sense);
+        let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
         let label = self.options.label.clone();
         let current = shown.to_owned();
         trigger.widget_info(|| {
@@ -439,18 +440,11 @@ impl<'a> ColorField<'a> {
         // The picker.
         if memory.open {
             self.follow_value(&mut memory, readable);
-            let float = Float {
-                anchor: Some(frame_rect),
-                placement: Placement::BOTTOM.align(PlacementAlign::Start),
-                offset: 4.0,
-                cross_offset: 0.0,
-                flip: true,
-                arrow: false,
-                max_width: 640.0,
-                min_width: 0.0,
-                // `.ui-color-field__popover { padding: 12px }`.
-                frame: popup_frame(&theme).inner_margin(egui::Margin::same(12)),
-            };
+            let below = Placement::BOTTOM.align(PlacementAlign::Start);
+            let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), frame_rect);
+            let mut float = field_popup(&theme, anchor, below);
+            // `.ui-color-field__popover { padding: 12px }`.
+            float.frame = float.frame.inner_margin(egui::Margin::same(12));
             let mut panel = picker::Panel {
                 id: id.with("picker"),
                 label: self.options.label.clone(),
@@ -487,13 +481,6 @@ impl<'a> ColorField<'a> {
                     memory.changed = true;
                 }
             }
-            let pressed_outside = ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|pos| !rect.contains(pos) && !opener.rect.contains(pos))
-            });
             if report.cleared {
                 *self.value = None;
                 outcome.changed = true;
@@ -501,14 +488,15 @@ impl<'a> ColorField<'a> {
                 memory.open = false;
                 outcome.open_changed = Some(false);
                 focus_trigger = true;
-            } else if pressed_outside && outcome.open_changed.is_none() {
-                memory.open = false;
-                outcome.open_changed = Some(false);
             } else if outcome.open_changed.is_none()
-                && let Some(refocus) =
-                    abandoned(&opener, &[id.with("popover")], &[opener.id, control_id])
+                && let Some(refocus) = left_popup(
+                    &opener,
+                    (pressed_within(ui.ctx(), rect), &[opener.rect]),
+                    &[id.with("popover")],
+                    &[opener.id, control_id],
+                )
             {
-                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
+                // A press elsewhere, the keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
                 memory.open = false;
                 outcome.open_changed = Some(false);
                 focus_trigger = refocus;
@@ -542,23 +530,17 @@ impl<'a> ColorField<'a> {
         {
             issues.push(Issue::error(strings::COLOR_UNREADABLE).with_validity(Validity::BadInput));
         }
-        issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(
-            mode,
-            outcome.changed,
-            trigger.lost_focus() || outcome.open_changed == Some(false),
-        ) {
-            memory.shown = true;
-        }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(
-                self.options.required,
-                self.value.is_none() || (typed_empty && self.options.required),
-                issues,
-                false,
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut memory.shown,
+            (
+                outcome.changed,
+                trigger.lost_focus() || outcome.open_changed == Some(false),
             ),
+            self.value.is_none() || (typed_empty && self.options.required),
+            issues,
+            self.error.as_ref(),
         );
 
         // Painting the frame.

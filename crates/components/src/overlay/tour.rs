@@ -1,13 +1,13 @@
 //! Tour (`specs/TOUR.md`).
 
-use crate::common::{access::info_labeled, memory};
+use crate::common::{memory, muted_text};
+use crate::heading::Heading;
 use crate::strings;
 use egui::{Color32, Context, CornerRadius, Id, Margin, Order, Rect, Stroke, Ui, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    Float, Focus, InitialFocus, Placement, blocking_layer, muted_text, panel_frame, stack_touch,
-    take_escape,
+    Float, Focus, InitialFocus, Placement, blocking_layer, panel_frame, stack_touch, take_escape,
 };
 use crate::{Button, Variant};
 
@@ -123,23 +123,22 @@ impl<'a> Tour<'a> {
     pub fn show(self, ctx: &Context, open: &mut bool, step: &mut usize) -> TourResponse {
         let mut response = TourResponse::default();
         let focus = Focus::new(self.id);
-        if !*open || self.steps.is_empty() {
-            focus.close(ctx);
-            return response;
-        }
-        focus.open(ctx);
-        stack_touch(ctx, self.id);
         let count = self.steps.len();
-        *step = (*step).min(count - 1);
-        let Some(current) = self.steps.get(*step) else {
+        let at = (*step).min(count.saturating_sub(1));
+        let Some(current) = self.steps.get(at).filter(|_| *open) else {
             focus.close(ctx);
             return response;
         };
+        *step = at;
+        focus.open(ctx);
+        stack_touch(ctx, self.id);
         let target = match current.target {
             TourTarget::Widget(id) => ctx
                 .read_response(id)
                 .filter(|response| response.interact_rect.is_positive())
-                .map(|response| response.rect),
+                .map(|response| {
+                    crate::common::layer::on_screen(ctx, response.layer_id, response.rect)
+                }),
             TourTarget::Rect(rect) => Some(rect),
             TourTarget::None => None,
         }
@@ -264,27 +263,18 @@ fn dialog(
     ui.spacing_mut().item_spacing.y = 8.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let title = ui.add(
-            egui::Label::new(
-                egui::RichText::new(&step.title)
-                    .font(theme.font(tokens.font_size, Weight::Strong))
-                    .color(theme.text()),
-            )
-            .wrap(),
-        );
-        info_labeled(&title, Role::Heading, true, &step.title);
+        let font = theme.font(tokens.font_size, Weight::Strong);
+        ui.add(Heading::new(&step.title, 2).font(font));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             muted_text(ui, &progress, tokens.font_size_sm);
         });
     });
     if !step.content.is_empty() {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(&step.content)
-                    .font(theme.font(tokens.font_size, Weight::Regular))
-                    .color(theme.text()),
-            )
-            .wrap(),
+        crate::common::text(
+            ui,
+            &step.content,
+            theme.font(tokens.font_size, Weight::Regular),
+            theme.text(),
         );
     }
     let last = index + 1 == count;

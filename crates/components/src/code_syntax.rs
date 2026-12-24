@@ -4,7 +4,9 @@
 
 use std::{ops::Range, sync::OnceLock};
 
+use egui::{Color32, FontId, Stroke, text::TextFormat};
 use regex_automata::{Anchored, Input, meta::Regex};
+use rusty_theme::Theme;
 
 /// A piece of code: its byte range and, for highlighted text, its type (`keyword`, `string`,
 /// `key`, `number`, `literal`, `comment`, `punctuation`, `link` or a custom rule's).
@@ -14,6 +16,72 @@ pub struct CodeToken {
     pub range: Range<usize>,
     /// The token's type; `None` for plain text.
     pub kind: Option<String>,
+}
+
+/// The colours of the token types, which differ between the two style sheets
+/// (`labs/reference/code-block.css` and `code-editor.css`).
+#[derive(Clone, Copy)]
+pub(crate) struct TokenColors {
+    text: Color32,
+    keyword: Color32,
+    key: Color32,
+    link: Color32,
+    string: Color32,
+    number: Color32,
+    muted: Color32,
+    /// Invalid text, underlined; only an editor marks it.
+    invalid: Option<Color32>,
+}
+
+impl TokenColors {
+    /// A code block's: keys as green as strings.
+    pub(crate) fn in_block(theme: &Theme) -> Self {
+        let tokens = theme.tokens;
+        Self {
+            text: theme.text(),
+            keyword: theme.accent_ink(),
+            key: tokens.success.color(),
+            link: theme.text(),
+            string: tokens.success.color(),
+            number: tokens.warning.color(),
+            muted: theme.muted(),
+            invalid: None,
+        }
+    }
+
+    /// An editor's, whose plain text is `text`: keys and links in the accent ink.
+    pub(crate) fn in_editor(theme: &Theme, text: Color32) -> Self {
+        Self {
+            text,
+            key: theme.accent_ink(),
+            link: theme.accent_ink(),
+            invalid: Some(theme.tokens.danger.color()),
+            ..Self::in_block(theme)
+        }
+    }
+
+    /// The format of a token of type `kind`, `line` tall: numbers and literals in the warning
+    /// tone, comments (italic) and punctuation muted.
+    pub(crate) fn format(&self, kind: Option<&str>, font: &FontId, line: f32) -> TextFormat {
+        let invalid = self.invalid.filter(|_| kind == Some("invalid"));
+        let color = match kind {
+            Some("keyword") => self.keyword,
+            Some("key") => self.key,
+            Some("link") => self.link,
+            Some("string") => self.string,
+            Some("number" | "literal") => self.number,
+            Some("comment" | "punctuation") => self.muted,
+            _ => invalid.unwrap_or(self.text),
+        };
+        TextFormat {
+            font_id: font.clone(),
+            color,
+            line_height: Some(line),
+            italics: kind == Some("comment"),
+            underline: invalid.map_or(Stroke::NONE, |color| Stroke::new(1.0, color)),
+            ..TextFormat::default()
+        }
+    }
 }
 
 /// What must hold just before a rule's match.
@@ -244,22 +312,12 @@ impl CodeSyntax {
         tokenize_with(Reader::Syntax(self), source)
     }
 
-    /// The token at `offset`: its end and its type, `None` for plain text.
-    fn step(&self, source: &str, offset: usize) -> (usize, Option<&str>) {
+    /// The token at `offset`: its end and its type, `None` for plain text. `line` is the end of the
+    /// line an earlier token was on.
+    fn step(&self, source: &str, offset: usize, line: &mut LineEnd) -> (usize, Option<&str>) {
         // At a line's start, or past a comment or string that ended on it: no line break near.
-        let near = source
-            .as_bytes()
-            .get(offset..)
-            .unwrap_or_default()
-            .iter()
-            .take(MAX_HIGHLIGHTED_LINE + 1);
-        if source.len() - offset > MAX_HIGHLIGHTED_LINE && !near.clone().any(|byte| *byte == b'\n')
-        {
-            let end = source
-                .get(offset..)
-                .unwrap_or_default()
-                .find('\n')
-                .map_or(source.len(), |at| offset + at);
+        let end = line.after(source, offset);
+        if end - offset > MAX_HIGHLIGHTED_LINE {
             return (end, None);
         }
         if let Some((end, kind)) = self.match_at(source, offset) {
@@ -293,6 +351,23 @@ impl CodeSyntax {
     }
 }
 
+/// The end of the line that was read last, so that the tokens of one line search for it once.
+#[derive(Default)]
+struct LineEnd(Option<usize>);
+
+impl LineEnd {
+    /// The next line break at or after `offset`, or the end of `source`; offsets only grow.
+    fn after(&mut self, source: &str, offset: usize) -> usize {
+        if let Some(end) = self.0.filter(|end| *end >= offset) {
+            return end;
+        }
+        let rest = source.get(offset..).unwrap_or_default();
+        let end = rest.find('\n').map_or(source.len(), |at| offset + at);
+        self.0 = Some(end);
+        end
+    }
+}
+
 /// What reads code one token at a time: a set of syntax rules, or JSON's reader.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Reader<'a> {
@@ -301,18 +376,18 @@ pub(crate) enum Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// The reader of the preset `language` names; `None` for plain text or an unknown name.
+    /// The reader of the preset `language` names, ignoring case; `None` for plain text or an unknown name.
     pub(crate) fn for_language(language: &str) -> Option<Reader<'static>> {
-        let language = code_language(language)?;
-        if language == "json" {
+        let name = language.to_lowercase();
+        if matches!(name.as_str(), "json" | "jsonc" | "json5") {
             return Some(Reader::Json);
         }
-        preset_syntax(language).map(Reader::Syntax)
+        preset_syntax(&name).map(Reader::Syntax)
     }
 
-    fn step(self, source: &str, offset: usize) -> (usize, Option<&'a str>) {
+    fn step(self, source: &str, offset: usize, line: &mut LineEnd) -> (usize, Option<&'a str>) {
         match self {
-            Reader::Syntax(syntax) => syntax.step(source, offset),
+            Reader::Syntax(syntax) => syntax.step(source, offset, line),
             Reader::Json => json_step(source, offset),
         }
     }
@@ -358,8 +433,9 @@ fn push(tokens: &mut Vec<CodeToken>, range: Range<usize>, kind: Option<&str>, jo
 pub(crate) fn tokenize_with(reader: Reader<'_>, source: &str) -> Vec<CodeToken> {
     let mut tokens = Vec::new();
     let mut offset = 0;
+    let mut line = LineEnd::default();
     while offset < source.len() {
-        let (end, kind) = reader.step(source, offset);
+        let (end, kind) = reader.step(source, offset, &mut line);
         let end = end.max(offset + 1).min(source.len());
         push(&mut tokens, offset..end, kind, reader.joins_plain());
         offset = end;
@@ -406,6 +482,7 @@ pub(crate) fn retokenize(
     tokens.retain(|token| !token.range.is_empty());
     let join = reader.joins_plain();
     let mut offset = restart;
+    let mut line = LineEnd::default();
     while offset < source.len() {
         if offset > changed.end {
             let old_at = offset - changed.end + old_end;
@@ -424,7 +501,7 @@ pub(crate) fn retokenize(
                 return tokens;
             }
         }
-        let (end, kind) = reader.step(source, offset);
+        let (end, kind) = reader.step(source, offset, &mut line);
         let end = end.max(offset + 1).min(source.len());
         push(&mut tokens, offset..end, kind, join);
         offset = end;
@@ -669,32 +746,6 @@ fn preset(language: &str) -> Option<Vec<Rule>> {
     })
 }
 
-/// The preset a language name stands for, ignoring case: the presets' names and their common
-/// short names (RC-CODE-BLOCK-1.4).
-pub fn code_language(name: &str) -> Option<&'static str> {
-    const NAMES: &[(&str, &[&str])] = &[
-        ("json", &["json", "jsonc", "json5"]),
-        ("javascript", &["javascript", "js", "jsx", "mjs", "cjs"]),
-        ("typescript", &["typescript", "ts", "tsx", "mts", "cts"]),
-        ("html", &["html", "htm", "xhtml"]),
-        ("css", &["css"]),
-        ("sql", &["sql"]),
-        ("python", &["python", "py"]),
-        ("java", &["java"]),
-        ("markdown", &["markdown", "md"]),
-        ("c", &["c", "h"]),
-        ("cpp", &["cpp", "c++", "cc", "cxx", "hpp", "hh"]),
-        ("yaml", &["yaml", "yml"]),
-        ("xml", &["xml", "svg", "xsl", "plist"]),
-        ("shell", &["shell", "sh", "bash", "zsh", "ksh"]),
-    ];
-    let name = name.to_lowercase();
-    NAMES
-        .iter()
-        .find(|(_, names)| names.contains(&name.as_str()))
-        .map(|(language, _)| *language)
-}
-
 /// Whether a language name, ignoring case, names plain text (`text`, `txt`, `plain`,
 /// `plaintext`).
 pub fn is_plain_text_language(name: &str) -> bool {
@@ -704,31 +755,34 @@ pub fn is_plain_text_language(name: &str) -> bool {
     )
 }
 
-/// The languages with a preset, in the order of their compiled rules below.
-const PRESET_LANGUAGES: [&str; 13] = [
-    "javascript",
-    "typescript",
-    "html",
-    "css",
-    "sql",
-    "python",
-    "java",
-    "c",
-    "cpp",
-    "yaml",
-    "xml",
-    "shell",
-    "markdown",
+/// The languages with a preset, each with the names it goes by, in the order of their compiled
+/// rules below (RC-CODE-BLOCK-1.4).
+const PRESET_LANGUAGES: [(&str, &[&str]); 13] = [
+    ("javascript", &["javascript", "js", "jsx", "mjs", "cjs"]),
+    ("typescript", &["typescript", "ts", "tsx", "mts", "cts"]),
+    ("html", &["html", "htm", "xhtml"]),
+    ("css", &["css"]),
+    ("sql", &["sql"]),
+    ("python", &["python", "py"]),
+    ("java", &["java"]),
+    ("c", &["c", "h"]),
+    ("cpp", &["cpp", "c++", "cc", "cxx", "hpp", "hh"]),
+    ("yaml", &["yaml", "yml"]),
+    ("xml", &["xml", "svg", "xsl", "plist"]),
+    ("shell", &["shell", "sh", "bash", "zsh", "ksh"]),
+    ("markdown", &["markdown", "md"]),
 ];
 
-/// The compiled preset for `language`, made the first time that language is read, so showing
+/// The compiled preset `name` stands for, made the first time that language is read, so showing
 /// one language never compiles the others' rules.
-fn preset_syntax(language: &str) -> Option<&'static CodeSyntax> {
+fn preset_syntax(name: &str) -> Option<&'static CodeSyntax> {
     static PRESETS: [OnceLock<Option<CodeSyntax>>; PRESET_LANGUAGES.len()] =
         [const { OnceLock::new() }; PRESET_LANGUAGES.len()];
-    let at = PRESET_LANGUAGES.iter().position(|name| *name == language)?;
-    PRESETS
-        .get(at)?
+    let ((language, _), compiled) = PRESET_LANGUAGES
+        .iter()
+        .zip(&PRESETS)
+        .find(|((_, names), _)| names.contains(&name))?;
+    compiled
         .get_or_init(|| {
             preset(language).map(|rules| CodeSyntax {
                 rules,
@@ -757,7 +811,7 @@ mod tests {
     // RC-CODE-BLOCK-1.4: every preset compiles on its own, and a name without one has none.
     #[test]
     fn compiles_each_preset_on_its_own() {
-        for language in PRESET_LANGUAGES {
+        for (language, _) in PRESET_LANGUAGES {
             assert!(preset_syntax(language).is_some(), "{language}");
         }
         assert!(preset_syntax("klingon").is_none());
@@ -953,7 +1007,7 @@ mod tests {
     #[test]
     fn reading_costs_in_proportion_to_the_code() {
         let line = "a: b(\"c\") # d <!DOCTYPE e /* f\n";
-        for language in PRESET_LANGUAGES {
+        for (language, _) in PRESET_LANGUAGES {
             let syntax = preset_syntax(language).unwrap();
             let read = |lines: usize| {
                 let code = line.repeat(lines);
@@ -1000,5 +1054,16 @@ mod tests {
         let tokens = tokenize_code("python", code).expect("python");
         assert_eq!(kinds(code, &tokens)[0].0, "\"open");
         CodeSyntax::new([("bad", "(")]).expect_err("an unclosed group is refused");
+    }
+
+    // RC-CODE-BLOCK-1.4: the tokens of a line look for its end once.
+    #[test]
+    fn a_line_s_end_is_searched_once() {
+        let mut line = LineEnd::default();
+        assert_eq!(line.after("one two\nthree", 0), 7);
+        // Another text shows that nothing is read until the line is over.
+        assert_eq!(line.after("", 4), 7);
+        assert_eq!(line.after("", 7), 7);
+        assert_eq!(line.after("one two\nthree", 8), 13);
     }
 }

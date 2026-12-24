@@ -12,7 +12,7 @@ use crate::{
     common::{focus_visible, paint_focus_halo},
     fit::{TOLERANCE, hold_arrows, kept_items, one_line, step_pressed, step_target},
     menu_entries::show_entries,
-    overflow_list::CollapseFrom,
+    overflow_list::{CollapseFrom, more_menu},
     tooltip::tooltip,
 };
 
@@ -324,35 +324,22 @@ impl Breadcrumb {
                         }
                     }
                     Part::Overflow => {
-                        let name = if hidden.len() == 1 {
-                            "1 more item".to_owned()
-                        } else {
-                            format!("{} more items", hidden.len())
-                        };
-                        let trigger = Button::icon(Glyph::EllipsisHorizontal, name)
-                            .variant(Variant::Ghost)
-                            .size(Size::Xs)
-                            .enabled(enabled);
-                        let (_, chosen) =
-                            DropdownMenu::from_button(trigger)
-                                .size(Size::Sm)
-                                .show(ui, |menu| {
-                                    let entries: Vec<MenuEntry> = hidden
-                                        .iter()
-                                        .filter_map(|&index| Some((index, self.crumbs.get(index)?)))
-                                        .map(|(index, crumb)| {
-                                            let mut item = MenuEntry::item(
-                                                crumb.key(index),
-                                                crumb.label.as_str(),
-                                            );
-                                            if let Some(url) = &crumb.url {
-                                                item = item.url(url.as_str());
-                                            }
-                                            item.into()
-                                        })
-                                        .collect();
-                                    show_entries(menu, &entries)
-                                });
+                        let look = (Size::Xs, enabled, true);
+                        let (_, chosen) = more_menu(ui, look, hidden.len(), |menu| {
+                            let entries: Vec<MenuEntry> = hidden
+                                .iter()
+                                .filter_map(|&index| Some((index, self.crumbs.get(index)?)))
+                                .map(|(index, crumb)| {
+                                    let mut item =
+                                        MenuEntry::item(crumb.key(index), crumb.label.as_str());
+                                    if let Some(url) = &crumb.url {
+                                        item = item.url(url.as_str());
+                                    }
+                                    item.into()
+                                })
+                                .collect();
+                            show_entries(menu, &entries)
+                        });
                         if let Some(Some(id)) = chosen {
                             action = Some(id);
                         }

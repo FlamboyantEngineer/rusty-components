@@ -188,12 +188,23 @@ impl RunShared {
     }
 }
 
+/// Wakes the interface once the last context is gone, whose next frame then sees the reply end.
+struct WakeOnDrop(Wake);
+
+impl Drop for WakeOnDrop {
+    fn drop(&mut self) {
+        self.0.wake();
+    }
+}
+
 /// What the host's send function receives (`ChatSendContext`): where the reply's events go, the
 /// stop signal and the reader's responses.
 #[derive(Clone)]
 pub struct ChatSendContext {
     events: Sender<ChatStreamEvent>,
     shared: Arc<RunShared>,
+    /// Declared after `events`, so the channel is closed by the time it wakes the interface.
+    _last: Arc<WakeOnDrop>,
 }
 
 impl fmt::Debug for ChatSendContext {
@@ -206,7 +217,12 @@ impl fmt::Debug for ChatSendContext {
 
 impl ChatSendContext {
     pub(super) fn new(events: Sender<ChatStreamEvent>, shared: Arc<RunShared>) -> Self {
-        Self { events, shared }
+        let last = Arc::new(WakeOnDrop(shared.wake.clone()));
+        Self {
+            events,
+            shared,
+            _last: last,
+        }
     }
 
     /// Streams one event into the reply; `false` once the reply has ended, when the event is

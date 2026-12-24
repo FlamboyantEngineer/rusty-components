@@ -15,7 +15,7 @@ use rusty_theme::Theme;
 use super::{
     CodeEditor, Memory, Tip, apply_edit, byte_to_char, char_to_byte,
     diagnostics::{self, Mark},
-    edit::edit,
+    edit::{edit, selection},
     search, severity_color,
 };
 use crate::FindBar;
@@ -31,16 +31,6 @@ pub(crate) fn select(ui: &Ui, text_id: Id, text: &str, range: &Range<usize>) {
         CCursor::new(byte_to_char(text, range.end)),
     )));
     state.store(ui.ctx(), text_id);
-}
-
-/// The selection of the text area `text_id`, in bytes; a caret at the start before it has one.
-pub(super) fn selection(ui: &Ui, text_id: Id, text: &str) -> Range<usize> {
-    TextEditState::load(ui.ctx(), text_id)
-        .and_then(|state| state.cursor.char_range())
-        .map_or(0..0, |range| {
-            let [start, end] = range.sorted_cursors();
-            char_to_byte(text, start.index.0)..char_to_byte(text, end.index.0)
-        })
 }
 
 impl CodeEditor<'_> {
@@ -71,7 +61,7 @@ impl CodeEditor<'_> {
         });
         let mut reveal = None;
         if let Some(forward) = forward {
-            let current = selection(ui, text_id, self.value);
+            let current = selection(ui, text_id, self.value).unwrap_or_default();
             if let Some(mark) =
                 diagnostics::step(marks, &current, forward).and_then(|index| marks.get(index))
             {
@@ -90,7 +80,7 @@ impl CodeEditor<'_> {
         // RC-CODE-EDITOR-7.1: Ctrl+F opens the find row, seeded with a one-line selection.
         if self.allows_search && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F))
         {
-            let current = selection(ui, text_id, self.value);
+            let current = selection(ui, text_id, self.value).unwrap_or_default();
             let selected = self.value.get(current).unwrap_or_default();
             if !selected.is_empty() && !selected.contains('\n') {
                 selected.clone_into(&mut memory.search.query);
@@ -117,7 +107,7 @@ impl CodeEditor<'_> {
             .current
             .is_none_or(|current| current >= matches.len())
         {
-            let caret = selection(ui, text_id, self.value).start;
+            let caret = selection(ui, text_id, self.value).map_or(0, |range| range.start);
             search.current = search::first_from(&matches, caret);
         }
         let focus_query = std::mem::take(&mut search.focus_query);
@@ -138,7 +128,7 @@ impl CodeEditor<'_> {
         let mut replaced = false;
         if response.query_changed {
             matches = search::find_matches(self.value, &search.query);
-            let caret = selection(ui, text_id, self.value).start;
+            let caret = selection(ui, text_id, self.value).map_or(0, |range| range.start);
             search.current = search::first_from(&matches, caret);
             reveal = search.current.and_then(|index| matches.get(index).cloned());
         }
@@ -207,6 +197,7 @@ impl CodeEditor<'_> {
         let pointer = ui.input(|input| input.pointer.hover_pos());
         let under = pointer
             .filter(|_| response.hovered())
+            .map(|pos| crate::common::layer::in_layer(ui.ctx(), response.layer_id, pos))
             .and_then(|pos| self.offset_under(galley, galley_pos, pos));
         let over_tip = pointer.is_some_and(|pos| memory.tip_rect.is_some_and(|r| r.contains(pos)));
         match under.filter(|&offset| !self.tip_content(theme, marks, offset).is_empty()) {
@@ -248,6 +239,7 @@ impl CodeEditor<'_> {
         let anchor = galley
             .pos_from_cursor(CCursor::new(at))
             .translate(galley_pos.to_vec2());
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor);
         let tokens = theme.tokens;
         // `.ui-code-editor__tooltip`: `max-width: 360px; padding: 6px 8px`, raised, bordered,
         // shadowed, small type.

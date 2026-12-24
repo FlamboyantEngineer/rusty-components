@@ -4,6 +4,8 @@
 mod image;
 mod path;
 
+use std::collections::HashMap;
+
 use egui::{
     Align, Id, Key, Layout, Pos2, Rect, Response, Sense, Shape, Stroke, TextFormat, Ui, UiBuilder,
     Vec2, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
@@ -18,6 +20,7 @@ pub use path::{
 
 use crate::{
     Button, Glyph, Issue, SegmentedChoice, Validation,
+    common::layer::{in_layer, on_top},
     field::{FrameState, paint_control_frame},
     field_value::{
         FieldOptions, Saved, field_option_setters, restore_button, validation_shown,
@@ -639,9 +642,10 @@ fn finished_strokes(
     memory: &mut Memory,
 ) -> Vec<String> {
     let area = surface.interact_rect;
-    let on_surface = |at: Pos2| {
-        surface.enabled() && area.contains(at) && ui.ctx().layer_id_at(at) == Some(surface.layer_id)
-    };
+    let layer = surface.layer_id;
+    let to_layer = |at: Pos2| in_layer(ui.ctx(), layer, at);
+    let on_surface =
+        |at: Pos2| surface.enabled() && area.contains(to_layer(at)) && on_top(ui.ctx(), layer, at);
     let (events, down) = ui.input(|input| {
         let events: Vec<egui::Event> = input
             .events
@@ -666,14 +670,14 @@ fn finished_strokes(
         match event {
             egui::Event::PointerMoved(at) => {
                 if let Some(live) = &mut memory.stroke {
-                    live.stroke.add(to_space(at));
+                    live.stroke.add(to_space(to_layer(at)));
                 }
             }
             egui::Event::PointerButton {
                 pos, pressed: true, ..
             } if on_surface(pos) => {
                 memory.stroke = Some(LiveStroke {
-                    stroke: SignatureStroke::new(to_space(pos)),
+                    stroke: SignatureStroke::new(to_space(to_layer(pos))),
                     against: None,
                 });
             }
@@ -683,7 +687,7 @@ fn finished_strokes(
                 ..
             } => {
                 if let Some(mut live) = memory.stroke.take() {
-                    live.stroke.add(to_space(pos));
+                    live.stroke.add(to_space(to_layer(pos)));
                     finish(live);
                 }
             }
@@ -755,7 +759,11 @@ fn type_mode(
     };
     crate::common::typing::settle_composition(ui.ctx(), id.with("name"));
     crate::common::typing::before_edit(ui, id.with("name"), &text);
-    let edit = egui::TextEdit::singleline(&mut text)
+    // Read-only, the name takes focus to be read and copied, and no edit (RC-SIGNATURE-PAD-1.4).
+    let locked_text = look.locked.then(|| text.clone());
+    let mut fixed = locked_text.as_deref().unwrap_or_default();
+    let buffer: &mut dyn egui::TextBuffer = if look.locked { &mut fixed } else { &mut text };
+    let edit = egui::TextEdit::singleline(buffer)
         .id(id.with("name"))
         .frame(egui::Frame::NONE)
         .hint_text(
@@ -766,7 +774,7 @@ fn type_mode(
         .desired_width(rect.width() - 20.0)
         .align(egui::Align2::LEFT_CENTER)
         .return_key(None)
-        .interactive(!look.locked)
+        .interactive(look.enabled)
         .layouter(&mut layouter);
     let inner = Rect::from_min_max(rect.min + vec2(10.0, 0.0), rect.max - vec2(10.0, 0.0));
     let response = ui.put(inner, edit);
@@ -909,6 +917,7 @@ fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Opt
         && shown.key == key
         && ui.ctx().try_load_bytes(&shown.uri).is_ok()
     {
+        mark_shown(ui.ctx(), &shown.uri);
         return Some(shown.uri.clone());
     }
     forget_image(ui, memory);
@@ -919,6 +928,7 @@ fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Opt
         extension(&image.mime)
     );
     ui.ctx().include_bytes(uri.clone(), bytes);
+    mark_shown(ui.ctx(), &uri);
     memory.image = Some(ShownImage {
         key,
         uri: uri.clone(),
@@ -930,6 +940,44 @@ fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Opt
 fn forget_image(ui: &Ui, memory: &mut Memory) {
     if let Some(shown) = memory.image.take() {
         ui.ctx().forget_image(&shown.uri);
+    }
+}
+
+/// The passes of its window an image may miss before egui's loaders forget it: a form that closed
+/// never asks for its image again. One that comes back is registered anew.
+const HIDDEN_PASSES: u64 = 60;
+
+/// The images registered with egui's loaders, with the window and the pass each was last shown in.
+#[derive(Default)]
+struct ShownImages(HashMap<String, (egui::ViewportId, u64)>);
+
+/// Notes that the image under `uri` is shown in this pass.
+fn mark_shown(ctx: &egui::Context, uri: &str) {
+    let shown = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+    let images = ctx.plugin_or_default::<ShownImages>();
+    images.lock().0.insert(uri.to_owned(), shown);
+}
+
+impl egui::Plugin for ShownImages {
+    fn debug_name(&self) -> &'static str {
+        "rusty-components/signature-images"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx();
+        let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+        self.0.retain(|uri, (window, last)| {
+            let hidden = if *window == viewport {
+                pass.saturating_sub(*last) > HIDDEN_PASSES
+            } else {
+                // Its window closed.
+                ctx.input(|input| !input.raw.viewports.contains_key(window))
+            };
+            if hidden {
+                ctx.forget_image(uri);
+            }
+            !hidden
+        });
     }
 }
 

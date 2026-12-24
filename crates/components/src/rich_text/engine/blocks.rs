@@ -91,26 +91,26 @@ fn fresh_ids(
 /// The caret at the start of `id`'s first text block, or `id` selected when it holds no text
 /// (a divider).
 pub(super) fn start_in(doc: &Document, id: BlockId) -> Selection {
-    let mut block = id;
-    loop {
-        if doc.inline(block).is_some() {
-            return Selection::caret(Point::new(block, 0));
-        }
-        match doc.children(Some(block)).first() {
-            Some(&child) => block = child,
-            None => return Selection::block(id),
-        }
-    }
+    edge_of(doc, id, false)
 }
 
 /// The caret at the end of `id`'s last text block, or `id` selected when it holds no text.
 fn end_in(doc: &Document, id: BlockId) -> Selection {
+    edge_of(doc, id, true)
+}
+
+fn edge_of(doc: &Document, id: BlockId, end: bool) -> Selection {
     let mut block = id;
     loop {
         if let Some(inline) = doc.inline(block) {
-            return Selection::caret(Point::new(block, inline.len()));
+            return Selection::caret(Point::new(block, if end { inline.len() } else { 0 }));
         }
-        match doc.children(Some(block)).last() {
+        let children = doc.children(Some(block));
+        match if end {
+            children.last()
+        } else {
+            children.first()
+        } {
             Some(&child) => block = child,
             None => return Selection::block(id),
         }
@@ -188,6 +188,94 @@ pub(super) fn insert_block(
             }
         };
         tr.set_selection(Selection::caret(caret));
+        Ok(true)
+    })
+}
+
+/// Where an end of the selection stands: the child of each block on the way down to it, and its
+/// offset in the text there.
+fn path_to(doc: &Document, point: Point) -> Option<(Vec<usize>, Point)> {
+    let mut path = ancestors_or_self(doc, point.block)
+        .map(|id| doc.index_in_parent(id))
+        .collect::<Option<Vec<usize>>>()?;
+    path.reverse();
+    Some((path, point))
+}
+
+/// The text block `path` leads to.
+fn text_at(doc: &Document, path: &[usize]) -> Option<BlockId> {
+    let mut at = None;
+    for &index in path {
+        at = Some(*doc.children(at).get(index)?);
+    }
+    at.filter(|&id| doc.inline(id).is_some())
+}
+
+/// `offset` in `old`, kept before or after the part of `new` that differs from it.
+fn offset_after(old: &str, new: &str, offset: usize) -> usize {
+    let prefix = (old.char_indices().zip(new.chars()))
+        .find(|((_, a), b)| a != b)
+        .map_or(old.len().min(new.len()), |((at, _), _)| at);
+    if offset <= prefix {
+        return offset;
+    }
+    let tail = old.len().saturating_sub(offset);
+    let suffix: usize = (old.chars().rev().zip(new.chars().rev()))
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    if tail <= suffix && new.len() - tail >= prefix {
+        new.len() - tail
+    } else {
+        prefix
+    }
+}
+
+/// Puts `trees` in place of the top-level blocks in `range`, as a document changed from outside
+/// does. The selection stays in the other blocks, and in a text that stands where the one it was
+/// in stood, before or after what changed there.
+pub(super) fn replace_blocks(
+    state: &mut EditorState,
+    range: Range<usize>,
+    trees: Vec<BlockTree>,
+) -> CommandResult {
+    if range.is_empty() && trees.is_empty() {
+        return Ok(None);
+    }
+    let doc = state.doc();
+    let keeps_places = range.len() == trees.len();
+    let selection = state.selection();
+    let ends = match selection {
+        Selection::Text { anchor, head } if keeps_places => {
+            let end = |point: Point| {
+                let (path, point) = path_to(doc, point)?;
+                let text = doc.inline(point.block)?.as_str().to_owned();
+                Some((path, point, text))
+            };
+            end(anchor).zip(end(head))
+        }
+        Selection::Text { .. } | Selection::Blocks { .. } => None,
+    };
+    state.change(EditKind::Structure, |tr| {
+        let count = range.len();
+        let fresh = trees
+            .into_iter()
+            .map(|tree| fresh_ids(tr, tree, &mut HashMap::new()))
+            .collect::<Result<Vec<_>, _>>()?;
+        tr.insert_blocks(None, range.end, fresh)?;
+        tr.remove_blocks(None, range.start, count)?;
+        if let Some((anchor, head)) = ends {
+            let doc = tr.doc();
+            let place = |(path, point, old): &(Vec<usize>, Point, String)| {
+                let block = text_at(doc, path)?;
+                let new = doc.inline(block)?.as_str();
+                let offset = offset_after(old, new, point.offset as usize);
+                Some(Point::new(block, u32::try_from(offset).ok()?))
+            };
+            if let Some((anchor, head)) = place(&anchor).zip(place(&head)) {
+                tr.set_selection(Selection::Text { anchor, head });
+            }
+        }
         Ok(true)
     })
 }

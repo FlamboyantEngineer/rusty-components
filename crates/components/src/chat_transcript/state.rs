@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{ChatStatus, EntryKind, TranscriptEntry, glide::Glide};
+use super::{ChatOrigin, ChatStatus, EntryKind, TranscriptEntry, glide::Glide};
 
 /// How the messages changed since last frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -16,18 +16,97 @@ pub(crate) struct Changes {
     pub(crate) fresh: bool,
 }
 
+/// The messages of a frame, by key, each with its place among them from 0.
+pub(crate) type Known = HashMap<String, usize>;
+
+/// The messages among `entries`, in order.
+fn messages_of<'e, 'a>(entries: &'e [TranscriptEntry<'a>]) -> Vec<&'e TranscriptEntry<'a>> {
+    entries
+        .iter()
+        .filter(|entry| matches!(entry.kind, EntryKind::Message(_)))
+        .collect()
+}
+
+/// The message now in the place of `key`, which left the `known` ones, else the one before it
+/// (RC-CHAT-TRANSCRIPT-3.1).
+pub(crate) fn neighbour(
+    known: &Known,
+    entries: &[TranscriptEntry<'_>],
+    key: &str,
+) -> Option<String> {
+    let place = *known.get(key)?;
+    let messages = messages_of(entries);
+    let before = messages.iter().rposition(|entry| {
+        known
+            .get(entry.key.as_ref())
+            .is_some_and(|&known| known < place)
+    });
+    messages
+        .get(before.map_or(0, |before| before + 1))
+        .or_else(|| messages.get(before?))
+        .map(|entry| entry.key.to_string())
+}
+
+/// The message that is the reader's last sent one, `sent`, under a new key, as when the server's
+/// id replaces a temporary one (RC-CHAT-TRANSCRIPT-1.5): `sent` left, and an unknown sent message
+/// stands in its place with no fewer messages after it. When it was the only message, only a
+/// `named` conversation tells that from another one.
+pub(crate) fn renamed<'e>(
+    known: &Known,
+    entries: &'e [TranscriptEntry<'_>],
+    sent: &str,
+    named: bool,
+) -> Option<&'e str> {
+    let place = *known.get(sent)?;
+    let messages = messages_of(entries);
+    let is_known = |entry: &&TranscriptEntry<'_>| known.contains_key(entry.key.as_ref());
+    let same_conversation = if known.len() == 1 {
+        named
+    } else {
+        messages.iter().any(is_known)
+    };
+    let at = match place.checked_sub(1) {
+        None => 0,
+        Some(before) => {
+            let stands = |entry: &&TranscriptEntry<'_>| {
+                known.get(entry.key.as_ref()).copied() == Some(before)
+            };
+            messages.iter().position(stands)? + 1
+        }
+    };
+    let now = messages.get(at)?;
+    let EntryKind::Message(message) = &now.kind else {
+        return None;
+    };
+    let same = same_conversation
+        && message.origin == ChatOrigin::Sent
+        && !is_known(now)
+        && messages.len() - at >= known.len() - place;
+    same.then_some(now.key.as_ref())
+}
+
+/// The focus that left with the message that held it.
+#[derive(Clone, Debug)]
+pub(crate) struct LostFocus {
+    /// What had it.
+    pub(crate) from: Option<egui::Id>,
+    /// The message to focus once nothing has it.
+    pub(crate) to: String,
+    pub(crate) since: f64,
+}
+
 /// Tells arrivals from older history and another conversation (RC-CHAT-TRANSCRIPT-3.6, 3.7):
 /// only a message that was there before tells them apart; parts never do.
-pub(crate) fn classify(known: &HashSet<String>, entries: &[TranscriptEntry<'_>]) -> Changes {
+pub(crate) fn classify(known: &Known, entries: &[TranscriptEntry<'_>]) -> Changes {
     let messages = || {
         entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| matches!(entry.kind, EntryKind::Message(_)))
     };
-    let first_known = messages().position(|(_, entry)| known.contains(entry.key.as_ref()));
+    let first_known = messages().position(|(_, entry)| known.contains_key(entry.key.as_ref()));
     let last_known = messages()
-        .filter(|(_, entry)| known.contains(entry.key.as_ref()))
+        .filter(|(_, entry)| known.contains_key(entry.key.as_ref()))
         .map(|(index, _)| index)
         .next_back();
     let (Some(first_known), Some(last_known)) = (first_known, last_known) else {
@@ -40,7 +119,7 @@ pub(crate) fn classify(known: &HashSet<String>, entries: &[TranscriptEntry<'_>])
     Changes {
         older: first_known,
         arrivals: messages()
-            .filter(|(index, entry)| *index > last_known && !known.contains(entry.key.as_ref()))
+            .filter(|(index, entry)| *index > last_known && !known.contains_key(entry.key.as_ref()))
             .map(|(index, _)| index)
             .collect(),
         fresh: false,
@@ -119,7 +198,9 @@ pub(crate) struct Memory {
     pub(crate) started: bool,
     pub(crate) conversation: Option<u64>,
     /// The messages of last frame, by key.
-    pub(crate) known: HashSet<String>,
+    pub(crate) known: Known,
+    /// The reader's last sent message.
+    pub(crate) sent: Option<String>,
     pub(crate) seen: HashMap<String, Seen>,
     /// Measured heights by key.
     pub(crate) heights: HashMap<String, f32>,
@@ -137,7 +218,8 @@ pub(crate) struct Memory {
     pub(crate) place: Option<(String, f32)>,
     pub(crate) viewport: f32,
     pub(crate) content: f32,
-    pub(crate) unseen: usize,
+    /// The messages from others that arrived while the reader was away.
+    pub(crate) unseen: HashSet<String>,
     /// The message holding the tab stop while focus is in the feed.
     pub(crate) focus_key: Option<String>,
     pub(crate) pending_focus: Option<String>,
@@ -146,6 +228,10 @@ pub(crate) struct Memory {
     /// Scroll the pending focus to the middle (a highlight).
     pub(crate) focus_center: bool,
     pub(crate) last_focused: Option<egui::Id>,
+    /// The message that holds focus, itself or in one of its controls, or that opened the overlay
+    /// holding it.
+    pub(crate) holder: Option<String>,
+    pub(crate) lost_focus: Option<LostFocus>,
     pub(crate) highlighted: Option<String>,
     /// A highlighted message scrolled to without taking focus from the text box that had it.
     pub(crate) quiet_focus: Option<String>,
@@ -168,19 +254,56 @@ impl Memory {
             ..Self::default()
         }
     }
+
+    /// Takes the message `old` under its new key.
+    pub(crate) fn rename(&mut self, old: &str, new: &str) {
+        let keys = [
+            self.anchor.as_mut(),
+            self.focus_key.as_mut(),
+            self.pending_focus.as_mut(),
+            self.quiet_focus.as_mut(),
+            self.reported.as_mut(),
+            self.place.as_mut().map(|(key, _)| key),
+            self.candidate.as_mut().map(|(key, _)| key),
+            self.paging.as_mut().map(|paging| &mut paging.from),
+        ];
+        for key in keys.into_iter().flatten().filter(|key| *key == old) {
+            new.clone_into(key);
+        }
+        if let Some(place) = self.known.remove(old) {
+            self.known.insert(new.to_owned(), place);
+        }
+        if let Some(seen) = self.seen.remove(old) {
+            self.seen.insert(new.to_owned(), seen);
+        }
+        if let Some(height) = self.heights.remove(old) {
+            self.heights.insert(new.to_owned(), height);
+        }
+    }
+
+    /// The height a row not measured yet is taken for: the measured rows' average, in whole
+    /// points, so that runs of such rows add up to the same place wherever they are cut.
+    pub(crate) fn average_height(&self) -> f32 {
+        if self.heights.is_empty() {
+            48.0
+        } else {
+            (self.heights.values().sum::<f32>() / self.heights.len() as f32).round()
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat_transcript::{ChatOrigin, TranscriptMessage};
+    use crate::chat_transcript::TranscriptMessage;
 
     fn message(key: &str) -> TranscriptEntry<'_> {
         TranscriptEntry::message(key, TranscriptMessage::new(ChatOrigin::Received, "hi"))
     }
 
-    fn known(keys: &[&str]) -> HashSet<String> {
-        keys.iter().map(|k| (*k).to_owned()).collect()
+    fn known(keys: &[&str]) -> Known {
+        let keys = keys.iter().enumerate();
+        keys.map(|(at, key)| ((*key).to_owned(), at)).collect()
     }
 
     // RC-CHAT-TRANSCRIPT-3.6, 3.7: arrivals come after the known messages, older history before
@@ -200,6 +323,40 @@ mod tests {
         assert!(!changes.fresh);
         let changes = classify(&known(&["9", "date-1"]), &entries);
         assert!(changes.fresh);
+    }
+
+    // RC-CHAT-TRANSCRIPT-3.1: focus of a message that left goes to the one now in its place, past
+    // others that left with it, else to the one before.
+    #[test]
+    fn finds_the_neighbour_of_a_message_that_left() {
+        let entries = [message("0"), TranscriptEntry::part("date"), message("3")];
+        let next = |known_keys: &[&str], key: &str| neighbour(&known(known_keys), &entries, key);
+        assert_eq!(next(&["0", "1", "2", "3"], "2").as_deref(), Some("3"));
+        assert_eq!(next(&["0", "3", "4"], "4").as_deref(), Some("3"));
+        assert_eq!(next(&["x", "0", "3"], "x").as_deref(), Some("0"));
+        assert_eq!(next(&["0", "3"], "4"), None);
+        assert_eq!(neighbour(&known(&["x"]), &[], "x"), None);
+    }
+
+    // RC-CHAT-TRANSCRIPT-1.5: a sent message is known again under a new key where it stood; not
+    // when it moved, another author's stands there or messages after it left too.
+    #[test]
+    fn knows_a_renamed_message_again() {
+        let sent =
+            |key| TranscriptEntry::message(key, TranscriptMessage::new(ChatOrigin::Sent, "hi"));
+        let was = known(&["0", "temp"]);
+        let now = [message("0"), sent("srv"), message("1")];
+        assert_eq!(renamed(&was, &now, "temp", false), Some("srv"));
+        assert_eq!(
+            renamed(&was, &[message("0"), message("srv")], "temp", false),
+            None
+        );
+        assert_eq!(renamed(&was, &[sent("srv")], "temp", true), None);
+        let longer = known(&["0", "temp", "1"]);
+        assert_eq!(renamed(&longer, &now[..2], "temp", false), None);
+        let only = known(&["temp"]);
+        assert_eq!(renamed(&only, &[sent("srv")], "temp", true), Some("srv"));
+        assert_eq!(renamed(&only, &[sent("srv")], "temp", false), None);
     }
 
     // RC-CHAT-TRANSCRIPT-1.6: the window keeps a view height on either side, and forced rows.

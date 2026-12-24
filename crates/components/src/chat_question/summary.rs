@@ -32,14 +32,7 @@ pub(super) fn answered(
             // .ui-chat-question__summary-item { gap: 8px }
             ui.spacing_mut().item_spacing.y = 8.0;
             // .ui-chat-question__summary-question { muted; font-size: lg; line-height: 1.4 }
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(title)
-                        .font(theme.font(tokens.font_size_lg, Weight::Regular))
-                        .color(theme.muted()),
-                )
-                .wrap(),
-            );
+            crate::common::muted_text(ui, title, tokens.font_size_lg);
             let choices = answer
                 .map(|answer| answer_choices(item, answer))
                 .unwrap_or_default();

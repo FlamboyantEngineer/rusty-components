@@ -334,7 +334,7 @@ fn lines_in(harness: &Harness<'_>, color: Color32) -> usize {
 }
 
 // RC-LINK-1.1: a link is accent-ink text (secondary: the text color) that reports clicks and opens
-// its URL in a new tab.
+// its URL in the same tab.
 #[test]
 fn links_report_clicks_and_open_their_url() {
     let mut harness = Harness::new_ui_state(
@@ -367,9 +367,11 @@ fn links_report_clicks_and_open_their_url() {
         .iter()
         .any(|command| {
             *command
-                == egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab("https://example.com/guide"))
+                == egui::OutputCommand::OpenUrl(egui::OpenUrl::same_tab(
+                    "https://example.com/guide",
+                ))
         });
-    assert!(opened, "the URL opens in a new tab");
+    assert!(opened, "the URL opens in the same tab");
     harness.run();
     assert_eq!(*harness.state(), 1);
 }

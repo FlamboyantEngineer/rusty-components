@@ -79,10 +79,10 @@ impl XValue {
         }
     }
 
-    /// The value as names, tooltips and tables write it.
-    fn text(self) -> String {
+    /// The value as names, tooltips and tables write it, on an axis whose values are `span` apart.
+    fn text(self, span: f64) -> String {
         match self {
-            Self::Number(value) => format::number(value),
+            Self::Number(value) => format::number_in(value, span),
             Self::Date(date) => date.medium(),
         }
     }
@@ -139,18 +139,18 @@ impl Reference {
     }
 
     /// How the summary reads it (`Target: 40`, `Normal: 10 to 20`), or `None` when its values
-    /// cannot be read on an axis of numbers (`dates` false) or dates.
-    fn summary(&self, dates: bool) -> Option<String> {
+    /// cannot be read on an axis of numbers (`dates` false) or dates whose values are `span` apart.
+    fn summary(&self, dates: bool, span: f64) -> Option<String> {
         self.from.read(dates)?;
         match self.to {
-            None => Some(format!("{}: {}", self.label, self.from.text())),
+            None => Some(format!("{}: {}", self.label, self.from.text(span))),
             Some(to) => {
                 to.read(dates)?;
                 Some(format!(
                     "{}: {} to {}",
                     self.label,
-                    self.from.text(),
-                    to.text()
+                    self.from.text(span),
+                    to.text(span)
                 ))
             }
         }
@@ -177,16 +177,6 @@ pub fn series_color(theme: &Theme, slot: usize, tone: Option<Tone>) -> Color32 {
     }
 }
 
-/// A length a host sets, or the `default` when it is not a finite number of at least zero: a chart
-/// told to fill an endless room keeps its own size (RC-CHART-4.6).
-fn finite_length(length: f32, default: f32) -> f32 {
-    if length.is_finite() && length >= 0.0 {
-        length
-    } else {
-        default
-    }
-}
-
 /// Whether two readings are the same number, give or take rounding.
 fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= f64::EPSILON * a.abs().max(b.abs())
@@ -204,17 +194,18 @@ fn join_list(items: &[String]) -> String {
 
 /// The summary of a bar, line or scatter chart (RC-CHART-4.5): `2 series, 12 values, from 3 to
 /// 48`, then the references that can be read.
-fn values_summary(series: usize, values: Spread, references: &[Reference], dates: bool) -> String {
+/// The values of every series, the hidden ones too, are `span` apart.
+fn values_summary(series: usize, values: Spread, references: &[Reference], span: f64) -> String {
     let summary = format!(
         "{series} series, {} {}, from {} to {}",
         values.count,
         if values.count == 1 { "value" } else { "values" },
-        format::number(values.low),
-        format::number(values.high)
+        format::number_in(values.low, span),
+        format::number_in(values.high, span)
     );
     let marked: Vec<String> = references
         .iter()
-        .filter_map(|reference| reference.summary(dates))
+        .filter_map(|reference| reference.summary(false, span))
         .collect();
     if marked.is_empty() {
         summary
@@ -246,6 +237,17 @@ impl Spread {
         })
     }
 
+    /// How far apart the lowest and the highest are, 0 without two or past every number.
+    fn span(self) -> f64 {
+        let span = self.high - self.low;
+        if span.is_finite() { span } else { 0.0 }
+    }
+
+    /// The lowest and the highest, without values `None`.
+    fn range(self) -> Option<(f64, f64)> {
+        (self.low <= self.high).then_some((self.low, self.high))
+    }
+
     fn merge(self, other: Self) -> Self {
         Self {
             count: self.count + other.count,
@@ -266,26 +268,27 @@ struct Options {
 }
 
 impl Options {
-    /// The legend's items, one per `(id, label, tone)` series in slot order, when the legend
-    /// shows: as set, else `by_default` (RC-CHART-2.1).
+    /// The legend's items, one per series in slot order, when the legend shows: as set, else
+    /// `by_default` (RC-CHART-2.1).
     ///
     /// `lines` draws each swatch as a line, dashed for a neutral series, as a line chart draws
     /// them (RC-CHART-2.4); otherwise each is a square.
-    fn legend(
+    fn legend<S: Series>(
         &self,
         theme: &Theme,
         by_default: bool,
         lines: bool,
-        series: &mut dyn Iterator<Item = (&str, &str, Option<Tone>)>,
+        series: &[S],
     ) -> Option<Vec<frame::LegendItem>> {
         self.show_legend.unwrap_or(by_default).then(|| {
             series
+                .iter()
                 .enumerate()
-                .map(|(slot, (id, label, tone))| frame::LegendItem {
-                    id: id.to_owned(),
-                    label: label.to_owned(),
-                    color: series_color(theme, slot, tone),
-                    swatch: match (lines, tone) {
+                .map(|(slot, series)| frame::LegendItem {
+                    id: series.id().to_owned(),
+                    label: series.label().to_owned(),
+                    color: series_color(theme, slot, series.own_tone()),
+                    swatch: match (lines, series.own_tone()) {
                         (false, _) => frame::Swatch::Square,
                         (true, Some(Tone::Neutral)) => frame::Swatch::Dashed,
                         (true, _) => frame::Swatch::Line,
@@ -294,6 +297,40 @@ impl Options {
                 .collect()
         })
     }
+}
+
+/// What the legend tells a chart's series apart by.
+trait Series {
+    fn id(&self) -> &str;
+    fn label(&self) -> &str;
+    fn own_tone(&self) -> Option<Tone>;
+}
+
+/// Reads [`Series`] from a series' fields `id`, `label` and `tone`.
+macro_rules! series {
+    ($series:ty) => {
+        impl crate::chart::Series for $series {
+            fn id(&self) -> &str {
+                &self.id
+            }
+
+            fn label(&self) -> &str {
+                &self.label
+            }
+
+            fn own_tone(&self) -> Option<Tone> {
+                self.tone
+            }
+        }
+    };
+}
+use series;
+
+/// The series the legend does not hide, each with its slot.
+fn shown<'a, S: Series>(series: &'a [S], memory: &frame::Memory) -> Vec<(usize, &'a S)> {
+    let all = series.iter().enumerate();
+    all.filter(|(_, series)| !memory.is_hidden(series.id()))
+        .collect()
 }
 
 /// Adds the shared frame options to a chart builder.
@@ -356,7 +393,7 @@ mod tests {
             Reference::line("day", "Release", Date::parse("2026-03-05").expect("a date")),
         ];
         assert_eq!(
-            values_summary(2, Spread::of([3.0, 48.0, 12.0]), &references, false),
+            values_summary(2, Spread::of([3.0, 48.0, 12.0]), &references, 45.0),
             "2 series, 3 values, from 3 to 48. Marked: Target: 40 and Normal: 10 to 20"
         );
     }

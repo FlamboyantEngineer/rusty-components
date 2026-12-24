@@ -424,3 +424,84 @@ fn the_search_and_the_buttons_share_a_middle() {
     drop(harness);
     assert!(search.top() - top <= 8.0, "{search:?} from {top}");
 }
+
+// RC-OVERLAY-3.6: a condition's editor left open with its page comes back closed.
+#[test]
+fn an_editor_left_with_its_page_comes_back_closed() {
+    let fields = fields();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .build_ui_state(
+            move |ui, (drawn, conditions): &mut (bool, Vec<FilterCondition>)| {
+                if *drawn {
+                    let _ = FilterBar::new("filters", &fields, conditions).show(ui);
+                }
+            },
+            (
+                true,
+                vec![condition(
+                    "name",
+                    FilterOperator::Contains,
+                    FilterValue::Text("tea".to_owned()),
+                )],
+            ),
+        );
+    harness.run();
+    let shown = |harness: &Harness<'_, (bool, Vec<FilterCondition>)>| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Name")
+            .is_some()
+    };
+    harness
+        .get_by(|node| {
+            node.role() == Role::Button
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with("Name") && label.contains("tea"))
+        })
+        .click();
+    harness.run_steps(20);
+    assert!(shown(&harness));
+    harness.state_mut().0 = false;
+    harness.run_steps(20);
+    harness.state_mut().0 = true;
+    harness.run_steps(20);
+    assert!(!shown(&harness));
+}
+
+// RC-FILTER-BAR-2.4: a filter removed by assistive technology while its editor is open takes the
+// editor with it: the next filter on the same field does not open.
+#[test]
+fn removing_a_filter_closes_its_editor() {
+    let named = |text: &str| {
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text(text.to_owned()),
+        )
+    };
+    let mut harness = bar(vec![named("one"), named("two")]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Name contains one")
+        .click();
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_role(Role::Dialog).is_some());
+    super::assistive::ask(
+        &mut harness,
+        Role::Button,
+        "Remove filter Name contains one",
+        egui::accesskit::Action::Click,
+        None,
+    );
+    harness.run();
+    assert_eq!(harness.state().conditions, [named("two")]);
+    assert!(harness.query_by_role(Role::Dialog).is_none());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Add filter")
+            .accesskit_node()
+            .is_focused()
+    );
+}

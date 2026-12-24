@@ -11,7 +11,8 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, CommentImageData, CommentImageSegment, CommentImageSize, DropdownMenu, Glyph,
     ImageResolver, InlineError, Input, ProgressBar, Variant, parse_comment_images,
-    pending_image_id, serialize_comment_image, strings, token_text::Token,
+    pending_image_id, serialize_comment_image, strings,
+    token_text::{Token, paint_contained, unquoted_runs},
 };
 
 /// Where an image upload stands, as the host reports it (`upload`'s promise and `onProgress`,
@@ -141,39 +142,13 @@ pub(crate) fn pending_ids(text: &str) -> Vec<String> {
 /// The runs of a raw image token the pill shows: its alt text without quoting backslashes or the
 /// size word.
 fn alt_runs(raw: &str, start: usize, sized: bool) -> Vec<Range<usize>> {
-    let bytes = raw.as_bytes();
-    let mut runs = Vec::new();
-    let mut run_start = 2;
-    let mut i = 2;
-    let mut bar = None;
-    while let Some(&byte) = bytes.get(i)
-        && byte != b']'
-    {
-        match byte {
-            b'\\' => {
-                if i > run_start {
-                    runs.push(run_start..i);
-                }
-                run_start = i + 1;
-                i += 2;
-                continue;
-            }
-            b'|' => bar = Some((runs.len(), i)),
-            _ => {}
-        }
-        i += 1;
-    }
-    if i > run_start {
-        runs.push(run_start..i);
-    }
-    if sized && let Some((count, at)) = bar {
+    let (mut runs, end) = unquoted_runs(raw, 2);
+    if sized && let Some(bar) = raw.get(..end).and_then(|text| text.rfind('|')) {
         // The size word goes with its bar, and the spaces before the bar.
-        runs.truncate(count + 1);
+        runs.retain(|run| run.start < bar);
         if let Some(last) = runs.last_mut() {
-            last.end = at.min(last.end);
-            while last.end > last.start && bytes.get(last.end - 1) == Some(&b' ') {
-                last.end -= 1;
-            }
+            let shown = raw.get(last.start..bar).unwrap_or_default();
+            last.end = last.start + shown.trim_end_matches(' ').len();
         }
         runs.retain(|run| !run.is_empty());
     }
@@ -565,11 +540,7 @@ fn paint_thumb(ui: &Ui, rect: Rect, uri: Option<&str>, theme: &Theme) {
         }
     });
     if let Some(texture) = texture {
-        let natural = texture.size;
-        let scale = (rect.width() / natural.x.max(1.0)).min(rect.height() / natural.y.max(1.0));
-        egui::Image::from_texture(texture)
-            .corner_radius(corner)
-            .paint_at(ui, Rect::from_center_size(rect.center(), natural * scale));
+        paint_contained(ui, rect, texture, corner);
     } else {
         let side = theme.tokens.icon_size_md;
         Glyph::Photo.paint(

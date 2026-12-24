@@ -82,9 +82,17 @@ impl std::hash::Hash for Filtered<'_, '_> {
     }
 }
 
-/// The ids of the visits a filter shows: matches, their ancestors and their descendants
-/// (RC-TREE-6.1). `None` while the filter is blank.
-pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<BTreeSet<usize>> {
+/// What a filter shows, and the branches that lead to its matches (RC-TREE-6.1).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FilterMatch {
+    /// The visits shown: matches, their ancestors and their descendants.
+    pub shown: BTreeSet<usize>,
+    /// The ids of every ancestor of a match: what the filter opens first.
+    pub ancestors: BTreeSet<String>,
+}
+
+/// What `filter` finds among the visits. `None` while the filter is blank.
+pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<FilterMatch> {
     let options = MatchOptions {
         ignore_accents: true,
         ..MatchOptions::default()
@@ -95,85 +103,52 @@ pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<BTreeSe
     }
     let holds_terms = terms_matcher(&terms, options);
     let mut shown = BTreeSet::new();
-    // Each node is matched once; whether an ancestor matched passes down the preorder, where a
-    // parent always comes before its children.
-    let mut matched = Vec::with_capacity(visits.len());
-    let mut ancestor_matched = Vec::with_capacity(visits.len());
+    let mut ancestors = BTreeSet::new();
+    // Each node is matched once; whether it or an ancestor matched passes down the preorder, where
+    // a parent always comes before its children.
+    let mut covered = Vec::with_capacity(visits.len());
     for (index, visit) in visits.iter().enumerate() {
-        let here_matched = holds_terms(visit.node.text());
-        // A descendant of a match shows.
-        let ancestor_shown = visit
-            .parent
-            .is_some_and(|parent| flag(&matched, parent) || flag(&ancestor_matched, parent));
-        matched.push(here_matched);
-        ancestor_matched.push(ancestor_shown);
-        if here_matched || ancestor_shown {
+        let matched = holds_terms(visit.node.text());
+        if matched {
             shown.insert(index);
             let mut at = visit.parent;
-            while let Some(here) = at {
-                if !shown.insert(here) {
+            while let Some((here, up)) = at.and_then(|here| Some((here, visits.get(here)?))) {
+                if !ancestors.insert(up.node.id.clone()) {
                     break;
                 }
-                at = visits.get(here).and_then(|visit| visit.parent);
-            }
-        }
-    }
-    Some(shown)
-}
-
-/// The ids of every ancestor of a filter match: what the filter opens first (RC-TREE-6.1).
-pub(crate) fn match_ancestors(visits: &[Visit<'_>], filter: &str) -> BTreeSet<String> {
-    let options = MatchOptions {
-        ignore_accents: true,
-        ..MatchOptions::default()
-    };
-    let terms = split_match_terms(filter, options);
-    let holds_terms = terms_matcher(&terms, options);
-    let mut open = BTreeSet::new();
-    for visit in visits {
-        if holds_terms(visit.node.text()) {
-            let mut at = visit.parent;
-            while let Some(up) = at.and_then(|here| visits.get(here)) {
-                if !open.insert(up.node.id.clone()) {
-                    break;
-                }
+                shown.insert(here);
                 at = up.parent;
             }
         }
-    }
-    open
-}
-
-/// The loaded descendants of `node` that are not disabled, in reading order.
-fn enabled_descendants(node: &TreeNode) -> Vec<&TreeNode> {
-    let mut out = Vec::new();
-    let mut stack: Vec<&TreeNode> = node.children.iter().rev().collect();
-    while let Some(next) = stack.pop() {
-        if !next.disabled {
-            out.push(next);
+        // A descendant of a match shows.
+        let under = visit.parent.is_some_and(|parent| flag(&covered, parent));
+        if under {
+            shown.insert(index);
         }
-        stack.extend(next.children.iter().rev());
+        covered.push(matched || under);
     }
-    out
+    Some(FilterMatch { shown, ancestors })
 }
 
 /// Selects or deselects `id` and its enabled loaded descendants, then makes every branch
 /// selected exactly when all its enabled children are (RC-TREE-5.2).
-pub(crate) fn propagate(nodes: &[TreeNode], selected: &mut BTreeSet<String>, id: &str, on: bool) {
-    let visits = preorder(nodes);
-    let Some(visit) = visits.iter().find(|visit| visit.node.id == id) else {
+pub(crate) fn propagate(visits: &[Visit<'_>], selected: &mut BTreeSet<String>, id: &str, on: bool) {
+    let Some(at) = visits.iter().position(|visit| visit.node.id == id) else {
         return;
     };
-    let mut changed = vec![visit.node];
-    changed.extend(enabled_descendants(visit.node));
-    for node in changed {
+    let end = visits.get(at).map_or(at, |visit| visit.end);
+    let branch = visits.get(at..end).unwrap_or_default().iter().enumerate();
+    for (place, Visit { node, .. }) in branch {
+        if place > 0 && node.disabled {
+            continue;
+        }
         if on {
             selected.insert(node.id.clone());
         } else {
             selected.remove(&node.id);
         }
     }
-    settle_branches(&visits, selected);
+    settle_branches(visits, selected);
 }
 
 /// Selects the loaded, enabled descendants of every selected branch, so children that load under one
@@ -290,19 +265,17 @@ pub(crate) struct Branches<'a> {
     pub all: Vec<&'a str>,
 }
 
-/// Every branch of `nodes`, loaded or not.
-pub(crate) fn branches(nodes: &[TreeNode]) -> Branches<'_> {
+/// Every branch among the visits, loaded or not.
+pub(crate) fn branches<'a>(visits: &[Visit<'a>]) -> Branches<'a> {
     let mut found = Branches {
         loaded: Vec::new(),
         all: Vec::new(),
     };
-    let mut stack: Vec<&TreeNode> = nodes.iter().rev().collect();
-    while let Some(node) = stack.pop() {
+    for Visit { node, .. } in visits {
         if !node.children.is_empty() {
             found.loaded.push(node.id.as_str());
-            found.all.push(node.id.as_str());
-            stack.extend(node.children.iter().rev());
-        } else if node.has_children {
+        }
+        if !node.children.is_empty() || node.has_children {
             found.all.push(node.id.as_str());
         }
     }
@@ -352,9 +325,9 @@ mod tests {
                 .collect()
         };
         let apple = filter_shown(&visits, "apple").expect("a filter");
-        assert_eq!(ids(apple), ["fruit", "apple", "gala", "fuji"]);
+        assert_eq!(ids(apple.shown), ["fruit", "apple", "gala", "fuji"]);
         let pecan = filter_shown(&visits, "pec").expect("a filter");
-        assert_eq!(ids(pecan), ["nuts", "pecan"]);
+        assert_eq!(ids(pecan.shown), ["nuts", "pecan"]);
         assert_eq!(filter_shown(&visits, "  "), None);
     }
 }

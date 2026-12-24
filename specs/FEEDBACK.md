@@ -1,6 +1,6 @@
 # Inline error, banner, save status, empty state, copy button
 
-Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the save phases.
+Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
 
 ## RC-INLINE-ERROR-1 Inline error
 
@@ -84,8 +84,7 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
 - **1.1** A ghost icon button (`DocumentDuplicate`) that copies its value, whitespace included,
   through egui's clipboard and reports it in `CopyResponse::copied`; for two seconds afterwards
   it draws `Check` in the success color and a polite status reads "Copied".
-- **1.2** A refused copy would draw `ExclamationCircle` in danger and read "Copy failed"; egui's
-  clipboard never refuses, so this state does not occur here.
+- **1.2** There is no failed outcome: egui's clipboard never refuses a text.
 - **1.3** Named by `label`, "Copy" by default.
 - **1.4** `variant`, `size` and `enabled` pass to the button.
 - **1.5** The value may be borrowed and is read only on a press. The "Copied" state belongs to the

@@ -17,7 +17,7 @@ pub use layout::{
 
 use crate::{
     Glyph, MenuEntry,
-    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo},
+    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, rect_outline},
     layout::size_or,
     overlay::announcer::{Announcer, Politeness},
     strings,
@@ -299,9 +299,7 @@ impl<'a> DashboardGrid<'a> {
             memory.gesture = None;
         }
         // A tile removed under its drag never reports that the drag stopped.
-        if memory.gesture.is_some()
-            && !ui.input(|input| input.pointer.any_down() || input.pointer.any_released())
-        {
+        if crate::common::drag::over(ui.ctx()) {
             memory.gesture = None;
         }
         if let Some(gesture) = memory.gesture.as_mut() {
@@ -500,14 +498,7 @@ impl Run<'_> {
         }
         if self.editable {
             // `outline: 1px dashed var(--ref-border-strong); outline-offset: 2px`.
-            let outer = rect.expand(OUTLINE_OFFSET + 0.5);
-            let corners = [
-                outer.left_top(),
-                outer.right_top(),
-                outer.right_bottom(),
-                outer.left_bottom(),
-                outer.left_top(),
-            ];
+            let corners = rect_outline(rect.expand(OUTLINE_OFFSET + 0.5));
             let stroke = Stroke::new(1.0, self.theme.border_strong());
             painter.extend(dashed_line(ui.clip_rect(), &corners, stroke, 3.0, 3.0));
         }
@@ -698,7 +689,7 @@ impl Run<'_> {
         handle: &Response,
         kind: DashboardTileAction,
     ) {
-        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let pointer = crate::common::layer::interact_pos(ui);
         if handle.drag_started()
             && let Some(start) = pointer
         {

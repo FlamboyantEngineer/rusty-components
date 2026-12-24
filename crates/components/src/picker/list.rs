@@ -11,6 +11,7 @@ use super::{
 };
 use crate::{
     Placement, PlacementAlign, TextMatchQuery,
+    common::press::pressed_within,
     overlay::{Float, height_left},
     strings,
 };
@@ -34,8 +35,8 @@ pub(crate) struct List<'r, 'h> {
     pub header: Option<Header<'h>>,
     /// Draws a check before every option: a multiple select.
     pub checkboxes: bool,
-    /// Ids of options that cannot be picked now (a full multiple select).
-    pub blocked: &'r [String],
+    /// The chosen ids of a full multiple select, whose other options cannot be picked now.
+    pub full: Option<&'r [String]>,
     /// Draws the rows as a tree: depth, expand buttons and partial checks by option id.
     pub tree: Option<&'r HashMap<String, TreeLook>>,
 }
@@ -98,7 +99,7 @@ impl List<'_, '_> {
             query,
             header,
             checkboxes,
-            blocked,
+            full,
             tree,
             ..
         } = self;
@@ -152,7 +153,8 @@ impl List<'_, '_> {
                                     ),
                                     Row::Option(option) => {
                                         let selected = selected.contains(&option.id);
-                                        let blocked_now = blocked.contains(&option.id);
+                                        let blocked =
+                                            full.is_some_and(|chosen| !chosen.contains(&option.id));
                                         let parts = option_row(
                                             ui,
                                             id.with(("option", option.id.as_str())),
@@ -166,7 +168,7 @@ impl List<'_, '_> {
                                                 tree: tree
                                                     .and_then(|looks| looks.get(&option.id))
                                                     .copied(),
-                                                blocked: blocked_now,
+                                                blocked,
                                             },
                                         );
                                         if parts.expand.is_some_and(|part| part.clicked()) {
@@ -206,13 +208,7 @@ impl List<'_, '_> {
             });
             ui.interact(list_rect, id, Sense::hover());
         });
-        let pressed_inside = ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| rect.contains(pos))
-        });
+        let pressed_inside = pressed_within(ctx, rect);
         Shown {
             rect,
             activated,

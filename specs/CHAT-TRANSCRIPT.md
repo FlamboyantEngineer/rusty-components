@@ -41,13 +41,18 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   keeps the scroll range. The glide speeds up evenly through the first 6/13 of its time, travels
   at full speed and slows down evenly through the last 6/13, over 292.5 to 520 ms (195 ms plus
   0.2925 ms a point of travel); with reduced motion (`animation_time` 0, RC-MOTION-1.3) it jumps.
-  The reader's own scroll stops it, and no jump button shows while it runs. A reply that fills
+  Rows that appear or change height above the message move the glide along, so the message only
+  ever comes closer to the top.
+  The reader's own scroll, or a press on the log, stops it where it is, and no jump button shows while it runs. A reply that fills
   the space below the message is followed to the end from then on. A message sent while
   `replying` that stopped the running reply (its last reply `Cancelled`), a steer, keeps the
   view, and the message held at the top, where they are; one sent once the reply ended, such as a queued message sent
   automatically, glides. Scrolling away lets go: the space below then shrinks to what the view
   still shows and never grows back, so scrolling back down stops at the end of the
   conversation. Reaching the bottom follows; removing the anchored message releases its space.
+  When the reader's last sent message leaves and another `Sent` one stands in its place with no
+  fewer messages after it, as when the server's id replaces a temporary one, it is the same
+  message under a new key: the view stays held, or where the reader left it, and nothing glides.
   An offset past the previous frame's end, which egui clamps before the content grows, is not
   the reader's scroll, so the anchor holds as the reply streams in.
 - **1.6** Virtualized: with `virtualized`, only rows within one view height above and below the
@@ -107,8 +112,10 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 ## RC-CHAT-TRANSCRIPT-3 Navigation and announcements
 
 - **3.1** The feed is one tab stop: the newest message, or the message focus last held while it
-  stays in the feed. Each message carries its position among the messages and their count
-  (unknown while `has_older`).
+  stays in the feed. When the message that holds focus, or that opened the overlay holding it,
+  leaves and focus is lost with it, focus moves to the message now in its place, else to the one
+  before it. Each message carries its position among the messages and their count (unknown while
+  `has_older`).
 - **3.2** On a focused message Up and Down move to the previous and next message, Home and End
   to the first and last, and the focused message is brought into view: just far enough, or its
   top (with a part right before it) to the top for Home or when it is taller than the view.
@@ -126,7 +133,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   with statuses such as "Loading older messages" after it.
 - **3.7** Rows are known by their keys. When no message of last frame remains, or
   `conversation` changes, the transcript starts over: place, focus, measurements, paging, read
-  state and announcements.
+  state and announcements. An only message under a new key (1.5) is known again just in a
+  transcript with a `conversation`, since another one can start with a sent message too.
 - **3.8** A click or tap inside a message that no control there takes focuses the message, so its
   actions show on a touch screen and the arrow keys go on from it. A drag, such as one that
   selects text, does not.
@@ -145,7 +153,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   does) and tints it with the warning fill at the tint amount on the canvas, with
   the large radius.
 - **4.4** Messages from others arriving while the reader is away are counted on the jump button
-  ("3 new messages"); reaching the bottom, jumping or sending clears the count.
+  ("3 new messages"); one that is removed again leaves the count, and reaching the bottom,
+  jumping or sending clears it.
 - **4.5** While `first_unread` is wholly above the view, a raised pill bar centred 8 px below the
   log's top reads "N unread" (the messages from it to the end) with a ghost "Jump" button
   (arrow-up glyph) that brings the first unread message, with the part before it, to the top and

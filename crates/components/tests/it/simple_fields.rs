@@ -8,9 +8,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, InlineTextField, InputGroup,
-    InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep, SearchField,
-    SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
+    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, Dialog, InlineTextField,
+    InputGroup, InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep,
+    SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {
@@ -899,6 +899,25 @@ fn rating_field_disabled_and_read_only() {
     read_only.run();
     assert_eq!(read_only.state().value, Some(2.0));
     assert_eq!(read_only.state().commits, []);
+    // The keys reach the radios and pick nothing.
+    let mut keyed = rated(Some(2.0), |field| field.read_only(true));
+    keyed.run();
+    keyed.key_press(Key::Tab);
+    keyed.run();
+    let focused = |harness: &Harness<'_, _>| {
+        harness
+            .query_by(|node| node.is_focused() && node.role() == Role::RadioButton)
+            .and_then(|node| node.accesskit_node().label())
+    };
+    assert_eq!(focused(&keyed).as_deref(), Some("2 out of 5"));
+    keyed.key_press(Key::ArrowRight);
+    keyed.run();
+    assert!(
+        focused(&keyed).is_some(),
+        "an arrow keeps the focus in the group"
+    );
+    assert_eq!(keyed.state().value, Some(2.0));
+    assert_eq!(keyed.state().commits, []);
 }
 
 // RC-RATING-FIELD-3.1: a required field with no rating is invalid; with `committed` it is dirty
@@ -1169,4 +1188,197 @@ fn boolean_toggle_keeps_its_width() {
         .rect()
         .width();
     assert!((before - after).abs() < 0.01, "{before} then {after}");
+}
+
+/// What one pass painted: the rectangles' and circles' fills and borders, and the dashes.
+#[derive(Default)]
+struct Painted {
+    fills: Vec<egui::Color32>,
+    borders: Vec<egui::Color32>,
+    dashes: Vec<egui::Color32>,
+}
+
+fn painted(draw: impl FnMut(&mut egui::Ui) + 'static) -> (Painted, rusty_components::Theme) {
+    let mut harness = Harness::new_ui(draw);
+    harness.run();
+    let mut seen = Painted::default();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            seen.fills.push(rect.fill);
+            if rect.stroke.width > 0.0 {
+                seen.borders.push(rect.stroke.color);
+            }
+        } else if let egui::Shape::Circle(circle) = &clipped.shape {
+            seen.fills.push(circle.fill);
+            seen.borders.push(circle.stroke.color);
+        } else if let egui::Shape::LineSegment { stroke, .. } = &clipped.shape {
+            seen.dashes.push(stroke.color);
+        }
+    }
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    (seen, theme)
+}
+
+const VARIANTS: [BooleanVariant; 5] = [
+    BooleanVariant::Checkbox,
+    BooleanVariant::Switch,
+    BooleanVariant::Segmented,
+    BooleanVariant::Dropdown,
+    BooleanVariant::ToggleButton,
+];
+
+// RC-BOOLEAN-FIELD-1.5: every variant borders its control in danger while the field shows an error;
+// an unset toggle button is dashed over the hover fill.
+#[test]
+fn an_invalid_boolean_field_shows_it_in_every_variant() {
+    for variant in VARIANTS {
+        let (seen, theme) = painted(move |ui| {
+            let mut value = None;
+            let field = BooleanField::new("Notify", &mut value).variant(variant);
+            let _ = field.required(true).show(ui);
+        });
+        let danger = theme.tokens.danger.color();
+        let borders = [seen.borders, seen.dashes].concat();
+        assert!(borders.contains(&danger), "{variant:?}");
+    }
+    let (seen, theme) = painted(|ui| {
+        let mut value = None;
+        let field = BooleanField::new("Notify", &mut value).variant(BooleanVariant::ToggleButton);
+        let _ = field.show(ui);
+    });
+    assert!(seen.dashes.contains(&theme.border()));
+    assert!(seen.fills.contains(&theme.hover()));
+}
+
+// RC-BOOLEAN-FIELD-2.3, RC-CHOICE-GROUP-4.1: a read-only box, track or button has a dashed edge.
+#[test]
+fn read_only_marks_are_dashed() {
+    for variant in VARIANTS {
+        let (seen, _) = painted(move |ui| {
+            let mut value = Some(true);
+            let field = BooleanField::new("Notify", &mut value).variant(variant);
+            let _ = field.read_only(true).show(ui);
+        });
+        // The line between two segments is no dash.
+        let dashed = seen.dashes.len() > 1;
+        assert_eq!(dashed, variant != BooleanVariant::Segmented, "{variant:?}");
+    }
+    let days = |read_only| {
+        painted(move |ui| {
+            let mut days = vec!["mon"];
+            let group = MultiChoiceGroup::new("Days", &mut days).choice(Choice::new("mon", "Mon"));
+            let _ = group.read_only(read_only).show(ui);
+        })
+        .0
+    };
+    assert_ne!(days(true).dashes, Vec::<egui::Color32>::new());
+    assert_eq!(days(false).dashes, Vec::<egui::Color32>::new());
+}
+
+// RC-BOOLEAN-FIELD-2.3: a read-only dropdown keeps focus and does not open.
+#[test]
+fn a_read_only_boolean_dropdown_stays_closed() {
+    let mut harness = boolean_harness(Some(true), |field| {
+        field.variant(BooleanVariant::Dropdown).read_only(true)
+    });
+    harness.run();
+    let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
+    assert!(combo.accesskit_node().data().is_read_only());
+    combo.click();
+    harness.run();
+    assert!(harness.query_by_label("False").is_none());
+    let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
+    combo.focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.query_by_label("False").is_none());
+    let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
+    assert!(combo.is_focused());
+}
+
+// RC-CHOICE-GROUP-2.3: one disabled choice of an enabled group dims its ring with its label.
+#[test]
+fn a_disabled_choice_dims_its_ring() {
+    let (seen, theme) = painted(|ui| {
+        let mut size = Some("s");
+        let _ = ChoiceGroup::new("Size", &mut size)
+            .choice(Choice::new("s", "Small").disabled(true))
+            .choice(Choice::new("m", "Medium").disabled(true))
+            .show(ui);
+    });
+    assert!(seen.fills.contains(&theme.disabled(theme.accent())));
+    assert!(!seen.fills.contains(&theme.accent()));
+    assert!(
+        seen.borders
+            .contains(&theme.disabled(theme.border_strong()))
+    );
+}
+
+// RC-INLINE-TEXT-FIELD-1.3, 1.5: Escape with a changed draft stops at the field; with nothing to
+// put back it goes on, so the dialog around the field closes.
+#[test]
+fn escape_in_an_unchanged_inline_field_closes_its_dialog() {
+    for (typed, open) in [("!", true), ("", false)] {
+        let mut harness = Harness::new_ui_state(
+            |ui, (open, cancels): &mut (bool, u32)| {
+                let _ = Dialog::new("rename")
+                    .title("Rename")
+                    .show(ui.ctx(), open, |ui, _| {
+                        let edit = InlineTextField::new("Caption", "lake").show(ui);
+                        *cancels += u32::from(edit.cancelled);
+                    });
+            },
+            (true, 0),
+        );
+        harness.run();
+        let field = harness.get_by_role_and_label(Role::TextInput, "Caption");
+        field.focus();
+        if !typed.is_empty() {
+            field.type_text(typed);
+        }
+        harness.run();
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert_eq!(*harness.state(), (open, 1), "typed {typed:?}");
+    }
+}
+
+// RC-FIELD-1.1: the group of a disabled field says that it is disabled, as its controls do.
+#[test]
+fn a_disabled_fields_group_says_so() {
+    let mut harness = Harness::new_ui_state(
+        |ui, enabled: &mut bool| {
+            let enabled = *enabled;
+            let choices = || [Choice::new(1, "One"), Choice::new(2, "Two")];
+            ChoiceGroup::new("Plan", &mut None)
+                .choices(choices())
+                .enabled(enabled)
+                .show(ui);
+            MultiChoiceGroup::new("Extras", &mut Vec::new())
+                .choices(choices())
+                .enabled(enabled)
+                .show(ui);
+            RatingField::new("Score", &mut None)
+                .enabled(enabled)
+                .show(ui);
+            rusty_components::PinInput::new("Code", &mut String::new(), 4)
+                .enabled(enabled)
+                .show(ui);
+        },
+        true,
+    );
+    for enabled in [true, false] {
+        *harness.state_mut() = enabled;
+        harness.run();
+        for (role, name) in [
+            (Role::RadioGroup, "Plan"),
+            (Role::Group, "Extras"),
+            (Role::RadioGroup, "Score"),
+            (Role::Group, "Code"),
+        ] {
+            let group = harness.get_by_role_and_label(role, name);
+            assert_eq!(group.accesskit_node().is_disabled(), !enabled, "{name}");
+        }
+    }
 }

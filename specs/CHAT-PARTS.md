@@ -51,14 +51,16 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   in another.
 - **2.5** Math: with the `math` feature, Markdown text reads `$…$` as inline math and `$$…$$` as
   display math between its tokens, by the comments' rules (RC-COMMENT-THREAD-3.7), and draws them
-  as RC-MARKDOWN-2.16 says; math in code shows as written. Math is on by default; `.math(false)`
+  as RC-MARKDOWN-2.16 says; math in code shows as written. Inline math ends with its block, and a
+  price or currency sign opens none, by the comments' rules. Math is on by default; `.math(false)`
   (also on `Chat`) keeps the dollars as text, plain text never reads math, and the composer is
   unchanged. `.math_renderer` (also on `Chat`) typesets with the host's renderer.
 - **2.6** Images: a Markdown image in text, reasoning or a question loads from its address once it
   comes near the view (RC-IMAGE-1.7). `.images(MarkupImagePolicy::Link)` (also on
   `ChatReasoning` and `ChatQuestion`, and `message_images` on `Chat`) loads none: each is a link to
   its address, for writers the reader does not trust. (ui-components' chat has no such option.)
-- **2.7** Links: a link the reader follows in text, reasoning or a question is reported in
+- **2.7** Links: a link the reader follows in text (a link of a record reference in either format
+  and a citation's source included), reasoning or a question is reported in
   `clicked_link` (also on `ChatReasoning`, `ChatQuestion` and `Chat`), as in RC-MARKDOWN-2.3, so a
   host can follow an address of its own, such as `#record`, which outside a web page opens
   nothing.
@@ -104,7 +106,8 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   reasoning alone stays ungrouped; a standalone call or any other part ends the run.
 - **5.2** Running and summary: a group runs (open, "Working…") while the message streams and the
   group ends the message or a step in it is still at work (reasoning streaming, a call pending or
-  running); otherwise it collapses, summed up by how many calls of each kind it made. While its
+  running); otherwise it collapses, summed up by how many calls of each kind succeeded and how
+  many calls did not: refused, failed, cancelled or left waiting. While its
   latest step is reasoning that streams, it is labelled by that reasoning's title. While a call
   in it runs, its busy indicator is the latest running call's animated glyph
   ([RC-GLYPH-3.4](GLYPHS.md)), as on the call itself; `.animated_tool_glyphs(false)` (also on

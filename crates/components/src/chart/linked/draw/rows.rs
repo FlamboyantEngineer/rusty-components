@@ -4,6 +4,7 @@ use egui::{Align2, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
 use super::{BOTTOM, Lane, RIGHT, lane_view, lines, paint_lane, x_label, y_axis};
+use crate::chart::Spread;
 use crate::chart::frame::{self, Side, Tick};
 use crate::chart::linked::{LinkedLineChart, LinkedMemory};
 use crate::chart::scale::tick_step;
@@ -21,16 +22,9 @@ fn fit(chart: &LinkedLineChart, visible: (f64, f64)) -> Vec<(String, (f64, f64))
         .filter(|channel| channel.states.is_none() && channel.y_range.is_none())
         .filter_map(|channel| {
             let scale = channel.y_scale;
-            let (low, high) = channel
-                .window(visible)
-                .iter()
-                .filter_map(|s| scale.forward(s.y))
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), y| {
-                    (low.min(y), high.max(y))
-                });
-            if low > high {
-                return None;
-            }
+            let samples = channel.window(visible).iter();
+            let shown = Spread::of(samples.filter_map(|s| scale.forward(s.y)));
+            let (low, high) = shown.range()?;
             let pad = if crate::chart::same(low, high) {
                 low.abs().max(1.0) / 10.0
             } else {
@@ -74,9 +68,7 @@ fn row_ticks(
                 .to_vec()
         }
     };
-    ends.into_iter()
-        .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
-        .collect()
+    axis.tick_marks(ends)
 }
 
 pub(in super::super) fn draw(
@@ -148,11 +140,7 @@ pub(in super::super) fn draw(
     };
     // One x axis under the last row, its grid through every row; a rule between rows.
     let format_x = chart.view.format_x.as_deref();
-    let ticks: Vec<Tick> = axis
-        .ticks(format_x)
-        .into_iter()
-        .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
-        .collect();
+    let ticks = axis.tick_marks(axis.ticks(format_x));
     frame::paint_axis(ui, all, Side::Bottom, &ticks, true);
     let painter = ui.painter();
     for (index, lane) in lanes.iter().enumerate() {

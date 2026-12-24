@@ -35,13 +35,13 @@ pub(super) fn show(
     let label = strings::chat_queued_messages(queue.len());
     // .ui-chat__queue: a box 12px narrower than the composer on each side, on its top edge,
     // top corners rounded; padding 6px 8px 6px 4px; gap 4px.
-    let radius = tokens.radius_xl;
+    let radius = rusty_theme::radius(tokens.radius_xl);
     let response = Frame::new()
         .fill(theme.surface())
         .stroke(egui::Stroke::new(1.0, theme.border()))
         .corner_radius(egui::CornerRadius {
-            nw: radius_u8(radius),
-            ne: radius_u8(radius),
+            nw: radius.nw,
+            ne: radius.ne,
             sw: 0,
             se: 0,
         })
@@ -85,22 +85,7 @@ pub(super) fn show(
         true,
         &label,
     );
-    ui.ctx()
-        .accesskit_node_builder(response.response.id, |node| {
-            node.set_role(egui::accesskit::Role::List);
-            node.set_label(label.clone());
-        });
     action
-}
-
-fn radius_u8(radius: f32) -> u8 {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a small radius"
-    )]
-    let r = radius.round().clamp(0.0, 255.0) as u8;
-    r
 }
 
 #[expect(

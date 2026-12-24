@@ -38,7 +38,9 @@ compact row wrapping its controls, IME key code
   chord takes breaks the line, so Shift+Enter does by default. The first chord of the action in
   use shows in the button's tooltip and keyboard shortcut. Blank text is not sent and the button
   is disabled but stays focusable, unless `allows_empty_submit`. A key that belongs to an IME
-  composition is left to it. Pressing the button keeps focus in the text box.
+  composition is left to it. A chord held down sends once: its repeats do nothing, so the Enter
+  that picked a completion never sends the message too. Pressing the button keeps focus in the
+  text box.
 - **1.3** Pending and stopping: while `pending` the composer sends nothing (unless
   `allows_pending_submit`) and the text stays editable. With `stoppable` the button is Stop (the
   stop glyph) and reports `stopped`; without it the button shows its spinner.
@@ -69,11 +71,13 @@ compact row wrapping its controls, IME key code
   editing reports `edit_last`.
 - **3.5** Recalling earlier messages: with `history` (oldest first) and without `edit_last`, Up in
   the empty composer shows the newest entry with the caret at its end, each further Up an older
-  one, staying on the oldest; Down shows newer ones and, past the newest, empties the composer.
+  one, staying on the oldest; Down shows newer ones and, past the newest, empties the composer, as
+  it does when the entries got fewer than the one shown.
   The arrows recall only while the composer is empty or shows a recalled entry unchanged.
 - **3.6** Draft: with `persist_key`, the uncontrolled draft is kept under that key (persisted
   with the `persistence` feature) and read again when the key changes; an empty draft removes
-  the key. Without it the draft lasts as long as the app and is never written to disk. A
+  the key. The saved drafts are one value, so a long one drops no other, and the 200 changed last
+  are kept. Without it the draft lasts as long as the app and is never written to disk. A
   controlled draft is the host's.
 - **3.7** Emoji: `ComposerControls::emoji` draws the emoji button ("Insert emoji") opening an
   `EmojiPicker` in a popover above it (`MessageComposerEmojiButton`); the chosen emoji replaces

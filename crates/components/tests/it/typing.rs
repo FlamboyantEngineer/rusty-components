@@ -221,6 +221,16 @@ fn press(key: Key) -> Event {
     key_event(key, Modifiers::NONE)
 }
 
+fn release(key: Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
 fn focus_text<S>(harness: &mut Harness<'_, S>) {
     harness.run();
     harness
@@ -372,7 +382,7 @@ fn deletions_in_one_frame_all_count_in_a_masked_field() {
 fn keys_inside_a_composition_belong_to_the_input_method() {
     fn composed<S>(harness: &mut Harness<'_, S>, text: &str, key: Key) {
         one_frame(harness, [preedit(text)]);
-        one_frame(harness, [press(key)]);
+        one_frame(harness, [press(key), release(key)]);
     }
     let mut harness = palette();
     composed(&mut harness, "zoom", Key::Enter);

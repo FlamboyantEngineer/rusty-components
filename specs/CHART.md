@@ -66,7 +66,10 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **4.2** Each drawn value is an image named `<series>, <place>: <value>` (`Apples, Q1: 42`);
   values are written with thousands separators and at most three decimals, a half rounding away
   from zero by the digits a reader sees (`1.0005` is `1.001`), as in every widget that writes
-  numbers or percentages.
+  numbers or percentages. A value below one keeps three figures (`0.0015`), and every value as many
+  decimals as three figures of the distance from the chart's lowest value to its highest, hidden
+  series included, need (`1.0001` beside `1.0002`), up to 15 digits in all; so do the summary, the
+  tooltips and the table. The x values follow the same rule along their own axis.
 - **4.3** The values are one tab stop, on the first value or the last one focused. Left and right
   move along a series (up and down for horizontal bars), up and down move to the previous and next
   shown series' value nearest along the shared axis (the first of equals), Home and End to the
@@ -205,7 +208,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-13 Sparkline accessibility
 
 - **13.1** The sparkline is an image named by its `label`, taking no tab stop.
-- **13.2** It is described by `Low <low>, high <high>, last <last>`, or `No data`.
+- **13.2** It is described by `Low <low>, high <high>, last <last>`, or `No data`, its values
+  written as 4.2 says.
 
 ## RC-CHART-14 Numeric viewport
 
@@ -216,10 +220,11 @@ view, the keyboard's value) and returns a `ChartResponse`.
   draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
   `ViewResponse` reports the range and whether the reader changed it (a live view that follows its
   stream, 18.2, does not count). `format_x` writes ticks,
-  names and tables; `x_label` names the axis under the plot.
+  names and tables, which without it are readings as in 15.2; `x_label` names the axis under the
+  plot.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
   Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the
-  pointer leaves it), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
+  pointer leaves it, and given up by Escape), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
   event as well. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
   and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
   plot's menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the
@@ -240,7 +245,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   The table view lists every sample, reference sample and limit.
 - **15.2** Cursors (`ChartCursor`) are sliders named `Cursor <name>` whose value reads the
   coordinate and every channel's reading, `≈` marking one interpolated along the plotted
-  segment; a reading across a gap or outside the samples is `No data`. Without cursors the chart
+  segment; a reading across a gap or outside the samples is `No data`. Without a format of its own
+  a reading has up to twelve digits (`1.0001`), and a power of ten below a millionth and from 1e15
+  (`2.5E-7`). Without cursors the chart
   has A and B at the ends of the capture, which they follow as it grows until the reader moves, adds
   or deletes one. Drag a cursor, or focus it and press the
   arrows (a hundredth of the view, Shift a tenth) or Home and End (the view's edges); it snaps

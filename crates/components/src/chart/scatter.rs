@@ -8,8 +8,9 @@ use rusty_theme::Theme;
 use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
-use super::{Options, Spread, finite_length, format, frame_options, series_color, values_summary};
+use super::{Options, Spread, format, frame_options, series, series_color, values_summary};
 use crate::Tone;
+use crate::layout::length_or;
 
 /// One observation: an x, a y and an optional label. A coordinate that is not a finite number
 /// draws nothing.
@@ -54,6 +55,8 @@ pub struct ScatterSeries {
     points: Vec<ScatterPoint>,
 }
 
+series!(ScatterSeries);
+
 impl ScatterSeries {
     /// A series named `label`, keyed by `id`.
     pub fn new<P: Into<ScatterPoint>>(
@@ -92,12 +95,9 @@ pub struct ScatterChart {
 
 /// A nice extent of `values`; one value widens by a tenth of it either side, or by 1 for zero.
 fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
-    let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
-        (low.min(value), high.max(value))
-    });
-    if !low.is_finite() {
+    let Some((low, high)) = Spread::of(values).range() else {
         return (0.0, 1.0);
-    }
+    };
     if super::same(low, high) {
         let widen = if low == 0.0 { 1.0 } else { low.abs() / 10.0 };
         return ((low - widen).max(f64::MIN), (high + widen).min(f64::MAX));
@@ -130,7 +130,7 @@ impl ScatterChart {
     /// The drawing's height in points, 240 by default; one that is not finite or is below zero
     /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = finite_length(height, self.height);
+        self.height = length_or(height, self.height);
         self
     }
 
@@ -160,13 +160,22 @@ impl ScatterChart {
 
     frame_options!();
 
-    fn coordinates(&self, point: &ScatterPoint) -> String {
+    /// How far apart the x and the y values of every series are, hidden ones too.
+    fn spans(&self) -> (f64, f64) {
+        let span = |read: fn(&ScatterPoint) -> f64| {
+            let points = self.series.iter().flat_map(|series| &series.points);
+            Spread::of(points.map(read).filter(|value| value.is_finite())).span()
+        };
+        (span(|point| point.x), span(|point| point.y))
+    }
+
+    fn coordinates(&self, point: &ScatterPoint, (across, up): (f64, f64)) -> String {
         format!(
             "{} {}, {} {}",
             self.x_label,
-            format::number(point.x),
+            format::number_in(point.x, across),
             self.y_label,
-            format::number(point.y)
+            format::number_in(point.y, up)
         )
     }
 
@@ -175,12 +184,7 @@ impl ScatterChart {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let theme = Theme::of(ui);
-        let shown: Vec<(usize, &ScatterSeries)> = self
-            .series
-            .iter()
-            .enumerate()
-            .filter(|(_, series)| !memory.is_hidden(&series.id))
-            .collect();
+        let shown = super::shown(&self.series, &memory);
         let ys = Spread::of(
             shown
                 .iter()
@@ -188,23 +192,17 @@ impl ScatterChart {
                 .filter(|point| point.drawn())
                 .map(|point| point.y),
         );
-        let legend = self.options.legend(
-            &theme,
-            self.series.len() > 1 || !memory.hidden.is_empty(),
-            false,
-            &mut self
-                .series
-                .iter()
-                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
-        );
-        let blank = |value: f64| {
+        let several = self.series.len() > 1 || !memory.hidden.is_empty();
+        let legend = self.options.legend(&theme, several, false, &self.series);
+        let (across, up) = self.spans();
+        let blank = |value: f64, span: f64| {
             if value.is_finite() {
-                format::number(value)
+                format::number_in(value, span)
             } else {
                 String::new()
             }
         };
-        let table = |_: &frame::Memory| Table {
+        let table = || Table {
             columns: vec![
                 "Point".to_owned(),
                 "Series".to_owned(),
@@ -222,15 +220,15 @@ impl ScatterChart {
                                 .clone()
                                 .unwrap_or_else(|| (index + 1).to_string()),
                             series.label.clone(),
-                            blank(point.x),
-                            blank(point.y),
+                            blank(point.x, across),
+                            blank(point.y, up),
                         ]
                     })
                 })
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), ys, &[], false),
+            summary: values_summary(shown.len(), ys, &[], up),
             empty: ys.count == 0,
             legend,
             table: &table,
@@ -254,26 +252,15 @@ impl ScatterChart {
         shown: &[(usize, &ScatterSeries)],
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let (top, bottom, right) = (8.0, 24.0, 24.0);
         let drawn = || {
             shown
                 .iter()
                 .flat_map(|(_, series)| series.points.iter())
                 .filter(|point| point.drawn())
         };
-        let length = self.height - top - bottom;
-        let ys = Linear::bounded(
-            extent(drawn().map(|point| point.y)),
-            self.y_range,
-            (length, 0.0),
-            tick_count(length, 40.0),
-        );
-        let left = frame::widest_label(ui, ys.ticks().into_iter().map(|t| ys.label(t))) + 12.0;
-        let (_, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
-        let ys = Linear {
-            range: (plot.max.y, plot.min.y),
-            ..ys
-        };
+        let extent_y = extent(drawn().map(|point| point.y));
+        let margins = (8.0, 24.0, 24.0);
+        let (ys, _, plot) = frame::value_axis(ui, extent_y, self.y_range, self.height, margins);
         let xs = Linear::bounded(
             extent(drawn().map(|point| point.x)),
             self.x_range,
@@ -309,10 +296,11 @@ impl ScatterChart {
                 });
             }
         }
+        let spans = self.spans();
         let describe = |_: usize, mark: &Mark| {
             let series = shown.get(mark.row)?.1;
             let point = series.points.get(mark.index)?;
-            let coordinates = self.coordinates(point);
+            let coordinates = self.coordinates(point, spans);
             let name = match &point.label {
                 Some(label) => format!("{}, {label}: {coordinates}", series.label),
                 None => format!("{}: {coordinates}", series.label),

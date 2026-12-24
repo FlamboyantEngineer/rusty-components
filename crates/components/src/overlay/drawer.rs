@@ -1,17 +1,16 @@
 //! Drawer (`specs/DRAWER.md`).
 
-use crate::common::access::widget_info;
-use crate::strings;
+use crate::heading::{Heading, with_section_level};
 use egui::{
     Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
     accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::Theme;
 
 use super::{
-    Close, CloseReason, Edge, Focus, InitialFocus, blocking_layer, stack_touch, take_escape,
+    Close, CloseReason, Edge, Focus, InitialFocus, blocking_layer, close_button, settle,
+    stack_touch,
 };
-use crate::{Button, Glyph, Variant};
 
 /// A drawer's size beside its edge (`data-size`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -140,7 +139,9 @@ impl<'a> Drawer<'a> {
         let mut content = Some(content);
         let mut inner = None;
         let shown = self.show_dyn(ctx, open, &mut |ui, close| {
-            inner = content.take().map(|content| content(ui, close));
+            inner = content
+                .take()
+                .map(|content| with_section_level(ui, 2, |ui| content(ui, close)));
         });
         DrawerResponse {
             closed: shown.closed,
@@ -166,8 +167,10 @@ impl<'a> Drawer<'a> {
             crate::motion::Ease::Out,
         );
         let layer_id = id.with("layer");
+        let drag_id = id.with("drag");
         if !*open && shown <= 0.0 {
             focus.close(ctx);
+            ctx.data_mut(|data| data.remove::<f32>(drag_id));
             return DrawerResponse {
                 closed: None,
                 inner: None,
@@ -180,12 +183,12 @@ impl<'a> Drawer<'a> {
         let screen = ctx.content_rect();
         let side = self.side.physical();
         let rest = rest_rect(screen, side, self.size);
-        let drag_id = id.with("drag");
         let mut drag = ctx
             .data(|data| data.get_temp::<f32>(drag_id))
             .unwrap_or(0.0);
         // A swipe the host closed the drawer under never reports that it stopped.
-        if drag > 0.0
+        if *open
+            && drag > 0.0
             && !ctx.input(|input| input.pointer.primary_down() || input.pointer.primary_released())
         {
             drag = 0.0;
@@ -196,8 +199,14 @@ impl<'a> Drawer<'a> {
         } else {
             rest.height()
         };
-        // Slid out by what is hidden of it: the slide, and a swipe toward its edge.
-        let hidden = (1.0 - shown) * travel + drag.max(0.0);
+        // Slid out by what is hidden of it: the slide, and a swipe toward its edge. A drawer that
+        // leaves goes on from where the swipe left it.
+        let slid = (1.0 - shown) * travel;
+        let hidden = if *open {
+            slid + drag.max(0.0)
+        } else {
+            slid.max(drag)
+        };
         let outward = match side {
             Edge::Left => vec2(-1.0, 0.0),
             Edge::Top => vec2(0.0, -1.0),
@@ -231,7 +240,9 @@ impl<'a> Drawer<'a> {
                     if swipe.drag_stopped() {
                         // Released past a third of itself toward its edge: it leaves (RC-DRAWER-2.3).
                         swiped = drag > travel / 3.0;
-                        ui.data_mut(|data| data.insert_temp(drag_id, 0.0_f32));
+                        if !swiped {
+                            ui.data_mut(|data| data.insert_temp(drag_id, 0.0_f32));
+                        }
                     }
                 }
                 let corner = rusty_theme::radius(theme.tokens.radius_lg).nw;
@@ -283,20 +294,15 @@ impl<'a> Drawer<'a> {
         );
         let mut closed = None;
         if *open {
-            if close.is_requested() {
-                closed = Some(CloseReason::Content);
-            } else if close_clicked {
-                closed = Some(CloseReason::CloseButton);
-            } else if dismiss && escape_dismiss && take_escape(ctx, id) {
-                closed = Some(CloseReason::Escape);
-            } else if dismiss && outside_dismiss && outside || swiped {
-                closed = Some(CloseReason::Outside);
-            }
-            if closed.is_some() {
-                *open = false;
-                focus.close(ctx);
-                ctx.request_repaint();
-            }
+            closed = settle(
+                ctx,
+                id,
+                &focus,
+                open,
+                [close.is_requested(), close_clicked],
+                dismiss && escape_dismiss,
+                (dismiss && outside_dismiss && outside || swiped).then_some(CloseReason::Outside),
+            );
         }
         DrawerResponse {
             closed,
@@ -314,7 +320,6 @@ impl<'a> Drawer<'a> {
         content: &mut dyn FnMut(&mut Ui, &mut Close),
     ) {
         let theme = Theme::of(ui);
-        let tokens = theme.tokens;
         let panel = ui.max_rect();
         if self.title.is_some() || self.close_button {
             // `.ui-drawer__header`: padding 16px 16px 8px, gap 12px.
@@ -330,30 +335,13 @@ impl<'a> Drawer<'a> {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
                         if let Some(title) = &self.title {
-                            let response = ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(title)
-                                        .font(theme.font(tokens.font_size_lg, Weight::Strong))
-                                        .color(theme.text()),
-                                )
-                                .wrap(),
-                            );
-                            widget_info(&response, &|| {
-                                egui::WidgetInfo::labeled(Role::Heading, true, title)
-                            });
+                            ui.add(Heading::new(title, 2));
                         }
                         if self.close_button {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    *close_clicked = ui
-                                        .add(
-                                            Button::icon(Glyph::XMark, strings::CLOSE)
-                                                .variant(Variant::Ghost)
-                                                .size(Size::Sm)
-                                                .enabled(self.dismiss),
-                                        )
-                                        .clicked();
+                                    *close_clicked = close_button(ui, self.dismiss);
                                 },
                             );
                         }

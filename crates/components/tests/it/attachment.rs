@@ -251,3 +251,25 @@ fn download_opens_web_addresses_only() {
         );
     }
 }
+
+// RC-ATTACHMENT-2: a file that left its list leaves no state behind.
+#[test]
+fn rc_attachment_2_files_shown_before_leave_no_state() {
+    let mut harness = harness(Vec::new());
+    let mut kept = |topic: u32| {
+        harness.state_mut().files = (0..4)
+            .map(|index| {
+                AttachmentData::new(
+                    format!("{topic}-{index}"),
+                    format!("notes-{index}.txt"),
+                    "text/plain",
+                )
+            })
+            .collect();
+        harness.run_steps(4);
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    let first = (0..3).map(&mut kept).last();
+    let later = (3..9).map(&mut kept).last();
+    assert_eq!(first, later);
+}

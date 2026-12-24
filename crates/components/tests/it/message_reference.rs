@@ -458,3 +458,34 @@ fn opens_the_links_menu_as_a_context_menu() {
     harness.run_steps(3);
     assert_eq!(harness.state().clicked, ["#note-4/diagram".to_owned()]);
 }
+
+// RC-LINK-1.3: a reference and its icon link to an address that would run as script open nothing;
+// the press is still reported.
+#[test]
+fn a_reference_to_a_script_address_opens_nothing() {
+    let script = "javascript:alert(1)";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 200.0))
+        .build_ui_state(
+            |ui, (opened, urls): &mut (Vec<String>, Vec<(String, bool)>)| {
+                let response = MessageReference::new("NOTE-4")
+                    .presentation(MessageReferencePresentation {
+                        href: Some(script.into()),
+                        links: vec![MessageReferenceLink::new("Open", EDITOR, script)],
+                        ..presentation(true)
+                    })
+                    .show(ui);
+                opened.extend(response.opened);
+                urls.extend(opened_urls(ui));
+            },
+            Default::default(),
+        );
+    harness.run_steps(2);
+    for name in ["NOTE-4 Packing list", "Open"] {
+        harness.get_by_role_and_label(Role::Link, name).click();
+        harness.run_steps(2);
+    }
+    let (opened, urls) = harness.state();
+    assert_eq!(opened.as_slice(), [script, script]);
+    assert!(urls.is_empty(), "{urls:?}");
+}

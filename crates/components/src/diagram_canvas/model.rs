@@ -411,42 +411,82 @@ pub fn node_links(
     nodes: &[DiagramNode],
     edges: &[DiagramEdge],
 ) -> (Vec<DiagramLink>, Vec<DiagramLink>) {
-    links_by_label(id, &node_labels(nodes), edges)
+    DiagramLinks::of(nodes, edges).of_node(id)
 }
 
-/// Each node's label by id, for [`links_by_label`].
-pub(crate) fn node_labels(nodes: &[DiagramNode]) -> HashMap<&str, &str> {
-    nodes
-        .iter()
-        .map(|node| (node.id.as_str(), node.label.as_str()))
-        .collect()
+/// The labels and edges of a diagram's nodes, gathered once for callers that list every node
+/// ([`node_links`]).
+pub(crate) struct DiagramLinks<'d> {
+    labels: HashMap<&'d str, &'d str>,
+    /// The edges that touch a node, in edge order; a loop once.
+    edges: HashMap<&'d str, Vec<&'d DiagramEdge>>,
 }
 
-/// [`node_links`] with the labels already gathered, for callers that list every node.
-pub(crate) fn links_by_label(
-    id: &str,
-    labels: &HashMap<&str, &str>,
-    edges: &[DiagramEdge],
-) -> (Vec<DiagramLink>, Vec<DiagramLink>) {
-    let link = |edge: &DiagramEdge, other: &str| {
-        labels.get(other).map(|label| DiagramLink {
-            edge: edge.id.clone(),
-            node: other.to_owned(),
-            text: match &edge.label {
-                Some(text) => format!("{label} ({text})"),
-                None => (*label).to_owned(),
-            },
-        })
-    };
-    let outgoing = edges
-        .iter()
-        .filter(|edge| edge.source == id)
-        .filter_map(|edge| link(edge, &edge.target))
-        .collect();
-    let incoming = edges
-        .iter()
-        .filter(|edge| edge.target == id)
-        .filter_map(|edge| link(edge, &edge.source))
-        .collect();
-    (outgoing, incoming)
+impl<'d> DiagramLinks<'d> {
+    pub(crate) fn of(nodes: &'d [DiagramNode], edges: &'d [DiagramEdge]) -> Self {
+        let mut touching: HashMap<&str, Vec<&DiagramEdge>> = HashMap::new();
+        for edge in edges {
+            touching.entry(&edge.source).or_default().push(edge);
+            if edge.target != edge.source {
+                touching.entry(&edge.target).or_default().push(edge);
+            }
+        }
+        Self {
+            labels: nodes
+                .iter()
+                .map(|node| (node.id.as_str(), node.label.as_str()))
+                .collect(),
+            edges: touching,
+        }
+    }
+
+    /// The nodes `id` leads to and comes from.
+    pub(crate) fn of_node(&self, id: &str) -> (Vec<DiagramLink>, Vec<DiagramLink>) {
+        let link = |edge: &DiagramEdge, other: &str| {
+            self.labels.get(other).map(|label| DiagramLink {
+                edge: edge.id.clone(),
+                node: other.to_owned(),
+                text: match &edge.label {
+                    Some(text) => format!("{label} ({text})"),
+                    None => (*label).to_owned(),
+                },
+            })
+        };
+        let edges = self.edges.get(id).map(Vec::as_slice).unwrap_or_default();
+        let outgoing = edges
+            .iter()
+            .filter(|edge| edge.source == id)
+            .filter_map(|edge| link(edge, &edge.target))
+            .collect();
+        let incoming = edges
+            .iter()
+            .filter(|edge| edge.target == id)
+            .filter_map(|edge| link(edge, &edge.source))
+            .collect();
+        (outgoing, incoming)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-DIAGRAM-CANVAS-6.1: a node is described from its own edges, not from every edge.
+    #[test]
+    fn links_hold_each_nodes_own_edges() {
+        let ids = ["a", "b", "c", "d"];
+        let nodes = ids.map(|id| DiagramNode::new(id, id.to_uppercase(), 0.0, 0.0));
+        let edges = [("a", "b"), ("b", "b"), ("b", "c"), ("d", "gone")]
+            .map(|(from, to)| DiagramEdge::new(format!("{from}{to}"), from, to));
+        let links = DiagramLinks::of(&nodes, &edges);
+        let held = ids.map(|id| links.edges.get(id).map_or(0, Vec::len));
+        assert_eq!(held, [1, 3, 1, 1]);
+        let texts = |links: Vec<DiagramLink>| -> Vec<String> {
+            links.into_iter().map(|link| link.text).collect()
+        };
+        let (outgoing, incoming) = links.of_node("b");
+        assert_eq!(texts(outgoing), ["B", "C"]);
+        assert_eq!(texts(incoming), ["A", "B"]);
+        assert_eq!(links.of_node("d"), (Vec::new(), Vec::new()));
+    }
 }

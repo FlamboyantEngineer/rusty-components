@@ -21,8 +21,8 @@ classes and caller attributes.
 
 - **1.1** Commands: each command shows only when enabled (`copy_text`, `ratings`, `reply`,
   `react`, `edit`, `delete`), in that order, as small ghost icon buttons with muted glyphs (2 px
-  apart) in a toolbar named "Message actions" (`label`). Without commands nothing draws. Arrow
-  keys move between the buttons (egui's directional focus).
+  apart) in a toolbar named "Message actions" (`label`). Without commands nothing draws. The
+  toolbar is one Tab stop, and the arrow keys move between the buttons (RC-FOCUS-1.6).
 - **1.2** In a message: `ChatMessage::actions_held(actions.is_open(ctx))` keeps the bar shown while
   one of its overlays is open (`data-open`); the response's `open` says the same.
 
@@ -60,7 +60,8 @@ classes and caller attributes.
 - **4.1** Menu: `menu(&message)` opens, on a secondary click, or on Shift+F10 or the Context Menu
   key with focus inside the message, a menu of the bar's commands in its order: Copy, Good response
   and Bad response as checkable rows (checked by the shown rating, each with its glyph), Reply, Add
-  reaction, Edit, and Delete in the danger tone. Without commands there is no menu.
+  reaction, Edit, and Delete in the danger tone. The bar's `label` names it too. Without commands
+  there is no menu.
 - **4.2** Shared state: the menu and the bar share one state; a copy, a rating or an overlay opened
   from either shows in both. Overlays opened from the menu are placed against the message.
 - **4.3** `menu_icons` sets the menu's icons by `ChatMessageMenuAction` (`menuIcons`): a glyph

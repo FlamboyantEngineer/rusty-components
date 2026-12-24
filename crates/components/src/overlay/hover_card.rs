@@ -162,12 +162,16 @@ impl HoverCard {
         let phase_id = id.with("phase");
         let card_rect_id = id.with("card-rect");
         let now = ctx.input(|input| input.time);
+        // An open card goes with its trigger (RC-HOVER-CARD-1.6).
+        let drawn = |card: Id| Focus::new(card).seen(&ctx).is_some();
         let mut phase = ctx
             .data(|data| data.get_temp::<Phase>(phase_id))
+            .filter(|phase| !matches!(phase, Phase::Open | Phase::Closing(_)) || drawn(id))
             .unwrap_or(Phase::Closed);
         let mut shared = ctx
             .data(|data| data.get_temp::<Shared>(shared_id()))
             .unwrap_or_default();
+        shared.current = shared.current.filter(|card| drawn(*card));
         let was_open = matches!(phase, Phase::Open | Phase::Closing(_));
         let card_rect = ctx.data(|data| data.get_temp::<Rect>(card_rect_id));
         let pointer = ctx.pointer_hover_pos();
@@ -230,7 +234,11 @@ impl HoverCard {
             focus.open(&ctx);
             let label = self.label.clone().unwrap_or_default();
             let float = Float {
-                anchor: Some(trigger.rect),
+                anchor: Some(crate::common::layer::on_screen(
+                    &ctx,
+                    trigger.layer_id,
+                    trigger.rect,
+                )),
                 placement: self.placement,
                 offset: self.offset,
                 cross_offset: 0.0,

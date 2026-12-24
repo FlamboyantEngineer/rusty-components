@@ -188,8 +188,9 @@ def is_test_path(rel):
 
 
 def test_regions(code):
-    """Offsets of `#[cfg(test)]` modules, where test-only rules also apply."""
-    for m in re.finditer(r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", code):
+    """Offsets of `#[cfg(test)]` and `#[cfg(all(test, ...))]` modules, where test-only rules also
+    apply."""
+    for m in re.finditer(r"#\[cfg\((?:test|all\(\s*test\s*,[^\]]*\))\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", code):
         yield m.start(), block_end(code, m.end())
 
 
@@ -235,9 +236,11 @@ def scan_sources():
         for line_no, line in enumerate(text.split("\n"), 1):
             for rid in spelled_ids(line):
                 findings["_ids"].append((rel, line_no, rid))
-        if is_test_path(rel) or "#[test]" in code:
-            tests_name.update(spelled_ids(text))
-            tests_name.update(fn_ids(text))
+        # Only what stands in tests names a requirement: a comment on library code tests nothing.
+        named_in = [text] if is_test_path(rel) else [text[a:b] for a, b in regions]
+        for part in named_in:
+            tests_name.update(spelled_ids(part))
+            tests_name.update(fn_ids(part))
     return findings, tests_name
 
 

@@ -35,7 +35,9 @@ pub use parts::{
 };
 
 use glide::Glide;
-use state::{Memory, Notice, Paging, Seen, classify, group_notices, window};
+use state::{
+    LostFocus, Memory, Notice, Paging, Seen, classify, group_notices, neighbour, renamed, window,
+};
 
 /// What the transcript knows of a message: who sent it and what to announce
 /// (RC-CHAT-TRANSCRIPT-3.7). Its text borrows the host's where it can.
@@ -365,6 +367,11 @@ impl<'a> ChatTranscript<'a> {
             .is_some_and(|entry| entry.message_ref().is_none())
     }
 
+    /// Whether a row has this key.
+    fn holds(&self, key: &str) -> bool {
+        self.entries.iter().any(|entry| entry.key == key)
+    }
+
     fn row_id(&self, key: &str) -> Id {
         self.id.with(("row", key))
     }
@@ -426,7 +433,8 @@ impl<'a> ChatTranscript<'a> {
         if !self.inert {
             self.keyboard(ui, &mut memory, &message_keys, focused_row, &mut out);
         }
-        self.follow_focus_key(&mut memory, &ctx, (focused, focused_row));
+        self.follow_focus_key(&mut memory, ui, (focused, focused_row));
+        self.restore_lost_focus(&mut memory, ui, focused);
 
         // The tab stop: the focused message while focus is in the feed, else the newest.
         let newest = message_keys.last().and_then(|&i| self.key_owned(i));
@@ -595,18 +603,14 @@ impl<'a> ChatTranscript<'a> {
                     let mut index = 0;
                     while let Some(entry) = self.entries.get(index) {
                         if !flag(&shown, index) {
-                            // Only a row or the history line before the run left the layout's
-                            // own gap.
-                            let gap_before = index > 0 || history > 0.0;
                             let mut skip = 0.0;
                             while index < self.entries.len() && !flag(&shown, index) {
                                 skip += height_at(index) + GAP;
                                 index += 1;
                             }
-                            // A run of undrawn rows keeps its room, the last gap being the
-                            // layout's own.
-                            let room = if gap_before { skip - GAP } else { skip };
-                            ui.add_space(room.round());
+                            // A run of undrawn rows keeps its whole room: the cursor stands
+                            // past the gap before it, and `add_space` adds none of its own.
+                            ui.add_space(skip);
                             continue;
                         }
                         let top = ui.cursor().min.y;
@@ -661,8 +665,9 @@ impl<'a> ChatTranscript<'a> {
         if moved >= 1.0 && !clamped {
             follow_reader(&mut memory, at_bottom);
         }
+        stop_at_press(ui, &mut memory, log_rect, at_bottom);
         if at_bottom {
-            memory.unseen = 0;
+            memory.unseen.clear();
         }
         let mut next = scrolled_to;
         // Settle this frame's position against what the rows measured.
@@ -692,7 +697,9 @@ impl<'a> ChatTranscript<'a> {
             let target = target.clamp(0.0, limit);
             if (target - scrolled_to).abs() > 0.5 {
                 next = target;
-                if !gliding {
+                // A glide to the end moves on over the next frames; one that brings a message to the
+                // top keeps it where it is while rows appear above it.
+                if !gliding || memory.anchor.is_some() {
                     ctx.request_discard("chat transcript settles its scroll position");
                 }
                 ctx.request_repaint();
@@ -724,12 +731,13 @@ impl<'a> ChatTranscript<'a> {
             self.unread_bar(ui, &mut memory, log_rect, &measured, next, &message_keys);
             let at_bottom = next >= limit - 2.0;
             if !at_bottom && memory.glide.is_none() && !self.entries.is_empty() {
-                let label = if memory.unseen > 0 {
-                    strings::new_message_count(memory.unseen)
+                let unseen = memory.unseen.len();
+                let label = if unseen > 0 {
+                    strings::new_message_count(unseen)
                 } else {
                     strings::JUMP_TO_LATEST.to_owned()
                 };
-                let button = if memory.unseen > 0 {
+                let button = if unseen > 0 {
                     Button::new(label).start_glyph(Glyph::ArrowDown)
                 } else {
                     Button::icon(Glyph::ArrowDown, label)
@@ -751,7 +759,7 @@ impl<'a> ChatTranscript<'a> {
                 {
                     memory.following = true;
                     memory.anchor = None;
-                    memory.unseen = 0;
+                    memory.unseen.clear();
                     memory.pending_focus = message_keys.last().and_then(|&i| self.key_owned(i));
                     ctx.request_repaint();
                 }
@@ -784,12 +792,44 @@ impl<'a> ChatTranscript<'a> {
         if self.conversation.is_some() && self.conversation != memory.conversation {
             *memory = Memory::fresh(self.conversation);
         }
+        // The message that held focus left (RC-CHAT-TRANSCRIPT-3.1).
+        if let Some(holder) = memory.holder.take_if(|key| !self.holds(key))
+            && let Some(to) = neighbour(&memory.known, self.entries, &holder)
+        {
+            memory.lost_focus = Some(LostFocus {
+                from: memory.last_focused,
+                to,
+                since: now,
+            });
+        }
+        // The reader's message under the server's id is the message there was.
+        if let Some(sent) = memory.sent.take_if(|key| !self.holds(key))
+            && let Some(key) = renamed(
+                &memory.known,
+                self.entries,
+                &sent,
+                self.conversation.is_some(),
+            )
+        {
+            memory.rename(&sent, key);
+            memory.sent = Some(key.to_owned());
+        }
         let mut changes = classify(&memory.known, self.entries);
         if changes.fresh && memory.started && !memory.known.is_empty() {
             *memory = Memory::fresh(self.conversation);
             changes = classify(&memory.known, self.entries);
         }
         let quiet = !memory.started || self.loading_initial || memory.known.is_empty();
+        if memory.started && memory.known.is_empty() {
+            // The first message of an empty conversation is no arrival, but may be renamed too.
+            memory.sent = self
+                .entries
+                .iter()
+                .rev()
+                .find_map(|entry| Some((entry, entry.message_ref()?)))
+                .filter(|(_, message)| message.origin == ChatOrigin::Sent)
+                .map(|(entry, _)| entry.key.to_string());
+        }
         let glides = !motion::reduced(ctx);
         self.track_changes(memory, &changes, quiet, glides.then_some(now));
         memory.was_replying = self.replying;
@@ -833,29 +873,65 @@ impl<'a> ChatTranscript<'a> {
         highlighted
     }
 
-    /// Remembers the focused message, and forgets it once focus leaves the transcript.
+    /// Remembers the focused message, and forgets it once focus leaves the transcript; and the
+    /// message focus goes from when it leaves, which keeps it while an overlay it opened has
+    /// focus.
     fn follow_focus_key(
         &self,
         memory: &mut Memory,
-        ctx: &egui::Context,
+        ui: &Ui,
         (focused, focused_row): (Option<Id>, Option<usize>),
     ) {
+        let ctx = ui.ctx();
+        let holding =
+            focused_row.or_else(|| focused.and_then(|focused| self.row_holding(ctx, focused)));
         if let Some(index) = focused_row {
             memory.focus_key = self.key_owned(index);
-        } else if focused.is_some() && !self.focus_inside(ctx, focused) {
+        } else if focused.is_some() && holding.is_none() {
             memory.focus_key = None;
         }
         memory.last_focused = focused;
+        let kept = self.kept.filter(|kept| self.holds(kept)).map(str::to_owned);
+        let held = memory.holder.take();
+        memory.holder = if let Some(index) = holding {
+            self.key_owned(index)
+        } else if let Some(focused) = focused {
+            ctx.read_response(focused)
+                .filter(|response| response.layer_id != ui.layer_id())
+                .and_then(|_| kept.or(held))
+        } else {
+            kept
+        };
+    }
+
+    /// Moves focus on once it is lost with the message that held it (RC-CHAT-TRANSCRIPT-3.1).
+    /// egui drops the focus of what is no longer drawn a frame later, and an overlay hands it
+    /// back once it closed; focus that went to something else by then stays there.
+    fn restore_lost_focus(&self, memory: &mut Memory, ui: &Ui, focused: Option<Id>) {
+        /// How long, in seconds, a closing overlay may keep the focus.
+        const CLOSING: f64 = 1.0;
+        let Some(LostFocus { from, to, since }) = memory.lost_focus.clone() else {
+            return;
+        };
+        let elsewhere = focused
+            .filter(|focused| from != Some(*focused))
+            .and_then(|focused| ui.ctx().read_response(focused))
+            .is_some_and(|response| response.layer_id == ui.layer_id());
+        if self.inert || elsewhere || ui.input(|i| i.time) - since > CLOSING || !self.holds(&to) {
+            memory.lost_focus = None;
+        } else if focused.is_none() {
+            memory.lost_focus = None;
+            memory.pending_focus = Some(to);
+            memory.focus_top = false;
+        } else {
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The layout's estimates: each row's height as measured, else the average, and the tops
     /// they give below the history line.
     fn estimates(&self, memory: &Memory) -> Estimates {
-        let average = if memory.heights.is_empty() {
-            48.0
-        } else {
-            memory.heights.values().sum::<f32>() / memory.heights.len() as f32
-        };
+        let average = memory.average_height();
         let heights: Vec<f32> = self
             .entries
             .iter()
@@ -911,10 +987,10 @@ impl<'a> ChatTranscript<'a> {
         }
         if let Some(index) = anchor {
             let offset = top_at(index) - PADDING;
-            return memory
-                .glide
-                .as_mut()
-                .map_or(offset, |glide| glide.at(offset, now).0);
+            return memory.glide.as_mut().map_or(offset, |glide| {
+                glide.follow(offset);
+                glide.at(offset, now).0
+            });
         }
         if let Some(glide) = memory.glide.as_mut() {
             return glide.at(max, now).0;
@@ -992,7 +1068,13 @@ impl<'a> ChatTranscript<'a> {
             return Some(self.focus_offset(memory, top, h, scrolled_to, viewport));
         }
         if let Some(top) = memory.anchor.as_deref().and_then(rows.actual_top) {
-            return (memory.following || still).then(|| Self::glide_to(memory, top - PADDING, now));
+            return (memory.following || still).then(|| {
+                let target = top - PADDING;
+                if let Some(glide) = memory.glide.as_mut() {
+                    glide.follow(target);
+                }
+                Self::glide_to(memory, target, now)
+            });
         }
         if memory.following {
             return Some(if gliding {
@@ -1038,7 +1120,6 @@ impl<'a> ChatTranscript<'a> {
         }
     }
 
-    /// Records arrivals, older history, completions and failures (RC-CHAT-TRANSCRIPT-3.6, 4.4).
     /// Where the glide is this frame towards `target`, ending it there once its time is up.
     fn glide_to(memory: &mut Memory, target: f32, now: f64) -> f32 {
         let Some(glide) = memory.glide.as_mut() else {
@@ -1105,8 +1186,9 @@ impl<'a> ChatTranscript<'a> {
                 continue;
             };
             if message.origin == ChatOrigin::Sent {
+                memory.sent = Some(entry.key.to_string());
                 memory.following = true;
-                memory.unseen = 0;
+                memory.unseen.clear();
                 // A steer keeps the view, and any anchor, where they are.
                 if self.scroll_mode == ScrollMode::Anchor && !self.steers(memory, index) {
                     memory.anchor = Some(entry.key.to_string());
@@ -1118,7 +1200,7 @@ impl<'a> ChatTranscript<'a> {
                 continue;
             }
             if !(at_bottom && memory.following) && memory.anchor.is_none() {
-                memory.unseen += 1;
+                memory.unseen.insert(entry.key.to_string());
             }
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
                 memory.notices.push(Notice::Status(error.to_owned()));
@@ -1171,35 +1253,23 @@ impl<'a> ChatTranscript<'a> {
             .entries
             .iter()
             .filter(|e| e.message_ref().is_some())
-            .map(|e| e.key.to_string())
+            .enumerate()
+            .map(|(place, e)| (e.key.to_string(), place))
             .collect();
+        let Memory { unseen, known, .. } = memory;
+        unseen.retain(|key| known.contains_key(key));
     }
 
-    /// Whether `focused` is a control inside one of the rows drawn last frame.
-    fn focus_inside(&self, ctx: &egui::Context, focused: Option<Id>) -> bool {
-        let Some(focused) = focused else {
-            return false;
-        };
-        let Some(rect) = ctx.read_response(focused).map(|r| r.rect) else {
-            return false;
-        };
-        self.entries.iter().any(|e| {
-            e.message_ref().is_some()
-                && ctx
-                    .read_response(self.row_id(&e.key))
-                    .is_some_and(|r| r.rect.contains_rect(rect))
-        })
-    }
-
-    /// The row whose rect holds the focused control, if any.
+    /// The row drawn last frame that holds the focused control, if any; not one an overlay over
+    /// the row holds.
     fn row_holding(&self, ctx: &egui::Context, focused: Id) -> Option<usize> {
-        let rect = ctx.read_response(focused)?.rect;
+        let control = ctx.read_response(focused)?;
         self.entries.iter().position(|e| {
             e.message_ref().is_some()
                 && self.row_id(&e.key) != focused
-                && ctx
-                    .read_response(self.row_id(&e.key))
-                    .is_some_and(|r| r.rect.contains_rect(rect))
+                && ctx.read_response(self.row_id(&e.key)).is_some_and(|row| {
+                    row.layer_id == control.layer_id && row.rect.contains_rect(control.rect)
+                })
         })
     }
 
@@ -1314,11 +1384,7 @@ impl<'a> ChatTranscript<'a> {
 
     /// A row's top from last frame's measurements.
     fn top_of(&self, memory: &Memory, index: usize) -> f32 {
-        let average = if memory.heights.is_empty() {
-            48.0
-        } else {
-            memory.heights.values().sum::<f32>() / memory.heights.len() as f32
-        };
+        let average = memory.average_height();
         let history = if self.has_older || self.loading_older {
             HISTORY
         } else {
@@ -1551,7 +1617,18 @@ struct Measured<'m> {
     actual_top: &'m dyn Fn(&str) -> Option<f32>,
 }
 
-/// The reader's own scroll stops a glide (`readerInputs`): the view follows only from the
+/// A press on the log stops a glide too, which keeps what the reader presses under the pointer.
+fn stop_at_press(ui: &Ui, memory: &mut Memory, log_rect: Rect, at_bottom: bool) {
+    if memory.glide.is_some()
+        && ui.input(|input| input.pointer.any_pressed())
+        && ui.rect_contains_pointer(log_rect)
+    {
+        follow_reader(memory, at_bottom);
+        memory.place = None;
+    }
+}
+
+/// The reader's own scroll or press stops a glide (`readerInputs`): the view follows only from the
 /// bottom, and lets go of the anchor and of a row to center elsewhere.
 fn follow_reader(memory: &mut Memory, at_bottom: bool) {
     memory.glide = None;

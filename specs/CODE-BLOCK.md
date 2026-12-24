@@ -40,6 +40,8 @@ Markdown override (with Markdown), caller attributes and hook classes.
 - **1.8** `mark_line(index, mark)` tints a line across the block: added in the success tone,
   removed in the danger tone, highlighted in the accent with a 2-point accent bar at its start;
   `footer(text)` adds muted small text under a rule.
+- **1.9** Only the lines on screen are laid out and drawn. The others keep their place, and the
+  widest of all lines still decides whether the code scrolls sideways.
 
 ## RC-CODE-BLOCK-2 Actions
 

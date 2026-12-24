@@ -17,7 +17,7 @@ use rusty_theme::{Size, Theme};
 
 use crate::{
     Button, Glyph, Submission, Variant,
-    common::{live_region, row_scope},
+    common::{live_region, rove, row_scope},
     strings,
 };
 
@@ -337,6 +337,7 @@ impl<'a> ChatMessageActions<'a> {
         let inner = row_scope(ui, egui::UiBuilder::new(), egui::Align::Center, |ui| {
             // `.ui-chat-message-actions { gap: 2px }`
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+            let roves = rove::begin(ui, self.id, rove::Rove::default());
             let button = |glyph: Glyph, label: &str| {
                 Button::icon(glyph, label)
                     .variant(Variant::Ghost)
@@ -435,10 +436,12 @@ impl<'a> ChatMessageActions<'a> {
                     run = Some((Command::Delete, response.rect));
                 }
             }
+            roves.end(ui);
         });
         let response = inner.response;
         crate::common::access::info_labeled(&response, Role::Toolbar, true, &self.label);
         if let Some((command, anchor)) = run {
+            let anchor = crate::common::layer::on_screen(&ctx, response.layer_id, anchor);
             self.run(&ctx, &mut state, command, anchor, &mut out);
         }
         out.open = state.open.is_some();

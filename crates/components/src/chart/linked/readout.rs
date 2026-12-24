@@ -6,11 +6,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use super::{LinkedLineChart, LinkedMemory};
-use crate::MenuItem;
+use super::{LinkedLineChart, LinkedMemory, MarkId, MarkKind};
 use crate::chart::XValue;
 use crate::common::{focus_visible, galley};
-use crate::menu::context_menu;
 
 /// A row of the readings: its selection key, name, cells, and whether it can be deleted.
 struct Row {
@@ -19,8 +17,8 @@ struct Row {
     /// A note after the name, such as `Fixed`.
     note: Option<&'static str>,
     cells: Vec<String>,
-    /// `Some(permanent)` for a cursor or marker row.
-    line: Option<bool>,
+    /// A cursor's or marker's row: which, and whether it is permanent.
+    line: Option<(MarkId, bool)>,
 }
 
 fn rows(
@@ -42,16 +40,16 @@ fn rows(
             .collect()
     };
     let mut body = Vec::new();
-    for (kind, lines) in [("cursor", linked.cursors()), ("marker", linked.markers())] {
-        for line in lines {
+    for kind in MarkKind::ALL {
+        for line in linked.lines(kind) {
             body.push(Row {
-                key: format!("{kind}:{}", line.id),
+                key: kind.key(&line.id),
                 name: line.name().to_owned(),
                 note: None,
                 cells: std::iter::once(chart.view.write(line.value))
                     .chain(reading(line.value))
                     .collect(),
-                line: Some(line.permanent),
+                line: Some(((kind, line.id.clone()), line.permanent)),
             });
         }
     }
@@ -260,18 +258,9 @@ pub(super) fn show(
                 if whole.clicked() || name.clicked() {
                     linked.selected = Some(row.key.clone());
                 }
-                if let Some(permanent) = row.line {
-                    let label = if row.key.starts_with("cursor:") {
-                        "Delete cursor"
-                    } else {
-                        "Delete marker"
-                    };
+                if let Some((mark, permanent)) = &row.line {
                     for response in [&whole, &name] {
-                        context_menu(response, |menu| {
-                            if menu.add(MenuItem::new(label).enabled(!permanent)).clicked() {
-                                linked.delete(&row.key);
-                            }
-                        });
+                        linked.delete_menu(response, mark, *permanent);
                     }
                 }
                 let mut x = rect.min.x;

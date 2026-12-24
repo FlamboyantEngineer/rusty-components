@@ -10,9 +10,14 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, InlineError, ProgressBar, Variant,
-    common::{focus_visible, paint_focus_inset},
+    common::{
+        focus_visible,
+        memory::{keep_drawn, recall_drawn},
+        paint_focus_inset,
+    },
     file_upload::{file_glyph, format_bytes},
     strings,
 };
@@ -377,13 +382,11 @@ impl<'a> Attachment<'a> {
                                 |ui| {
                                     ui.set_min_width(text_width);
                                     ui.spacing_mut().item_spacing.y = 0.0;
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(&data.name)
-                                                .font(name_font.clone())
-                                                .color(theme.text()),
-                                        )
-                                        .truncate(),
+                                    crate::common::text_cut(
+                                        ui,
+                                        &data.name,
+                                        name_font.clone(),
+                                        theme.text(),
                                     );
                                     if let Some(size) = data.size {
                                         ui.label(
@@ -481,7 +484,7 @@ impl<'a> Attachment<'a> {
                     }
                     let name = data.name.clone();
                     if self.previews {
-                        let preview = ui.interact(rect, id.with("preview"), Sense::click());
+                        let preview = crate::common::press::button(ui, rect, id.with("preview"));
                         let label = strings::view_attachment(&name);
                         preview.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                         if preview.hovered() {
@@ -791,7 +794,7 @@ impl<'a> AttachmentList<'a> {
                     attachment.focus_remove = focus_next.as_ref() == Some(&data.id);
                     // A frame's width is known only once drawn, so wrap by last frame's width.
                     let width_id = id.with(("width", &data.id));
-                    let width: f32 = ui.data(|d| d.get_temp(width_id)).unwrap_or(220.0);
+                    let width: f32 = recall_drawn(ui.ctx(), width_id).unwrap_or(220.0);
                     // A wrapping row's available width ignores the cursor, so measure the rest.
                     let left = ui.max_rect().right() - ui.cursor().min.x;
                     if ui.cursor().min.x > ui.max_rect().left() + 0.5 && width > left {
@@ -799,7 +802,7 @@ impl<'a> AttachmentList<'a> {
                     }
                     let shown = attachment.show(ui);
                     let drawn = shown.response.rect.width();
-                    ui.data_mut(|d| d.insert_temp(width_id, drawn));
+                    keep_drawn(ui.ctx(), width_id, drawn);
                     if shown.remove.as_ref().is_some_and(Response::has_focus) {
                         focused_remove = Some(data.id.clone());
                     }
@@ -1096,13 +1099,11 @@ impl AttachmentParts {
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&self.title)
-                                        .font(theme.font(font_size, Weight::Medium))
-                                        .color(theme.text()),
-                                )
-                                .truncate(),
+                            crate::common::text_cut(
+                                ui,
+                                &self.title,
+                                theme.font(font_size, Weight::Medium),
+                                theme.text(),
                             );
                             if let Some(description) = &self.description {
                                 ui.add(
@@ -1155,7 +1156,7 @@ pub fn attachment_group<R>(
 ) -> R {
     egui::ScrollArea::horizontal()
         .id_salt(id_salt)
-        .show(ui, |ui| {
+        .show_revealing(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 add(ui)

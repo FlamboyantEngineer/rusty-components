@@ -115,9 +115,10 @@ ui-components `DockPanelUserMenu` and `DockPanelUserAppearance` (UIC-DOCK-PANEL-
   same press and stays open above the expanded foot; in a drawer layout or a forced collapse the
   panel stays as it is and the menu keeps its own width as a raised menu, fading in over
   `--ref-duration-fast`.
-- **5.3** `DockUserAppearance`, added to the menu's rows, is a section title row: its label
-  ("Theme", strong, small, muted) at the start and, at the end, a bordered group named
-  "Appearance mode" of three 24 px mode buttons (sun, moon and desktop glyphs, named "Light
-  appearance", "Dark appearance" and "System appearance", the short name in a tooltip). The
-  picked mode's button is pressed (a hover fill and a ring of its text color). A press picks
+- **5.3** `DockUserAppearance`, added to the menu's rows, is a section of the menu: its label
+  ("Theme", small, muted) at the start and, at the end, a group named by the label ("Appearance
+  mode" without one) of three checkable menu items (role `menuitemradio`; sun, moon and desktop
+  glyphs, named "Light appearance", "Dark appearance" and "System appearance", the short name in a
+  tooltip), joined 28 px cells in one border, the picked one checked and ringed inside its cell.
+  The arrow keys, Home, End and typing the short name reach them as the menu's rows. A press picks
   its mode, reports a change and keeps the menu open.

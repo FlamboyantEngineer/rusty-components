@@ -6,6 +6,7 @@ mod approval;
 mod body;
 mod format;
 
+use crate::chat_activity::Choice;
 use crate::common::focus_within;
 use egui::{
     Align2, Color32, CornerRadius, FontId, Frame, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
@@ -193,8 +194,7 @@ pub struct ToolCallResponse {
 /// What a call keeps between frames.
 #[derive(Clone, Default)]
 struct Kept {
-    seeded: bool,
-    choice: Option<bool>,
+    choice: Choice,
     /// The deny form's reason while the form is open.
     reason: Option<String>,
     /// The card's rect last frame, to tell whether focus is inside it.
@@ -314,22 +314,8 @@ impl<'a> ChatToolCall<'a> {
         let data = self.data;
         let id = ui.make_persistent_id(("chat-tool-call", &data.id));
         let mut kept: Kept = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-        let first = !kept.seeded;
-        kept.seeded = true;
-        let mut own = if first {
-            self.default_expanded
-        } else {
-            kept.choice
-        };
-        let choice: &mut Option<bool> = match self.choice {
-            Some(choice) => {
-                if first && self.default_expanded.is_some() {
-                    *choice = self.default_expanded;
-                }
-                choice
-            }
-            None => &mut own,
-        };
+        let mut own = kept.choice;
+        let choice = own.follow(self.choice, self.default_expanded);
         let pending = data.approval_pending();
         let ctx = ui.ctx().clone();
         // egui drops focus on Escape before the pass: read it against last frame's focus too.
@@ -369,6 +355,9 @@ impl<'a> ChatToolCall<'a> {
             denied: None,
             always_allowed: false,
         };
+        // A call may ask without telling more about its approval.
+        let untold = ToolApproval::default();
+        let approval = data.approval.as_ref().unwrap_or(&untold);
         let shown = ui.push_id(id, |ui| {
             if !row {
                 ui.set_max_width(ui.available_width().min(560.0));
@@ -395,9 +384,7 @@ impl<'a> ChatToolCall<'a> {
                 if open {
                     body::show(ui, data, row, self.body);
                 }
-                if let Some(approval) = &data.approval
-                    && (pending || approval.decision.is_some())
-                {
+                if pending || approval.decision.is_some() {
                     let actions = approval::Actions {
                         approve: self.approve,
                         deny: self.deny,
@@ -633,7 +620,7 @@ fn trigger(
     };
     let origin = ui.cursor().min - if row { vec2(4.0, 0.0) } else { Vec2::ZERO };
     let rect = Rect::from_min_size(origin, vec2(width, height));
-    let response = ui.interact(rect, id, Sense::click());
+    let response = crate::common::press::button(ui, rect, id);
     let painter = ui.painter();
     if !row && response.hovered() {
         painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());

@@ -46,7 +46,8 @@ composition inside a cell, undo and redo chords, the field menu, cells wrapping 
   then more characters than `length` too long and fewer too short (an empty code is the field's
   to require), before the caller's `validate`.
 - **2.7** Given `committed`, the field is dirty while the code differs and `show_restore_button`
-  puts it back; without it the first value is the committed one and each commit the next.
+  puts it back; without it each commit is the committed value, and so is a code the caller changes
+  while no part of the field has focus (another record, a late load).
 - **2.8** Delete removes the focused cell's character and keeps focus; later characters close up.
 - **2.9** Ctrl+A (Cmd+A) selects the whole code, drawn in the selection color. On that selection
   Backspace or Delete empties it and focuses the first cell, a typed character or a paste

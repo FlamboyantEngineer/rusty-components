@@ -41,6 +41,8 @@ pub(crate) struct Glide {
     pub(crate) start: f64,
     /// Its length in seconds, set once the target is first known.
     pub(crate) length: Option<f32>,
+    /// Where the message it brings to the top stood last.
+    pub(crate) message: Option<f32>,
 }
 
 impl Glide {
@@ -49,6 +51,15 @@ impl Glide {
             from,
             start,
             length: None,
+            message: None,
+        }
+    }
+
+    /// Moves the glide along with the message it brings to `target`, when the content above the
+    /// message changed height: the message only ever comes closer to the top.
+    pub(crate) fn follow(&mut self, target: f32) {
+        if let Some(before) = self.message.replace(target) {
+            self.from += target - before;
         }
     }
 
@@ -111,6 +122,18 @@ mod tests {
         assert!((middle - 250.0).abs() < 1.0, "{middle}");
         assert_eq!(glide.at(500.0, 11.0), (500.0, true));
         assert_eq!(Glide::new(5.0, 0.0).at(5.5, 0.0), (5.5, true));
+    }
+
+    // RC-CHAT-TRANSCRIPT-1.5: content that grows above the message takes the glide along.
+    #[test]
+    fn moves_along_with_its_message() {
+        let mut glide = Glide::new(100.0, 10.0);
+        glide.follow(500.0);
+        let half = 10.0 + f64::from(duration(400.0)) / 2.0;
+        assert!((glide.at(500.0, 10.0).0 - 100.0).abs() < 1e-3);
+        let left = 500.0 - glide.at(500.0, half).0;
+        glide.follow(800.0);
+        assert!((800.0 - glide.at(800.0, half).0 - left).abs() < 1e-3);
     }
 
     // RC-CHAT-TRANSCRIPT-1.5: the kept space shrinks to what the view shows and never grows.

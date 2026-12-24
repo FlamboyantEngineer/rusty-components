@@ -13,6 +13,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, memory, paint_focus_inset};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
@@ -568,7 +569,7 @@ impl<'a> CharacterGrid<'a> {
         if let Some(at) = focused {
             memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
             move_to = Self::key_target(ui, memory, &places, sections, at);
-            if ui.input(|i| i.key_pressed(Key::Enter)) {
+            if ui.input(|input| crate::common::press::down(input, Key::Enter)) {
                 chosen = places
                     .get(at)
                     .and_then(|place| character_at(sections, place))
@@ -583,7 +584,7 @@ impl<'a> CharacterGrid<'a> {
             .id_salt(grid_id)
             .max_height(max_height)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .show_revealing(ui, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let cell_width =
@@ -609,7 +610,7 @@ impl<'a> CharacterGrid<'a> {
                         } else {
                             Sense::CLICK
                         };
-                        let response = ui.interact(cell, this, sense);
+                        let response = crate::common::press::once(ui.interact(cell, this, sense));
                         if self.cell(ui, theme, &response, character, memory) {
                             chosen = Some(character.clone());
                         }

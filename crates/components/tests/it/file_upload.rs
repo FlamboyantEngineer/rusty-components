@@ -694,18 +694,29 @@ fn uploading_and_failed_files_say_so() {
 /// after the size and before the remove button.
 #[test]
 fn the_owners_preview_and_actions_take_their_places() {
-    let files = listed(&["report.pdf"]);
-    let harness = Harness::new_ui(move |ui| {
-        let _ = FileUpload::new("Upload files")
-            .files(&files)
-            .removable(true)
-            .file_preview(|ui, file| {
-                ui.label(format!("Cover of {}", file.name));
-                true
-            })
-            .file_actions(|ui, file| ui.button(format!("Share {}", file.name)).clicked())
-            .show(ui);
-    });
+    let row = |previewed: bool| {
+        let files = listed(&["report.pdf"]);
+        Harness::new_ui(move |ui| {
+            let _ = FileUpload::new("Upload files")
+                .files(&files)
+                .removable(true)
+                .file_preview(|ui, file| {
+                    if previewed {
+                        ui.label(format!("Cover of {}", file.name));
+                    }
+                    previewed
+                })
+                .file_actions(|ui, file| ui.button(format!("Share {}", file.name)).clicked())
+                .show(ui);
+        })
+    };
+    assert!(strokes_before_size(&row(false)) > 0, "a plain row's glyph");
+    let harness = row(true);
+    assert_eq!(
+        strokes_before_size(&harness),
+        0,
+        "the preview's row has none"
+    );
     let cover = harness.get_by_label("Cover of report.pdf").rect();
     let size = harness.get_by_label("10 B").rect();
     let share = harness
@@ -842,4 +853,57 @@ fn files_not_committed_are_marked_added() {
         "{marked:?}"
     );
     assert!(!marked.iter().any(|row| row.contains_rect(report)));
+}
+
+// RC-FOCUS-3.3: a file let go while the list is not drawn stays where it was, and no line shows a
+// place to land.
+#[test]
+fn a_file_let_go_unseen_stays() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "file list",
+        || {
+            upload(UploadState {
+                files: listed(&["one.pdf", "two.pdf", "three.pdf"]),
+                ..UploadState::default()
+            })
+        },
+        |harness| {
+            let handle = |label| harness.get_by_label(label).rect().center();
+            (handle("Move one.pdf"), handle("Move three.pdf"))
+        },
+        |harness| {
+            let lines = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
+                .count();
+            format!("{:?} {lines}", harness.state().moves)
+        },
+    );
+}
+
+/// How many lines, curves and dots, the strokes of a glyph, are painted before the size of the
+/// one file in its row.
+fn strokes_before_size(harness: &Harness<'_>) -> usize {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's shapes: only the named ones are strokes, and epaint adds more"
+    )]
+    fn count(shape: &egui::Shape, area: egui::Rect) -> usize {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().map(|shape| count(shape, area)).sum(),
+            egui::Shape::Path(_) | egui::Shape::LineSegment { .. } | egui::Shape::Circle(_) => {
+                usize::from(area.contains(shape.visual_bounding_rect().center()))
+            }
+            _ => 0,
+        }
+    }
+    let size = harness.get_by_label("10 B").rect();
+    let area = egui::Rect::from_min_max(egui::pos2(0.0, size.top() - 4.0), size.left_bottom());
+    let shapes = &harness.output().shapes;
+    shapes
+        .iter()
+        .map(|clipped| count(&clipped.shape, area))
+        .sum()
 }

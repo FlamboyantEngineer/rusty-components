@@ -3,8 +3,8 @@
 //! platform's notation ([`chord`]), typed temporary
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
-//! ([`press`]), drags ([`drag`]) scrolling to what takes focus ([`reveal`]) and bars that
-//! are one Tab stop ([`rove`]).
+//! ([`press`]), drags ([`drag`]), painting above a layer ([`layer`]), scrolling to what takes focus
+//! ([`reveal`]) and bars that are one Tab stop ([`rove`]).
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
@@ -13,15 +13,18 @@ pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
 pub(crate) mod keys;
+pub(crate) mod layer;
 pub(crate) mod memory;
 pub(crate) mod press;
-mod reveal;
+pub(crate) mod reveal;
 pub(crate) mod rove;
 pub(crate) mod touch;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;
-pub(crate) use self::reveal::{focus_in_place, focused_in_place, reveal_focus, reveal_focus_at};
+pub(crate) use self::reveal::{
+    focus_by_key, focus_in_place, focused_in_place, reveal_focus, reveal_focus_at,
+};
 use std::sync::Arc;
 
 use egui::{
@@ -162,20 +165,16 @@ pub(crate) fn group_left_on_press(ui: &Ui, focused: bool, own: Rect) -> bool {
 
 /// Whether the pointer was pressed outside `own`, a field on `layer`, and not on a floating layer
 /// over it.
-fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bool {
-    let pressed = ctx.input(|input| {
-        let pointer = &input.pointer;
-        pointer
-            .any_pressed()
-            .then(|| pointer.interact_pos())
-            .flatten()
-    });
-    pressed.is_some_and(
-        |pos| match ctx.layer_id_at(pos).filter(|other| *other != layer) {
+fn pressed_elsewhere(ctx: &egui::Context, own_layer: egui::LayerId, own: Rect) -> bool {
+    press::pressed_at(ctx).is_some_and(|pos| {
+        match ctx
+            .layer_id_at(pos)
+            .filter(|_| !layer::on_top(ctx, own_layer, pos))
+        {
             Some(other) => other.order < egui::Order::Foreground,
-            None => !own.contains(pos),
-        },
-    )
+            None => !own.contains(layer::in_layer(ctx, own_layer, pos)),
+        }
+    })
 }
 
 /// Whether focus that was on the widget `lost`, no longer drawn, may be placed anew: the window has
@@ -300,10 +299,26 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
+/// The closed outline of `rect`, for a dashed border.
+pub(crate) fn rect_outline(rect: Rect) -> [egui::Pos2; 5] {
+    [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ]
+}
+
+/// The outline of `rect` dashed all the way round from its top left corner.
+pub(crate) fn dashed_rect(rect: Rect, stroke: Stroke, dash: f32, gap: f32) -> Vec<egui::Shape> {
+    egui::Shape::dashed_line(&rect_outline(rect), stroke, dash, gap)
+}
+
 /// A dashed line along `path`, whose segments run level or upright. A segment that reaches far out
 /// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
 /// axis would otherwise make millions of dashes.
-#[cfg(feature = "data-views")]
+#[cfg(any(feature = "data-views", feature = "charts"))]
 pub(crate) fn dashed_line(
     clip: Rect,
     path: &[egui::Pos2],
@@ -313,6 +328,12 @@ pub(crate) fn dashed_line(
 ) -> Vec<egui::Shape> {
     // Longer than any line that shows whole.
     const LONG: f32 = 10_000.0;
+    if !clip
+        .expand(stroke.width)
+        .intersects(Rect::from_points(path))
+    {
+        return Vec::new();
+    }
     let length: f32 = path
         .array_windows()
         .map(|&[from, to]| from.distance(to))
@@ -582,6 +603,16 @@ pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
         .map_or(0.0, |memory| memory.trail)
 }
 
+/// Keeps the trailing width of a [`row_with_trail`] of `id` whose caller stacks the parts in a
+/// narrow room, so that it puts them side by side again once they fit.
+pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
+    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    if (memory.trail - trail).abs() > 0.5 {
+        ui.data_mut(|data| data.insert_temp(id, RowMemory { trail, ..memory }));
+        ui.ctx().request_repaint();
+    }
+}
+
 /// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
 /// the next place only in a layout that runs to the right or down: in one that runs to the left or
 /// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
@@ -592,6 +623,14 @@ pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     if ui.cursor().min.is_finite() {
         return add(ui);
     }
+    let (key, last, builder) = upright_begin(ui);
+    let shown = ui.scope_builder(builder, add);
+    upright_end(ui, key, last, shown.response.rect.size());
+    shown.inner
+}
+
+/// The parts of [`upright`] that do not depend on its closure, compiled once.
+fn upright_begin(ui: &Ui) -> (egui::Id, Option<egui::Vec2>, egui::UiBuilder) {
     let key = ui
         .unique_id()
         .with(("rusty-components/upright", ui.next_auto_id()));
@@ -599,18 +638,16 @@ pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let builder = egui::UiBuilder::new()
         .max_rect(upright_rect(ui, last))
         .layout(egui::Layout::top_down(egui::Align::Min));
-    let shown = ui.scope_builder(builder, add);
-    let size = shown.response.rect.size();
+    (key, last, builder)
+}
+
+/// Keeps the size [`upright`]'s content took, and lays the pass out again when it changed.
+fn upright_end(ui: &Ui, key: egui::Id, last: Option<egui::Vec2>, size: egui::Vec2) {
     if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
         memory::store(ui.ctx(), key, size);
-        if last.is_none() {
-            ui.ctx()
-                .request_discard("a widget in a layout from the end");
-        } else {
-            ui.ctx().request_repaint();
-        }
+        let reason = "a widget in a layout from the end";
+        lay_out_again(ui.ctx(), last.is_none(), reason);
     }
-    shown.inner
 }
 
 /// The room left in a layout that runs left or up, moved so that a widget of `size` at its top left
@@ -694,6 +731,23 @@ pub(crate) fn column<R>(
     egui::InnerResponse { inner, response }
 }
 
+/// Adds `text` in `font` and `color`, wrapped to the width.
+pub(crate) fn text(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).wrap())
+}
+
+/// [`text`] cut to one line at the width.
+pub(crate) fn text_cut(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).truncate())
+}
+
+/// [`text`] at `size` in the muted color.
+pub(crate) fn muted_text(ui: &mut Ui, text: &str, size: f32) -> Response {
+    let theme = Theme::of(ui);
+    let font = theme.font(size, rusty_theme::Weight::Regular);
+    self::text(ui, text, font, theme.muted())
+}
+
 /// [`galley`], wrapped to `room` where the layout of `ui` wraps text (a column or a wrapping
 /// row); one line in a plain row.
 pub(crate) fn wrapping_galley(
@@ -758,7 +812,7 @@ pub(crate) fn hold_strip_wheel<R>(
     axis: usize,
 ) {
     let overflows = strip.content_size[axis] > strip.inner_rect.size()[axis] + 0.5;
-    if overflows && ui.rect_contains_pointer(strip.inner_rect) {
+    if overflows && layer::pointer_over(ui, strip.inner_rect) {
         ui.input_mut(|input| {
             if !(input.modifiers.ctrl || input.modifiers.command) {
                 input.smooth_scroll_delta = egui::Vec2::ZERO;

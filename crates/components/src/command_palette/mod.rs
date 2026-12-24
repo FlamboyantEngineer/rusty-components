@@ -266,7 +266,8 @@ impl<'a> CommandPalette<'a> {
                 state.highlight = enabled.get(next).map(|id| (*id).to_owned());
                 state.keyed = true;
             }
-            if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {
+            if ctx.input_mut(|input| crate::common::press::take(input, Modifiers::NONE, Key::Enter))
+            {
                 run.clone_from(&state.highlight);
             }
             if state.query.is_empty()
@@ -458,13 +459,11 @@ fn page_row(ui: &mut Ui, theme: &Theme, title: &str) -> bool {
                             .size(Size::Sm),
                     )
                     .clicked();
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(title)
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Strong))
-                            .color(theme.muted()),
-                    )
-                    .truncate(),
+                crate::common::text_cut(
+                    ui,
+                    title,
+                    theme.font(theme.tokens.font_size_sm, Weight::Strong),
+                    theme.muted(),
                 );
                 back
             })
@@ -501,6 +500,7 @@ fn search_row(
         crate::common::typing::before_edit(ui, search_id, &state.query);
         let edit = TextEdit::singleline(&mut state.query)
             .id(search_id)
+            .interactive(ui.is_enabled())
             .frame(Frame::NONE)
             .font(font)
             .text_color(theme.text())

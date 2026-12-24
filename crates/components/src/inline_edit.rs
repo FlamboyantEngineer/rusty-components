@@ -5,7 +5,7 @@ use std::fmt;
 
 use egui::{
     IdSalt, Key, Modifiers, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetInfo, accesskit,
+    UiBuilder, WidgetInfo,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
@@ -18,7 +18,7 @@ use crate::{
     common::keys::{CommitKeys, CommitRule, commit_keys},
     field::{FrameState, ValidationStatus},
     strings,
-    text_field::{TextBox, text_box},
+    text_field::{TextBox, describe_text, text_box},
 };
 
 /// Where focus goes when the editor closes: back to the read view after Enter, the save button
@@ -184,7 +184,7 @@ impl<'a> InlineEdit<'a> {
 
     /// The width of the editor; the space available by default.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
@@ -448,12 +448,11 @@ impl<'a> InlineEdit<'a> {
         }
 
         // A press inside the editor decides for itself once released (RC-INLINE-EDIT-1.4).
-        let (pressed_now, down) =
-            ui.input(|input| (input.pointer.any_pressed(), input.pointer.any_down()));
-        if pressed_now {
-            let inside = ui
-                .input(|input| input.pointer.interact_pos())
-                .is_some_and(|pos| memory.editor_rect.is_some_and(|rect| rect.contains(pos)));
+        let down = ui.input(|input| input.pointer.any_down());
+        let editor = memory.editor_rect;
+        if let Some(inside) =
+            crate::common::press::pressed_on(ui.ctx(), ui.layer_id(), editor.as_slice())
+        {
             memory.pressing = inside;
         }
 
@@ -469,49 +468,29 @@ impl<'a> InlineEdit<'a> {
         let top_left = ui.cursor().min;
         let mut draft = memory.draft.clone();
         let invalid = self.error.is_some();
+        let frame = FrameState {
+            status: if invalid {
+                ValidationStatus::Invalid
+            } else {
+                ValidationStatus::Valid
+            },
+            disabled: !enabled,
+            ..FrameState::default()
+        };
         let text = text_box(
             ui,
             &mut draft,
             (width - actions_width).max(48.0),
-            &TextBox {
-                control_id,
-                size: Size::Md,
-                placeholder: None,
-                masked: false,
-                multiline: false,
-                min_rows: 1,
-                max_rows: None,
-                autosize: false,
-                read_only: false,
-                ring_on_focus: true,
-                highlight: None,
-                mono: false,
-                tokens: None,
-                frame: FrameState {
-                    focused: false,
-                    dirty: false,
-                    status: if invalid {
-                        ValidationStatus::Invalid
-                    } else {
-                        ValidationStatus::Valid
-                    },
-                    read_only: false,
-                    disabled: !enabled,
-                },
-            },
+            &TextBox::new(control_id, frame),
             None,
             None,
         );
-        let label = self.label.clone();
-        ui.ctx().accesskit_node_builder(control_id, |node| {
-            node.set_label(label);
-            if invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-            if pending {
-                node.set_busy();
-            }
-        });
+        let label = Some(self.label.clone());
+        describe_text(ui.ctx(), control_id, label, invalid, false);
+        if pending {
+            ui.ctx()
+                .accesskit_node_builder(control_id, egui::accesskit::Node::set_busy);
+        }
         if enabled && draft != memory.draft {
             memory.draft = draft;
         }

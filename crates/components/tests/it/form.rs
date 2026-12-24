@@ -8,11 +8,15 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    Accordion, BooleanField, BooleanVariant, Button, Checkbox, Choice, ChoiceGroup, Decimal,
-    Disclosure, Form, Issue, LabelLayout, MultiChoiceGroup, MultiDateField, NumberField,
+    Accordion, BooleanField, BooleanVariant, Button, CascaderField, Checkbox, Choice, ChoiceGroup,
+    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Disclosure, Form, Issue,
+    LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker,
     PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
-    RelativeDateField, Section, Severity, Switch, TagsInput, TextField, ValidationMode,
+    RelativeDateField, Section, SelectField, Severity, Switch, TagsInput, TextField,
+    ValidationMode,
 };
+#[cfg(feature = "rich-text")]
+use rusty_components::{RichTextDocument, RichTextEditor};
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
 /// account that is invalid but never blocks.
@@ -1061,4 +1065,255 @@ fn enter_that_adds_a_tag_does_not_submit() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
+}
+
+/// Submits a form holding the one field `draw` adds: whether it went through, was blocked, and
+/// whether the field's label says it is disabled.
+fn submit_with(draw: fn(&mut egui::Ui)) -> (bool, bool, bool) {
+    let mut harness = Harness::new_ui_state(
+        move |ui, seen: &mut (bool, bool)| {
+            let response = Form::new("form").show(ui, |ui, form| {
+                draw(ui);
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            seen.0 |= response.submitted;
+            seen.1 |= response.blocked;
+        },
+        (false, false),
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    let label = harness.query_all_by_label("Field");
+    let dimmed = label
+        .filter(|node| node.accesskit_node().role() == Role::Label)
+        .all(|node| node.accesskit_node().is_disabled());
+    let (submitted, blocked) = *harness.state();
+    (submitted, blocked, dimmed)
+}
+
+// RC-FORM-1.2: a disabled field never blocks, whatever its kind, and its label says so.
+#[test]
+fn a_disabled_required_field_of_any_kind_never_blocks() {
+    type Draw = fn(&mut egui::Ui);
+    let fields: Vec<(&str, Draw)> = vec![
+        ("text", |ui| {
+            let mut text = String::new();
+            let field = TextField::new("Field", &mut text).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("select", |ui| {
+            let mut value = None;
+            let field = SelectField::single("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        #[cfg(feature = "data-views")]
+        ("time zone", |ui| {
+            let mut value = None;
+            let field = rusty_components::TimeZoneField::new("Field", &mut value).required(true);
+            let _ = field.zones(["UTC"]).enabled(false).show(ui);
+        }),
+        ("cascader", |ui| {
+            let mut value = None;
+            let field = CascaderField::new("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("combobox", |ui| {
+            let mut value = None;
+            let combobox = Combobox::single("box", &mut value).enabled(false);
+            let _ = ComboboxField::new("Field", combobox)
+                .required(true)
+                .show(ui);
+        }),
+        ("people", |ui| {
+            let mut value = None;
+            let field = PeoplePicker::single("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("date", |ui| {
+            let mut value = None;
+            let field = DateTimeField::date("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("time", |ui| {
+            let mut value = None;
+            let field = DateTimeField::time("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("date range", |ui| {
+            let mut value = None;
+            let field = DateTimeField::date_range("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("dates", |ui| {
+            let mut value = Vec::new();
+            let field = MultiDateField::new("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("relative date", |ui| {
+            let mut value = None;
+            let field = RelativeDateField::date("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("period", |ui| {
+            let mut value = None;
+            let field = PeriodField::month("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("color", |ui| {
+            let mut value = None;
+            let field = ColorField::new("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+    ];
+    for (kind, draw) in fields {
+        assert_eq!(submit_with(draw), (true, false, true), "{kind}");
+    }
+}
+
+/// The marks and messages of two required, empty fields that keep a draft of their own.
+#[cfg(feature = "rich-text")]
+fn required_drafts() -> Harness<'static, Vec<String>> {
+    Harness::new_ui_state(
+        |ui, blockers: &mut Vec<String>| {
+            let response = Form::new("drafts").show(ui, |ui, form| {
+                let _ = NumberField::new("Amount", &mut None)
+                    .required(true)
+                    .show(ui);
+                let _ = RichTextEditor::new("Notes", &mut RichTextDocument::empty())
+                    .required(true)
+                    .show(ui);
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            *blockers = response.blockers.into_iter().map(|b| b.label).collect();
+        },
+        Vec::new(),
+    )
+}
+
+// RC-FORM-1.4, RC-FIELD-3.3: an empty required number field and rich text editor say nothing
+// before the first submit, which they block, and both say why after it.
+#[cfg(feature = "rich-text")]
+#[test]
+fn number_and_rich_text_fields_wait_for_the_submit() {
+    let mut harness = required_drafts();
+    harness.run();
+    let marked = |harness: &Harness<'_, Vec<String>>| {
+        [
+            (Role::TextInput, "Amount"),
+            (Role::MultilineTextInput, "Notes"),
+        ]
+        .map(|(role, label)| {
+            let node = harness.get_by_role_and_label(role, label);
+            node.accesskit_node().data().invalid().is_some()
+        })
+    };
+    let messages = |harness: &Harness<'_, Vec<String>>| {
+        harness.query_all_by_label("A value is required.").count()
+    };
+    assert_eq!(*harness.state(), ["Amount", "Notes"]);
+    assert_eq!(marked(&harness), [false, false]);
+    assert_eq!(messages(&harness), 0);
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(marked(&harness), [true, true]);
+    assert_eq!(messages(&harness), 2);
+}
+
+// RC-FORM-1.11: a masked field started over no longer says that a paste was refused.
+#[test]
+fn a_reset_drops_the_refusal_of_a_masked_paste() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut String| {
+            Form::new("call").show(ui, |ui, form| {
+                let _ = MaskedTextField::new("Phone", value, "(999) 999-9999").show(ui);
+                if ui.add(Button::new("Clear")).clicked() {
+                    value.clear();
+                    form.reset();
+                }
+            });
+        },
+        String::new(),
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Phone")
+        .focus();
+    harness.run();
+    harness.event(egui::Event::Paste("123456789012345678".to_owned()));
+    harness.run();
+    harness.get_by_label("Too long for this format. Nothing was pasted.");
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Too long for this format. Nothing was pasted.")
+            .is_none()
+    );
+}
+
+// RC-PROBLEM-LIST-1.1: a problem out of view keeps its room, its button and its name, and its text
+// is not laid out again.
+#[test]
+fn a_problem_list_lays_out_the_problems_in_view() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut problems: Vec<Problem> = (0..200)
+        .map(|n| {
+            Problem::new(format!("p{n}"), format!("Row {n} has no amount"))
+                .label(format!("Row {n}"))
+        })
+        .collect();
+    let frame = |problems: &[Problem]| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 200.0),
+            )),
+            ..egui::RawInput::default()
+        };
+        let mut height = 0.0;
+        let mut out = ctx.run_ui(input, |ui| {
+            let area = egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = ProblemList::new().problems(problems).actions(true).show(ui);
+            });
+            height = area.content_size.y;
+        });
+        out.textures_delta.clear();
+        let nodes = out
+            .platform_output
+            .accesskit_update
+            .map_or_else(Vec::new, |update| update.nodes);
+        let named = nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::Button && node.label().is_some())
+            .count();
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "The method alone is not general enough over the lifetime of the fonts"
+        )]
+        let laid_out = ctx.fonts(|fonts| fonts.num_galleys_in_cache());
+        (height, named, laid_out)
+    };
+    let (first_height, _, all) = frame(&problems);
+    frame(&problems);
+    frame(&problems);
+    let (height, named, few) = frame(&problems);
+    assert!(
+        (height - first_height).abs() < 0.5,
+        "{height} for {first_height}"
+    );
+    assert_eq!(named, 200, "every problem is a button with a name");
+    assert!(few < all / 4, "{few} of {all} texts were laid out");
+    // A text that changes while it is out of view takes its new room at once.
+    problems[150] = Problem::new(
+        "p150",
+        "Several words in a row that take more lines. ".repeat(8),
+    );
+    let (longer, _, _) = frame(&problems);
+    assert!(longer > height + 30.0, "{longer} after {height}");
 }

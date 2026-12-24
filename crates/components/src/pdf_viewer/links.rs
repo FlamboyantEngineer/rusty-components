@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::{Arc, PoisonError};
 
-use egui::{CursorIcon, OpenUrl, Pos2, Rect, Response, Sense, Ui, UiBuilder, Vec2, vec2};
+use egui::{CursorIcon, OpenUrl, Pos2, Rect, Response, Ui, UiBuilder, Vec2, vec2};
 
 use super::geometry::{Column, PADDING};
 use super::navigation::{PageAction, PageLink, PdfDestination, PdfLinkTarget};
@@ -116,8 +116,7 @@ impl PdfDocument {
             return PdfPageTextRead::Failed;
         }
         if inner.text_requested.insert(page) {
-            let lifetime = inner.lifetime;
-            inner.engine.read_text(lifetime, page);
+            inner.engine.read_text(page);
         }
         PdfPageTextRead::Pending
     }
@@ -215,7 +214,7 @@ impl PdfViewer<'_> {
             {
                 continue;
             }
-            let response = ui.interact(place(link), id(at), Sense::click());
+            let response = crate::common::press::button(ui, place(link), id(at));
             let label = match &link.target {
                 PdfLinkTarget::Uri(uri) => uri.clone(),
                 PdfLinkTarget::Destination(destination) => {

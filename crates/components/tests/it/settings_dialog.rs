@@ -1,11 +1,11 @@
 //! Behaviour of the settings view and dialog, driven through the accessibility tree as a user
 //! would.
 
-use egui::{Response, Role, Ui, vec2};
+use egui::{Response, Role, Ui, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem, SettingsPage,
-    SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
+    Button, Input, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem,
+    SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -309,4 +309,171 @@ fn save_mode_asks_before_dropping_changes() {
     assert!(!harness.state().state.open);
     assert!(!harness.state().values.wifi);
     assert!(harness.state().state.draft().is_none());
+}
+
+/// Two sections of 30 settings each.
+fn long_sections() -> Vec<SettingsSection> {
+    let page = |key: usize| {
+        let settings = (0..30)
+            .map(|n| SettingsItem::new(format!("{key}-{n}"), format!("Setting {key}-{n}")))
+            .collect();
+        SettingsSection::new(format!("s{key}"), format!("Section {key}")).settings(settings)
+    };
+    vec![page(0), page(1)]
+}
+
+/// Turns the wheel over the page, right of the tree.
+fn scroll_page(harness: &mut Harness<'_, ViewLab>) {
+    harness.hover_at(pos2(600.0, 300.0));
+    harness.run();
+    harness.event(egui::Event::MouseWheel {
+        source: egui::MouseWheelSource::Wheel,
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -600.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+}
+
+/// Asserts that the setting labelled `label` stands in the upper half of the view.
+fn assert_near_the_top(harness: &Harness<'_, ViewLab>, label: &str) {
+    let top = harness.get_by_label(label).rect().top();
+    assert!((0.0..200.0).contains(&top), "{label} at {top}");
+}
+
+// RC-SETTINGS-DIALOG-1.2: another section, a search and the page after it each show from the top.
+#[test]
+fn a_page_and_a_search_show_from_their_top() {
+    let mut harness = view_harness(800.0, |lab| lab.sections = long_sections());
+    scroll_page(&mut harness);
+    let scrolled = harness.query_by_label("Setting 0-0");
+    assert!(scrolled.is_none_or(|row| row.rect().top() < 0.0));
+    harness.state_mut().state.query = "Setting".to_owned();
+    harness.run();
+    assert_near_the_top(&harness, "Setting 0-0");
+    scroll_page(&mut harness);
+    harness.state_mut().state.query.clear();
+    harness.run();
+    assert_near_the_top(&harness, "Setting 0-0");
+    scroll_page(&mut harness);
+    for (section, first) in [
+        ("Section 1", "Setting 1-0"),
+        ("Section 0", "Setting 0-0"),
+        ("Section 1", "Setting 1-0"),
+    ] {
+        harness
+            .get_by_role_and_label(Role::TreeItem, section)
+            .click();
+        harness.run();
+        assert_near_the_top(&harness, first);
+        scroll_page(&mut harness);
+    }
+}
+
+// RC-SETTINGS-DIALOG-5.1: opening a section in a narrow view hides the tree and its focused row:
+// the page's heading takes focus, and Tab goes on into the page. Beside the page the tree keeps it.
+#[test]
+fn a_page_that_replaces_the_tree_takes_focus_on_its_heading() {
+    for (width, role, label, next) in [
+        (400.0, Role::Heading, "Network", Some("Wi-Fi")),
+        (800.0, Role::TreeItem, "Network", None),
+    ] {
+        let mut harness = view_harness(width, |_| {});
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Network")
+            .focus();
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        harness.run();
+        assert!(
+            harness.get_by_role_and_label(role, label).is_focused(),
+            "at {width}"
+        );
+        if let Some(next) = next {
+            harness.key_press(egui::Key::Tab);
+            harness.run();
+            assert!(
+                harness
+                    .get_by_role_and_label(Role::Switch, next)
+                    .is_focused()
+            );
+        }
+    }
+}
+
+// RC-SETTINGS-DIALOG-1.2: the branches of sections that load later start open too, and those above
+// a section the host makes current open; a branch the reader closed stays closed until then.
+#[test]
+fn branches_that_load_later_start_open() {
+    let mut harness = view_harness(800.0, |lab| lab.sections.truncate(1));
+    harness.state_mut().sections = sections();
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeItem, "Display");
+    harness.state_mut().state.tree.expanded.remove("device");
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Display")
+            .is_none(),
+        "the reader's closing stands"
+    );
+    harness.state_mut().state.current = Some("display".to_owned());
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeItem, "Display");
+}
+
+// RC-SETTINGS-DIALOG-4.2: the dialog stays under the question, so Stay gives the keyboard back to
+// the control that had it, each time.
+#[test]
+fn stay_returns_the_focus_to_the_control() {
+    let sections =
+        vec![SettingsSection::new("a", "Alpha").settings(vec![SettingsItem::new("n", "Name")])];
+    let mut state = SettingsDialogState::<String>::default();
+    state.open = true;
+    let mut harness = Harness::builder()
+        .with_size(vec2(1000.0, 760.0))
+        .build_ui_state(
+            move |ui, (state, value): &mut (SettingsDialogState<String>, String)| {
+                SettingsDialog::new("stay", &sections)
+                    .apply_mode(SettingsApplyMode::Save)
+                    .show(ui.ctx(), state, value, |ui, _, value| {
+                        ui.add(Input::new(value).label("Name"))
+                    });
+            },
+            (state, String::new()),
+        );
+    harness.run_steps(12);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .focus();
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("x".to_owned()));
+    harness.run_steps(4);
+    for _ in 0..2 {
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(12);
+        assert!(harness.state().0.asking());
+        harness.get_by_role_and_label(Role::Button, "Stay").click();
+        harness.run_steps(12);
+        assert!(harness.state().0.open && !harness.state().0.asking());
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TextInput, "Name")
+                .is_focused()
+        );
+    }
+    // Escape in the question answers it with Stay.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(12);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(12);
+    assert!(harness.state().0.open && !harness.state().0.asking());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Name")
+            .is_focused()
+    );
 }

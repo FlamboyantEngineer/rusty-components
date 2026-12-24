@@ -7,6 +7,7 @@ use egui::{Align, Key, Layout, Rect, Ui, UiBuilder, vec2};
 use rusty_theme::Size;
 
 use super::{Lane, Part, Run, Spot};
+use crate::common::layer::painter_over;
 use crate::{
     Input,
     table::{
@@ -320,13 +321,8 @@ impl<T> Run<'_, '_, T> {
         // `inset-block-start: calc(100% - 2px); inset-inline-start: 4px`.
         let min = editor.left_bottom() + vec2(EDITING_PADDING, -2.0);
         let bubble = Rect::from_min_size(min, galley.size() + 2.0 * MESSAGE_PADDING);
-        let painter = ui
-            .ctx()
-            .layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                self.id.with("editor-message"),
-            ))
-            .with_clip_rect(ui.clip_rect());
+        let id = self.id.with("editor-message");
+        let painter = painter_over(ui, egui::Order::Foreground, id).with_clip_rect(ui.clip_rect());
         painter.rect_filled(
             bubble,
             rusty_theme::radius(tokens.radius_sm),

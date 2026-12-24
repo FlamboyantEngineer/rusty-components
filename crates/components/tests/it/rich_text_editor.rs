@@ -807,3 +807,100 @@ fn a_tools_tooltip_names_the_platforms_keys() {
         );
     }
 }
+
+/// A document of one paragraph for each text.
+fn paragraphs(texts: &[&str]) -> RichTextDocument {
+    let content: Vec<Value> = texts
+        .iter()
+        .map(|text| json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] }))
+        .collect();
+    doc(json!({ "type": "doc", "content": content }))
+}
+
+// RC-RICH-TEXT-EDITOR-4.2: a document changed from outside keeps the caret where the reader
+// writes: in another block than the changed one, before it, after it and in the changed text.
+#[test]
+fn an_outside_change_keeps_the_caret() {
+    for (after, typed) in [
+        (vec!["first", "SECOND"], vec!["fiYrst", "SECOND"]),
+        (
+            vec!["new", "first", "second"],
+            vec!["new", "fiYrst", "second"],
+        ),
+        (vec!["first"], vec!["fiYrst"]),
+        (
+            vec!["first and more", "second"],
+            vec!["fiYrst and more", "second"],
+        ),
+        (vec!["very first", "second"], vec!["very fiYrst", "second"]),
+    ] {
+        let mut harness = harness(paragraphs(&["first", "second"]));
+        focus(&mut harness);
+        press(&mut harness, Modifiers::COMMAND, Key::Home);
+        for _ in 0..2 {
+            press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+        }
+        harness.state_mut().doc = paragraphs(&after);
+        harness.run();
+        type_text(&mut harness, "Y");
+        assert_eq!(harness.state().doc, paragraphs(&typed));
+        for _ in 0..2 {
+            press(&mut harness, Modifiers::COMMAND, Key::Z);
+        }
+        assert_eq!(harness.state().doc, paragraphs(&["first", "second"]));
+    }
+}
+
+// RC-RICH-TEXT-EDITOR-7.2: the toolbar dismissed with Escape stays hidden while the selected text
+// scrolls, and comes back for another selection.
+#[test]
+fn a_dismissed_selection_toolbar_stays_hidden_while_the_text_scrolls() {
+    let texts: Vec<String> = (0..60).map(|at| format!("Paragraph {at}")).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let mut harness = Harness::new_ui_state(
+        |ui, notes: &mut RichTextDocument| {
+            let _ = RichTextEditor::new("Notes", notes)
+                .max_height(300.0)
+                .chrome(|ui, editor| SelectionToolbar::new().show(ui, editor))
+                .show(ui);
+        },
+        paragraphs(&texts),
+    );
+    let shown = |harness: &Harness<'_, RichTextDocument>| {
+        harness
+            .query_by_role_and_label(Role::Toolbar, "Selection formatting")
+            .is_some()
+    };
+    let text = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
+    text.focus();
+    let over = text.rect().center();
+    harness.run();
+    for _ in 0..3 {
+        harness.key_press_modifiers(Modifiers::NONE, Key::ArrowDown);
+        harness.run();
+    }
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+    harness.run();
+    harness.run();
+    assert!(shown(&harness));
+    harness.key_press_modifiers(Modifiers::ALT, Key::F10);
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!shown(&harness));
+    harness.event(Event::PointerMoved(over));
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -20.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    harness.run();
+    assert!(!shown(&harness), "the same selection, scrolled");
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+    harness.run();
+    harness.run();
+    assert!(shown(&harness), "another selection");
+}

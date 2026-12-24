@@ -58,7 +58,8 @@ acts on, reorders, searches by typing or scrolls through at length.
 
 - **3.1** `ListView` draws rows (`ListViewItem`, keyed) and sections from `entries`, each row a
   focusable row named by its title and meta, with `trailing` controls after its text. The list is
-  one tab stop: Arrow Down and Arrow Up move between enabled rows, Home and End to the ends, and
+  one tab stop: Arrow Down and Arrow Up move between enabled rows, Page Up and Page Down by a view
+  of rows, Home and End to the ends, and
   Enter or a press acts: it follows the row's `url` (in a new tab with Ctrl or Cmd, where that does not
   select) or, with `actions(true)`, reports `action`.
   `focused` reports the row holding focus; `focus_row` moves focus to a row when the list draws.
@@ -76,7 +77,9 @@ acts on, reorders, searches by typing or scrolls through at length.
   its text, a press or Space toggles the row, and with `actions(true)` a press acts while the
   checkbox selects. With `Replace` a press selects only that row, Ctrl adds or removes a row,
   Shift selects the range from the last pressed row, the arrow keys move the selection with
-  focus (with Shift they extend the range, with Ctrl they move focus alone), and a double press or Enter acts. With `Multiple`, Ctrl+A or Cmd+A on a row selects
+  focus (with Shift they extend the range, with Ctrl they move focus alone), and a double press or Enter acts. Enter on a row with no
+  action and no `url` selects as a press does. A range asked for before any row was pressed starts
+  at the first row it reached. With `Multiple`, Ctrl+A or Cmd+A on a row selects
   every enabled row, drawn or not. `disabled_keys` rows cannot be focused, selected,
   acted on or moved; `disallow_empty_selection` keeps one row selected.
 - **3.4** `ListViewSection` draws its title as an uppercase muted header row before its rows;
@@ -91,7 +94,8 @@ acts on, reorders, searches by typing or scrolls through at length.
   spot, Enter drops, and Escape or the handle losing focus cancels. A drop reports one `ListMove`
   (keys, target, before or after a row that stays); spots that would leave the order unchanged are
   refused, and rows disabled by the drop are left
-  out. The list never reorders itself.
+  out. A row held at the edge of the views around the list scrolls them (RC-DRAG-HANDLE-1.5). The
+  list never reorders itself.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
   default; a height not above 0 means 48, one below 4 means 4), headers included. Where its
   container offers no bounded height and `max_height` is unset, such a list takes at most the

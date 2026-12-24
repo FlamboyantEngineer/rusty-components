@@ -1133,3 +1133,27 @@ fn dock_panel_persists_when_asked() {
     };
     assert!(persisted(true) > persisted(false));
 }
+
+// RC-DOCK-PANEL-3.5: the drawer of a narrow frame is not saved with the panel's state: a restart
+// starts without it over the window.
+#[cfg(all(feature = "persistence", feature = "code"))]
+#[test]
+fn a_saved_dock_panel_starts_without_its_drawer() {
+    let state = DockState {
+        selected: Some("a".to_owned()),
+        expanded: true,
+        size: 300.0,
+        drawer_open: true,
+    };
+    let saved = serde_json::to_string(&state).expect("the state is written");
+    // One an earlier version wrote names the drawer.
+    let earlier = r#"{"selected":"a","expanded":true,"size":300.0,"drawer_open":true}"#;
+    let shut = DockState {
+        drawer_open: false,
+        ..state
+    };
+    for text in [saved.as_str(), earlier] {
+        let read: DockState = serde_json::from_str(text).expect("the state is read");
+        assert_eq!(read, shut, "{text}");
+    }
+}

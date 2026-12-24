@@ -199,7 +199,10 @@ struct EditorMemory {
     next_id: u64,
     /// The numbers of every `step-N` id the editor has shown: a new step takes none of them.
     seen: BTreeSet<u64>,
+    /// What takes focus in the next pass, and in this one: a target the host did not keep is let
+    /// go.
     focus: Option<FocusTarget>,
+    focusing: Option<FocusTarget>,
     /// The step being dragged by its handle.
     drag: Option<String>,
     /// The step whose drag ended this frame, to drop where the pointer is.
@@ -286,6 +289,7 @@ impl<'a> StepListEditor<'a> {
     pub fn show(self, ui: &mut Ui, steps: &mut Vec<EditorStep>) -> StepListResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: EditorMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        memory.focusing = memory.focus.take();
         let announcer = self
             .announcer
             .unwrap_or_else(|| Announcer::new(id.with("moves")));
@@ -331,9 +335,8 @@ impl<'a> StepListEditor<'a> {
                             .variant(Variant::Ghost)
                             .size(Size::Sm),
                     );
-                    if memory.focus == Some(FocusTarget::Add) {
+                    if memory.focusing == Some(FocusTarget::Add) {
                         add.request_focus();
-                        memory.focus = None;
                     }
                     if add.clicked() {
                         let step = EditorStep::new(new_step_id(steps, &mut memory));
@@ -485,9 +488,8 @@ impl<'a> StepListEditor<'a> {
                         out.edited = edited;
                         if !self.read_only {
                             let (menu, asked) = Self::menu(ui, &number, index, count);
-                            if memory.focus == Some(FocusTarget::Menu(step_id.clone())) {
+                            if memory.focusing == Some(FocusTarget::Menu(step_id.clone())) {
                                 menu.request_focus();
-                                memory.focus = None;
                             }
                             if let Some(asked) = asked {
                                 if matches!(asked, StepAction::Move(_)) {
@@ -549,13 +551,13 @@ impl<'a> StepListEditor<'a> {
         step: &mut EditorStep,
         committed: Option<&EditorStep>,
         number: &str,
-        memory: &mut EditorMemory,
+        memory: &EditorMemory,
     ) -> bool {
         let menu = if self.read_only { 0.0 } else { GAP + MENU_CELL };
         let width = (ui.available_width() - menu).max(0.0);
         let column_width = column_width(width, self.columns.len());
         let mut edited = false;
-        let focus_first = memory.focus == Some(FocusTarget::Field(step.id.clone()));
+        let focus_first = memory.focusing == Some(FocusTarget::Field(step.id.clone()));
         let group =
             ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::left_to_right(Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
@@ -578,7 +580,6 @@ impl<'a> StepListEditor<'a> {
                     let response = field.show(ui);
                     if index == 0 && focus_first {
                         response.response.request_focus();
-                        memory.focus = None;
                     }
                     if response.changed {
                         step.values.insert(column.id.clone(), text);
@@ -659,7 +660,7 @@ impl<'a> StepListEditor<'a> {
         memory: &mut EditorMemory,
         action: &mut Option<(String, StepAction)>,
     ) {
-        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let pointer = crate::common::layer::interact_pos(ui);
         let target = pointer.and_then(|pointer| {
             rows.iter()
                 .find(|(_, rect)| rect.y_range().contains(pointer.y))

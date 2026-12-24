@@ -1045,3 +1045,31 @@ fn rc_chat_controller_3_4_the_chat_takes_the_clock() {
     harness.run_steps(3);
     harness.get_by_label("Today");
 }
+
+// RC-CHAT-CONTROLLER-1.1: dropping the last context ends the reply without outside input: it
+// wakes the interface, whose next frame sees the end.
+#[test]
+fn a_dropped_context_wakes_the_interface() {
+    let mut f = Fixture::new();
+    let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = Arc::clone(&woken);
+    f.ctx.set_request_repaint_callback(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+    });
+    f.send("Hello");
+    f.emit(0, [delta("Hi")]);
+    assert!(f.controller.is_pending());
+    let context = f.calls.borrow_mut().remove(0).1;
+    let other = context.clone();
+    let before = woken.load(Ordering::SeqCst);
+    drop(other);
+    assert_eq!(
+        woken.load(Ordering::SeqCst),
+        before,
+        "one clone still lives"
+    );
+    drop(context);
+    assert!(woken.load(Ordering::SeqCst) > before);
+    f.controller.poll(&f.ctx);
+    assert!(!f.controller.is_pending());
+}

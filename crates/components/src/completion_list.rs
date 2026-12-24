@@ -14,6 +14,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     Placement, PlacementAlign,
+    common::press::pressed_within,
     overlay::{Float, height_left},
     picker::popup_frame,
     strings,
@@ -175,6 +176,86 @@ pub fn completion_option_id(list: Id, index: usize) -> Id {
     list.with(("option", index))
 }
 
+/// The keys an open list took this frame.
+#[cfg(any(feature = "code", feature = "conversation", feature = "rich-text"))]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ListKeys {
+    /// Up (-1) or Down (1).
+    pub step: isize,
+    /// Enter or Tab: pick the active option.
+    pub choose: bool,
+    /// The choosing key is Enter, which breaks the line when no option is there to pick.
+    #[cfg(feature = "conversation")]
+    pub enter: bool,
+    /// Escape: close the list at this text and caret.
+    pub dismiss: bool,
+}
+
+#[cfg(any(feature = "code", feature = "rich-text"))]
+impl ListKeys {
+    /// Takes the open list's keys out of this frame's input; keys an input method owns are left
+    /// alone.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's keys: only the named ones act here, and egui adds more"
+    )]
+    pub(crate) fn take(ui: &Ui) -> Self {
+        use egui::{Event, Key, Modifiers};
+        let mut keys = Self::default();
+        ui.input_mut(|input| {
+            let composing = input
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Ime(_)));
+            if composing {
+                return;
+            }
+            for event in &input.events {
+                if let Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                    && modifiers.is_none()
+                {
+                    match key {
+                        Key::ArrowDown => keys.step += 1,
+                        Key::ArrowUp => keys.step -= 1,
+                        Key::Enter | Key::Tab => {
+                            keys.choose = true;
+                            #[cfg(feature = "conversation")]
+                            {
+                                keys.enter = *key == Key::Enter;
+                            }
+                        }
+                        Key::Escape => keys.dismiss = true,
+                        _ => {}
+                    }
+                }
+            }
+            for key in [
+                Key::ArrowDown,
+                Key::ArrowUp,
+                Key::Enter,
+                Key::Tab,
+                Key::Escape,
+            ] {
+                while input.consume_key(Modifiers::NONE, key) {}
+            }
+        });
+        keys
+    }
+
+    /// The option of `count` that is active after the arrows, from `active`, wrapping.
+    pub(crate) fn step_from(self, active: usize, count: usize) -> usize {
+        let count = count.max(1).cast_signed();
+        (active.cast_signed() + self.step)
+            .rem_euclid(count)
+            .cast_unsigned()
+    }
+}
+
 /// A list of completions against an anchor (RC-COMPLETION-LIST-1).
 #[must_use = "show it with `.show(ctx)`"]
 pub struct CompletionList<'a> {
@@ -203,7 +284,8 @@ pub struct CompletionListResponse {
 }
 
 impl<'a> CompletionList<'a> {
-    /// A list of `items` under `id`, against `anchor` (an editor's caret, or its frame).
+    /// A list of `items` under `id`, against `anchor` on the screen (an editor's caret, or its
+    /// frame).
     pub fn new(id: Id, anchor: Rect, items: &'a [&'a Completion]) -> Self {
         Self {
             id,
@@ -252,6 +334,32 @@ impl<'a> CompletionList<'a> {
     pub fn scroll_to_active(mut self, scroll: bool) -> Self {
         self.scroll_to_active = scroll;
         self
+    }
+
+    /// Draws the list for the text `text_id`, which keeps focus and has option `active` as its
+    /// active descendant. The option the pointer moved onto becomes the active one.
+    #[cfg(any(feature = "code", feature = "rich-text"))]
+    pub(crate) fn show_for(
+        self,
+        ui: &Ui,
+        text_id: Id,
+        active: &mut usize,
+    ) -> Option<CompletionListResponse> {
+        let list_id = self.id;
+        let row = completion_option_id(list_id, *active);
+        let shown = self.active(Some(*active)).show(ui.ctx());
+        ui.ctx().accesskit_node_builder(text_id, |node| {
+            node.set_active_descendant(row.accesskit_id());
+            node.push_controlled(list_id.accesskit_id());
+        });
+        let shown = shown?;
+        if let Some(index) = shown.hovered {
+            *active = index;
+        }
+        if shown.pressed_inside {
+            ui.memory_mut(|memory| memory.request_focus(text_id));
+        }
+        Some(shown)
     }
 
     /// Draws the list on the dropdown layer; `None` while it has nothing to show.
@@ -319,13 +427,7 @@ impl<'a> CompletionList<'a> {
                 note(ui, &theme, text, f32::INFINITY, across);
             }
         });
-        let pressed_inside = ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| rect.contains(pos))
-        });
+        let pressed_inside = pressed_within(ctx, rect);
         Some(CompletionListResponse {
             rect,
             hovered,
@@ -620,14 +722,7 @@ fn note(
         .inner_margin(egui::Margin::symmetric(9, 4))
         .show(ui, |ui| {
             ui.set_max_width(max_width);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(text)
-                        .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                        .color(theme.muted()),
-                )
-                .wrap(),
-            );
+            crate::common::muted_text(ui, text, theme.tokens.font_size_sm);
         });
 }
 

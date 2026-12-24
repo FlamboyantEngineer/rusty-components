@@ -50,7 +50,7 @@ impl DragHandle {
         response.has_focus()
             && response
                 .ctx
-                .input(|input| input.key_pressed(egui::Key::Enter))
+                .input(|input| crate::common::press::down(input, egui::Key::Enter))
     }
 }
 

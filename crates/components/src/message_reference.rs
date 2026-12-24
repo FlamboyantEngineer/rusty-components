@@ -7,8 +7,8 @@
 //! the text.
 
 use egui::{
-    Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Margin, OpenUrl, Pos2, Rect, Response,
-    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Margin, Pos2, Rect, Response, Sense,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
     accesskit::Role,
     epaint::text::{CharIndex, cursor::CCursor},
     pos2,
@@ -643,12 +643,13 @@ pub(crate) fn chip_context_menus(
             }
             // A secondary click on the chip's label link or icons opens the menu too, at the
             // pointer, as `Popup::context_menu` does for the area alone.
+            let place = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
             let secondary = ui.input(|input| {
                 input.pointer.secondary_clicked()
                     && input
                         .pointer
                         .interact_pos()
-                        .is_some_and(|at| rect.contains(at))
+                        .is_some_and(|at| place.contains(at))
             });
             // A click is a press released without a drag: dragging across the text opens nothing.
             let open = if secondary || (menu.link.is_some() && area.clicked()) {
@@ -663,13 +664,13 @@ pub(crate) fn chip_context_menus(
             if matches!(open, Some(egui::containers::SetOpenCommand::Bool(true))) {
                 let pointer = ui.input(|input| input.pointer.interact_pos());
                 let at = pointer
-                    .filter(|at| rect.contains(*at))
-                    .unwrap_or(rect.left_bottom());
+                    .filter(|at| place.contains(*at))
+                    .unwrap_or(place.left_bottom());
                 ui.data_mut(|data| data.insert_temp(at_key, at));
             }
             let at = ui
                 .data(|data| data.get_temp::<Pos2>(at_key))
-                .unwrap_or(rect.left_bottom());
+                .unwrap_or(place.left_bottom());
             let popup = egui::Popup::menu(&area).at_position(at).open_memory(open);
             if let Some(inner) = crate::menu::show_menu_closing(
                 ui,
@@ -761,8 +762,7 @@ pub(crate) fn paint_icons(
             pos2(room.right() - side / 2.0, room.center().y),
             vec2(side, side),
         );
-        let response = ui
-            .interact(button, id.with(("reference-link", index)), Sense::click())
+        let response = crate::common::press::button(ui, button, id.with(("reference-link", index)))
             .on_hover_cursor(CursorIcon::PointingHand);
         let role = if menu.is_some() {
             Role::Button
@@ -814,10 +814,8 @@ fn menu_id(button: &Response) -> Id {
     button.id.with("links-menu")
 }
 
-/// Follows `href` through egui's `open_url`.
+/// Follows `href` as any link of a host (RC-LINK-1.3).
 fn open(ui: &Ui, href: &str, external: bool) {
-    ui.ctx().open_url(OpenUrl {
-        url: href.to_owned(),
-        new_tab: external || crate::safe_url::leaves_page(href),
-    });
+    let new_tab = external || crate::safe_url::leaves_page(href);
+    crate::common::press::open_link(ui.ctx(), href, new_tab);
 }

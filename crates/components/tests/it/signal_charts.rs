@@ -457,3 +457,27 @@ fn set_range_tells_narrow_bounds_apart() {
         assert_eq!(*harness.state(), Some(range), "untouched bounds stay exact");
     }
 }
+
+// RC-CHART-15.2: a reading keeps up to twelve digits, and a power of ten where it is tiny.
+#[test]
+fn readings_keep_twelve_digits() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 520.0))
+        .build_ui(|ui| {
+            let samples = [(0.0, 1.0001), (1.0, 1.0002), (2.0, 2.5e-7)];
+            let cursors = ["A", "B", "C"].iter().zip([0.0, 1.0, 2.0]);
+            let _ = LinkedLineChart::new("signal", "Signal")
+                .default_cursors(cursors.map(|(id, x)| ChartCursor::new(*id, x)).collect())
+                .channel(LinkedChannel::new("v", "Voltage", samples))
+                .show(ui);
+        });
+    harness.run();
+    for (cursor, reading) in [
+        ("Cursor A", "Voltage 1.0001"),
+        ("Cursor B", "Voltage 1.0002"),
+        ("Cursor C", "Voltage 2.5E-7"),
+    ] {
+        let value = slider_value(&harness, cursor);
+        assert!(value.contains(reading), "{value}");
+    }
+}

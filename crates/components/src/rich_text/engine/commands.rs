@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use canvist::core::commands::{self, ListType};
+use canvist::core::position::ancestors_or_self;
 use canvist::core::{CommandResult, EditorState, Update, query};
 use canvist::model::{
     Attrs, BlockId, ContentKind, Mark, MarkTypeId, Point, Selection, Value as AttrValue,
@@ -128,18 +129,13 @@ fn head_block(state: &EditorState) -> BlockId {
 }
 
 /// The name of the nearest list around the selection head, if any.
-fn list_around(state: &EditorState) -> Option<&str> {
+pub(super) fn list_around(state: &EditorState) -> Option<&'static str> {
     let doc = state.doc();
-    let schema = doc.schema();
-    let mut block = doc.block(head_block(state));
-    while let Some(current) = block {
-        let name = &*schema.block(current.kind()).name;
-        if let Some((list, _)) = LISTS.iter().find(|(list, _)| *list == name) {
-            return Some(list);
-        }
-        block = current.parent().and_then(|parent| doc.block(parent));
-    }
-    None
+    ancestors_or_self(doc, head_block(state)).find_map(|block| {
+        let name = &*doc.schema().block(doc.block(block)?.kind()).name;
+        let (list, _) = LISTS.iter().find(|(list, _)| *list == name)?;
+        Some(*list)
+    })
 }
 
 /// Whether a command's effect already holds at the selection, for a toggle's pressed state and

@@ -199,8 +199,7 @@ fn trigger(
         theme.font(tokens.font_size, Weight::Strong),
     );
     let height = title_galley.size().y.max(glyph_size) + padding.y * 2.0;
-    let mut trigger_response = None;
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         // `.ui-disclosure__header`: a 4 px gap before the actions.
         ui.spacing_mut().item_spacing.x = 4.0;
         // The trigger takes the room the actions left at the last pass; they follow it, in
@@ -289,9 +288,9 @@ fn trigger(
             }
             ui.allocate_rect(used, Sense::hover());
         }
-        trigger_response = Some(response);
+        response
     });
-    trigger_response.unwrap_or_else(|| ui.label(""))
+    row.inner
 }
 
 /// The panel's ui: `.ui-disclosure__panel`: padding-inline 28px 6px (6px 6px with an end

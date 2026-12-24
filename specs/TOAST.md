@@ -16,6 +16,9 @@
   the next pass that shows it.
 - **1.6** A new toast fades in from 12 px below over `--ref-duration`, easing out
   (`ref-toast-enter`); a closing toast fades out over its exit ([MOTION](MOTION.md)).
+- **1.7** A queue keeps at most 20 toasts that would pass by themselves (with a timeout, without an
+  action, not pending): adding another takes the oldest out at once and reports it by
+  `take_closed`.
 
 ## RC-TOAST-2 Region
 
@@ -23,7 +26,8 @@
   the bottom end of the screen, min(400 px, screen − 32 px) wide. It is a landmark named by its
   label.
 - **2.2** Each toast is an atomic live region: a polite status for info and success, an
-  assertive alert for warning and danger, busy while pending.
+  assertive alert for warning and danger, busy while pending. A toast in the pile behind the
+  newest is one too, with its whole text and without its buttons.
 - **2.3** Piled, the newest toast shows whole and up to two older ones peek out behind it, each
   10 px higher and 5 % narrower. Hovering or focusing the region spreads them, newest at the
   bottom, 8 px apart. A `ToastList` draws a queue in place, newest first, for previews.
@@ -40,6 +44,7 @@
 ## RC-TOAST-4 Swipe
 
 - **4.1** A toast in a region follows the pointer dragged toward the end.
-- **4.2** Released 50 px or more toward the end, it is dismissed; otherwise it springs back.
+- **4.2** Released 50 px or more toward the end, it is dismissed; otherwise it springs back,
+  as it does on Escape during the swipe.
 
 Differences from ui-components: no promise toasts; the host updates a pending toast itself.

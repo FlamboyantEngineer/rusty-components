@@ -3,7 +3,7 @@
 //! radicals, over and under braces and bars) are drawn as strokes rather than glyphs, since egui
 //! has no math font to stretch.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use egui::{
     Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Shape, Stroke, Vec2,
@@ -70,6 +70,14 @@ impl MathBox {
             .extend(other.items.into_iter().map(|item| item.moved(at)));
     }
 
+    /// Moves what the box draws, not the box.
+    fn shift(&mut self, by: Vec2) {
+        self.items = std::mem::take(&mut self.items)
+            .into_iter()
+            .map(|item| item.moved(by))
+            .collect();
+    }
+
     /// Appends `other` after this box on its baseline; a negative space goes back to the box's
     /// start at most.
     fn push(&mut self, other: Self) {
@@ -90,6 +98,24 @@ impl MathBox {
             width,
             color,
         });
+    }
+
+    /// A table's rule from `from` to `to`, which `line` says is `dashed` or solid.
+    fn rule(&mut self, [from, to]: [Pos2; 2], line: &str, (width, color): (f32, Color32)) {
+        if line != "dashed" {
+            self.line(vec![from, to], width, color);
+            return;
+        }
+        // As a browser's `border: dashed`: dashes and gaps of about three times the width, a
+        // dash at both ends.
+        let dashes = ((to - from).length() / (width * 6.0))
+            .ceil()
+            .clamp(1.0, 500.0);
+        let step = (to - from) / (dashes * 2.0 - 1.0);
+        for dash in 0..dashes as u16 {
+            let start = from + step * f32::from(dash) * 2.0;
+            self.line(vec![start, start + step], width, color);
+        }
     }
 
     /// The box's height, ascent and descent together.
@@ -188,6 +214,17 @@ impl Style {
     }
 }
 
+/// The style an operator draws in: that of its row, in a color of its own.
+fn colored<'s>(element: &MathElement, style: &'s Style) -> Cow<'s, Style> {
+    match element.attribute("mathcolor").and_then(parse_color) {
+        Some(color) => Cow::Owned(Style {
+            color,
+            ..style.clone()
+        }),
+        None => Cow::Borrowed(style),
+    }
+}
+
 /// Lays `math` out at `size`, the type size of level 0, with `bold` as the family of bold
 /// letters.
 pub(crate) fn layout_math(
@@ -218,10 +255,7 @@ impl Layout<'_, '_> {
     /// Lays an element out, after the attributes any element takes: `mathcolor`,
     /// `mathbackground`, `displaystyle`, `scriptlevel` and `mathsize`.
     fn element(&mut self, element: &MathElement, inherited: &Style) -> MathBox {
-        let mut style = inherited.clone();
-        if let Some(color) = element.attribute("mathcolor").and_then(parse_color) {
-            style.color = color;
-        }
+        let mut style = colored(element, inherited).into_owned();
         match element.attribute("displaystyle") {
             Some("true") => style.display = true,
             Some("false") => style.display = false,
@@ -335,7 +369,11 @@ impl Layout<'_, '_> {
                 stretched.push((index, position));
                 laid.push(None);
             } else if child.name() == "mo" {
-                laid.push(Some(self.operator(child, style, Some(position))));
+                laid.push(Some(self.operator(
+                    child,
+                    &colored(child, style),
+                    Some(position),
+                )));
             } else {
                 laid.push(Some(self.element(child, style)));
             }
@@ -351,6 +389,7 @@ impl Layout<'_, '_> {
                 continue;
             };
             let target = (ascent > 0.0 || descent > 0.0).then_some((ascent, descent));
+            let style = &colored(child, style);
             let mut fence = self.operator(child, style, Some(position));
             if let Some(target) = target {
                 fence = self.stretch(child, fence, target, style);
@@ -479,9 +518,7 @@ impl Layout<'_, '_> {
             let axis = self.axis(style);
             let middle = (laid.ascent - laid.descent) / 2.0;
             let shift = middle - axis;
-            for item in &mut laid.items {
-                *item = item.clone().moved(vec2(0.0, shift));
-            }
+            laid.shift(vec2(0.0, shift));
             laid.ascent -= shift;
             laid.descent += shift;
             if is_integral(&text) {
@@ -956,11 +993,7 @@ impl Layout<'_, '_> {
         };
         let mut laid = self.token(glyph, &accent_style, Variant::Upright);
         let lift = laid.ink_below;
-        laid.items = laid
-            .items
-            .into_iter()
-            .map(|item| item.moved(vec2(0.0, -lift)))
-            .collect();
+        laid.shift(vec2(0.0, -lift));
         laid.ascent += lift;
         laid.descent = 0.0;
         laid
@@ -1050,9 +1083,20 @@ impl Layout<'_, '_> {
                 })
             })
             .collect();
-        let total_height =
-            heights.iter().map(|(a, d)| a + d).sum::<f32>() + row_gaps.iter().sum::<f32>();
-        let width = widths.iter().sum::<f32>() + column_gaps.iter().sum::<f32>();
+        // The rules at single sides of the table, half a gap outside its cells.
+        let frame = element.attribute("frame").unwrap_or("none");
+        let side = |name: &str, room: f32| {
+            let drawn = frame.split_whitespace().any(|side| side == name);
+            if drawn { room } else { 0.0 }
+        };
+        let (left, right) = (side("lhs", em * 0.4), side("rhs", em * 0.4));
+        let row_room = em * X_HEIGHT * 0.6;
+        let (above, below) = (side("above", row_room), side("below", row_room));
+        let total_height = above
+            + heights.iter().map(|(a, d)| a + d).sum::<f32>()
+            + row_gaps.iter().sum::<f32>()
+            + below;
+        let width = left + widths.iter().sum::<f32>() + column_gaps.iter().sum::<f32>() + right;
         let axis = self.axis(style);
         let top = -axis - total_height / 2.0;
         let mut laid = MathBox {
@@ -1061,13 +1105,13 @@ impl Layout<'_, '_> {
             descent: (total_height + top).max(0.0),
             ..MathBox::default()
         };
-        let mut y = top;
-        let stroke = (em * 0.05).max(1.0);
+        let mut y = top + above;
+        let stroke = ((em * 0.05).max(1.0), style.color);
         let row_lines = list_words(element.attribute("rowlines"), cells.len().saturating_sub(1));
         let column_lines = list_words(element.attribute("columnlines"), columns.saturating_sub(1));
         for (index, (row, (ascent, descent))) in cells.into_iter().zip(&heights).enumerate() {
             let baseline = y + ascent;
-            let mut x = 0.0;
+            let mut x = left;
             for (column, (cell, &column_width)) in row.into_iter().zip(&widths).enumerate() {
                 let slack = column_width - cell.width;
                 let offset = match aligns.get(column).map(String::as_str) {
@@ -1080,35 +1124,35 @@ impl Layout<'_, '_> {
             }
             y = baseline + descent;
             if let Some(gap) = row_gaps.get(index) {
-                if row_lines.get(index).is_some_and(|line| line != "none") {
+                if let Some(line) = row_lines.get(index).filter(|line| *line != "none") {
                     let line_y = y + gap / 2.0;
-                    laid.line(
-                        vec![pos2(0.0, line_y), pos2(width, line_y)],
-                        stroke,
-                        style.color,
-                    );
+                    laid.rule([pos2(0.0, line_y), pos2(width, line_y)], line, stroke);
                 }
                 y += gap;
             }
         }
-        let mut x = 0.0;
+        let bottom = top + total_height;
+        let mut x = left;
         for (column, column_width) in widths.iter().take(columns.saturating_sub(1)).enumerate() {
             x += column_width;
             let gap = column_gaps.get(column).copied().unwrap_or(0.0);
-            if column_lines.get(column).is_some_and(|line| line != "none") {
+            if let Some(line) = column_lines.get(column).filter(|line| *line != "none") {
                 let line_x = x + gap / 2.0;
-                laid.line(
-                    vec![pos2(line_x, top), pos2(line_x, top + total_height)],
-                    stroke,
-                    style.color,
-                );
+                laid.rule([pos2(line_x, top), pos2(line_x, bottom)], line, stroke);
             }
             x += gap;
         }
-        if element
-            .attribute("frame")
-            .is_some_and(|frame| frame != "none")
-        {
+        for (room, from, to) in [
+            (left, pos2(0.0, top), pos2(0.0, bottom)),
+            (right, pos2(width, top), pos2(width, bottom)),
+            (above, pos2(0.0, top), pos2(width, top)),
+            (below, pos2(0.0, bottom), pos2(width, bottom)),
+        ] {
+            if room > 0.0 {
+                laid.rule([from, to], "solid", stroke);
+            }
+        }
+        if frame != "none" && left + right + above + below <= 0.0 {
             laid = framed(laid, em * 0.2, style.color);
         }
         laid
@@ -1165,14 +1209,27 @@ fn plain_letter(c: char) -> (char, Option<Variant>) {
         '\u{212c}' => Some(('B', Variant::Italic)),
         '\u{2130}' => Some(('E', Variant::Italic)),
         '\u{2131}' => Some(('F', Variant::Italic)),
-        '\u{210b}' => Some(('H', Variant::Italic)),
-        '\u{2110}' => Some(('I', Variant::Italic)),
+        '\u{210b}' | '\u{210c}' => Some(('H', Variant::Italic)),
+        '\u{2110}' | '\u{2111}' => Some(('I', Variant::Italic)),
         '\u{2112}' => Some(('L', Variant::Italic)),
         '\u{2133}' => Some(('M', Variant::Italic)),
-        '\u{211b}' => Some(('R', Variant::Italic)),
+        '\u{211b}' | '\u{211c}' => Some(('R', Variant::Italic)),
         '\u{212f}' => Some(('e', Variant::Italic)),
         '\u{210a}' => Some(('g', Variant::Italic)),
         '\u{2134}' => Some(('o', Variant::Italic)),
+        // Fraktur; its H, I and R are above.
+        '\u{212d}' => Some(('C', Variant::Italic)),
+        '\u{2128}' => Some(('Z', Variant::Italic)),
+        // Double-struck italic.
+        '\u{2145}' => Some(('D', Variant::BoldItalic)),
+        '\u{2146}' => Some(('d', Variant::BoldItalic)),
+        '\u{2147}' => Some(('e', Variant::BoldItalic)),
+        '\u{2148}' => Some(('i', Variant::BoldItalic)),
+        '\u{2149}' => Some(('j', Variant::BoldItalic)),
+        // `\hbar`: an h with a bar.
+        '\u{210f}' => Some(('\u{127}', Variant::Italic)),
+        '\u{1d6a4}' => Some(('\u{131}', Variant::Italic)),
+        '\u{1d6a5}' => Some(('\u{237}', Variant::Italic)),
         _ => None,
     };
     if let Some((letter, variant)) = letterlike {
@@ -1189,25 +1246,61 @@ fn plain_letter(c: char) -> (char, Option<Variant>) {
             char::from_u32(u32::from(b'a') + index - 26)
         };
         let variant = match alphabet {
-            0 | 4 | 7 | 9 => Variant::Bold,
-            1 | 3 | 5 => Variant::Italic,
-            2 | 10 => Variant::BoldItalic,
+            0 | 4 | 6 | 7 | 9 => Variant::Bold,
+            1 | 3 | 5 | 10 => Variant::Italic,
+            2 | 11 => Variant::BoldItalic,
             12 => Variant::Monospace,
             _ => Variant::Upright,
         };
         return (letter.unwrap_or(c), Some(variant));
     }
+    // Then five Greek alphabets of 58: capitals, nabla, small letters, the partial sign and six
+    // letter variants.
+    if (0x1d6a8..0x1d7ca).contains(&code) {
+        let offset = code - 0x1d6a8;
+        let letter = match offset % 58 {
+            17 => Some('\u{3f4}'),
+            25 => Some('\u{2207}'),
+            51 => Some('\u{2202}'),
+            index @ 0..=50 => char::from_u32(0x391 + index + if index > 25 { 6 } else { 0 }),
+            index => [
+                '\u{3f5}', '\u{3d1}', '\u{3f0}', '\u{3d5}', '\u{3f1}', '\u{3d6}',
+            ]
+            .get(index as usize - 52)
+            .copied(),
+        };
+        let variant = match offset / 58 {
+            0 | 3 => Variant::Bold,
+            1 => Variant::Italic,
+            _ => Variant::BoldItalic,
+        };
+        return (common_form(letter.unwrap_or(c)), Some(variant));
+    }
     if (0x1d7ce..=0x1d7ff).contains(&code) {
         let offset = code - 0x1d7ce;
         let digit = char::from_u32(u32::from(b'0') + offset % 10).unwrap_or(c);
         let variant = match offset / 10 {
-            0 | 3 => Variant::Bold,
+            0 | 1 | 3 => Variant::Bold,
             4 => Variant::Monospace,
             _ => Variant::Upright,
         };
         return (digit, Some(variant));
     }
-    (c, None)
+    (common_form(c), None)
+}
+
+/// A variant of a Greek letter as the letter itself: the fonts lack the variants.
+fn common_form(c: char) -> char {
+    match c {
+        '\u{3f4}' => '\u{398}',
+        '\u{3f5}' => '\u{3b5}',
+        '\u{3d1}' => '\u{3b8}',
+        '\u{3f0}' => '\u{3ba}',
+        '\u{3d5}' => '\u{3c6}',
+        '\u{3f1}' => '\u{3c1}',
+        '\u{3d6}' => '\u{3c0}',
+        c => c,
+    }
 }
 
 /// A token's text as MathML reads it: leading and trailing spaces dropped and runs of space
@@ -1549,18 +1642,10 @@ fn padded(element: &MathElement, mut laid: MathBox, style: &Style) -> MathBox {
         element.attribute(name).and_then(|value| read(value, style))
     };
     if let Some(voffset) = read("voffset", rise) {
-        laid.items = laid
-            .items
-            .into_iter()
-            .map(|item| item.moved(vec2(0.0, -voffset)))
-            .collect();
+        laid.shift(vec2(0.0, -voffset));
     }
     if let Some(lspace) = read("lspace", length) {
-        laid.items = laid
-            .items
-            .into_iter()
-            .map(|item| item.moved(vec2(lspace, 0.0)))
-            .collect();
+        laid.shift(vec2(lspace, 0.0));
     }
     if let Some(width) = read("width", length) {
         laid.width = width.max(0.0);
@@ -1576,9 +1661,13 @@ fn padded(element: &MathElement, mut laid: MathBox, style: &Style) -> MathBox {
 
 fn enclose(element: &MathElement, laid: MathBox, style: &Style) -> MathBox {
     let em = style.em();
-    let stroke = (em * 0.05).max(1.0);
     let notation = element.attribute("notation").unwrap_or("longdiv");
-    let pad = em * 0.2;
+    let line = ((em * 0.05).max(1.0), style.color);
+    enclosed(laid, em * 0.2, line, notation)
+}
+
+/// `laid` with `pad` around it and the lines of `notation`, each `stroke` wide.
+fn enclosed(laid: MathBox, pad: f32, (stroke, color): (f32, Color32), notation: &str) -> MathBox {
     let width = laid.width + pad * 2.0;
     let top = -(laid.ascent + pad);
     let bottom = laid.descent + pad;
@@ -1588,7 +1677,6 @@ fn enclose(element: &MathElement, laid: MathBox, style: &Style) -> MathBox {
         descent: bottom + stroke,
         ..MathBox::default()
     };
-    let color = style.color;
     let corners = (
         pos2(0.0, top),
         pos2(width, top),
@@ -1623,28 +1711,7 @@ fn enclose(element: &MathElement, laid: MathBox, style: &Style) -> MathBox {
 
 /// The box with a frame drawn `pad` outside it.
 fn framed(laid: MathBox, pad: f32, color: Color32) -> MathBox {
-    let width = laid.width + pad * 2.0;
-    let top = -(laid.ascent + pad);
-    let bottom = laid.descent + pad;
-    let mut out = MathBox {
-        width,
-        ascent: -top + 1.0,
-        descent: bottom + 1.0,
-        ..MathBox::default()
-    };
-    out.line(
-        vec![
-            pos2(0.0, top),
-            pos2(width, top),
-            pos2(width, bottom),
-            pos2(0.0, bottom),
-            pos2(0.0, top),
-        ],
-        1.0,
-        color,
-    );
-    out.place(laid, vec2(pad, 0.0));
-    out
+    enclosed(laid, pad, (1.0, color), "box")
 }
 
 /// The longest length, up and down and across, in ems, that a source sets: any number may stand
@@ -1766,30 +1833,9 @@ fn list_words(value: Option<&str>, count: usize) -> Vec<String> {
 /// A `mathcolor` or `mathbackground`: a hex value or a CSS color word.
 fn parse_color(value: &str) -> Option<Color32> {
     if let Some(hex) = value.strip_prefix('#') {
-        let digits: Vec<u8> = hex
-            .chars()
-            .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
-            .collect::<Option<_>>()?;
-        let pair = |high: u8, low: u8| high * 16 + low;
-        return Some(match digits.as_slice() {
-            [r, g, b] => Color32::from_rgb(pair(*r, *r), pair(*g, *g), pair(*b, *b)),
-            [r, g, b, a] => Color32::from_rgba_unmultiplied(
-                pair(*r, *r),
-                pair(*g, *g),
-                pair(*b, *b),
-                pair(*a, *a),
-            ),
-            [r1, r2, g1, g2, b1, b2] => {
-                Color32::from_rgb(pair(*r1, *r2), pair(*g1, *g2), pair(*b1, *b2))
-            }
-            [r1, r2, g1, g2, b1, b2, a1, a2] => Color32::from_rgba_unmultiplied(
-                pair(*r1, *r2),
-                pair(*g1, *g2),
-                pair(*b1, *b2),
-                pair(*a1, *a2),
-            ),
-            _ => return None,
-        });
+        // `from_hex` takes a sign before a digit.
+        let digits = hex.bytes().all(|b| b.is_ascii_hexdigit());
+        return digits.then(|| Color32::from_hex(value).ok()).flatten();
     }
     let rgb = match value.to_ascii_lowercase().as_str() {
         "black" => (0, 0, 0),
@@ -1830,6 +1876,29 @@ mod tests {
         assert_eq!(plain_letter('\u{211d}'), ('R', Some(Variant::Bold)));
         assert_eq!(plain_letter('\u{1d7ce}'), ('0', Some(Variant::Bold)));
         assert_eq!(plain_letter('q'), ('q', None));
+        // Fraktur C, and the double-struck and sans-serif alphabets.
+        assert_eq!(plain_letter('\u{212d}'), ('C', Some(Variant::Italic)));
+        assert_eq!(plain_letter('\u{1d53c}'), ('E', Some(Variant::Bold)));
+        assert_eq!(plain_letter('\u{1d608}'), ('A', Some(Variant::Italic)));
+        assert_eq!(plain_letter('\u{1d63c}'), ('A', Some(Variant::BoldItalic)));
+        // The ends and the odd places of the Greek alphabets.
+        for (styled, letter, variant) in [
+            ('\u{1d6a8}', '\u{391}', Variant::Bold),
+            ('\u{1d6b9}', '\u{398}', Variant::Bold),
+            ('\u{1d6ba}', '\u{3a3}', Variant::Bold),
+            ('\u{1d6c0}', '\u{3a9}', Variant::Bold),
+            ('\u{1d6c1}', '\u{2207}', Variant::Bold),
+            ('\u{1d6c2}', '\u{3b1}', Variant::Bold),
+            ('\u{1d6da}', '\u{3c9}', Variant::Bold),
+            ('\u{1d6db}', '\u{2202}', Variant::Bold),
+            ('\u{1d6dc}', '\u{3b5}', Variant::Bold),
+            ('\u{1d6e1}', '\u{3c0}', Variant::Bold),
+            ('\u{1d6e4}', '\u{393}', Variant::Italic),
+            ('\u{1d736}', '\u{3b1}', Variant::BoldItalic),
+            ('\u{1d7c9}', '\u{3c0}', Variant::BoldItalic),
+        ] {
+            assert_eq!(plain_letter(styled), (letter, Some(variant)), "{styled}");
+        }
     }
 
     #[test]

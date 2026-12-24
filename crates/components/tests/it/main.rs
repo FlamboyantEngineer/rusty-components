@@ -95,6 +95,8 @@ mod expression_field;
 mod facet_list;
 mod features;
 mod feedback_drawing;
+#[cfg(all(feature = "code", feature = "rich-text"))]
+mod field_records;
 #[cfg(feature = "conversation")]
 mod file_drops;
 mod file_upload;
@@ -110,9 +112,11 @@ mod forms;
 mod glyphs;
 #[cfg(feature = "canvas")]
 mod image_hotspots;
+mod layout_corners;
 mod layouts;
 mod leaving;
 mod lists;
+mod locked_fields;
 #[cfg(feature = "conversation")]
 mod markdown;
 #[cfg(feature = "math")]
@@ -161,8 +165,12 @@ mod rich_text_editor;
 #[cfg(feature = "rich-text")]
 mod rich_text_export;
 mod right_to_left;
+#[cfg(feature = "canvas")]
+mod scaled_canvas;
 mod scroll_collections;
 mod select_field;
+#[cfg(all(feature = "canvas", feature = "conversation", feature = "data-views"))]
+mod selection_fill;
 mod settings_dialog;
 mod shell;
 #[cfg(feature = "charts")]
@@ -199,3 +207,4 @@ mod typing;
 mod widget_drawing;
 mod widgets;
 mod wizard;
+mod zoomed_presses;

@@ -158,14 +158,14 @@ pub(crate) fn write(moment: Moment, mode: DateTimeMode, granularity: Granularity
     }
 }
 
-/// Reads a bound (`minValue`, `maxValue`) by its meaning: a day bounds a date and time from its
-/// start (a minimum) or to its end (a maximum); a date and time bounds a date by its day.
 /// A date field's `min` or `max` as a day.
 pub(crate) fn date_bound(text: Option<&str>, maximum: bool) -> Option<Date> {
     text.and_then(|text| parse_bound(text, DateTimeMode::Date, maximum))
         .and_then(|bound| bound.date)
 }
 
+/// Reads a bound (`minValue`, `maxValue`) by its meaning: a day bounds a date and time from its
+/// start (a minimum) or to its end (a maximum); a date and time bounds a date by its day.
 pub(crate) fn parse_bound(text: &str, mode: DateTimeMode, maximum: bool) -> Option<Moment> {
     let text = text.trim();
     match mode {
@@ -206,14 +206,10 @@ pub(crate) fn display_date(date: Date) -> String {
 /// `9:05 AM`, `21:05` or `9:05:30 AM`, as the segments show a time.
 pub(crate) fn display_time(time: Time, granularity: Granularity, cycle: HourCycle) -> String {
     let (hour, period) = match cycle {
-        HourCycle::H12 => (
-            if time.hour.is_multiple_of(12) {
-                12
-            } else {
-                time.hour % 12
-            },
-            Some(if time.hour < 12 { "AM" } else { "PM" }),
-        ),
+        HourCycle::H12 => {
+            let (hour, period) = crate::date::twelve(time.hour);
+            (hour, Some(period))
+        }
         HourCycle::H24 => (time.hour, None),
     };
     let mut text = match cycle {
