@@ -2011,7 +2011,12 @@ mod tests {
             ('\u{1d736}', '\u{3b1}', Variant::BoldItalic),
             ('\u{1d7c9}', '\u{3c0}', Variant::BoldItalic),
         ] {
-            assert_eq!(plain_letter(styled), (letter, Some(variant)), "{styled}");
+            let (plain, style) = plain_letter(styled);
+            assert_eq!(
+                (common_form(plain), style),
+                (letter, Some(variant)),
+                "{styled}"
+            );
         }
     }
 
