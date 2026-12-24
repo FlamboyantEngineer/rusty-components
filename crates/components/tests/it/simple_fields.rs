@@ -1271,8 +1271,8 @@ fn read_only_marks_are_dashed() {
         })
         .0
     };
-    assert!(!days(true).dashes.is_empty());
-    assert!(days(false).dashes.is_empty());
+    assert_ne!(days(true).dashes, Vec::<egui::Color32>::new());
+    assert_eq!(days(false).dashes, Vec::<egui::Color32>::new());
 }
 
 // RC-BOOLEAN-FIELD-2.3: a read-only dropdown keeps focus and does not open.
