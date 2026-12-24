@@ -122,13 +122,14 @@ struct JsonReading {
 
 impl JsonReading {
     fn new(text: &str, indent: usize, with_tree: bool) -> Self {
+        let read = json::Read::new(text);
         Self {
             text: text.to_owned(),
             indent,
             with_tree,
-            error: json::find_error(text),
-            tree: with_tree.then(|| json::tree::parse_tree(text)).flatten(),
-            formattable: json::can_format(text, indent),
+            error: read.error,
+            tree: with_tree.then(|| read.tree()).flatten(),
+            formattable: read.can_format(indent),
         }
     }
 

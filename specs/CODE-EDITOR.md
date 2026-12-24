@@ -98,7 +98,9 @@ paragraphs that changed).
   included), a tooltip under that character lists each problem marked there in its severity's tone,
   then the caller's text (`max-width: 360px; padding: 6px 8px`, the popup surface). The tip
   stays while the pointer moves into it, hides 0.3 s after the pointer leaves both, and closes on
-  Escape (which goes no further), on an edit and when the text area loses focus.
+  Escape (which goes no further), on an edit and when the text area loses focus. `hover` is asked
+  when the pointer reaches another character and after an edit, not again while the pointer rests:
+  an answer that changes meanwhile shows at the next move.
 
 ## RC-CODE-EDITOR-4 Completions
 

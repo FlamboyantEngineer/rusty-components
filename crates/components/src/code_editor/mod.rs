@@ -517,12 +517,13 @@ impl<'a> CodeEditor<'a> {
             ));
         }
         if memory.search.open {
-            let shown: Vec<(usize, Range<usize>)> =
-                search::find_matches(self.value, &memory.search.query)
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(_, range)| near(range))
-                    .collect();
+            let matches = memory.search.matches(self.value);
+            let shown: Vec<(usize, Range<usize>)> = matches
+                .iter()
+                .cloned()
+                .enumerate()
+                .filter(|(_, range)| near(range))
+                .collect();
             behind_shapes.extend(match_shapes(
                 self.value,
                 &shown,
@@ -647,6 +648,7 @@ impl<'a> CodeEditor<'a> {
                 &mut memory,
             )
         {
+            memory.said.clear();
             response.mark_changed();
         }
         memory.hash = Some(egui::util::hash(self.value.as_str()));
@@ -1045,6 +1047,36 @@ struct SearchMemory {
     current: Option<usize>,
     /// The find box takes focus next frame.
     focus_query: bool,
+    /// The matches last searched for.
+    found: Option<Found>,
+}
+
+/// The matches of a query in a source of this `hash`.
+#[derive(Clone, Debug)]
+struct Found {
+    hash: u64,
+    query: String,
+    matches: Arc<Vec<Range<usize>>>,
+}
+
+impl SearchMemory {
+    /// The query's matches in `source`, searched for again only when either changes.
+    fn matches(&mut self, source: &str) -> Arc<Vec<Range<usize>>> {
+        let hash = egui::util::hash(source);
+        if let Some(found) = &self.found
+            && found.hash == hash
+            && found.query == self.query
+        {
+            return Arc::clone(&found.matches);
+        }
+        let matches = Arc::new(search::find_matches(source, &self.query));
+        self.found = Some(Found {
+            hash,
+            query: self.query.clone(),
+            matches: Arc::clone(&matches),
+        });
+        matches
+    }
 }
 
 /// The hover tip: where it points, whether F8 pinned it, and when an unpinned tip goes.
@@ -1083,6 +1115,8 @@ pub(crate) struct Memory {
     /// The hover tip, and where it was drawn last frame.
     tip: Option<Tip>,
     tip_rect: Option<Rect>,
+    /// What the caller's hover content said of the characters under the pointer and the tip.
+    said: Vec<(usize, Option<String>)>,
     /// The last problem F8 read out.
     announcement: String,
     /// The reader's resized height and width.
@@ -1102,6 +1136,7 @@ impl Memory {
             crate::common::typing::forget_undo(ui.ctx(), text_id);
         }
         self.tip = None;
+        self.said.clear();
         self.completion.snippet = None;
     }
 
