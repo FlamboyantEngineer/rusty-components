@@ -396,6 +396,18 @@ pub(crate) struct RadioMark {
     pub read_only: bool,
 }
 
+/// `border-style: dashed` around the ring of a radio as wide as `rect`.
+fn dashed_ring(rect: Rect, stroke: Stroke) -> Vec<Shape> {
+    let radius = rect.width() / 2.0 - stroke.width / 2.0;
+    let points: Vec<_> = (0..=32)
+        .map(|step| {
+            let angle = step as f32 / 32.0 * std::f32::consts::TAU;
+            rect.center() + radius * vec2(angle.cos(), angle.sin())
+        })
+        .collect();
+    Shape::dashed_line(&points, stroke, 2.0, 2.0)
+}
+
 /// Paints a radio's ring into `rect`, its transition named by the radio's `id`, and returns its
 /// corner for the focus outline.
 pub(crate) fn paint_radio_mark(
@@ -421,8 +433,18 @@ pub(crate) fn paint_radio_mark(
     let width = 1.0 + thickness * (side * 0.3 - 1.0);
     if look.selected {
         // `border: calc(size * 0.3) solid var(--ref-accent); background: var(--ref-on-fill)`.
-        painter.circle_filled(rect.center(), side / 2.0, fade(theme.accent()));
-        painter.circle_filled(rect.center(), side / 2.0 - width, fade(theme.on_fill()));
+        let accent = fade(theme.accent());
+        let (mut disc, mut dot) = (side / 2.0, side / 2.0 - width);
+        if look.read_only {
+            // `border: 1px dashed var(--ref-accent)`, and the filled ring a pixel inside it
+            // (`inset: 1px; border-width: calc(size * 0.3 - 1px)`): the edge and that pixel are
+            // taken half from the ring and half from the dot.
+            painter.extend(dashed_ring(rect, Stroke::new(1.0, accent)));
+            disc -= 2.0;
+            dot -= 1.0;
+        }
+        painter.circle_filled(rect.center(), disc, accent);
+        painter.circle_filled(rect.center(), dot, fade(theme.on_fill()));
     } else {
         let border = if look.invalid {
             theme.tokens.danger.color()
@@ -434,15 +456,7 @@ pub(crate) fn paint_radio_mark(
         painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
         let stroke = Stroke::new(width, fade(border));
         if look.read_only {
-            let radius = side / 2.0 - width / 2.0;
-            // `border-style: dashed` around the ring.
-            let points: Vec<_> = (0..=32)
-                .map(|step| {
-                    let angle = step as f32 / 32.0 * std::f32::consts::TAU;
-                    rect.center() + radius * vec2(angle.cos(), angle.sin())
-                })
-                .collect();
-            painter.extend(egui::Shape::dashed_line(&points, stroke, 2.0, 2.0));
+            painter.extend(dashed_ring(rect, stroke));
         } else {
             // egui strokes a circle outside its radius, so the ring keeps to the mark.
             painter.circle_stroke(rect.center(), side / 2.0 - width, stroke);
@@ -459,6 +473,7 @@ pub struct Radio<'a, T: PartialEq + Clone> {
     value: T,
     label: WidgetText,
     size: Size,
+    read_only: bool,
 }
 
 impl<'a, T: PartialEq + Clone> Radio<'a, T> {
@@ -469,6 +484,7 @@ impl<'a, T: PartialEq + Clone> Radio<'a, T> {
             value,
             label: label.into(),
             size: Size::Md,
+            read_only: false,
         }
     }
 
@@ -477,11 +493,22 @@ impl<'a, T: PartialEq + Clone> Radio<'a, T> {
         self.size = size;
         self
     }
+
+    /// Edges the ring in dashes (RC-CHOICE-1.3), for a widget that itself drops what is picked.
+    pub(crate) fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
 }
 
 impl<T: PartialEq + Clone> Widget for Radio<'_, T> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let response = radio_core(ui, self.size, &self.label, *self.current == self.value);
+        let look = RadioMark {
+            selected: *self.current == self.value,
+            read_only: self.read_only,
+            ..RadioMark::default()
+        };
+        let response = radio_core(ui, self.size, &self.label, look);
         if response.changed() {
             *self.current = self.value;
         }
@@ -489,18 +516,18 @@ impl<T: PartialEq + Clone> Widget for Radio<'_, T> {
     }
 }
 
-/// The radio's drawing, shared by every value type: `current` says whether its value is the
-/// current one; a pick of another value marks the response changed.
-fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Response {
+/// The radio's drawing, shared by every value type: `look` says whether its value is the
+/// current one and it is read-only; a pick of another value marks the response changed.
+fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, look: RadioMark) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
     let (mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), MARK_GAP, label, &theme);
     let picked = crate::form::flips(ui, &response);
-    if picked && !current {
+    if picked && !look.selected {
         response.mark_changed();
     }
-    let selected = current || picked;
+    let selected = look.selected || picked;
     let enabled = ui.is_enabled();
     crate::common::access::widget_info(&response, &|| {
         WidgetInfo::selected(Role::RadioButton, enabled, selected, label.text())
@@ -510,7 +537,7 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Res
             selected,
             hovered: response.hovered(),
             enabled,
-            ..RadioMark::default()
+            ..look
         };
         let corner = paint_radio_mark(ui, response.id, mark, look, &theme);
         if focus_visible(&response) {

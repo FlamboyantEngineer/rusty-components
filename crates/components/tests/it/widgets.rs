@@ -13,7 +13,7 @@ use rusty_components::{
     Shortcut, SkeletonText, Switch, Tabs, ToggleButton, Tone, Wizard, WizardStep,
 };
 
-use super::drawing::{assert_painted, circles_in};
+use super::drawing::{assert_painted, circles_in, dash_ends_in};
 use super::support::Drive as _;
 
 /// A harness whose state counts the clicks on `button`.
@@ -1448,17 +1448,60 @@ fn a_read_only_checkbox_shows_its_dashes() {
     }
 }
 
-/// The ends of the one-pixel lines painted in `color`.
-fn dash_ends_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<egui::Pos2> {
-    let mut ends = Vec::new();
-    for clipped in &harness.output().shapes {
-        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-            && stroke.color == color
-        {
-            ends.extend(points);
+// RC-CHOICE-1.3, RC-CHOICE-GROUP-2.3: a read-only radio is edged in dashes as wide as the mark,
+// picked or not, with a gap between them and the ring of the picked one, in light and dark.
+#[test]
+fn a_read_only_radio_shows_its_dashes() {
+    use rusty_components::{Choice, ChoiceGroup, Size};
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        for size in Size::ALL {
+            for read_only in [true, false] {
+                let mut harness = Harness::new_ui(move |ui| {
+                    let _ = ChoiceGroup::new("Plan", &mut Some(1))
+                        .choices([Choice::new(1, "Free"), Choice::new(2, "Team")])
+                        .size(size)
+                        .read_only(read_only)
+                        .show(ui);
+                });
+                harness.ctx.set_theme(theme);
+                harness.run();
+                let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+                let side = size.mark_size(theme.tokens);
+                let what = format!("{size:?}, read-only {read_only}");
+                let discs = circles_in(&harness, theme.accent());
+                assert_eq!(discs.len(), 1, "{what}: {discs:?}");
+                let (center, disc) = discs[0];
+                let dot = side / 2.0 - side * 0.3;
+                if !read_only {
+                    assert_eq!(dash_ends_in(&harness, theme.accent()), [], "{what}");
+                    assert_eq!(dash_ends_in(&harness, theme.border_strong()), [], "{what}");
+                    assert_eq!(disc, side / 2.0, "{what}");
+                    assert!(has_dot(&harness, center, dot), "{what}");
+                    continue;
+                }
+                for edge in [theme.accent(), theme.border_strong()] {
+                    let ends = dash_ends_in(&harness, edge);
+                    assert!(ends.len() >= 16, "{what}: {} ends", ends.len());
+                    let edge = egui::Rect::from_points(&ends).expand(0.5);
+                    assert!((edge.width() - side).abs() < 0.6, "{what}: {edge:?}");
+                }
+                for end in dash_ends_in(&harness, theme.accent()) {
+                    // The dashes reach half a pixel further in than their middle.
+                    let gap = end.distance(center) - 0.5 - disc;
+                    assert!((gap - 1.0).abs() < 0.1, "{what}: a gap of {gap}");
+                }
+                assert!(has_dot(&harness, center, dot - 1.0), "{what}");
+            }
         }
     }
-    ends
+}
+
+/// Whether a dot of `radius` in the color on a fill is painted at `center`.
+fn has_dot<S>(harness: &Harness<'_, S>, center: egui::Pos2, radius: f32) -> bool {
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    circles_in(harness, theme.on_fill())
+        .iter()
+        .any(|(at, drawn)| *at == center && (drawn - radius).abs() < 0.01)
 }
 
 // RC-CAROUSEL-1.3: the current thumbnail, and it alone, stands over an accent bar as wide as it,

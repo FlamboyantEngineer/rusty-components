@@ -700,11 +700,10 @@ fn choices(
                                 response
                             } else {
                                 let mut chosen = held.first().cloned();
-                                let response = ui.add(Radio::new(
-                                    &mut chosen,
-                                    Some(option.value.clone()),
-                                    option.label.clone(),
-                                ));
+                                let value = Some(option.value.clone());
+                                let radio = Radio::new(&mut chosen, value, option.label.clone())
+                                    .read_only(look.read_only);
+                                let response = ui.add(radio);
                                 if response.changed() {
                                     next = chosen.into_iter().collect();
                                 }

@@ -28,8 +28,8 @@ in place of a choice's root).
   enabled radio, and leaves it with the next Tab. The arrow keys move focus to the next or
   previous enabled radio, wrapping, and pick it.
 - **2.3** A disabled choice is skipped by the arrows; a disabled group disables every radio. A
-  read-only group keeps its radios focusable and its selection shown, draws unselected rings
-  dashed, and refuses every pick: the arrows only move focus.
+  read-only group keeps its radios focusable and its selection shown, edges every ring in dashes,
+  the picked one too (RC-CHOICE-1.3), and refuses every pick: the arrows only move focus.
 - **2.4** Space picks the focused radio or toggles the focused checkbox (RC-CHOICE-GROUP-4). Enter
   leaves the value, and submits the form around the group (RC-FORM-1.9).
 

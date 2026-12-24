@@ -24,6 +24,11 @@
 - **1.2** The mark is the choice group's (RC-CHOICE-GROUP-1.5): the ring thickens to its dot over
   `--ref-duration-fast` as the radio is picked, and thins back as another is. Picked or not, it is
   as wide as `--ref-mark-size-*` at rest.
+- **1.3** A read-only radio (a choice group's, RC-CHOICE-GROUP-2.3, or a questionnaire's,
+  RC-QUESTIONNAIRE-1.4) has a dashed edge, picked or not, and is as wide as any other. While it is
+  picked the edge is in the accent color and one pixel of the ground shows between the dashes and
+  the filled ring, as on a checkbox (RC-CHECKBOX-1.6): the ring is 1 px thinner and its dot 2 px
+  smaller to make room.
 
 ## RC-SWITCH-1 Switch
 
