@@ -35,8 +35,10 @@
 
 ## RC-LABS-2 Web labs
 
-- **2.2** The web labs leave out the bundled Twemoji images (`color-emoji`): the browser draws
-  emoji in its own font. The emoji lab offers the Twemoji drawing only natively.
+- **2.2** The web labs leave out the bundled Twemoji images (`color-emoji`) and the monochrome
+  emoji fonts (`monochrome-emoji`): the browser draws emoji in its own font, and shortcuts spell
+  the modifiers those fonts draw. The emoji lab offers the Twemoji and monochrome drawings only
+  natively.
 
 ## Tools and process
 
