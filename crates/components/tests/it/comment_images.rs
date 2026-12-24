@@ -17,6 +17,8 @@ use rusty_components::{
     ImageUploadStatus, pending_image_source, serialize_comment_image,
 };
 
+use super::support::Drive as _;
+
 /// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
 struct TestImages;
 
@@ -124,10 +126,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
 }
 
 fn submit_enabled(harness: &Harness<'_, Host>) -> bool {
-    !harness
-        .get_by_role_and_label(Role::Button, "Comment")
-        .accesskit_node()
-        .is_disabled()
+    !harness.is_disabled(Role::Button, "Comment")
 }
 
 // RC-COMMENT-COMPOSER-3.2, RC-COMMENT-COMPOSER-3.3: the add-image button asks the host for files;
@@ -137,10 +136,7 @@ fn submit_enabled(harness: &Harness<'_, Host>) -> bool {
 fn added_images_upload_before_submitting() {
     let mut harness = harness(Host::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Add image")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Add image").run();
     assert_eq!(harness.state().add_pressed, 1);
 
     harness.state_mut().insert = vec![CommentImageData::new(pending_image_source("u1"), "")];
@@ -160,12 +156,9 @@ fn added_images_upload_before_submitting() {
     };
     harness.run();
     assert_eq!(harness.state().draft, "![Chart](stored:40x30)\n");
-    assert!(harness.query_by_label("Uploading image").is_none());
+    assert!(!harness.shows_label("Uploading image"));
     assert!(submit_enabled(&harness));
-    harness
-        .get_by_role_and_label(Role::Button, "Comment")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Comment").run();
     assert_eq!(
         harness.state().submitted.as_deref(),
         Some("![Chart](stored:40x30)\n")
@@ -197,8 +190,7 @@ fn failed_uploads_offer_retry() {
         );
     harness.run();
     harness.get_by_label_contains("could not be uploaded");
-    harness.get_by_label("Retry").click();
-    harness.run();
+    harness.click_label("Retry").run();
     assert_eq!(harness.state().retried, vec!["u2".to_owned()]);
 }
 
@@ -211,12 +203,8 @@ fn the_menu_sizes_and_removes() {
     harness.state_mut().insert = vec![CommentImageData::new("stored:40x30", "Plan")];
     harness.run();
     assert_eq!(harness.state().draft, "![Plan](stored:40x30)\n");
-    harness
-        .get_by_role_and_label(Role::Button, "Image options")
-        .click();
-    harness.run();
-    harness.get_by_label("Small").click();
-    harness.run();
+    harness.click(Role::Button, "Image options").run();
+    harness.click_label("Small").run();
     assert_eq!(harness.state().draft, "![Plan|small](stored:40x30)\n");
 
     harness.state_mut().insert = vec![CommentImageData::new(pending_image_source("u3"), "")];
@@ -225,8 +213,7 @@ fn the_menu_sizes_and_removes() {
     let menus = harness.get_all_by_role_and_label(Role::Button, "Image options");
     menus.last().unwrap().click();
     harness.run();
-    harness.get_by_label("Remove image").click();
-    harness.run();
+    harness.click_label("Remove image").run();
     assert!(!harness.state().draft.contains("pending-upload"));
     assert_eq!(harness.state().stopped, vec!["u3".to_owned()]);
 }
@@ -286,15 +273,8 @@ fn text_shows_images_and_opens_the_viewer() {
     harness.get_by_role_and_label(Role::Button, "View image: Square");
     harness.get_by_role_and_label(Role::Button, "View image: Mark");
     harness.get_by_label_contains("Outside picture");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "View image: Outside picture")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "View image: Square")
-        .click();
-    harness.run();
+    assert!(!harness.shows(Role::Button, "View image: Outside picture"));
+    harness.click(Role::Button, "View image: Square").run();
     harness.get_by_role_and_label(Role::Dialog, "Square");
     harness.get_by_label("2 of 3");
 }
@@ -320,8 +300,7 @@ fn describe(harness: &mut Harness<'_, Host>, index: usize) {
         .unwrap()
         .click();
     harness.run();
-    harness.get_by_label("Edit description").click();
-    harness.run();
+    harness.click_label("Edit description").run();
 }
 
 fn description(harness: &Harness<'_, Host>) -> Option<(String, bool)> {
@@ -346,11 +325,9 @@ fn the_menu_edits_the_description() {
     describe(&mut harness, 0);
     assert_eq!(description(&harness), Some((String::new(), true)));
     harness
-        .get_by_role_and_label(Role::TextInput, "Image description")
-        .type_text("Plan");
-    harness.run();
-    harness.key_press(egui::Key::Enter);
-    harness.run();
+        .type_in(Role::TextInput, "Image description", "Plan")
+        .run();
+    harness.press(egui::Key::Enter).run();
     assert_eq!(harness.state().draft, "![Plan](stored:40x30)\n");
     assert_eq!(description(&harness), None);
 
@@ -358,9 +335,8 @@ fn the_menu_edits_the_description() {
         describe(&mut harness, 0);
         assert_eq!(description(&harness), Some(("Plan".to_owned(), true)));
         harness
-            .get_by_role_and_label(Role::TextInput, "Image description")
-            .type_text(" B");
-        harness.run();
+            .type_in(Role::TextInput, "Image description", " B")
+            .run();
         if by_key {
             harness.key_press(egui::Key::Escape);
         } else {
@@ -377,11 +353,9 @@ fn the_menu_edits_the_description() {
 
     describe(&mut harness, 0);
     harness
-        .get_by_role_and_label(Role::TextInput, "Image description")
-        .type_text(" C");
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+        .type_in(Role::TextInput, "Image description", " C")
+        .run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(harness.state().draft, "![Plan C](stored:40x30)\n");
 }
 
@@ -401,25 +375,22 @@ fn a_description_follows_its_image() {
     harness.run();
     describe(&mut harness, 1);
     harness
-        .get_by_role_and_label(Role::TextInput, "Image description")
-        .type_text("B");
-    harness.run();
+        .type_in(Role::TextInput, "Image description", "B")
+        .run();
     harness
         .get_all_by_role_and_label(Role::Button, "Image options")
         .next()
         .unwrap()
         .click();
     harness.run();
-    harness.get_by_label("Remove image").click();
-    harness.run();
+    harness.click_label("Remove image").run();
     harness.state_mut().uploads[0].status = ImageUploadStatus::Stored {
         source: "stored:30x30".to_owned(),
         alt: None,
     };
     harness.run();
     assert_eq!(description(&harness).map(|d| d.0).as_deref(), Some("B"));
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(
         harness.state().draft,
         "![B](stored:30x30) ![C](stored:20x20)\n"
@@ -526,7 +497,7 @@ fn rc_comment_thread_3_8_unresolved_markdown_images_load_or_link() {
     let text = "See ![Plan](https://pictures.example/40x30) here.";
     let shown = markup_harness(text, rusty_components::MarkupImagePolicy::Show);
     assert_eq!(pictures(&shown), 1, "the picture loads from its address");
-    assert!(shown.query_by_role_and_label(Role::Link, "Plan").is_none());
+    assert!(!shown.shows(Role::Link, "Plan"));
     let linked = markup_harness(text, rusty_components::MarkupImagePolicy::Link);
     assert_eq!(pictures(&linked), 0, "nothing loads");
     linked.get_by_role_and_label(Role::Link, "Plan");

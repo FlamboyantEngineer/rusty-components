@@ -9,6 +9,8 @@ use rusty_components::{
     Submission, TokenKind,
 };
 
+use super::support::Drive as _;
+
 struct Host {
     conversation: String,
     enabled: bool,
@@ -101,9 +103,8 @@ fn inserts_several_mentions_once_and_refocuses() {
     harness.run_steps(2);
     type_text(&mut harness, "Hi");
     harness
-        .get_by_role_and_label(Role::Button, "Mention selected")
-        .click();
-    harness.run_steps(10);
+        .click(Role::Button, "Mention selected")
+        .run_steps(10);
     let draft = &harness.state().draft;
     assert_eq!(draft.text, "Hi @Ada Lee @Sam Rivera ");
     assert_eq!(
@@ -154,10 +155,7 @@ fn inserts_at_the_caret_keeping_the_text() {
         harness.key_press(Key::ArrowRight);
     }
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Mention selected")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Mention selected").run_steps(4);
     assert_eq!(
         harness.state().draft.text,
         "Hello @Ada Lee @Sam Rivera world"
@@ -185,8 +183,7 @@ fn sends_unicode_and_bare_mentions_with_byte_ranges() {
         ],
     );
     harness.run_steps(3);
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
+    harness.press(Key::Enter).run_steps(2);
     let sent = &harness.state().sent;
     assert_eq!(sent.len(), 1);
     let message = &sent[0];
@@ -204,23 +201,16 @@ fn sends_unicode_and_bare_mentions_with_byte_ranges() {
 fn backspace_removes_each_mention_whole() {
     let mut harness = harness(host());
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Mention selected")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Mention selected").run_steps(4);
     // The space after the second pill, then the pill.
-    harness.key_press(Key::Backspace);
-    harness.run_steps(2);
-    harness.key_press(Key::Backspace);
-    harness.run_steps(3);
+    harness.press(Key::Backspace).run_steps(2);
+    harness.press(Key::Backspace).run_steps(3);
     let draft = &harness.state().draft;
     assert_eq!(draft.text, "@Ada Lee ");
     assert_eq!(draft.tokens.len(), 1);
     harness.get_by_label_contains("Sam Rivera removed");
-    harness.key_press(Key::Backspace);
-    harness.run_steps(2);
-    harness.key_press(Key::Backspace);
-    harness.run_steps(3);
+    harness.press(Key::Backspace).run_steps(2);
+    harness.press(Key::Backspace).run_steps(3);
     assert_eq!(harness.state().draft, ComposerMessage::default());
 }
 
@@ -248,8 +238,7 @@ fn refuses_while_disabled_editing_or_sending() {
 
     type_text(&mut harness, "Go");
     harness.state_mut().submission = Submission::Pending;
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
+    harness.press(Key::Enter).run_steps(2);
     harness.state_mut().inserts.push(None, people());
     harness.run_steps(2);
     assert_eq!(harness.state().outcomes[2], (2, InsertOutcome::Submitting));
@@ -274,10 +263,7 @@ fn never_inserts_into_another_conversation() {
     harness.state_mut().conversation = "b".to_owned();
     harness.run_steps(3);
     assert_eq!(harness.state().draft, ComposerMessage::default());
-    harness
-        .get_by_role_and_label(Role::Button, "Mention selected")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Mention selected").run_steps(4);
     assert_eq!(harness.state().draft.text, "@Ada Lee @Sam Rivera ");
 
     harness.state_mut().conversation = "a".to_owned();

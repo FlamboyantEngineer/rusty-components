@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{ColorField, ColorFormat, ValidationStatus, Validity};
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct State {
     value: Option<String>,
@@ -50,38 +52,22 @@ fn field(
 }
 
 fn trigger_text(harness: &Harness<'_, State>) -> String {
-    harness
-        .get_by_role_and_label(Role::Button, "Accent")
-        .accesskit_node()
-        .value()
-        .unwrap_or_default()
+    harness.value_of(Role::Button, "Accent").unwrap_or_default()
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness
-        .get_by_role_and_label(Role::Button, "Accent")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Accent").run();
     harness.run();
 }
 
 fn input_text(harness: &Harness<'_, State>, name: &str) -> String {
-    harness
-        .get_by_role_and_label(Role::TextInput, name)
-        .accesskit_node()
-        .value()
-        .unwrap_or_default()
+    harness.value_of(Role::TextInput, name).unwrap_or_default()
 }
 
 fn type_into(harness: &mut Harness<'_, State>, name: &str, text: &str) {
-    harness.get_by_role_and_label(Role::TextInput, name).focus();
-    harness.run();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, name)
-        .type_text(text);
-    harness.run();
+    harness.focus(Role::TextInput, name).run();
+    harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
+    harness.type_in(Role::TextInput, name, text).run();
 }
 
 /// RC-COLOR-FIELD-1.2: the trigger is named by the label and shows the color text in the format,
@@ -111,18 +97,13 @@ fn opens_the_picker_and_closes_on_escape() {
     let area = harness.get_by_role_and_label(Role::Slider, "Saturation and brightness");
     assert!(area.is_focused());
     harness.get_by_role_and_label(Role::Slider, "Hue");
-    assert!(harness.query_by_label("Alpha").is_none());
+    assert!(!harness.shows_label("Alpha"));
     assert_eq!(input_text(&harness, "Hex color"), "#3366FF");
     harness.get_by_role_and_label(Role::Button, "Clear");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     harness.run();
     assert!(!harness.state().open);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Accent")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Accent"));
 }
 
 /// RC-COLOR-FIELD-1.3, RC-COLOR-FIELD-2.1: the arrow keys move the area's and the hue's thumbs;
@@ -131,29 +112,20 @@ fn opens_the_picker_and_closes_on_escape() {
 fn keys_move_the_thumbs_and_closing_commits() {
     let mut harness = field(Some("#ff0000"), |field| field);
     open(&mut harness);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     // Brightness 99%: 252.45 rounds to 252.
     assert_eq!(harness.state().value.as_deref(), Some("#fc0000"));
     assert_eq!(harness.state().commits, 0);
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     let hue = harness.get_by_role_and_label(Role::Slider, "Hue");
     assert!(hue.is_focused());
-    harness.key_press(Key::End);
-    harness.run();
-    harness.key_press(Key::PageDown);
-    harness.run();
+    harness.press(Key::End).run();
+    harness.press(Key::PageDown).run();
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Slider, "Hue")
-            .accesskit_node()
-            .value()
-            .as_deref(),
+        harness.value_of(Role::Slider, "Hue").as_deref(),
         Some("350°")
     );
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().commits, 1);
     assert!(harness.state().changes >= 2);
 }
@@ -164,32 +136,23 @@ fn keys_move_the_thumbs_and_closing_commits() {
 fn clears_an_optional_color() {
     let mut harness = field(Some("#3366ff"), |field| field);
     open(&mut harness);
-    harness.get_by_role_and_label(Role::Button, "Clear").click();
-    harness.run();
+    harness.click(Role::Button, "Clear").run();
     harness.run();
     assert_eq!(harness.state().value, None);
     assert!(!harness.state().open);
     assert_eq!(harness.state().commits, 1);
 
     let mut harness = field(Some("#3366ff"), |field| field);
-    harness
-        .get_by_role_and_label(Role::Button, "Accent")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Button, "Accent").run();
+    harness.press(Key::Delete).run();
     assert_eq!(harness.state().value, None);
 
     let mut harness = field(Some("#3366ff"), |field| field.required(true));
-    harness
-        .get_by_role_and_label(Role::Button, "Accent")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.focus(Role::Button, "Accent").run();
+    harness.press(Key::Backspace).run();
     assert_eq!(harness.state().value.as_deref(), Some("#3366ff"));
     open(&mut harness);
-    assert!(harness.query_by_label("Clear").is_none());
+    assert!(!harness.shows_label("Clear"));
 }
 
 /// RC-COLOR-FIELD-2.3: a value that is no color is invalid with bad input.
@@ -213,12 +176,10 @@ fn the_hex_input_reads_color_text() {
     // A translucent color offers opacity, and the hex input gets its `#` label.
     harness.get_by_role_and_label(Role::Slider, "Alpha");
     type_into(&mut harness, "Hex color", "rgb(1, 2, 3)");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("#01020380"));
     type_into(&mut harness, "Hex color", "nope");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().value.as_deref(), Some("#01020380"));
     assert_eq!(input_text(&harness, "Hex color"), "nope");
@@ -227,8 +188,7 @@ fn the_hex_input_reads_color_text() {
         Some("Enter a color, such as #3366ff.")
     );
     type_into(&mut harness, "Hex color", "rebeccapurple");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().value.as_deref(), Some("#66339980"));
     assert_eq!(harness.state().message, None);
@@ -242,24 +202,20 @@ fn channels_follow_the_format() {
         field.formats([ColorFormat::Hex, ColorFormat::Rgb, ColorFormat::Hsl])
     });
     open(&mut harness);
-    harness.get_by_label("RGB").click();
-    harness.run();
+    harness.click_label("RGB").run();
     harness.run();
     assert_eq!(harness.state().format, Some(ColorFormat::Rgb));
     assert_eq!(trigger_text(&harness), "rgb(51, 102, 153)");
     assert_eq!(input_text(&harness, "Green"), "102");
     type_into(&mut harness, "Red", "255");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("#ff6699"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(harness.state().value.as_deref(), Some("#fe6699"));
-    harness.get_by_label("HSL").click();
-    harness.run();
+    harness.click_label("HSL").run();
     harness.run();
     harness.get_by_role_and_label(Role::TextInput, "Lightness");
-    assert!(harness.query_by_label("Hex color").is_none());
+    assert!(!harness.shows_label("Hex color"));
 }
 
 /// RC-COLOR-FIELD-2.5, RC-COLOR-FIELD-3.3: with transparency the picker always offers the alpha,
@@ -273,8 +229,7 @@ fn transparency_and_value_format() {
     });
     open(&mut harness);
     type_into(&mut harness, "Alpha", "50");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(
         harness.state().value.as_deref(),
         Some("rgba(51, 102, 153, 0.5)")
@@ -290,8 +245,7 @@ fn swatches_pick_a_color() {
     });
     open(&mut harness);
     harness.get_by_label("Color swatches");
-    harness.get_by_label("vibrant red").click();
-    harness.run();
+    harness.click_label("vibrant red").run();
     assert_eq!(harness.state().value.as_deref(), Some("#ff0000"));
     assert!(harness.state().open);
 }
@@ -305,8 +259,7 @@ fn typing_a_color() {
     assert_eq!(input_text(&harness, "Accent"), "#3366FF");
     type_into(&mut harness, "Accent", "hsl(120deg 100% 50%)");
     assert_eq!(harness.state().value.as_deref(), Some("#00ff00"));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(input_text(&harness, "Accent"), "#00FF00");
     assert_eq!(harness.state().commits, 1);
     type_into(&mut harness, "Accent", "blue-ish");
@@ -315,8 +268,7 @@ fn typing_a_color() {
         harness.state().message.as_deref(),
         Some("Enter a color, such as #3366ff.")
     );
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     harness.run();
     assert_eq!(input_text(&harness, "Accent"), "#00FF00");
     assert_eq!(harness.state().message, None);
@@ -329,19 +281,13 @@ fn escape_puts_back_the_typed_color() {
     let mut harness = field(Some("#112233"), |field| field.allows_typing(true));
     type_into(&mut harness, "Accent", "#ff0000");
     assert_eq!(harness.state().value.as_deref(), Some("#ff0000"));
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().value.as_deref(), Some("#112233"));
     assert_eq!(harness.state().commits, 0);
     assert_eq!(input_text(&harness, "Accent"), "#112233");
-    let input = |harness: &Harness<'_, State>| {
-        harness
-            .get_by_role_and_label(Role::TextInput, "Accent")
-            .is_focused()
-    };
+    let input = |harness: &Harness<'_, State>| harness.has_focus(Role::TextInput, "Accent");
     assert!(input(&harness));
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(!input(&harness));
     assert_eq!(harness.state().commits, 0);
 }
@@ -358,8 +304,7 @@ fn the_hue_reads_in_degrees() {
     assert_eq!(input_text(&harness, "Hue"), "210°");
     for (typed, value) in [("120°", "#339933"), ("240deg", "#333399"), ("0", "#993333")] {
         type_into(&mut harness, "Hue", typed);
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::Enter).run();
         assert_eq!(harness.state().value.as_deref(), Some(value), "{typed}");
     }
 }
@@ -382,16 +327,12 @@ fn the_picker_opens_at_its_top_in_a_short_window() {
                     },
                     Some("#336699".to_owned()),
                 );
-            harness
-                .get_by_role_and_label(Role::Button, "Accent")
-                .click();
+            harness.click(Role::Button, "Accent");
             for _ in 0..30 {
                 harness.step();
             }
             // The first control stands under the panel's edge, which keeps 12 px off the window's.
-            let first = harness
-                .get_by_role_and_label(Role::RadioButton, "HEX")
-                .rect();
+            let first = harness.rect_of(Role::RadioButton, "HEX");
             assert!(first.top() >= 24.0, "{space} {height}: {first:?}");
             let area = harness.get_by_role_and_label(Role::Slider, "Saturation and brightness");
             assert!(area.accesskit_node().is_focused(), "{space} {height}");
@@ -409,8 +350,7 @@ fn an_empty_field_holds_nothing_and_clear_returns_to_it() {
     assert_eq!(trigger_text(&harness), "No color");
     open(&mut harness);
     assert!(harness.state().open);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     harness.run();
     assert_eq!(harness.state().value, None, "looking does not pick a color");
     assert_eq!(harness.state().changes, 0);
@@ -418,8 +358,7 @@ fn an_empty_field_holds_nothing_and_clear_returns_to_it() {
 
     let mut harness = field(Some("#3366ff"), |field| field);
     open(&mut harness);
-    harness.get_by_role_and_label(Role::Button, "Clear").click();
-    harness.run();
+    harness.click(Role::Button, "Clear").run();
     harness.run();
     assert_eq!(harness.state().value, None);
     assert_eq!(

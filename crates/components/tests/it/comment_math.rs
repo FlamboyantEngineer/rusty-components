@@ -9,6 +9,8 @@ use rusty_components::{
     ThreadComment,
 };
 
+use super::support::Drive as _;
+
 /// How a harness draws the comment text.
 #[derive(Clone, Copy)]
 struct Reading {
@@ -88,7 +90,7 @@ fn reads_no_math_when_off_or_plain() {
 fn leaves_code_and_mentions_alone() {
     let harness = harness("Run `$x$` for @[Ana Lopez](1) and $y$", MARKDOWN);
     harness.get_by_role_and_label(Role::Math, "y");
-    assert!(harness.query_by_role_and_label(Role::Math, "x").is_none());
+    assert!(!harness.shows(Role::Math, "x"));
     assert!(reads(&harness, "$x$"));
     assert!(reads(&harness, "Ana Lopez"));
 }
@@ -119,7 +121,7 @@ fn thread_uses_its_renderer() {
                 let _ = thread.show(ui);
             });
         harness.run();
-        harness.query_by_role_and_label(Role::Math, "x^2").is_some()
+        harness.shows(Role::Math, "x^2")
     };
     assert!(typeset(false));
     assert!(!typeset(true));

@@ -8,6 +8,8 @@ use egui_kittest::{
 
 use rusty_components::{CodeBlock, CodeBlockVariant};
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct Host {
     applied: Vec<String>,
@@ -26,8 +28,7 @@ fn harness(build: fn(&str) -> CodeBlock<'_>, code: &'static str) -> Harness<'sta
 }
 
 fn copied(harness: &mut Harness<'_, Host>, label: &str) -> Option<String> {
-    harness.get_by_role_and_label(Role::Button, label).click();
-    harness.step();
+    harness.click(Role::Button, label).step();
     harness
         .output()
         .platform_output
@@ -51,19 +52,14 @@ fn named_groups_copy_and_apply() {
         code,
     );
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "rust")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "rust"));
     assert_eq!(copied(&mut harness, "Copy code").as_deref(), Some(code));
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Apply").click();
-    harness.run();
+    harness.click(Role::Button, "Apply").run();
     assert_eq!(harness.state().applied, [code]);
     let mut plain = self::harness(|code| CodeBlock::new(code), "x");
     plain.run();
-    assert!(plain.query_by_role_and_label(Role::Group, "Code").is_some());
+    assert!(plain.shows(Role::Group, "Code"));
 }
 
 // RC-CODE-BLOCK-3.1, 2.1: a terminal block copies its commands without prompts, continuation
@@ -76,11 +72,7 @@ fn terminal_blocks_copy_commands() {
         code,
     );
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Terminal")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Terminal"));
     assert_eq!(
         copied(&mut harness, "Copy commands").as_deref(),
         Some("cargo build \\\n  --release\nls")
@@ -102,18 +94,14 @@ fn overflowing_code_takes_focus() {
     let long = "let a_very_long_name_that_goes_on_and_on = another_very_long_function_name(with, many, arguments, here);";
     let mut harness = harness(|code| CodeBlock::new(code).line_numbers(true), long);
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
+    harness.press(Key::Tab).run();
     let code = harness.get_by_label(long);
     assert!(code.accesskit_node().is_focused());
     let mut short = self::harness(|code| CodeBlock::new(code).wrap(true), long);
     short.run();
-    short.key_press(Key::Tab);
-    short.run();
-    short.key_press(Key::Tab);
-    short.run();
+    short.press(Key::Tab).run();
+    short.press(Key::Tab).run();
     assert!(!short.get_by_label(long).accesskit_node().is_focused());
 }
 
@@ -221,10 +209,7 @@ fn a_sideways_wheel_moves_the_code_before_the_page() {
                 egui::Vec2::ZERO,
             );
         harness.run();
-        let at = harness
-            .get_by_role_and_label(Role::Label, &"x".repeat(60))
-            .rect()
-            .center();
+        let at = harness.rect_of(Role::Label, &"x".repeat(60)).center();
         harness.event(egui::Event::PointerMoved(at));
         let mut wheel = |by: f32| {
             let (delta, modifiers) = if shift {
@@ -269,10 +254,7 @@ fn only_the_primary_button_drags_the_code_sideways() {
                 )
         },
         |harness| {
-            let from = harness
-                .get_by_role_and_label(Role::Label, &"x".repeat(90))
-                .rect()
-                .left_center()
+            let from = harness.rect_of(Role::Label, &"x".repeat(90)).left_center()
                 + egui::vec2(120.0, 0.0);
             (from, from - egui::vec2(80.0, 0.0))
         },
@@ -568,8 +550,7 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
     harness.run();
     let takes_focus = |harness: &mut Harness<'_, String>| {
         (0..3).any(|_| {
-            harness.key_press(Key::Tab);
-            harness.run();
+            harness.press(Key::Tab).run();
             harness
                 .get_by_label_contains("short;")
                 .accesskit_node()

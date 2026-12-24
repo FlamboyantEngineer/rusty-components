@@ -12,6 +12,8 @@ use rusty_components::{
     ThreadActivity, ThreadComment,
 };
 
+use super::support::Drive as _;
+
 /// A host that applies every reported change at once.
 struct Host {
     comments: Vec<ThreadComment>,
@@ -105,16 +107,11 @@ fn replies_post_from_the_reply_box() {
     harness.run();
     assert_eq!(articles(&harness), 2);
     harness.get_by_role_and_label(Role::Article, "Ben Okafor");
+    harness.focus(Role::MultilineTextInput, "Reply").run();
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .type_text("On it");
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Reply", "On it")
+        .run();
+    harness.press_with(Modifiers::COMMAND, Key::Enter).run();
     assert_eq!(harness.state().replies, vec!["On it".to_owned()]);
     assert_eq!(articles(&harness), 3);
 }
@@ -125,16 +122,10 @@ fn replies_post_from_the_reply_box() {
 fn resolve_and_reopen() {
     let mut harness = harness(Host::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Resolve")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Resolve").run();
     assert!(harness.state().resolved);
     harness.get_by_label("Resolved");
-    harness
-        .get_by_role_and_label(Role::Button, "Reopen")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Reopen").run();
     assert!(!harness.state().resolved);
 }
 
@@ -144,30 +135,20 @@ fn resolve_and_reopen() {
 fn edits_a_comment_in_place() {
     let mut harness = harness(Host::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Comment actions")
-        .click();
-    harness.run();
-    harness.get_by_label("Edit").click();
-    harness.run();
+    harness.click(Role::Button, "Comment actions").run();
+    harness.click_label("Edit").run();
     let editor = harness.get_by_role_and_label(Role::MultilineTextInput, "Edit comment");
     editor.focus();
     harness.run();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Edit comment")
-        .type_text("Moved it.");
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Edit comment", "Moved it.")
+        .run();
+    harness.click(Role::Button, "Save").run();
     harness.run();
     assert_eq!(harness.state().comments[1].text, "Moved it.");
     assert!(harness.state().comments[1].edited);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::MultilineTextInput, "Edit comment")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::MultilineTextInput, "Edit comment"));
     harness.get_by_label_contains("Edited");
 }
 
@@ -176,16 +157,10 @@ fn edits_a_comment_in_place() {
 fn deletes_after_confirmation() {
     let mut harness = harness(Host::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Comment actions")
-        .click();
-    harness.run();
-    harness.get_by_label("Delete").click();
-    harness.run();
+    harness.click(Role::Button, "Comment actions").run();
+    harness.click_label("Delete").run();
     assert_eq!(harness.state().comments.len(), 2);
-    harness
-        .get_by_role_and_label(Role::Button, "Delete")
-        .click();
+    harness.click(Role::Button, "Delete");
     // The deleted comment's menu button hands focus to the next control (RC-OVERLAY-3.3).
     harness.run_steps(8);
     assert_eq!(harness.state().comments.len(), 1);
@@ -207,10 +182,7 @@ fn folds_older_replies() {
     let mut harness = harness(host);
     harness.run();
     assert_eq!(articles(&harness), 3);
-    harness
-        .get_by_role_and_label(Role::Button, "Show 3 more replies")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show 3 more replies").run();
     assert_eq!(articles(&harness), 6);
 }
 
@@ -229,14 +201,9 @@ fn activity_actions_and_close() {
     };
     let mut harness = harness(host);
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Close").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Cancel").run_steps(2);
+    harness.click(Role::Button, "Retry").run_steps(2);
+    harness.click(Role::Button, "Close").run_steps(2);
     let state = harness.state();
     assert_eq!(state.cancelled, vec!["draft".to_owned()]);
     assert_eq!(state.retried, vec!["failed".to_owned()]);
@@ -248,7 +215,7 @@ const LONG_TITLE: &str = "Rename the second section to Shaping and proofing, and
 
 /// The height of the node named `label`.
 fn height_of(harness: &Harness<'_, bool>, label: &str) -> f32 {
-    let rect = harness.get_by_label(label).rect();
+    let rect = harness.rect_of_label(label);
     rect.height()
 }
 
@@ -322,15 +289,8 @@ fn mention_chip_opens_its_card() {
         );
     harness.run();
     assert!(harness.state().asked.contains(&"Bakers".to_owned()));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Bakers")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Ana Lopez")
-        .click();
-    harness.run_steps(3);
+    assert!(!harness.shows(Role::Button, "Bakers"));
+    harness.click(Role::Button, "Ana Lopez").run_steps(3);
     harness.get_by_label("Designer");
 }
 
@@ -356,14 +316,10 @@ fn host_composer_replaces_the_reply_box() {
         );
     harness.run();
     harness.get_by_role_and_label(Role::Button, "Host composer");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::MultilineTextInput, "Reply")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::MultilineTextInput, "Reply"));
     *harness.state_mut() = true;
     harness.run();
-    assert!(harness.query_by_label("Host composer").is_none());
+    assert!(!harness.shows_label("Host composer"));
 }
 
 fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
@@ -395,13 +351,11 @@ fn tab_walks_through_a_collapsible_thread() {
     harness.run();
     let mut stops = Vec::new();
     for _ in 0..3 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         stops.push(focused_label(&harness).unwrap_or_default());
     }
     assert_eq!(stops, ["before", "Collapse", "after"]);
-    harness.get_by_label("the second step").click();
-    harness.run();
+    harness.click_label("the second step").run();
     assert!(!harness.state(), "a press on the quote folds the thread");
 }
 
@@ -417,21 +371,14 @@ fn editor_text(harness: &Harness<'_, Host>) -> Option<String> {
 fn edit_by_keyboard_keeps_the_text() {
     let mut harness = harness(Host::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Comment actions")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::Button, "Comment actions").run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::ArrowDown).run();
     if focused_label(&harness).as_deref() != Some("Edit") {
-        harness.key_press(Key::ArrowUp);
-        harness.run();
+        harness.press(Key::ArrowUp).run();
     }
     assert_eq!(focused_label(&harness).as_deref(), Some("Edit"));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(editor_text(&harness).as_deref(), Some("Yes, moving it."));
     assert_eq!(focused_label(&harness).as_deref(), Some("Edit comment"));
 }
@@ -442,15 +389,10 @@ fn edit_by_pointer_focuses_the_editor() {
     let mut harness = harness(Host::default());
     harness.run();
     for _ in 0..2 {
-        harness
-            .get_by_role_and_label(Role::Button, "Comment actions")
-            .click();
-        harness.run();
-        harness.get_by_label("Edit").click();
-        harness.run();
+        harness.click(Role::Button, "Comment actions").run();
+        harness.click_label("Edit").run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Edit comment"));
-        harness.key_press(Key::Escape);
-        harness.run();
+        harness.press(Key::Escape).run();
         assert_eq!(editor_text(&harness), None);
     }
 }
@@ -530,21 +472,9 @@ fn two_comments() -> Vec<ThreadComment> {
 fn read_only_thread_offers_no_changes() {
     let harness = built(two_comments(), |thread| thread.read_only(true));
     assert_eq!(articles_of(&harness), 2);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::MultilineTextInput, "Reply")
-            .is_none()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Resolve")
-            .is_none()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Comment actions")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::MultilineTextInput, "Reply"));
+    assert!(!harness.shows(Role::Button, "Resolve"));
+    assert!(!harness.shows(Role::Button, "Comment actions"));
 }
 
 fn articles_of<S>(harness: &Harness<'_, S>) -> usize {
@@ -595,11 +525,7 @@ fn composer_shows_only_when_selected() {
         })
     }
     let harness = built(two_comments(), |thread| only_selected(thread, false));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::MultilineTextInput, "Reply")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::MultilineTextInput, "Reply"));
     let harness = built(two_comments(), |thread| only_selected(thread, true));
     harness.get_by_role_and_label(Role::MultilineTextInput, "Reply");
 }
@@ -625,12 +551,8 @@ fn thread_menu_reports_its_entries() {
             .count(),
         2
     );
-    harness
-        .get_by_role_and_label(Role::Button, "More actions")
-        .click();
-    harness.run();
-    harness.get_by_label("Pin thread").click();
-    harness.run();
+    harness.click(Role::Button, "More actions").run();
+    harness.click_label("Pin thread").run();
     assert_eq!(
         harness.state().actions,
         [ThreadAction {
@@ -650,10 +572,7 @@ fn thread_menu_reports_its_entries() {
         1,
         "the opener's entries moved to the header"
     );
-    harness
-        .get_by_role_and_label(Role::Button, "More actions")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "More actions").run();
     harness.get_by_label("Edit");
     harness.get_by_label("Pin thread");
 }
@@ -664,17 +583,9 @@ fn reopen_in_the_menu() {
     let mut harness = built(two_comments(), |thread| {
         thread.resolved(true).resolve_in_menu(true)
     });
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Reopen")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "More actions")
-        .click();
-    harness.run();
-    harness.get_by_label("Reopen").click();
-    harness.run();
+    assert!(!harness.shows(Role::Button, "Reopen"));
+    harness.click(Role::Button, "More actions").run();
+    harness.click_label("Reopen").run();
     assert_eq!(harness.state().resolve, [false]);
 }
 
@@ -684,10 +595,8 @@ fn a_new_thread_shows_its_author() {
     let harness = built(Vec::new(), |thread| {
         thread.author(CommentAuthor::new("Ana Lopez"), None)
     });
-    let name = harness.get_by_label("Ana Lopez").rect();
-    let input = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Add a comment")
-        .rect();
+    let name = harness.rect_of_label("Ana Lopez");
+    let input = harness.rect_of(Role::MultilineTextInput, "Add a comment");
     assert!(name.bottom() <= input.top(), "{name:?} {input:?}");
 }
 
@@ -711,15 +620,9 @@ fn resolved_status_as_an_icon() {
     let mut harness = built(two_comments(), |thread| {
         thread.resolved(true).status_icon_only(true)
     });
-    harness
-        .get_by_role_and_label(Role::Image, "Resolved")
-        .focus();
-    harness.run();
+    harness.focus(Role::Image, "Resolved").run();
     assert!(
-        harness
-            .get_by_role_and_label(Role::Image, "Resolved")
-            .accesskit_node()
-            .is_focused(),
+        harness.has_focus(Role::Image, "Resolved"),
         "a focusable badge"
     );
 }
@@ -748,8 +651,8 @@ fn body_and_reactions_draw_for_each_comment() {
             .is_none()
     );
     harness.get_by_label_contains("Yes, moving it.");
-    let text = harness.get_by_label("Drawn by the host").rect();
-    let reactions = harness.get_by_label("Reactions of 1").rect();
+    let text = harness.rect_of_label("Drawn by the host");
+    let reactions = harness.rect_of_label("Reactions of 1");
     assert!(reactions.top() >= text.bottom());
     harness.get_by_label("Reactions of 2");
 }
@@ -866,9 +769,7 @@ fn the_reply_box_sits_under_a_border() {
         600.0,
     );
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let reply = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .rect();
+    let reply = harness.rect_of(Role::MultilineTextInput, "Reply");
     let line = harness.output().shapes.iter().find_map(|clipped| {
         if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
             && *stroke == egui::Stroke::new(1.0, theme.border())
@@ -968,24 +869,18 @@ fn the_reply_box_mentions_people() {
             Vec::new(),
         );
     harness.run();
+    harness.focus(Role::MultilineTextInput, "Reply").run();
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .type_text("Ask @an");
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Reply", "Ask @an")
+        .run();
     harness.run();
     assert!(
         harness.query_by_label_contains("Ana Lopez").is_some(),
         "the suggestion shows"
     );
-    harness.key_press(Key::Enter);
+    harness.press(Key::Enter).run();
     harness.run();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::Enter).run();
     harness.run();
     assert_eq!(harness.state(), &["Ask @[Ana Lopez](1) ".to_owned()]);
 }

@@ -10,6 +10,8 @@ use egui_kittest::{
 };
 use rusty_components::{CodeField, Input, JsonSchema};
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct Settings {
     text: String,
@@ -57,12 +59,8 @@ fn type_text(harness: &mut Harness<'_, Settings>, text: &str) {
 }
 
 fn focus_end(harness: &mut Harness<'_, Settings>) {
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Settings")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::CTRL, Key::End);
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Settings").run();
+    harness.press_with(Modifiers::CTRL, Key::End).run();
 }
 
 // RC-CODE-EDITOR-8.1, 9.1: the text area is named by the field's label; text that does not parse
@@ -70,11 +68,7 @@ fn focus_end(harness: &mut Harness<'_, Settings>) {
 #[test]
 fn invalid_json_names_its_place() {
     let harness = harness("{\n  \"a\": 1,\n}", json());
-    assert!(
-        harness
-            .query_by_label("Enter valid JSON: check line 3, column 1.")
-            .is_some()
-    );
+    assert!(harness.shows_label("Enter valid JSON: check line 3, column 1."));
     assert!(source(&harness));
 }
 
@@ -97,10 +91,8 @@ fn blank_text_is_valid_unless_required() {
 fn the_parse_error_is_marked() {
     let mut harness = harness("[1, }", json());
     focus_end(&mut harness);
-    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
-    harness.run();
-    harness.key_press(Key::F8);
-    harness.run();
+    harness.press_with(Modifiers::CTRL, Key::Home).run();
+    harness.press(Key::F8).run();
     assert!(
         harness
             .get_by_role(Role::Tooltip)
@@ -114,23 +106,15 @@ fn the_parse_error_is_marked() {
 #[test]
 fn format_lays_out_and_commits() {
     let mut harness = harness(r#"{"a":[1,2],"b":{}}"#, json());
-    harness
-        .get_by_role_and_label(Role::Button, "Format")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Format").run();
     assert_eq!(
         harness.state().text,
         "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {}\n}"
     );
     assert_eq!(harness.state().committed.len(), 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Format")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Format"));
     let read_only = harness_read_only();
-    assert!(read_only.query_by_label("Format").is_none());
+    assert!(!read_only.shows_label("Format"));
 }
 
 fn harness_read_only() -> Harness<'static, Settings> {
@@ -141,12 +125,7 @@ fn harness_read_only() -> Harness<'static, Settings> {
 #[test]
 fn format_waits_for_valid_text() {
     let harness = harness("[1,", json());
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Format")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Format"));
 }
 
 // RC-CODE-EDITOR-11.1: the field commits when focus leaves it; the restore button of a dirty
@@ -159,15 +138,11 @@ fn commit_on_leave_and_restore() {
     focus_end(&mut harness);
     type_text(&mut harness, " ");
     assert!(harness.state().dirty);
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Settings")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Settings").run();
     assert_eq!(harness.state().text, "[1]");
     assert!(!harness.state().dirty);
     type_text(&mut harness, ",2");
-    harness.get_by_label("Other").focus();
-    harness.run();
+    harness.focus_label("Other").run();
     assert_eq!(harness.state().committed, ["[1],2"]);
     assert!(!harness.state().dirty);
 }
@@ -188,8 +163,7 @@ fn json_editing_pairs_and_indents() {
     let mut harness = harness("", |field| field.language("json").auto_close_brackets(true));
     focus_end(&mut harness);
     type_text(&mut harness, "{");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().text, "{\n  \n}");
 }
 
@@ -228,22 +202,13 @@ fn option_names(harness: &Harness<'_, Settings>) -> Vec<String> {
 #[test]
 fn schema_problems_are_marked_and_reported() {
     let mut harness = harness("{\"beds\": 40}", with_schema());
-    assert!(
-        harness
-            .query_by_label("Line 1, column 1: Missing property \"name\".")
-            .is_some()
-    );
+    assert!(harness.shows_label("Line 1, column 1: Missing property \"name\"."));
     assert!(source(&harness));
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Settings")
-        .focus();
-    harness.run();
-    harness.key_press(Key::F8);
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Settings").run();
+    harness.press(Key::F8).run();
     let tip = harness.get_by_role(Role::Tooltip);
     assert!(tip.query_by_label("Missing property \"name\".").is_some());
-    harness.key_press(Key::F8);
-    harness.run();
+    harness.press(Key::F8).run();
     let tip = harness.get_by_role(Role::Tooltip);
     assert!(tip.query_by_label("Enter 20 or less.").is_some());
     assert!(tip.query_by_label("How many beds").is_some());
@@ -257,12 +222,10 @@ fn schema_completes_keys() {
     focus_end(&mut harness);
     harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
     harness.key_press(Key::ArrowDown);
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     type_text(&mut harness, "\"b");
     assert_eq!(option_names(&harness), ["\"beds\" integer"]);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     type_text(&mut harness, "5");
     assert_eq!(harness.state().text, "{\n  \"beds\": 5\n}");
 }
@@ -280,8 +243,7 @@ fn schema_completes_values() {
     type_text(&mut harness, ":");
     assert_eq!(option_names(&harness), ["\"loam\"", "\"clay\""]);
     harness.key_press(Key::ArrowDown);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().text, "{\"soil\":\"clay\"}");
 }
 
@@ -291,18 +253,14 @@ fn schema_completes_values() {
 fn an_edit_before_a_marked_problem_moves_its_mark() {
     let mut harness = harness("{\n  \"a\": 1\n  \"é\": 2\n}", json());
     focus_end(&mut harness);
-    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.press_with(Modifiers::CTRL, Key::Home).run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Delete).run();
     assert_eq!(harness.state().text, "{\n \"a\": 1\n  \"é\": 2\n}");
     assert!(source(&harness), "the problem is still marked");
     // The mark went a byte back with the text: F8 selects the second key's quote, which the next
     // letter replaces.
-    harness.key_press(Key::F8);
-    harness.run();
+    harness.press(Key::F8).run();
     type_text(&mut harness, "x");
     assert_eq!(harness.state().text, "{\n \"a\": 1\n  xé\": 2\n}");
 }

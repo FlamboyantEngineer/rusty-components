@@ -9,6 +9,8 @@ use egui_kittest::{
 
 use rusty_components::{Button, CommentComposer, MentionCandidate, MentionSearch, Submission};
 
+use super::support::Drive as _;
+
 /// A host of one composer that saves at once, or later while `slow`.
 #[derive(Default)]
 struct Host {
@@ -79,9 +81,8 @@ fn type_reply(harness: &mut Harness<'_, Host>, text: &str) {
     field.focus();
     harness.run();
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .type_text(text);
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Reply", text)
+        .run();
 }
 
 // RC-COMMENT-COMPOSER-1.1, 1.2: the text box is named by its label, submit is disabled while the
@@ -93,20 +94,13 @@ fn ctrl_enter_submits_and_clears() {
     let submit = harness.get_by_role_and_label(Role::Button, "Comment");
     assert!(submit.accesskit_node().is_disabled());
     type_reply(&mut harness, " Looks good ");
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::Button, "Comment")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run();
+    assert!(!harness.is_disabled(Role::Button, "Comment"));
+    harness.press_with(Modifiers::COMMAND, Key::Enter).run();
     assert_eq!(harness.state().submitted, vec![" Looks good ".to_owned()]);
     assert_eq!(harness.state().draft, "");
     // Enter alone breaks the line.
     type_reply(&mut harness, "one");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().submitted.len(), 1);
 }
 
@@ -120,14 +114,13 @@ fn pending_and_failed_submits_keep_the_draft() {
     });
     harness.run();
     type_reply(&mut harness, "Draft");
-    harness
-        .get_by_role_and_label(Role::Button, "Comment")
-        .click();
+    harness.click(Role::Button, "Comment");
     // The pending button spins, so the frames never settle.
     harness.run_steps(3);
     assert_eq!(harness.state().submitted.len(), 1);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run_steps(2);
+    harness
+        .press_with(Modifiers::COMMAND, Key::Enter)
+        .run_steps(2);
     assert_eq!(
         harness.state().submitted.len(),
         1,
@@ -151,8 +144,7 @@ fn pending_and_failed_submits_keep_the_draft() {
             .query_by_label_contains("could not be completed")
             .is_none()
     );
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().draft, "");
 }
@@ -162,18 +154,13 @@ fn pending_and_failed_submits_keep_the_draft() {
 fn escape_cancels_and_disabled_refuses() {
     let mut harness = harness(Host::default());
     harness.run();
-    assert!(harness.query_by_label("Cancel").is_none());
+    assert!(!harness.shows_label("Cancel"));
     type_reply(&mut harness, "Gone soon");
-    assert!(harness.query_by_label("Cancel").is_some());
-    harness.key_press(Key::Escape);
-    harness.run();
+    assert!(harness.shows_label("Cancel"));
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().draft, "");
     assert_eq!(harness.state().cancels, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::MultilineTextInput, "Reply"));
 
     let mut disabled = self::harness(Host {
         disabled: true,
@@ -181,13 +168,8 @@ fn escape_cancels_and_disabled_refuses() {
         ..Host::default()
     });
     disabled.run();
-    assert!(disabled.query_by_label("Cancel").is_none());
-    assert!(
-        disabled
-            .get_by_role_and_label(Role::Button, "Comment")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(!disabled.shows_label("Cancel"));
+    assert!(disabled.is_disabled(Role::Button, "Comment"));
 }
 
 // RC-COMMENT-COMPOSER-1.8: with actions on focus, the buttons show only while focus is inside.
@@ -199,20 +181,14 @@ fn actions_show_on_focus() {
         ..Host::default()
     });
     harness.run();
-    assert!(harness.query_by_label("Comment").is_none());
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .focus();
+    assert!(!harness.shows_label("Comment"));
+    harness.focus(Role::MultilineTextInput, "Reply").run();
     harness.run();
+    assert!(harness.shows_label("Comment"));
+    assert!(harness.shows_label("Cancel"));
+    harness.click(Role::Button, "Cancel").run();
     harness.run();
-    assert!(harness.query_by_label("Comment").is_some());
-    assert!(harness.query_by_label("Cancel").is_some());
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run();
-    harness.run();
-    assert!(harness.query_by_label("Comment").is_none());
+    assert!(!harness.shows_label("Comment"));
 }
 
 // RC-COMMENT-COMPOSER-2.1, 2.2, 2.3: `@` asks the search, Enter inserts the active person as a
@@ -228,15 +204,12 @@ fn mentions_insert_tokens_and_remove_whole() {
     harness.run();
     assert!(harness.state().queries.iter().any(|q| q == "an"));
     assert!(harness.query_by_label_contains("Ana Lopez").is_some());
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().draft, "Hi @[Ana Lopez](1) ");
     // Backspace takes the space, then the whole pill.
-    harness.key_press(Key::Backspace);
-    harness.run();
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.press(Key::Backspace).run();
+    harness.press(Key::Backspace).run();
     harness.run();
     assert_eq!(harness.state().draft, "Hi ");
 }
@@ -277,16 +250,13 @@ fn arrows_wrap_and_escape_closes_the_list() {
     type_reply(&mut harness, "@");
     harness.run();
     assert!(harness.query_by_label_contains("Team").is_some());
-    harness.key_press(Key::ArrowUp);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().draft, "@group[Team](t) ");
     type_reply(&mut harness, "@b");
     assert!(harness.query_by_label_contains("Ben Okafor").is_some());
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     harness.run();
     assert!(harness.query_by_label_contains("Ben Okafor").is_none());
     assert_eq!(
@@ -310,12 +280,8 @@ fn drafted(draft: &str) -> Harness<'static, String> {
         draft.to_owned(),
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Home);
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Reply").run();
+    harness.press_with(Modifiers::COMMAND, Key::Home).run();
     harness
 }
 
@@ -334,8 +300,7 @@ fn typing_before_an_accented_mention_keeps_it() {
 #[test]
 fn a_paste_over_a_draft_with_a_mention_replaces_it() {
     let mut harness = drafted("Hi @[Ana](1)");
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     harness.event(egui::Event::Paste("Καλημέρα".to_owned()));
     harness.run();
     assert_eq!(harness.state(), "Καλημέρα");
@@ -370,27 +335,23 @@ fn escape_closes_a_list_without_options() {
         let mut harness = answering(answer);
         harness.run_steps(2);
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-            .focus();
-        harness.run_steps(2);
+            .focus(Role::MultilineTextInput, "Reply")
+            .run_steps(2);
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-            .type_text("Long careful answer @an");
-        harness.run_steps(4);
+            .type_in(Role::MultilineTextInput, "Reply", "Long careful answer @an")
+            .run_steps(4);
         assert!(
             harness.query_by_label_contains(message).is_some(),
             "{message}"
         );
-        harness.key_press(Key::Escape);
-        harness.run_steps(4);
+        harness.press(Key::Escape).run_steps(4);
         assert_eq!(harness.state().0, "Long careful answer @an", "{message}");
         assert_eq!(harness.state().1, 0);
         assert!(
             harness.query_by_label_contains(message).is_none(),
             "{message}"
         );
-        harness.key_press(Key::Escape);
-        harness.run_steps(4);
+        harness.press(Key::Escape).run_steps(4);
         assert_eq!(harness.state(), &(String::new(), 1), "{message}");
     }
 }
@@ -406,21 +367,18 @@ fn a_composition_ends_when_focus_leaves() {
         active_range_chars: None,
     }));
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Elsewhere")
-        .focus();
-    harness.run_steps(2);
+    harness.focus(Role::Button, "Elsewhere").run_steps(2);
     harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
         text: String::new(),
         active_range_chars: None,
     }));
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run_steps(2);
+        .focus(Role::MultilineTextInput, "Reply")
+        .run_steps(2);
+    harness
+        .press_with(Modifiers::COMMAND, Key::Enter)
+        .run_steps(2);
     assert_eq!(harness.state().submitted.len(), 1);
 }
 
@@ -441,11 +399,7 @@ fn auto_focus_works_each_time_it_shows() {
     for _ in 0..2 {
         *harness.state_mut() = true;
         harness.run();
-        assert!(
-            harness
-                .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-                .is_focused()
-        );
+        assert!(harness.has_focus(Role::MultilineTextInput, "Reply"));
         *harness.state_mut() = false;
         harness.run();
     }
@@ -479,8 +433,7 @@ fn the_submit_keys_follow_the_platform() {
             let keys = harness.ctx.format_shortcut(&submit);
             assert_eq!(keys.contains("Ctrl"), !os.is_mac());
             assert_eq!(shown, Some(keys));
-            harness.key_press_modifiers(modifiers, Key::Enter);
-            harness.run();
+            harness.press_with(modifiers, Key::Enter).run();
             assert_eq!(harness.state().submitted, ["hello"], "{os:?} {modifiers:?}");
         }
     }
@@ -522,11 +475,9 @@ fn tab_chooses_a_mention() {
     harness.run();
     type_reply(&mut harness, "Hello ");
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-        .type_text("@An");
-    harness.step();
-    harness.key_press(Key::Tab);
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Reply", "@An")
+        .step();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().draft, "Hello @[Ana Lopez](1) ");
     harness.event(egui::Event::Text("ok".to_owned()));
     harness.run();
@@ -545,8 +496,7 @@ fn tab_leaves_a_list_without_options() {
         .get_by_role(Role::MultilineTextInput)
         .type_text("@An");
     harness.run_steps(2);
-    harness.key_press(Key::Tab);
-    harness.run_steps(3);
+    harness.press(Key::Tab).run_steps(3);
     assert_eq!(harness.state().0, "@An");
     assert!(!harness.get_by_role(Role::MultilineTextInput).is_focused());
 }
@@ -569,10 +519,7 @@ fn an_emptied_draft_leaves_nothing_behind() {
             egui::Id::NULL,
         );
         harness.run();
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
-            .focus();
-        harness.run();
+        harness.focus(Role::MultilineTextInput, "Reply").run();
         harness.event(egui::Event::Text("x".to_owned()));
         harness.run();
         let id = *harness.state();
@@ -580,8 +527,7 @@ fn an_emptied_draft_leaves_nothing_behind() {
             |harness: &Harness<'_, egui::Id>| harness.ctx.data(|data| data.get_temp::<String>(id));
         assert!(stored(&harness).is_some_and(|draft| draft.contains('x')));
         harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-        harness.key_press(Key::Backspace);
-        harness.run();
+        harness.press(Key::Backspace).run();
         assert_eq!(stored(&harness), kept, "{default:?}");
     }
 }
@@ -615,9 +561,7 @@ fn rc_comment_composer_2_4_kinds_of_mentions() {
     );
     assert!(options.iter().all(|option| !option.contains("Zed")));
     harness.get_by_label_contains("Walkers \u{b7} 4 members");
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::ArrowDown).run_steps(2);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().0, "@group[Ana crew](1) ");
 }
