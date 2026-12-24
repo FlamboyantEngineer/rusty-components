@@ -816,7 +816,7 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
     section(
         ui,
         "Application frame",
-        "Panels at the start, end and bottom around the main content. Drag a separator to resize, or drag a collapsed one to open it; the chevron collapses a panel to its rail of launchers.",
+        "Panels at the start, end and bottom around the main content. Drag a separator to resize, or drag a collapsed one to open it; the chevron collapses a panel to its rail of launchers. The main content stops where a separator starts, and the output panel's Terminal pane is flush: its ground reaches the pane's edges.",
         |ui| {
             app_frame(ui, 520.0, |ui| {
                 ToolbarRow::new("dock-frame")
@@ -880,11 +880,23 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                             .pane(DockPane::new("problems", "Problems").glyph(Glyph::ExclamationCircle).count(3))
                             .pane(DockPane::new("terminal", "Terminal").glyph(Glyph::CommandLine))
                             .show(ui, |pane| {
-                                pane.content(|ui| {
-                                    for line in ["warning: unused variable `width`", "warning: field is never read", "error: expected `;`"] {
-                                        muted(ui, line);
-                                    }
-                                });
+                                if pane.id() == "terminal" {
+                                    // Flush content: the terminal's ground reaches the pane's edges.
+                                    pane.content_flush(|ui| {
+                                        let theme = Theme::of(ui);
+                                        ui.painter().rect_filled(ui.max_rect(), 0.0, theme.canvas());
+                                        egui::Frame::NONE.inner_margin(4).show(ui, |ui| {
+                                            muted(ui, "$ cargo test");
+                                            muted(ui, "test result: ok. 12 passed");
+                                        });
+                                    });
+                                } else {
+                                    pane.content(|ui| {
+                                        for line in ["warning: unused variable `width`", "warning: field is never read", "error: expected `;`"] {
+                                            muted(ui, line);
+                                        }
+                                    });
+                                }
                             });
                         report(ui, "Output", &output);
                         output.main(ui, |ui| {

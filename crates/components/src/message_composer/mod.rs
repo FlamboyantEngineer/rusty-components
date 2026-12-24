@@ -163,10 +163,8 @@ struct Memory {
     paste_shortcut: clipboard::Shortcut,
     composing: bool,
     recall: Recall,
-    /// The row is compact, and how wide its content was when it became so
-    /// (RC-MESSAGE-COMPOSER-6.4).
+    /// The row is compact (RC-MESSAGE-COMPOSER-6.4).
     compact: bool,
-    compact_width: f32,
     end_width: f32,
     root: Rect,
     /// The host placed a "+" menu last frame.
@@ -201,7 +199,6 @@ impl Default for Memory {
             composing: false,
             recall: Recall::default(),
             compact: false,
-            compact_width: 0.0,
             end_width: 0.0,
             root: Rect::NOTHING,
             host_menu: false,
@@ -1325,7 +1322,23 @@ impl<'a> MessageComposer<'a> {
     fn token(&self, opener: Opener, found: &ComposerSuggestion) -> Option<MessageToken> {
         match opener {
             Opener::Host(index) => self.triggers.get(index).map(|trigger| {
-                MessageToken::from_trigger(&trigger.id, trigger.character, &found.id, &found.label)
+                let token = MessageToken::from_trigger(
+                    &trigger.id,
+                    trigger.character,
+                    &found.id,
+                    &found.label,
+                );
+                if trigger.inserts_references {
+                    // The same text, as a record reference (RC-MESSAGE-COMPOSER-4.14).
+                    MessageToken {
+                        kind: TokenKind::Reference,
+                        label: token.text(),
+                        bare: true,
+                        ..token
+                    }
+                } else {
+                    token
+                }
             }),
             Opener::BuiltIn(kind) => Some(MessageToken::new(kind, &found.id, &found.label)),
         }
@@ -1373,20 +1386,21 @@ impl<'a> MessageComposer<'a> {
     ) -> ControlEvents {
         let theme = Theme::of(inner);
         let own_menu = !self.menu_sections.is_empty() && !memory.host_menu;
-        let mut controls = ComposerControls {
-            chat: self.chat,
-            assistant: self.assistant,
-            compact: memory.compact,
-            enabled: pass.enabled,
-            accepts_files: self.accepts_files,
-            own_sections: &self.menu_sections,
-            root: memory.root,
-            action,
-            events: ControlEvents::default(),
-            placed_send: false,
-            placed_menu: false,
-        };
         let row_height = Size::Sm.control_height(theme.tokens);
+        // Compact controls tell nothing of their full width, and shown ones may shorten to the
+        // room they get, while the full width changes with them: a list that loads, a shorter
+        // caption, more controls. So the row measures its groups at full size first, unseen, and
+        // is compact this pass when they do not fit (RC-MESSAGE-COMPOSER-6.4).
+        let place = Rect::from_min_size(inner.cursor().min, vec2(inner_rect.width(), row_height));
+        let full = self.full_width(inner, pass, memory, &action, own_menu, place);
+        memory.compact = full > place.width() + 0.5;
+        let mut controls = row_controls(
+            (self.chat, self.assistant, self.accepts_files),
+            &self.menu_sections,
+            (pass, memory),
+            action,
+            memory.compact,
+        );
         let (row, _) =
             inner.allocate_exact_size(vec2(inner_rect.width(), row_height), Sense::hover());
         let mut start_ui = inner.new_child(
@@ -1402,7 +1416,6 @@ impl<'a> MessageComposer<'a> {
         if let Some(start) = self.start.as_mut() {
             start(&mut start_ui, &mut controls);
         }
-        let start_width = start_ui.min_rect().width();
         let end_left = (row.right() - memory.end_width).max(row.left());
         let mut end_ui = inner.new_child(
             UiBuilder::new()
@@ -1423,8 +1436,58 @@ impl<'a> MessageComposer<'a> {
             crate::common::lay_out_again(inner.ctx(), first, "a message composer's end controls");
         }
         memory.host_menu = controls.placed_menu;
-        follow_compact(inner, memory, start_width + GAP + end_width, row.width());
         controls.events
+    }
+
+    /// How wide the row's content is at full size: its groups drawn in a sizing pass, unseen and
+    /// disabled, before the shown ones, with `compact()` false. Nothing done in them counts.
+    fn full_width(
+        &mut self,
+        inner: &mut Ui,
+        pass: &Pass,
+        memory: &Memory,
+        action: &ActionState,
+        own_menu: bool,
+        row: Rect,
+    ) -> f32 {
+        let wide = Rect::from_min_size(row.min, vec2(row.width() * 4.0 + 4096.0, row.height()));
+        let mut widths = [0.0; 2];
+        for (group, width) in widths.iter_mut().enumerate() {
+            let mut controls = row_controls(
+                (self.chat, self.assistant, self.accepts_files),
+                &self.menu_sections,
+                (pass, memory),
+                action.clone(),
+                false,
+            );
+            let mut measure = inner.new_child(
+                UiBuilder::new()
+                    .id_salt(("full-size controls", group))
+                    .max_rect(wide)
+                    .layout(Layout::left_to_right(egui::Align::Center))
+                    .invisible()
+                    .sizing_pass(),
+            );
+            measure.spacing_mut().item_spacing = vec2(GAP, 0.0);
+            if group == 0 {
+                if own_menu {
+                    controls.menu(&mut measure, &[]);
+                }
+                if let Some(start) = self.start.as_mut() {
+                    start(&mut measure, &mut controls);
+                }
+            } else {
+                if let Some(end) = self.end.as_mut() {
+                    end(&mut measure, &mut controls);
+                }
+                if !controls.placed_send {
+                    controls.send(&mut measure);
+                }
+            }
+            *width = measure.min_rect().width();
+        }
+        let [start, end] = widths;
+        start + GAP + end
     }
 
     /// The frame: the field's, accented while editing, dashed while files hover. In a chat the
@@ -1704,16 +1767,27 @@ fn follow_selection(
     (selection_changed, caret)
 }
 
-/// The row turns compact when its content outgrows it, and back when it has room again
-/// (RC-MESSAGE-COMPOSER-6.4).
-fn follow_compact(ui: &Ui, memory: &mut Memory, content_width: f32, row_width: f32) {
-    if !memory.compact && content_width > row_width + 0.5 {
-        memory.compact = true;
-        memory.compact_width = content_width;
-        ui.ctx().request_discard("message composer turns compact");
-    } else if memory.compact && row_width >= memory.compact_width {
-        memory.compact = false;
-        ui.ctx().request_discard("message composer leaves compact");
+/// The controls the row hands its groups: the composer's `(chat, assistant, accepts_files)` and
+/// own menu sections, in this pass.
+fn row_controls<'c>(
+    (chat, assistant, accepts_files): (bool, bool, bool),
+    own_sections: &'c [ComposerMenuSection],
+    (pass, memory): (&Pass, &Memory),
+    action: ActionState,
+    compact: bool,
+) -> ComposerControls<'c> {
+    ComposerControls {
+        chat,
+        assistant,
+        compact,
+        enabled: pass.enabled,
+        accepts_files,
+        own_sections,
+        root: memory.root,
+        action,
+        events: ControlEvents::default(),
+        placed_send: false,
+        placed_menu: false,
     }
 }
 

@@ -25,6 +25,7 @@ pub struct DescriptionRow {
     value: String,
     secondary: String,
     span: RowSpan,
+    truncate: bool,
 }
 
 impl DescriptionRow {
@@ -35,6 +36,7 @@ impl DescriptionRow {
             value: value.into(),
             secondary: String::new(),
             span: RowSpan::One,
+            truncate: false,
         }
     }
 
@@ -43,6 +45,14 @@ impl DescriptionRow {
         secondary(secondary: impl Into<String>) = secondary.into();
         /// How many columns the row covers.
         span(span: RowSpan) = span;
+    }
+
+    /// Keeps the value on one line, cut with an ellipsis to the row's width, and shows the whole
+    /// value in a tooltip while it is cut, as ui-components' truncated `Label` does
+    /// (RC-DESCRIPTION-LIST-1.4). Off by default: a long value wraps.
+    pub fn truncate(mut self, truncate: bool) -> Self {
+        self.truncate = truncate;
+        self
     }
 }
 
@@ -185,13 +195,26 @@ impl DescriptionList {
                         (left + label_width + column_gap, y)
                     };
                     let value_width = left + cell - value_x;
-                    let value = layout(
-                        ui,
-                        &row.value,
-                        value_font.clone(),
-                        theme.text(),
-                        value_width,
-                    );
+                    let (value, cut) = if row.truncate {
+                        let mut job = egui::text::LayoutJob::simple_singleline(
+                            row.value.clone(),
+                            value_font.clone(),
+                            theme.text(),
+                        );
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(value_width);
+                        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                        let cut = galley.elided;
+                        (galley, cut)
+                    } else {
+                        let galley = layout(
+                            ui,
+                            &row.value,
+                            value_font.clone(),
+                            theme.text(),
+                            value_width,
+                        );
+                        (galley, false)
+                    };
                     let mut end = value_y + value.size().y;
                     let painter = ui.painter();
                     painter.galley(pos2(left, y), label, theme.text());
@@ -222,6 +245,9 @@ impl DescriptionList {
                     crate::common::access::widget_info(&response, &|| {
                         egui::WidgetInfo::labeled(Role::ListItem, true, name.trim())
                     });
+                    if cut {
+                        let _ = response.on_hover_text(row.value.as_str());
+                    }
                     bottom = bottom.max(end);
                 }
                 y = bottom + row_gap;

@@ -82,6 +82,7 @@ mod date_time_field;
 #[cfg(feature = "canvas")]
 mod diagram_canvas;
 mod display;
+mod dock_edges;
 mod dock_user_menu;
 #[cfg(feature = "data-views")]
 mod drag_escape;

@@ -4,8 +4,9 @@
 use egui::{Response, Role, Ui, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, Input, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem,
-    SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
+    Button, Input, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsError,
+    SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState,
+    Switch,
 };
 
 use super::support::{Drive as _, wheel_event};
@@ -390,4 +391,108 @@ fn stay_returns_the_focus_to_the_control() {
     harness.press(egui::Key::Escape).run_steps(12);
     assert!(harness.state().0.open && !harness.state().0.asking());
     assert!(harness.has_focus(Role::TextInput, "Name"));
+}
+
+#[derive(Default)]
+struct CheckedLab {
+    sections: Vec<SettingsSection>,
+    state: SettingsDialogState<Values>,
+    values: Values,
+    saves: usize,
+    refusals: Vec<SettingsError>,
+}
+
+// RC-SETTINGS-DIALOG-4.3: Bluetooth may not turn on with reduced motion; the refusal stays open
+// on the Display page.
+fn checked_harness() -> Harness<'static, CheckedLab> {
+    let mut lab = CheckedLab {
+        sections: sections(),
+        ..CheckedLab::default()
+    };
+    lab.state.open = true;
+    let mut harness = Harness::builder()
+        .with_size(vec2(1000.0, 760.0))
+        .with_max_steps(12)
+        .build_ui_state(
+            move |ui, lab: &mut CheckedLab| {
+                let response = SettingsDialog::new("checked", &lab.sections)
+                    .apply_mode(SettingsApplyMode::Save)
+                    .validate(|draft: &mut Values| {
+                        if draft.bluetooth && draft.motion {
+                            Err(SettingsError::new(
+                                "display",
+                                "Reduced motion needs Bluetooth off.",
+                            ))
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .show(ui.ctx(), &mut lab.state, &mut lab.values, control);
+                lab.saves += usize::from(response.saved);
+                lab.refusals.extend(response.refused);
+            },
+            lab,
+        );
+    harness.run();
+    harness
+}
+
+// RC-SETTINGS-DIALOG-4.3: a refused Save keeps the dialog and its draft, opens the named section
+// and shows the message there; changing a setting clears it and a valid Save writes the draft.
+#[test]
+fn a_refused_save_stays_on_the_named_section() {
+    let mut harness = checked_harness();
+    harness
+        .get_by_role_and_label(Role::Switch, "Bluetooth")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Display")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Switch, "Reduce motion")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Network")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert!(
+        harness.state().state.open,
+        "a refused Save keeps the dialog"
+    );
+    assert_eq!(harness.state().saves, 0);
+    assert_eq!(harness.state().values, Values::default());
+    assert_eq!(
+        harness.state().refusals,
+        vec![SettingsError::new(
+            "display",
+            "Reduced motion needs Bluetooth off."
+        )]
+    );
+    assert_eq!(
+        harness.state().state.draft().map(|draft| draft.motion),
+        Some(true),
+        "the draft stays"
+    );
+    harness.get_by_role_and_label(Role::Heading, "Display");
+    harness.get_by_role_and_label(Role::Alert, "Reduced motion needs Bluetooth off.");
+    harness
+        .get_by_role_and_label(Role::Switch, "Reduce motion")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Alert, "Reduced motion needs Bluetooth off.")
+            .is_none(),
+        "a change clears the refusal"
+    );
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().saves, 1);
+    assert!(harness.state().values.bluetooth);
+    assert!(!harness.state().state.open);
 }

@@ -29,6 +29,9 @@ each pane's state in its own data.
 - **1.4** `DockPaneUi` draws the selected pane: an optional row of actions at its top over a line
   (4 by 8 px padding, small controls), an optional footer at its bottom under a line (8 px
   padding), then its content in the space left with 8 px padding, scrolling when it overflows.
+- **1.5** `DockPaneUi::content_flush` draws the content in the whole space left instead, without
+  padding or a scroll area, so it fills the pane to its edges; content that overflows scrolls
+  itself. ui-components has no option for it: there the pane's padding is the stylesheet's.
 
 ## RC-DOCK-PANEL-2 Panes
 
@@ -80,6 +83,11 @@ each pane's state in its own data.
   disabled and no separator; its expanded state is kept as it was.
 - **3.7** A kept size that is not finite or below 0, as a damaged file may hold, takes the size at
   first.
+- **3.8** While the separator resizes the panel (docked and expanded, or collapsed unless
+  `resizable_while_collapsed(false)`), `DockResponse::main_rect` stops at the separator's outer
+  edge, 3 px past the panel's inner edge, so the main content never takes a drag that starts on
+  the separator. Otherwise it starts at the panel's inner edge. ui-components needs no such rule:
+  there the separator is an element above the main content.
 
 ## RC-DOCK-PANEL-4 Overlay
 

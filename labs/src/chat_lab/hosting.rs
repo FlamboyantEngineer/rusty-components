@@ -203,6 +203,22 @@ struct Hooks {
 /// `%` opens the host's neighbourhoods.
 const PLACES: [(&str, &str); 3] = [("ribeira", "Ribeira"), ("bonfim", "Bonfim"), ("foz", "Foz")];
 
+/// A neighbourhood reference, as the transcript shows it once sent.
+fn place_presentation(
+    reference: &rusty_components::MessageReferenceData,
+) -> Option<rusty_components::MessageReferencePresentation> {
+    let (id, label) = PLACES.iter().find(|(id, _)| *id == reference.id)?;
+    Some(rusty_components::MessageReferencePresentation {
+        name: Some(format!("{label}, Porto")),
+        links: vec![rusty_components::MessageReferenceLink::new(
+            format!("Open {label} on the map"),
+            Glyph::MapPin,
+            format!("#map/{id}"),
+        )],
+        ..rusty_components::MessageReferencePresentation::default()
+    })
+}
+
 /// The Composer hooks section's text box id.
 fn composer_id() -> egui::Id {
     egui::Id::NULL.with("lab-chat-composer")
@@ -250,7 +266,7 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Composer hooks",
-        "composer_input_id gives the composer's text box an id, which Write a message, outside the chat, focuses. on_composer_paste sees each paste first: it refuses a card number (1234 5678 9012 3456), turns a link such as https://example.test/trip/porto into a reference, and leaves other text alone. composer_selection reports the selection, draft_changed the draft, and composer_trigger adds the host's % vocabulary of neighbourhoods.",
+        "composer_input_id gives the composer's text box an id, which Write a message, outside the chat, focuses. on_composer_paste sees each paste first: it refuses a card number (1234 5678 9012 3456), turns a link such as https://example.test/trip/porto into a reference, and leaves other text alone. composer_selection reports the selection, draft_changed the draft, and composer_trigger adds the host's % vocabulary of neighbourhoods, whose entries go in as references: once sent, the transcript resolves them to a chip with a map link.",
         |ui| {
             let pass = ui.ctx().cumulative_pass_nr();
             if ui
@@ -275,7 +291,8 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
                         .collect(),
                 )
             })
-            .label("Neighbourhoods");
+            .label("Neighbourhoods")
+            .inserts_references(true);
             let out = narrow(ui, 560.0, |ui| {
                 Chat::new("lab-composer-hooks", &hooks.messages, &people, READER)
                     .label("Planning the stay")
@@ -286,6 +303,7 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
                     .composer_input_id(composer_id())
                     .on_composer_paste(|paste| check_paste(paste, pasted))
                     .composer_trigger(places)
+                    .references(&place_presentation)
                     .show(ui)
             });
             if let Some(sent) = out.sent {

@@ -303,7 +303,7 @@ fn custom(ui: &mut Ui) {
     const PEAK: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19 Z M8 11 L12 14 L16 11");
     // A small three-color sample encoded once, with the same colors in either theme.
     static SWATCH: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    egui_extras::install_image_loaders(ui.ctx());
+    rusty_components::install_picture_loader(ui.ctx());
     let bytes = SWATCH.get_or_init(|| {
         let theme = Theme::new(rusty_components::theme::Flavor::Reference, false);
         let pixels = [theme.accent(), theme.on_fill(), theme.text()]

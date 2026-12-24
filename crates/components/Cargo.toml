@@ -81,6 +81,7 @@ default = ["geist", "fallback-fonts"]
 full = [
   "charts", "data-views", "canvas", "compare", "codes", "rich-text", "math", "code",
   "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "color-emoji", "system-emoji", "pdf", "pdf-cmaps",
+  "picture-loader",
 ]
 # Bar, line, scatter, donut and event charts, sparklines, the heatmap and linked line charts.
 charts = []
@@ -135,6 +136,9 @@ color-emoji = ["dep:twemoji-assets", "dep:image"]
 system-emoji = ["dep:fontdb", "dep:swash", "dep:web-sys", "dep:wasm-bindgen"]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
 persistence = ["egui/persistence", "dep:serde"]
+# A picture loader hosts install (`install_picture_loader`): PNG, JPEG, GIF, BMP and WebP decoded
+# from bytes, off the UI thread on the desktop.
+picture-loader = ["dep:image", "image/png", "image/jpeg", "image/gif", "image/bmp", "image/webp"]
 
 [dev-dependencies]
 # The test harness is the host when the components supply no fonts.

@@ -56,6 +56,8 @@ pub struct ComposerTrigger<'a> {
     pub(crate) label: Option<String>,
     /// The query may hold spaces, as a full name does.
     pub(crate) allows_spaces: bool,
+    /// Its entries become reference pills, whose label keeps the character.
+    pub(crate) inserts_references: bool,
     pub(crate) completions: Completions<'a>,
 }
 
@@ -73,6 +75,7 @@ impl<'a> ComposerTrigger<'a> {
             character,
             label: None,
             allows_spaces: false,
+            inserts_references: false,
             completions: Box::new(completions),
         }
     }
@@ -82,5 +85,14 @@ impl<'a> ComposerTrigger<'a> {
         label(label: impl Into<String>) = Some(label.into());
         /// Lets the query hold spaces.
         allows_spaces(allows: bool) = allows;
+    }
+
+    /// Inserts each chosen entry as a [`TokenKind::Reference`](crate::TokenKind::Reference) pill
+    /// whose label keeps the character (`%Bonfim`), still carrying the trigger, so a transcript
+    /// resolves it as a record reference (RC-MESSAGE-COMPOSER-4.14). Off by default: entries
+    /// become [`TokenKind::Trigger`](crate::TokenKind::Trigger) pills.
+    pub fn inserts_references(mut self, inserts: bool) -> Self {
+        self.inserts_references = inserts;
+        self
     }
 }

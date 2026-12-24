@@ -9,8 +9,9 @@ setting's control in one callback, `control(ui, setting, &mut values) -> Respons
 are the host's own type.
 
 Not ported: controlled and uncontrolled pairs (the caller holds `SettingsViewState` and
-`SettingsDialogState`), a pending or failing Save (Save writes the draft and closes; a host that
-validates does so in its controls), host-drawn empty states (`empty_text` replaces the text
+`SettingsDialogState`), a pending Save (a refusal is decided in the frame Save is pressed,
+RC-SETTINGS-DIALOG-4.3, where ui-components waits on a promise and shows its error in the
+footer), host-drawn empty states (`empty_text` replaces the text
 only) and `aria-labelledby`. A custom page is drawn by one `page` callback for every section
 marked `custom_page` instead of a callback per section.
 
@@ -82,6 +83,13 @@ marked `custom_page` instead of a callback per section.
   changed draft the dialog stays and asks in a danger confirmation titled "Unsaved changes"
   ("Your changes are not saved. Leave and discard them?") whose Discard closes the dialog and
   drops the draft and whose Stay returns to it; an outside press does nothing.
+- **4.3** `.validate(|draft| -> Result<(), SettingsError>)` checks the draft when Save is pressed
+  and may tidy it first. `Err(SettingsError { section, message })` refuses the Save: the dialog
+  stays open with its draft, the values stay as they were, `saved` is false and `refused` holds
+  the error, and the view opens `section` (clearing a search) and shows `message` under its
+  page's header as an inline error (RC-FEEDBACK, role alert). The message stays until the reader
+  changes a setting, saves or closes the dialog; `state.refusal()` reads it. Without `validate`,
+  Save always writes the draft.
 
 ## RC-SETTINGS-DIALOG-5 Layout
 

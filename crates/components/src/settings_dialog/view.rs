@@ -65,6 +65,8 @@ pub struct SettingsViewState {
     /// The page whose branches were opened last.
     revealed: Option<String>,
     focus_current: bool,
+    /// A refused Save's section and message, shown on its page (RC-SETTINGS-DIALOG-4.3).
+    pub(super) refusal: Option<super::dialog::SettingsError>,
     focus_search: bool,
     /// The page's heading takes the focus next, with its ring or without.
     focus_title: Option<FocusRing>,
@@ -538,6 +540,14 @@ impl<'a> SettingsView<'a> {
                         } else if let Some(page) = page {
                             if page_header(ui, page, !wide, focus_title) {
                                 state.back();
+                            }
+                            if let Some(refusal) = state
+                                .refusal
+                                .as_ref()
+                                .filter(|refusal| refusal.section == page.id)
+                            {
+                                let _ = crate::InlineError::new(refusal.message.as_str()).show(ui);
+                                ui.add_space(8.0);
                             }
                             match page_fn.filter(|_| page.custom_page) {
                                 Some(draw) => draw(&mut SettingsPage {

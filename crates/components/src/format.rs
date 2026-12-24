@@ -7,7 +7,7 @@ use crate::common::part::str_part;
 /// as `Intl.NumberFormat` does by default (`1,234.5`); a value too small for three decimals keeps
 /// three significant digits (`0.0000125`).
 #[cfg(feature = "data-views")]
-pub fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     let magnitude = value.abs();
     if magnitude > 0.0 && magnitude < 0.001 && magnitude.is_finite() {
         let decimals = (-magnitude.log10().floor()) as usize + 2;
@@ -31,7 +31,7 @@ fn order(value: f64) -> i32 {
 /// values need to differ (`1.0001` beside `1.0002`), up to 15 digits in all (RC-CHART-4.2;
 /// `getValueFormat` in ui-components).
 #[cfg(feature = "charts")]
-pub fn number_in(value: f64, span: f64) -> String {
+pub(crate) fn number_in(value: f64, span: f64) -> String {
     let figures = |number: f64| {
         if number != 0.0 && number.abs() < 1.0 {
             2_i32.saturating_sub(order(number))
@@ -50,7 +50,7 @@ pub fn number_in(value: f64, span: f64) -> String {
 /// samples apart and too few to show rounding noise, with a power of ten below a millionth and from
 /// 1e15 (RC-CHART-15.2; `getReadingFormat` in ui-components).
 #[cfg(feature = "charts")]
-pub fn reading(value: f64) -> String {
+pub(crate) fn reading(value: f64) -> String {
     let magnitude = value.abs();
     if value == 0.0 || !value.is_finite() {
         return fixed(value, 0, true);
@@ -68,13 +68,13 @@ pub fn reading(value: f64) -> String {
 
 /// Writes `value` with `decimals` decimals, all kept: an axis label for a step with that many.
 #[cfg(feature = "charts")]
-pub fn number_with(value: f64, decimals: usize) -> String {
+pub(crate) fn number_with(value: f64, decimals: usize) -> String {
     fixed(value, decimals, false)
 }
 
 /// The decimals a tick step needs: 0 for 5, 1 for 0.5, 2 for 0.05.
 #[cfg(feature = "charts")]
-pub fn step_decimals(step: f64) -> usize {
+pub(crate) fn step_decimals(step: f64) -> usize {
     if step.is_nan() || step <= 0.0 || !step.is_finite() {
         return 0;
     }
@@ -89,7 +89,7 @@ pub fn step_decimals(step: f64) -> usize {
 
 /// A share of a whole as a whole percentage (`50%`).
 #[cfg(feature = "charts")]
-pub fn percent(share: f64) -> String {
+pub(crate) fn percent(share: f64) -> String {
     percent_with(share, 0)
 }
 
@@ -174,6 +174,12 @@ fn shown(value: f64, shift: usize, decimals: usize, trim: bool) -> String {
     }
 }
 
+/// A whole count with a comma before every third digit from the right, as the widgets write counts
+/// and `Intl.NumberFormat('en')` writes integers: `1234567` reads `1,234,567` (RC-FORMAT-1.1).
+pub fn integer(value: u64) -> String {
+    group_thousands(&value.to_string())
+}
+
 /// `digits`, a run of ASCII digits, with a comma before every third digit from the right
 /// (`1234567` to `1,234,567`).
 pub(crate) fn group_thousands(digits: &str) -> String {
@@ -185,6 +191,19 @@ pub(crate) fn group_thousands(digits: &str) -> String {
         grouped.push(digit);
     }
     grouped
+}
+
+#[cfg(test)]
+mod integer_tests {
+    // RC-FORMAT-1.1
+    #[test]
+    fn integers_group_their_thousands() {
+        assert_eq!(super::integer(0), "0");
+        assert_eq!(super::integer(999), "999");
+        assert_eq!(super::integer(1_000), "1,000");
+        assert_eq!(super::integer(1_234_567), "1,234,567");
+        assert_eq!(super::integer(u64::MAX), "18,446,744,073,709,551,615");
+    }
 }
 
 #[cfg(test)]

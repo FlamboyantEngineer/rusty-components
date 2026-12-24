@@ -9,7 +9,7 @@ use egui_kittest::{
 
 use rusty_components::{
     ComposerAction, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage,
-    ComposerOption, ComposerSelect, ComposerSuggestion, ComposerToggle, MessageComposer,
+    ComposerOption, ComposerSelect, ComposerSuggestion, ComposerToggle, Glyph, MessageComposer,
     MessageToken, Submission, TokenKind,
 };
 
@@ -1283,4 +1283,69 @@ fn rc_message_composer_6_3_the_send_button() {
         sends.iter().all(|send| send.right() <= after.left() + 0.5),
         "{sends:?} {after:?}"
     );
+}
+
+/// A composer whose end group holds a select: its caption long or short, at a fixed width.
+struct Caption {
+    long: bool,
+    value: String,
+    /// Whether the row was compact, pass by pass.
+    passes: Vec<bool>,
+}
+
+fn caption_harness() -> Harness<'static, Caption> {
+    Harness::builder()
+        .with_size(vec2(380.0, 300.0))
+        .build_ui_state(
+            |ui, state: &mut Caption| {
+                let label = if state.long {
+                    "Detailed reasoning with every source checked twice"
+                } else {
+                    "Quick"
+                };
+                let options = [ComposerOption::new("m", label).glyph(Glyph::Sparkles)];
+                let value = &mut state.value;
+                let out = MessageComposer::new("composer")
+                    .label("Message")
+                    .end_controls(|ui, controls| {
+                        let _ = controls.select(ui, ComposerSelect::new("Model", &options, value));
+                    })
+                    .show(ui);
+                state.passes.push(out.compact);
+            },
+            Caption {
+                long: true,
+                value: "m".to_owned(),
+                passes: Vec::new(),
+            },
+        )
+}
+
+/// Runs a few passes, then answers whether the row stayed in one mode over the last six.
+fn settled(harness: &mut Harness<'_, Caption>) -> Option<bool> {
+    harness.run_steps(4);
+    harness.state_mut().passes.clear();
+    harness.run_steps(6);
+    let passes = &harness.state().passes;
+    let first = passes.first().copied()?;
+    passes
+        .iter()
+        .all(|&compact| compact == first)
+        .then_some(first)
+}
+
+// RC-MESSAGE-COMPOSER-6.4: at a fixed width the row follows its controls: a long caption makes
+// it compact, a short one brings it back, and it stays in either mode over the next passes.
+#[test]
+fn compact_row_follows_the_controls() {
+    let mut harness = caption_harness();
+    assert_eq!(
+        settled(&mut harness),
+        Some(true),
+        "a long caption overflows"
+    );
+    harness.state_mut().long = false;
+    assert_eq!(settled(&mut harness), Some(false), "a short caption fits");
+    harness.state_mut().long = true;
+    assert_eq!(settled(&mut harness), Some(true), "the long caption again");
 }

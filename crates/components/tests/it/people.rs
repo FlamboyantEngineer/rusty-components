@@ -912,3 +912,36 @@ fn description_columns_split_rows_and_spans_take_room() {
     assert_eq!(spans[3].1, spans[0].1);
     assert_eq!(spans[4].1, spans[0].1);
 }
+
+// RC-DESCRIPTION-LIST-1.4: a truncated value is cut to the row and shown whole in a tooltip; one
+// that fits shows none.
+#[test]
+fn a_truncated_value_shows_whole_in_a_tooltip() {
+    const ADDRESS: &str = "Flat 4, 221 Long Meadow Road, Riverside Business Park, Northfield";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(320.0, 200.0))
+        .build_ui(|ui| {
+            ui.add(DescriptionList::new([
+                DescriptionRow::new("Address", ADDRESS).truncate(true),
+                DescriptionRow::new("City", "Northfield").truncate(true),
+            ]));
+        });
+    harness.run();
+    let name = format!("Address {ADDRESS}");
+    let row = harness.get_by_role_and_label(Role::ListItem, &name);
+    assert!(row.rect().height() < 24.0, "the value stays on one line");
+    row.hover();
+    harness.run_steps(8);
+    harness.get_by_label(ADDRESS);
+    let city = harness.get_by_role_and_label(Role::ListItem, "City Northfield");
+    city.hover();
+    harness.run_steps(8);
+    assert!(
+        harness.query_by_label(ADDRESS).is_none(),
+        "a value that fits shows no tooltip"
+    );
+    assert!(
+        harness.query_by_label("Northfield").is_none(),
+        "a value that fits shows no tooltip"
+    );
+}

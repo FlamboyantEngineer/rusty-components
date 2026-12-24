@@ -186,6 +186,11 @@ compact row wrapping its controls, IME key code
   such a line, Enter and Tab wait and Escape closes it. The chosen entry replaces the character
   and query with a pill (`TokenKind::Trigger`, `MessageToken::trigger` naming the trigger and its
   character) whose text is the character and the label, followed by a space.
+- **4.14** A trigger whose entries are records (`inserts_references(true)`) inserts its entry as a
+  reference pill instead (`TokenKind::Reference`, still naming its trigger), with the same text and
+  range, its label keeping the character (`%Bonfim`), so a transcript's reference resolver resolves
+  it (RC-CHAT-PARTS-2.4) without the host rewriting the message where it is sent, queued or
+  edited.
 
 ## RC-MESSAGE-COMPOSER-5 Menu
 
@@ -212,9 +217,15 @@ compact row wrapping its controls, IME key code
   host's own.
 - **6.3** Send button: the row ends with the send button (Cancel before it while editing) unless a
   closure calls `ComposerControls::send`, which draws it there instead.
-- **6.4** Compact row: the composer turns compact when the row's content is wider than the row,
-  and stays so until the row is again as wide as the content was then; while compact, selects and
-  toggles with an icon show the icon alone, named by their label. `compact` reports it.
+- **6.4** Compact row: the composer turns compact when the row's content at full size is wider
+  than the row, and back once it fits; while compact, selects and toggles with an icon show the
+  icon alone, named by their label. `compact` reports it. Each pass the row first draws its groups
+  in a sizing pass, unseen, disabled and with `ComposerControls::compact` false, to measure them at
+  full size, and is compact that pass when they do not fit, so the mode follows controls that
+  change (a list that loads, a shorter caption, controls that come or go), the host's own
+  included, without a pass in the wrong mode. What is done in that drawing counts for nothing,
+  and the host's control closures run twice a pass, the shown drawing last. At a fixed width the
+  mode does not alternate.
 - **6.5** A host's own controls: `ComposerControls::compact` and `enabled` tell a host's control
   to drop its label or refuse interaction.
 
