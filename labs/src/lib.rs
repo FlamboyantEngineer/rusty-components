@@ -95,7 +95,7 @@ pub fn start_web() {
         if let Some(lab) = params.get("lab") {
             args.push(lab);
         }
-        for key in ["theme", "flavor", "parity"] {
+        for key in ["theme", "flavor", "parity", "outline"] {
             if let Some(value) = params.get(key) {
                 args.push(format!("--{key}"));
                 args.push(value);

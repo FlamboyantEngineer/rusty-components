@@ -1,11 +1,11 @@
 //! Code block: a block of code to read and reuse, under a header with its title, Copy and an
 //! optional Apply (`specs/CODE-BLOCK.md`, after ui-components' `CodeBlock`).
 
-use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, ops::Range, sync::Arc};
 
 use egui::{
     Color32, CornerRadius, FontId, Galley, Id, IdSalt, Margin, Rect, Response, RichText, Sense,
-    Stroke, Ui, WidgetInfo,
+    Stroke, Ui, Vec2, WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -15,7 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, CodeToken, CopyButton, TextMatchQuery, Variant,
-    code_syntax::{Reader, retokenize},
+    code_syntax::{Reader, TokenColors, retokenize},
     common::{
         focus_visible,
         memory::{recall, remember},
@@ -250,9 +250,9 @@ impl<'a> CodeBlock<'a> {
 
     /// The block's value: the code, or a terminal block's commands without their prompts
     /// (RC-CODE-BLOCK-2.1).
-    fn value(&self, lines: &[Line]) -> (String, usize) {
+    fn value(&self, lines: &[Line]) -> (Cow<'a, str>, usize) {
         if self.variant == CodeBlockVariant::Code {
-            return (self.code.to_owned(), 0);
+            return (Cow::Borrowed(self.code), 0);
         }
         let separator = if self.code.contains("\r\n") {
             "\r\n"
@@ -276,9 +276,9 @@ impl<'a> CodeBlock<'a> {
             }
         }
         if count == 0 {
-            return (self.code.to_owned(), 0);
+            return (Cow::Borrowed(self.code), 0);
         }
-        (parts.join(separator), count)
+        (Cow::Owned(parts.join(separator)), count)
     }
 
     /// Draws the block.
@@ -379,9 +379,9 @@ impl<'a> CodeBlock<'a> {
                                     )
                                     .clicked()
                             {
-                                applied = Some(value.clone());
+                                applied = Some(value.to_string());
                             }
-                            copied = CopyButton::new(value.as_str())
+                            copied = CopyButton::new(value.as_ref())
                                 .label(copy_label.clone())
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
@@ -471,23 +471,28 @@ impl<'a> CodeBlock<'a> {
         } else {
             f32::INFINITY
         };
-        let galleys: Vec<Arc<Galley>> = lines
-            .iter()
-            .map(|line| {
-                let job = self.line_job(theme, &font, line_height, line, tokens, query, wrap_width);
-                ui.fonts_mut(|fonts| fonts.layout_job(job))
-            })
-            .collect();
-        let heights: Vec<f32> = galleys
-            .iter()
-            .map(|galley| galley.size().y.max(line_height))
-            .collect();
+        let ctx = ui.ctx().clone();
+        let lay_out = |line: &Line, tokens: Option<&[CodeToken]>| -> Arc<Galley> {
+            let job = self.line_job(theme, &font, line_height, line, tokens, query, wrap_width);
+            ctx.fonts_mut(|fonts| fonts.layout_job(job))
+        };
+        // The colours and marks of a line do not change its size.
+        let look = (
+            (&font, wrap_width.to_bits(), ui.pixels_per_point().to_bits()),
+            (self.variant == CodeBlockVariant::Terminal, &self.prompt),
+        );
+        let measured = line_sizes(ui, id, self.code, lines, &look, &|line| {
+            let size = lay_out(line, None).size();
+            vec2(size.x, size.y.max(line_height))
+        });
         // In a reply `.ui-code-block__code { padding-block-start: 2px }`.
         let pad_top = if self.in_reply { 2.0 } else { pad_y };
-        let total_height: f32 = heights.iter().sum::<f32>() + pad_top + pad_y;
-        let content_width = galleys
+        let total_height: f32 =
+            measured.sizes.iter().map(|size| size.y).sum::<f32>() + pad_top + pad_y;
+        let content_width = measured
+            .sizes
             .iter()
-            .map(|galley| galley.size().x)
+            .map(|size| size.x)
             .fold(0.0_f32, f32::max)
             + pad_x;
         let (area, _) = ui.allocate_exact_size(vec2(width, total_height), Sense::hover());
@@ -511,8 +516,14 @@ impl<'a> CodeBlock<'a> {
         let painter = ui.painter_at(area);
         let mut y = area.top() + pad_top;
         let code_painter = painter.with_clip_rect(view.intersect(area));
-        for (index, (galley, height)) in galleys.iter().zip(&heights).enumerate() {
-            let row = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), *height));
+        let clip = ui.clip_rect().y_range();
+        for (index, (line, size)) in lines.iter().zip(&measured.sizes).enumerate() {
+            let row = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), size.y));
+            y += size.y;
+            if !row.y_range().intersects(clip) {
+                continue;
+            }
+            let y = row.top();
             if let Some(mark) = self.marks.get(&index) {
                 let tint =
                     |tone: Color32, amount: f32| Theme::mix(Color32::TRANSPARENT, tone, amount);
@@ -530,7 +541,8 @@ impl<'a> CodeBlock<'a> {
                     );
                 }
             }
-            code_painter.galley(pos2(view.left() - offset, y), galley.clone(), theme.text());
+            let galley = lay_out(line, tokens);
+            code_painter.galley(pos2(view.left() - offset, y), galley, theme.text());
             if self.line_numbers {
                 let number = (self.first_line_number + index).to_string();
                 let number = painter.layout_no_wrap(number, font.clone(), theme.muted());
@@ -540,7 +552,6 @@ impl<'a> CodeBlock<'a> {
                     theme.muted(),
                 );
             }
-            y += height;
         }
         if overflowing && focus_visible(&scroller) {
             paint_focus_inset(&painter, area, CornerRadius::ZERO, theme);
@@ -563,14 +574,9 @@ impl<'a> CodeBlock<'a> {
         query: Option<&TextMatchQuery>,
         wrap_width: f32,
     ) -> LayoutJob {
-        let tokens_theme = theme.tokens;
         let text = self.code.get(line.range.clone()).unwrap_or_default();
-        let plain = TextFormat {
-            font_id: font.clone(),
-            color: theme.text(),
-            line_height: Some(line_height),
-            ..TextFormat::default()
-        };
+        let colors = TokenColors::in_block(theme);
+        let plain = colors.format(None, font, line_height);
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap_width;
         job.wrap.break_anywhere = true;
@@ -601,47 +607,24 @@ impl<'a> CodeBlock<'a> {
             )),
             None => match tokens {
                 Some(tokens) => {
-                    // Tokens are in order and do not overlap: start at the first that reaches
-                    // the line and stop at the first past it.
+                    // Tokens are in order: from the first that reaches the line to the first past it.
                     let first = tokens.partition_point(|token| token.range.end <= line.range.start);
-                    // Tokens of the code of a moment ago may cut a character or leave text out:
-                    // the character goes with the later token, the text left out shows plain.
-                    let mut at = line.range.start;
-                    for token in tokens
+                    let runs = tokens
                         .get(first..)
                         .unwrap_or_default()
                         .iter()
                         .take_while(|token| token.range.start < line.range.end)
-                    {
-                        let start = self.code.floor_char_boundary(token.range.start).max(at);
-                        let end = self.code.floor_char_boundary(token.range.end);
-                        let end = end.min(line.range.end);
-                        if start >= end {
-                            continue;
-                        }
-                        if start > at {
-                            pieces.push((at..start, plain.clone()));
-                        }
-                        at = end;
-                        let color = match token.kind.as_deref() {
-                            Some("keyword") => theme.accent_ink(),
-                            Some("string" | "key") => tokens_theme.success.color(),
-                            Some("number" | "literal") => tokens_theme.warning.color(),
-                            Some("comment" | "punctuation") => theme.muted(),
-                            _ => theme.text(),
-                        };
-                        pieces.push((
-                            start..end,
-                            TextFormat {
-                                color,
-                                italics: token.kind.as_deref() == Some("comment"),
-                                ..plain.clone()
-                            },
-                        ));
-                    }
-                    if at < line.range.end {
-                        pieces.push((at..line.range.end, plain.clone()));
-                    }
+                        .map(|token| {
+                            let format = colors.format(token.kind.as_deref(), font, line_height);
+                            (token.range.clone(), format)
+                        });
+                    let start = line.range.start;
+                    let cut = crate::text_runs::pieces(text, start, runs, &plain);
+                    pieces.extend(
+                        cut.into_iter().map(|(range, format)| {
+                            (start + range.start..start + range.end, format)
+                        }),
+                    );
                 }
                 None => pieces.push((line.range.clone(), plain.clone())),
             },
@@ -694,6 +677,48 @@ impl<'a> CodeBlock<'a> {
         }
         job
     }
+}
+
+/// The sizes of a block's lines, kept while the block is drawn.
+struct LineSizes {
+    code: String,
+    sizes: Vec<Vec2>,
+    /// Held so that no other layout takes its address, which tells the font atlas it was made for.
+    probe: Arc<Galley>,
+}
+
+/// The size `measure` answers for each of `lines`, worked out once while the block keeps showing
+/// the same `code` in the same `look`: only the lines on screen are laid out in every frame. Code
+/// that grew at its end, as streamed code does, is measured from its last line on.
+fn line_sizes(
+    ui: &Ui,
+    id: Id,
+    code: &str,
+    lines: &[Line],
+    look: &impl std::hash::Hash,
+    measure: &dyn Fn(&Line) -> Vec2,
+) -> Arc<LineSizes> {
+    let id = id.with("sizes");
+    let look = egui::util::hash(look);
+    let probe = crate::common::atlas_probe(ui);
+    let kept = recall::<Arc<LineSizes>>(ui.ctx(), id, look)
+        .filter(|kept| Arc::ptr_eq(&kept.probe, &probe));
+    let mut sizes = match kept {
+        Some(kept) if kept.code == code => return kept,
+        Some(kept) if code.starts_with(&kept.code) => {
+            let whole = kept.sizes.len().saturating_sub(1);
+            kept.sizes.get(..whole).unwrap_or_default().to_vec()
+        }
+        _ => Vec::new(),
+    };
+    sizes.extend(lines.iter().skip(sizes.len()).map(measure));
+    let measured = Arc::new(LineSizes {
+        code: code.to_owned(),
+        sizes,
+        probe,
+    });
+    remember(ui.ctx(), id, look, measured.clone());
+    measured
 }
 
 /// A block's highlighted code, kept while the block is drawn.

@@ -1040,7 +1040,7 @@ fn restore_buttons_hand_their_focus_to_the_field() {
                 .show(ui);
         });
         let after = focus_after_enter(&mut harness, "Restore Sign");
-        assert!(after.is_some(), "signature");
+        assert_eq!(after.as_deref(), Some("Sign"));
     }
 
     let mut harness = app(500.0, 400.0, Vec::new(), |ui, value| {
@@ -1050,7 +1050,7 @@ fn restore_buttons_hand_their_focus_to_the_field() {
             .show(ui);
     });
     let after = focus_after_enter(&mut harness, "Restore plan.txt");
-    assert!(after.is_some(), "file field");
+    assert_eq!(after.as_deref(), Some("Files Add a file"));
 
     let mut harness = app(500.0, 300.0, true, |ui, overridden: &mut bool| {
         let row = PropertyRow::new("Width")
@@ -1079,7 +1079,7 @@ fn removing_the_last_file_focuses_the_command() {
         }
     });
     let after = focus_after_enter(&mut harness, "Remove plan.txt");
-    assert!(after.is_some());
+    assert_eq!(after.as_deref(), Some("upload"));
 }
 
 // RC-LOAD-MORE-1.4: the button keeps focus while the page it asked for loads.
@@ -1150,7 +1150,7 @@ fn a_comment_thread_keeps_the_focus() {
         *failed &= out.retry_activity.is_none();
     });
     let after = focus_after_enter(&mut harness, "Retry");
-    assert!(after.is_some(), "retry");
+    assert_eq!(after.as_deref(), Some("Reply"));
     let after = focus_after_enter(&mut harness, "Resolve");
     assert_eq!(after.as_deref(), Some("Reopen"));
 }
@@ -1834,4 +1834,199 @@ fn toolbar_rows_with_one_salt_are_apart_under_push_id() {
         "the long group wraps its row"
     );
     assert!((top("Tool 12") - top("Tool 10")).abs() < 0.5);
+}
+
+// RC-LAYOUT-1.6: the text controls, a link and a timeline keep their size when given one that is no
+// length; a link's type is never 0.
+#[cfg(feature = "code")]
+#[test]
+fn text_controls_keep_their_size_without_a_length() {
+    use rusty_components::{
+        InlineTextField, InputGroup, Link, NumberField, SearchField, TextField,
+    };
+
+    let sizes = |given: Option<f32>| {
+        let harness = app(
+            900.0,
+            1400.0,
+            Vec::new(),
+            move |ui, rects: &mut Vec<Rect>| {
+                rects.clear();
+                let sized = |size: f32| given.unwrap_or(size);
+                let mut rows = |rect: Rect| rects.push(rect);
+                let link = Link::new("Guide");
+                rows(
+                    ui.add(match given {
+                        Some(size) => link.font_size(size),
+                        None => link,
+                    })
+                    .rect,
+                );
+                let mut number = Some(5.into());
+                let mut texts = [(); 5].map(|()| "text".to_owned());
+                let [field, search, group, code, inline] = &mut texts;
+                let number = NumberField::new("Number", &mut number);
+                let field = TextField::new("Field", field);
+                let search = SearchField::new("Search", search);
+                let group = InputGroup::input(group).label("Group");
+                let code = rusty_components::CodeEditor::new(code).label("Code");
+                let inline = InlineTextField::new("Inline", inline);
+                if given.is_some() {
+                    let width = sized(0.0);
+                    rows(number.width(width).show(ui).response.rect);
+                    rows(field.width(width).show(ui).response.rect);
+                    rows(search.width(width).show(ui).response.rect);
+                    rows(ui.add(group.width(width)).rect);
+                    rows(code.width(width).show(ui).response.rect);
+                    rows(inline.width(width).show(ui).response.rect);
+                } else {
+                    rows(number.show(ui).response.rect);
+                    rows(field.show(ui).response.rect);
+                    rows(search.show(ui).response.rect);
+                    rows(ui.add(group).rect);
+                    rows(code.show(ui).response.rect);
+                    rows(inline.show(ui).response.rect);
+                }
+            },
+        );
+        harness.state().clone()
+    };
+    let default = sizes(None);
+    assert_eq!(default.len(), 7);
+    for bad in [f32::NAN, -5.0, f32::NEG_INFINITY] {
+        assert_eq!(sizes(Some(bad)), default, "{bad}");
+    }
+    let _ = app(400.0, 200.0, (), |ui, ()| {
+        for size in [0.0, f32::INFINITY] {
+            let link = ui.add(Link::new("Guide").font_size(size));
+            assert!(link.rect.is_finite() && link.rect.height() > 1.0);
+        }
+    });
+}
+
+// RC-CAROUSEL-2.1: a text field or a slider on a slide keeps the arrow keys; a button leaves them
+// to the carousel.
+#[test]
+fn controls_that_use_the_arrows_keep_them_on_a_slide() {
+    let slides = || {
+        app(
+            500.0,
+            300.0,
+            (0_usize, "word".to_owned(), 5.0_f32),
+            |ui, (index, text, level)| {
+                Carousel::new("slides", "Slides", 3)
+                    .index(index)
+                    .show(ui, |ui, slide| {
+                        ui.push_id(slide, |ui| {
+                            let name = ui.label("Note").id;
+                            ui.text_edit_singleline(text).labelled_by(name);
+                            ui.add(egui::Slider::new(level, 0.0..=10.0).text("Level"));
+                            ui.add(Button::new("Open"));
+                        });
+                    });
+            },
+        )
+    };
+    for (role, page) in [(Role::TextInput, 0), (Role::Slider, 0), (Role::Button, 1)] {
+        let mut harness = slides();
+        let control = harness
+            .query_all_by_role(role)
+            .find(|node| {
+                let label = node.accesskit_node().label().unwrap_or_default();
+                role != Role::Button || label == "Open"
+            })
+            .expect("a control on the slide");
+        control.focus();
+        harness.run_steps(3);
+        harness.key_press(Key::ArrowRight);
+        harness.run_steps(3);
+        assert_eq!(harness.state().0, page, "{role:?}");
+        if role == Role::Slider {
+            assert!(harness.state().2 > 5.0, "the slider steps");
+        }
+    }
+}
+
+// RC-SPLIT-1.3: a separator dragged when its split is disabled keeps the size it had reached and
+// reports no end of the drag.
+#[test]
+fn a_separator_in_a_split_disabled_under_it_reports_no_end() {
+    let mut harness = app(
+        618.0,
+        200.0,
+        (true, 0.0_f32, 0_usize),
+        |ui, (enabled, first, ends)| {
+            ui.add_enabled_ui(*enabled, |ui| {
+                let response = SplitView::new("split")
+                    .pane(Pane::percent("a"))
+                    .pane(Pane::percent("b"))
+                    .show(ui, |ui, id| {
+                        ui.label(id);
+                    });
+                *first = response.state.sizes[0];
+                *ends += usize::from(response.changed_end);
+            });
+        },
+    );
+    let grip = harness.get_by_role(Role::Splitter).rect().center();
+    let end = grip + vec2(60.0, 0.0);
+    hold_along(&mut harness, &[grip, end]);
+    let reached = harness.state().1;
+    assert!(reached > 58.0);
+    harness.state_mut().0 = false;
+    harness.run_steps(2);
+    harness.event(button(end, false));
+    harness.run_steps(2);
+    assert!((harness.state().1 - reached).abs() < 0.5);
+    assert_eq!(harness.state().2, 0);
+}
+
+// RC-SCROLL-REGION-4.4: a jump in a region's first frame, such as a restored position, holds in a
+// region that sticks to its end, and one past the end of the frame before lands where it asks.
+#[test]
+fn a_jump_in_the_first_frame_holds_in_a_region_that_sticks() {
+    let mut harness = app(
+        400.0,
+        400.0,
+        Log {
+            lines: 80,
+            offset: 0.0,
+            range: 0.0,
+            jump: Some(50.0),
+        },
+        |ui, log: &mut Log| {
+            let mut region = ScrollRegion::new("log")
+                .max_height(300.0)
+                .stick_to_bottom(true);
+            if let Some(jump) = log.jump {
+                region = region.scroll_to(vec2(0.0, jump));
+            }
+            let shown = region.show(ui, |ui| {
+                for line in 0..log.lines {
+                    ui.label(format!("line {line}"));
+                }
+            });
+            // A first frame may be laid out twice: the jump is the whole frame's.
+            if !ui.ctx().will_discard() {
+                log.jump = None;
+            }
+            log.offset = shown.offset.y;
+            log.range = shown.content_size.y - shown.viewport.height();
+        },
+    );
+    harness.run_steps(4);
+    assert!((harness.state().offset - 50.0).abs() < 1.0);
+
+    let end = harness.state().range;
+    harness.state_mut().lines = 200;
+    harness.state_mut().jump = Some(end + 100.0);
+    harness.run_steps(4);
+    let offset = harness.state().offset;
+    assert!((offset - end - 100.0).abs() < 1.0, "{offset} for {end}");
+
+    harness.state_mut().jump = Some(f32::INFINITY);
+    harness.run_steps(4);
+    harness.state_mut().lines = 220;
+    harness.run_steps(4);
+    assert!((harness.state().offset - harness.state().range).abs() < 1.0);
 }

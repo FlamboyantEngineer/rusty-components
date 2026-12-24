@@ -1,7 +1,7 @@
 //! What overlays and the lists of pickers owe the reader wherever they open: placement in a small
 //! window, the Escape key, and where focus goes. Driven by role and label as a user would.
 
-use egui::{Key, Pos2, Rect, Role, vec2};
+use egui::{Key, Pos2, Rect, Role, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -1410,4 +1410,664 @@ fn editors_that_stop_registering_leave_the_guard() {
         Some(&false),
         "the editor that stopped registering left"
     );
+}
+
+/// A page of three buttons and a menu; what "Pick" opens takes the button away, or disables it.
+/// The state is what is open and what is left of the button: whole, disabled or gone.
+fn consuming(ui: &mut egui::Ui, by_menu: bool, removes: bool, last: bool, state: &mut (bool, u8)) {
+    let (open, spent) = state;
+    // As the labs' page does: it reads the focused widget before its content is drawn.
+    if let Some(focused) = ui.memory(egui::Memory::focused) {
+        ui.memory(|memory| memory.has_focus(focused));
+    }
+    ui.add(Button::new("Before"));
+    let ctx = ui.ctx().clone();
+    ui.add_enabled_ui(*spent == 0, |ui| {
+        if by_menu {
+            if *spent < 2 {
+                DropdownMenu::new("Pick").show(ui, |menu| {
+                    if menu.item("Spend").clicked() {
+                        *spent = if removes { 2 } else { 1 };
+                    }
+                });
+            }
+        } else if *spent < 2 && ui.add(Button::new("Pick")).clicked() {
+            *open = true;
+        }
+    });
+    if !last {
+        ui.add_enabled(false, Button::new("Never"));
+        ui.add(Button::new("After"));
+    }
+    Dialog::new("consume")
+        .title("Consume")
+        .show(&ctx, open, |ui, control| {
+            if ui.add(Button::new("Spend")).clicked() {
+                *spent = if removes { 2 } else { 1 };
+                control.close();
+            }
+        });
+}
+
+// RC-OVERLAY-3.3: an opener that what the reader did disabled or took away hands focus to the next
+// control after it, or to the one before it when none follows.
+#[test]
+fn an_opener_that_is_spent_hands_focus_to_its_neighbour() {
+    for by_menu in [false, true] {
+        for removes in [false, true] {
+            for last in [false, true] {
+                for by_key in [false, true] {
+                    let case = format!("menu {by_menu}, removes {removes}, last {last}, {by_key}");
+                    let mut harness = harness((false, 0_u8), move |ui, state| {
+                        consuming(ui, by_menu, removes, last, state);
+                    });
+                    if by_key {
+                        focus(&mut harness, "Pick");
+                        press(&mut harness, Key::Enter);
+                        focus(&mut harness, "Spend");
+                        press(&mut harness, Key::Enter);
+                    } else {
+                        click(&mut harness, "Pick");
+                        click(&mut harness, "Spend");
+                    }
+                    assert!(harness.state().1 > 0 && !shown(&harness, "Spend"), "{case}");
+                    let expected = if last { "Before" } else { "After" };
+                    assert_eq!(focused(&harness).as_deref(), Some(expected), "{case}");
+                }
+            }
+        }
+    }
+}
+
+// RC-OVERLAY-3.3: inside a dialog the neighbour is one of that dialog's.
+#[test]
+fn a_spent_opener_in_a_dialog_keeps_focus_in_it() {
+    let mut harness = harness((true, false, false), |ui, (first, second, spent)| {
+        let ctx = ui.ctx().clone();
+        ui.add(Button::new("Page"));
+        Dialog::new("first")
+            .title("First")
+            .show(&ctx, first, |ui, _| {
+                ui.add(Button::new("Lower"));
+                *second |= ui.add_enabled(!*spent, Button::new("More")).clicked();
+            });
+        Dialog::new("second")
+            .title("Second")
+            .show(&ctx, second, |ui, control| {
+                if ui.add(Button::new("Upper")).clicked() {
+                    *spent = true;
+                    control.close();
+                }
+            });
+    });
+    click(&mut harness, "More");
+    click(&mut harness, "Upper");
+    assert_eq!(focused(&harness).as_deref(), Some("Lower"));
+}
+
+/// An open overlay of `kind` with a text field, which refuses Escape.
+fn refusing(ui: &mut egui::Ui, kind: &str, open: &mut bool, text: &mut String) {
+    let ctx = ui.ctx().clone();
+    let anchor = ui.add(Button::new("Anchor")).rect;
+    let mut field = |ui: &mut egui::Ui| {
+        ui.add(Button::new("First"));
+        ui.add(Input::new(text).label("Name"));
+        DropdownMenu::new("Menu").show(ui, |menu| {
+            menu.item("Row");
+        });
+    };
+    let dialog = Dialog::new("host").title("Host");
+    let drawer = Drawer::new("host").title("Host");
+    match kind {
+        "pending" => {
+            dialog
+                .primary_action(DialogAction::new("Save").pending(true))
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "escape" => {
+            dialog
+                .escape_dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "beside" => {
+            dialog
+                .non_modal(true)
+                .dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "drawer" => {
+            drawer
+                .dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "drawer escape" => {
+            drawer
+                .escape_dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        _ => {
+            Popover::new("host")
+                .title("Host")
+                .non_modal(kind != "popover")
+                .escape_dismiss_disabled(true)
+                .show_open(&ctx, open, None, anchor, |ui, _| field(ui));
+        }
+    }
+}
+
+// RC-DIALOG-2.5, RC-DRAWER-2.5, RC-POPOVER-2.1: an Escape the overlay refuses leaves the
+// keyboard where it was, each time; one that closes a menu inside it is the menu's.
+#[test]
+fn a_refused_escape_leaves_the_focus_in_the_overlay() {
+    for kind in [
+        "pending",
+        "escape",
+        "beside",
+        "drawer",
+        "drawer escape",
+        "popover",
+        "popover beside",
+    ] {
+        let mut harness = harness((true, String::new()), move |ui, (open, text)| {
+            refusing(ui, kind, open, text);
+        });
+        focus(&mut harness, "Name");
+        for typed in ["x", "xy"] {
+            press(&mut harness, Key::Escape);
+            assert!(harness.state().0, "{kind} stays open");
+            assert_eq!(focused(&harness).as_deref(), Some("Name"), "{kind}");
+            let last = typed.chars().last().map(String::from).unwrap_or_default();
+            harness.event(egui::Event::Text(last));
+            harness.run_steps(PASSES);
+            assert_eq!(harness.state().1, typed, "{kind}");
+        }
+        focus(&mut harness, "Menu");
+        press(&mut harness, Key::Enter);
+        assert!(shown(&harness, "Row"), "{kind}");
+        press(&mut harness, Key::Escape);
+        assert!(!shown(&harness, "Row"), "{kind}");
+        assert_eq!(focused(&harness).as_deref(), Some("Menu"), "{kind}");
+    }
+}
+
+// RC-DIALOG-2.5: with two open, a refused Escape is the upper one's.
+#[test]
+fn a_refused_escape_belongs_to_the_newest_dialog() {
+    let mut harness = harness((true, false), |ui, (first, second)| {
+        let ctx = ui.ctx().clone();
+        Dialog::new("first")
+            .title("First")
+            .escape_dismiss_disabled(true)
+            .show(&ctx, first, |ui, _| {
+                *second |= ui.add(Button::new("More")).clicked();
+            });
+        Dialog::new("second")
+            .title("Second")
+            .escape_dismiss_disabled(true)
+            .show(&ctx, second, |ui, control| {
+                ui.add(Button::new("Upper"));
+                if ui.add(Button::new("Leave")).clicked() {
+                    control.close();
+                }
+            });
+    });
+    for _ in 0..2 {
+        click(&mut harness, "More");
+        focus(&mut harness, "Leave");
+        press(&mut harness, Key::Escape);
+        assert_eq!(focused(&harness).as_deref(), Some("Leave"));
+        click(&mut harness, "Leave");
+        assert_eq!(focused(&harness).as_deref(), Some("More"));
+        press(&mut harness, Key::Escape);
+        assert_eq!(focused(&harness).as_deref(), Some("More"));
+    }
+}
+
+/// The transform of the zoomed layer in [`scene`].
+fn zoomed() -> egui::emath::TSTransform {
+    egui::emath::TSTransform::new(vec2(150.0, 75.0), 1.5)
+}
+
+/// `draw` in a layer at 150%, moved by 150 and 75 points.
+fn scene<S: 'static>(
+    state: S,
+    mut draw: impl FnMut(&mut egui::Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .with_accessibility_check(false)
+        .build_ui_state(
+            move |ui, state: &mut S| {
+                let mut rect = zoomed().inverse() * ui.max_rect();
+                egui::Scene::new()
+                    .zoom_range(0.1..=4.0)
+                    .sense(egui::Sense::hover())
+                    .max_inner_size(vec2(480.0, 380.0))
+                    .show(ui, &mut rect, |ui| draw(ui, state));
+            },
+            state,
+        );
+    harness.run_steps(PASSES);
+    harness
+}
+
+/// The panels open over the page, on the screen.
+fn panels<S>(harness: &Harness<'_, S>) -> Vec<Rect> {
+    harness.ctx.memory(|memory| {
+        memory
+            .layer_ids()
+            .filter(|layer| layer.order >= egui::Order::Foreground)
+            .filter(|layer| memory.areas().is_visible(layer))
+            .filter_map(|layer| memory.area_rect(layer.id))
+            .collect()
+    })
+}
+
+// RC-OVERLAY-1.1: in a zoomed layer a panel opens against its trigger where it shows on the
+// screen, at least as wide as it there when it takes its width.
+#[test]
+fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
+    for picker in Picker::ALL {
+        if *picker == Picker::Context {
+            continue;
+        }
+        let mut harness = scene(None, move |ui, value: &mut Option<String>| {
+            ui.set_width(220.0);
+            ui.add_space(120.0);
+            picker.show(ui, value);
+        });
+        let trigger = if matches!(picker, Picker::Navigation | Picker::Menu) {
+            harness.get_by_label("Pick").rect()
+        } else {
+            harness
+                .query_by_role(Role::ComboBox)
+                .or_else(|| harness.query_all_by_role(Role::Button).next())
+                .map(|node| node.rect())
+                .unwrap()
+        };
+        let trigger = zoomed() * trigger;
+        if matches!(picker, Picker::Combobox | Picker::People) {
+            // A press on their text only places the caret.
+            picker.open(&mut harness);
+        } else {
+            let at = pos2(trigger.right() - 16.0, trigger.center().y);
+            click_at(&mut harness, at);
+        }
+        let panels = panels(&harness);
+        // The calendar opens at the start of the date's field, not of its button.
+        let start = if *picker == Picker::Date {
+            zoomed().translation.x
+        } else {
+            trigger.left()
+        };
+        assert!(
+            panels.iter().any(|panel| {
+                (panel.left() - start).abs() < 24.0
+                    && (0.0..40.0).contains(&(panel.top() - trigger.bottom()))
+            }),
+            "{picker:?}: {panels:?} against {trigger}"
+        );
+        if *picker == Picker::Select {
+            assert!(
+                panels
+                    .iter()
+                    .any(|panel| panel.width() >= trigger.width() - 1.0)
+            );
+        }
+    }
+}
+
+// RC-OVERLAY-1.1: so do popovers, hover cards, tour steps and floating toolbars.
+#[test]
+fn a_floating_panel_opens_at_its_anchor_in_a_zoomed_layer() {
+    for kind in ["popover", "beside", "card", "tour", "toolbar"] {
+        let mut harness = scene((), move |ui, ()| {
+            ui.add_space(120.0);
+            let trigger = ui.add(Button::new("Pick"));
+            let inside = |ui: &mut egui::Ui| {
+                ui.add(Button::new("Inside"));
+            };
+            match kind {
+                "card" => {
+                    let _ = rusty_components::HoverCard::new("c")
+                        .delay(0)
+                        .placement(Placement::BOTTOM)
+                        .show(&trigger, inside);
+                }
+                "tour" => {
+                    let steps =
+                        [TourStep::new("Inside", "").target(TourTarget::Widget(trigger.id))];
+                    Tour::new("t", &steps).show(ui.ctx(), &mut true, &mut 0);
+                }
+                "toolbar" => {
+                    let _ = rusty_components::FloatingToolbar::new("f", "Tools")
+                        .target(Some(trigger.rect))
+                        .placement(Placement::BOTTOM)
+                        .show(ui, inside);
+                }
+                _ => {
+                    Popover::new("p")
+                        .label("P")
+                        .non_modal(kind == "beside")
+                        .show(&trigger, |ui, _| inside(ui));
+                }
+            }
+        });
+        let trigger = zoomed() * harness.get_by_label("Pick").rect();
+        if kind.starts_with(['p', 'b']) {
+            click_at(&mut harness, trigger.center());
+        } else {
+            harness.hover_at(trigger.center());
+            harness.run_steps(PASSES);
+        }
+        let role = if kind == "tour" {
+            Role::Heading
+        } else {
+            Role::Button
+        };
+        let inside = harness.get_by_role_and_label(role, "Inside").rect();
+        assert!(
+            (inside.center().x - trigger.center().x).abs() < 160.0
+                && (0.0..80.0).contains(&(inside.top() - trigger.bottom())),
+            "{kind}: {inside} against {trigger}"
+        );
+    }
+}
+
+// RC-TOAST-2.2: every toast is a live region with its whole text, those piled behind the newest and
+// those past the pile too.
+#[test]
+fn every_toast_of_a_pile_is_announced() {
+    let queue = ToastQueue::new();
+    for title in ["One", "Two", "Three", "Four"] {
+        queue.add(
+            ToastContent::new(title)
+                .description("Saved")
+                .tone(rusty_components::Tone::Danger),
+            ToastOptions::default().timeout(0),
+        );
+    }
+    let mut harness = harness((), move |ui, ()| {
+        ToastRegion::new(&queue).show(ui.ctx());
+    });
+    harness.run_steps(PASSES);
+    for title in ["One", "Two", "Three", "Four"] {
+        let label = format!("{title} Saved");
+        let node = harness.get_by_role_and_label(Role::Alert, &label);
+        let node = node.accesskit_node();
+        assert_eq!(node.live(), egui::accesskit::Live::Assertive, "{title}");
+    }
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Button, "Dismiss")
+            .count(),
+        1,
+        "only the newest has its buttons"
+    );
+}
+
+/// How a dialog stands in the window.
+#[derive(Clone, Copy, Debug)]
+enum Stand {
+    Centred,
+    Beside,
+    Sheet(rusty_components::Edge),
+}
+
+// RC-DIALOG-1.3, 8.1, 8.3: every dialog grows with its content up to its limit, and only then
+// scrolls.
+#[test]
+fn a_dialog_grows_with_its_content_wherever_it_stands() {
+    use rusty_components::Edge;
+    for stand in [
+        Stand::Centred,
+        Stand::Beside,
+        Stand::Sheet(Edge::Top),
+        Stand::Sheet(Edge::Bottom),
+        Stand::Sheet(Edge::Left),
+    ] {
+        let mut harness = sized(vec2(800.0, 600.0), 3, move |ui, rows: &mut usize| {
+            let dialog = Dialog::new("d")
+                .title("Title")
+                .primary_action(DialogAction::new("Save"));
+            let dialog = match stand {
+                Stand::Centred => dialog,
+                Stand::Beside => dialog.non_modal(true),
+                Stand::Sheet(edge) => dialog.sheet(edge),
+            };
+            dialog.show(ui.ctx(), &mut true, |ui, _| {
+                for row in 0..*rows {
+                    ui.label(format!("Row {row}"));
+                }
+            });
+        });
+        let extent = |harness: &Harness<'_, usize>| {
+            let top = harness
+                .get_by_role_and_label(Role::Heading, "Title")
+                .rect()
+                .top();
+            let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+            (top, save)
+        };
+        for rows in [3, 14, 60, 14, 3] {
+            *harness.state_mut() = rows;
+            harness.run_steps(PASSES);
+            let (top, save) = extent(&harness);
+            assert!(
+                top >= 0.0 && save.bottom() <= 600.0,
+                "{stand:?} with {rows} rows leaves the window: {top}, {save}"
+            );
+            if rows == 14 {
+                let last = harness.get_by_label("Row 13").rect();
+                assert!(
+                    last.bottom() <= save.top(),
+                    "{stand:?}: the last of 14 rows is cut, {last} under {save}"
+                );
+            }
+        }
+        // Cut to the window, not short of it.
+        *harness.state_mut() = 60;
+        harness.run_steps(PASSES);
+        let (top, save) = extent(&harness);
+        assert!(save.bottom() - top > 480.0, "{stand:?}: {top} to {save}");
+    }
+}
+
+// RC-DIALOG-2.1: the scrim starts where the panel ends, however far the panel could still grow.
+#[test]
+fn a_press_just_below_a_short_dialog_closes_it() {
+    let mut harness = sized(vec2(800.0, 600.0), true, |ui, open: &mut bool| {
+        Dialog::new("d")
+            .title("Title")
+            .primary_action(DialogAction::new("Save"))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Row");
+            });
+    });
+    let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    click_at(&mut harness, pos2(400.0, save.bottom() + 8.0));
+    assert!(*harness.state(), "the footer's padding is the panel's");
+    click_at(&mut harness, pos2(400.0, save.bottom() + 40.0));
+    assert!(!*harness.state());
+}
+
+// RC-DIALOG-4.1, RC-DRAWER-4.1, RC-POPOVER-3.1, RC-TOUR-1.2: a title is a heading of level 2, and
+// headings in the content start at 3 whatever section the overlay was opened from.
+#[test]
+fn overlay_titles_are_headings_of_level_two() {
+    let level = |harness: &Harness<'_, bool>, label: &str| {
+        let heading = harness.get_by_role_and_label(Role::Heading, label);
+        heading.accesskit_node().data().level()
+    };
+    for kind in ["dialog", "drawer", "popover"] {
+        let harness = harness(true, move |ui, open| {
+            rusty_components::heading::with_section_level(ui, 4, |ui| {
+                let ctx = ui.ctx().clone();
+                let inside = |ui: &mut egui::Ui| {
+                    rusty_components::EmptyState::new("Nothing here").show(ui, |_| {});
+                };
+                match kind {
+                    "dialog" => {
+                        Dialog::new("d")
+                            .title("Title")
+                            .show(&ctx, open, |ui, _| inside(ui));
+                    }
+                    "drawer" => {
+                        Drawer::new("d")
+                            .title("Title")
+                            .show(&ctx, open, |ui, _| inside(ui));
+                    }
+                    _ => {
+                        Popover::new("d").title("Title").show_open(
+                            &ctx,
+                            open,
+                            None,
+                            Rect::ZERO,
+                            |ui, _| inside(ui),
+                        );
+                    }
+                }
+                rusty_components::EmptyState::new("Page").show(ui, |_| {});
+            });
+        });
+        assert_eq!(level(&harness, "Title"), Some(2), "{kind}");
+        assert_eq!(level(&harness, "Nothing here"), Some(3), "{kind}");
+        assert_eq!(level(&harness, "Page"), Some(5), "{kind}");
+    }
+    let tour = harness(true, |ui, open| {
+        let steps = [TourStep::new("Title", "Text")];
+        Tour::new("t", &steps).show(ui.ctx(), open, &mut 0);
+    });
+    assert_eq!(level(&tour, "Title"), Some(2));
+}
+
+// RC-DIALOG-5.2, 6.1, 6.3: while the other action runs, neither the shortcut nor the content runs
+// the primary action, as a press does not.
+#[test]
+fn the_primary_action_waits_for_the_other_one() {
+    for pending in [false, true] {
+        let mut harness = harness(Vec::new(), move |ui, outcomes: &mut Vec<ConfirmOutcome>| {
+            outcomes.extend(
+                ConfirmDialog::new("d", "Save changes?")
+                    .confirm_label("Save")
+                    .secondary_action_label("Discard")
+                    .secondary_pending(pending)
+                    .show(ui.ctx(), &mut true),
+            );
+        });
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
+        harness.run_steps(PASSES);
+        assert_eq!(harness.state().is_empty(), pending);
+
+        let mut content = self::harness(Vec::new(), move |ui, actions| {
+            let shown = Dialog::new("d")
+                .title("Save changes?")
+                .primary_action(DialogAction::new("Save"))
+                .secondary_action(DialogAction::new("Discard").pending(pending))
+                .show(ui.ctx(), &mut true, |ui, control| {
+                    if ui.add(Button::new("Run")).clicked() {
+                        control.run_primary_action();
+                    }
+                });
+            actions.extend(shown.action);
+        });
+        click(&mut content, "Run");
+        assert_eq!(content.state().is_empty(), pending);
+    }
+}
+
+// RC-TOAST-1.7: of the toasts that would pass by themselves the queue keeps the newest twenty; what
+// waits for the reader stays.
+#[test]
+fn a_queue_keeps_twenty_passing_toasts() {
+    let queue = ToastQueue::new();
+    let lasting = ToastOptions::default().timeout(0);
+    let kept = [
+        queue.add(ToastContent::new("Lasting"), lasting),
+        queue.add(
+            ToastContent::new("Pending").pending(true),
+            ToastOptions::default(),
+        ),
+        queue.add(
+            ToastContent::new("Act").action("Undo"),
+            ToastOptions::default(),
+        ),
+    ];
+    let passing: Vec<_> = (0..60)
+        .map(|n| {
+            queue.add(
+                ToastContent::new(format!("Note {n}")),
+                ToastOptions::default(),
+            )
+        })
+        .collect();
+    let open: Vec<_> = queue.toasts().into_iter().map(|(key, _)| key).collect();
+    assert_eq!(open.len(), 23);
+    assert!(kept.iter().all(|key| open.contains(key)));
+    assert!(passing[40..].iter().all(|key| open.contains(key)));
+    assert_eq!(
+        queue.take_closed(),
+        passing[..40],
+        "the others are reported"
+    );
+}
+
+// RC-DIALOG-3.1, RC-DIALOG-21.3: Cancel is disabled while an action runs, so a confirmation that
+// opens pending starts at its first stop.
+#[test]
+fn a_confirmation_that_opens_pending_has_focus() {
+    for (pending, expected) in [(false, "Cancel"), (true, "Reason")] {
+        let mut harness = harness(true, move |ui, open| {
+            ConfirmDialog::new("leave", "Leave?")
+                .pending(pending)
+                .content(|ui| {
+                    ui.add(Button::new("Reason"));
+                })
+                .show(ui.ctx(), open);
+        });
+        harness.run_steps(PASSES);
+        assert_eq!(focused(&harness).as_deref(), Some(expected));
+    }
+}
+
+// RC-HOVER-CARD-1.6: a card goes with its trigger: it does not flash up when the trigger returns.
+#[test]
+fn a_hover_card_does_not_come_back_with_its_trigger() {
+    let mut harness = harness(true, |ui, drawn| {
+        if *drawn {
+            let trigger = ui.add(Button::new("Pick"));
+            let _ = rusty_components::HoverCard::new("c").show(&trigger, |ui| {
+                ui.label("About");
+            });
+        }
+    });
+    let at = harness.get_by_label("Pick").rect().center();
+    harness.hover_at(at);
+    harness.run_steps(PASSES);
+    assert!(shown(&harness, "About"));
+    *harness.state_mut() = false;
+    harness.run_steps(PASSES);
+    harness.hover_at(pos2(800.0, 600.0));
+    harness.run_steps(PASSES);
+    *harness.state_mut() = true;
+    for _ in 0..PASSES {
+        harness.step();
+        assert!(!shown(&harness, "About"));
+    }
+    harness.hover_at(at);
+    harness.run_steps(PASSES);
+    assert!(shown(&harness, "About"), "it still opens");
+}
+
+// RC-LOADING-1.2: progress that is no number, as of 0 of 0 items, is no measured progress.
+#[test]
+fn a_loading_card_without_a_measure_shows_no_percentage() {
+    for value in [f32::NAN, f32::INFINITY] {
+        let harness = harness((), move |ui, ()| {
+            ui.add(LoadingCard::new().label("Reading").progress(value));
+        });
+        assert!(harness.query_by_label_contains("%").is_none(), "{value}");
+        let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Reading");
+        assert_eq!(bar.accesskit_node().numeric_value(), None, "{value}");
+    }
 }

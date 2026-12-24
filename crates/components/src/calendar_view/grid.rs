@@ -241,17 +241,14 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         }
         let events_top = pos2(row.min.x, row.min.y + NUMBER_ROW + note_height);
         for segment in segments.iter().filter(|segment| segment.lane < *shown) {
-            let drawn = Drawn {
-                placed: segment.placed,
-                rect: bar_rect(events_top, column_width, segment),
-                shape: EventShape::Bar {
-                    before: segment.before,
-                    after: segment.after,
-                },
-                time: TimeText::Start,
-                tab_stop: covers(days, segment, run.focus),
-                key: (0, days.get(segment.column).map_or(0, |day| day.days())),
-            };
+            let rect = bar_rect(events_top, column_width, segment);
+            let drawn = Drawn::bar(
+                segment,
+                days,
+                rect,
+                TimeText::Start,
+                covers(days, segment, run.focus),
+            );
             event::show(ui, run, &drawn);
         }
         if *crowded {
@@ -273,17 +270,8 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         if let Some(draft) = &draft
             && let Some(segment) = layout::preview_segment(days, draft, false)
         {
-            let drawn = Drawn {
-                placed: *draft,
-                rect: bar_rect(events_top, column_width, &segment),
-                shape: EventShape::Bar {
-                    before: segment.before,
-                    after: segment.after,
-                },
-                time: TimeText::Start,
-                tab_stop: false,
-                key: (9, 0),
-            };
+            let rect = bar_rect(events_top, column_width, &segment);
+            let drawn = Drawn::bar(&segment, days, rect, TimeText::Start, false);
             event::paint_preview(ui, run, &drawn);
         }
         for (column, response) in cells.iter().enumerate() {
@@ -341,9 +329,10 @@ fn more(ui: &mut Ui, run: &mut Run<'_>, day: Date, hidden: usize, rect: Rect) {
                     placed: *placed,
                     rect,
                     shape: EventShape::List,
+                    ends: (false, false),
                     time: TimeText::Start,
                     tab_stop: true,
-                    key: (2, day.days()),
+                    day,
                 };
                 event::show(ui, run, &drawn);
             }
@@ -468,17 +457,14 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     }
     let bars_top = pos2(frame.min.x + GUTTER, all_day_top + 2.0 + note_height);
     for segment in &segments {
-        let drawn = Drawn {
-            placed: segment.placed,
-            rect: bar_rect(bars_top, column_width, segment),
-            shape: EventShape::Bar {
-                before: segment.before,
-                after: segment.after,
-            },
-            time: TimeText::None,
-            tab_stop: covers(&days, segment, run.focus),
-            key: (1, days.get(segment.column).map_or(0, |day| day.days())),
-        };
+        let rect = bar_rect(bars_top, column_width, segment);
+        let drawn = Drawn::bar(
+            segment,
+            &days,
+            rect,
+            TimeText::None,
+            covers(&days, segment, run.focus),
+        );
         event::show(ui, run, &drawn);
     }
     let scale = TIMED_HEIGHT / DAY_MINUTES;
@@ -494,13 +480,11 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             let drawn = Drawn {
                 placed: block.placed,
                 rect: block_rect(column, &block),
-                shape: EventShape::Block {
-                    before: block.before,
-                    after: block.after,
-                },
+                shape: EventShape::Block,
+                ends: (block.before, block.after),
                 time: TimeText::Range,
                 tab_stop: *day == run.focus,
-                key: (3, day.days()),
+                day: *day,
             };
             event::show(ui, run, &drawn);
         }
@@ -508,31 +492,20 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     // Where a dragged event would land, packed with nothing.
     if let Some(draft) = run.draft() {
         if let Some(segment) = layout::preview_segment(&days, &draft, true) {
-            let drawn = Drawn {
-                placed: draft,
-                rect: bar_rect(bars_top, column_width, &segment),
-                shape: EventShape::Bar {
-                    before: segment.before,
-                    after: segment.after,
-                },
-                time: TimeText::None,
-                tab_stop: false,
-                key: (9, 0),
-            };
+            let rect = bar_rect(bars_top, column_width, &segment);
+            let drawn = Drawn::bar(&segment, &days, rect, TimeText::None, false);
             event::paint_preview(ui, run, &drawn);
         }
         for (column, day) in days.iter().enumerate() {
-            if let Some(block) = layout::preview_block(*day, &draft, run.min_minutes) {
+            if let Some(block) = layout::clip(*day, &draft, run.min_minutes) {
                 let drawn = Drawn {
                     placed: draft,
                     rect: block_rect(column, &block),
-                    shape: EventShape::Block {
-                        before: block.before,
-                        after: block.after,
-                    },
+                    shape: EventShape::Block,
+                    ends: (block.before, block.after),
                     time: TimeText::Range,
                     tab_stop: false,
-                    key: (9, 1),
+                    day: *day,
                 };
                 event::paint_preview(ui, run, &drawn);
             }

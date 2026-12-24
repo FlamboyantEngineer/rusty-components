@@ -115,14 +115,11 @@ pub fn add_chosen_keys(
     added: &BTreeSet<String>,
     order: &[String],
 ) -> Vec<String> {
-    let mut result = chosen.to_vec();
-    result.extend(
-        order
-            .iter()
-            .filter(|key| added.contains(*key) && !chosen.contains(key))
-            .cloned(),
-    );
-    result
+    let held: HashSet<&String> = chosen.iter().collect();
+    let new = order
+        .iter()
+        .filter(|key| added.contains(*key) && !held.contains(key));
+    chosen.iter().chain(new).cloned().collect()
 }
 
 /// `chosen` with the dropped keys moved, together and in their order, beside the target
@@ -182,6 +179,7 @@ pub fn step_shown_keys(
     selected: &BTreeSet<String>,
     forward: bool,
 ) -> Vec<String> {
+    let shown: HashSet<&String> = shown.iter().collect();
     let visible: Vec<String> = chosen
         .iter()
         .filter(|key| shown.contains(key))
@@ -191,7 +189,7 @@ pub fn step_shown_keys(
     chosen
         .iter()
         .map(|key| {
-            if shown.contains(key) {
+            if shown.contains(&key) {
                 stepped.next().unwrap_or_else(|| key.clone())
             } else {
                 key.clone()
@@ -428,12 +426,12 @@ impl<'a> TransferList<'a> {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: TransferMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         // Each key once, at its first place; the next change reports the value without repeats.
-        let mut chosen: Vec<String> = Vec::new();
-        for key in value.iter() {
-            if !chosen.contains(key) {
-                chosen.push(key.clone());
-            }
-        }
+        let mut seen: HashSet<&String> = HashSet::with_capacity(value.len());
+        let mut chosen: Vec<String> = value
+            .iter()
+            .filter(|key| seen.insert(*key))
+            .cloned()
+            .collect();
         let theme = Theme::of(ui);
         let width = ui.available_width().min(MAX_WIDTH);
         let actions_width = Size::Sm.control_height(theme.tokens);

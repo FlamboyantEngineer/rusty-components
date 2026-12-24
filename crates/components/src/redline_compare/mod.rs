@@ -16,6 +16,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -99,10 +100,19 @@ struct State {
     focus: Option<String>,
     /// Each row's height last frame, to stand in for rows out of view.
     heights: Vec<f32>,
+    /// The width and layout `heights` were measured in.
+    measured: Option<(f32, RedlineCompareLayout)>,
+    /// The width last frame.
+    width: f32,
     /// The navigation's width last frame.
     navigation: f32,
     /// Where the compare was drawn last frame, for its keys.
     rect: Option<Rect>,
+}
+
+/// Whether two widths are the same but for rounding.
+fn same(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.5
 }
 
 /// `--ref-redline-compare-marker: 28px`.
@@ -240,7 +250,7 @@ impl<'a> RedlineCompare<'a> {
                     .id_salt(id.with("scroll"))
                     .max_height(self.max_height)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                    .show_revealing(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         self.rows(
                             ui,
@@ -381,6 +391,19 @@ impl<'a> RedlineCompare<'a> {
         let width = ui.available_width();
         let left = ui.max_rect().left();
         let count = comparison.rows.len();
+        // Another width or layout makes other heights: every row is measured again, once a width
+        // that changes from frame to frame, as under a splitter, came to rest.
+        let settled = same(width, state.width);
+        state.width = width;
+        let fits = state.measured.is_some_and(|(measured, layout)| {
+            layout == self.layout && (same(measured, width) || !settled)
+        });
+        if !fits {
+            state.heights.clear();
+            state.measured = Some((width, self.layout));
+        } else if !settled {
+            ui.ctx().request_repaint();
+        }
         state.heights.resize(count, 0.0);
         for (index, row) in comparison.rows.iter().enumerate() {
             let top = ui.cursor().min.y;

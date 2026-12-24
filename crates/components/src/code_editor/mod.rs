@@ -20,9 +20,9 @@ use std::{
 };
 
 use egui::{
-    Align, CursorIcon, Galley, Id, IdSalt, Layout, Margin, Rect, Sense, Shape, Stroke, TextEdit,
-    Ui, UiBuilder, accesskit, pos2,
-    text::{CCursor, CCursorRange, LayoutJob},
+    Align, CursorIcon, Id, IdSalt, Layout, Margin, Rect, Sense, Shape, Stroke, TextEdit, Ui,
+    UiBuilder, accesskit, pos2,
+    text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
 };
@@ -30,10 +30,12 @@ use rusty_theme::{Size, Theme};
 
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
-    code_syntax::{Reader, retokenize, tokenize_with},
+    code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
     field::{FrameState, ValidationStatus, control_frame_shapes},
+    text_mask::changed_range,
 };
 
+pub(crate) use complete::Completions;
 pub use complete::{CodeCompletionSource, CompletionAnswer, CompletionRequest};
 pub use diagnostics::CodeDiagnostic;
 pub(crate) use edit::{byte_to_char, char_to_byte};
@@ -114,7 +116,7 @@ pub struct CodeEditor<'a> {
     list_diagnostics: bool,
     hover: Option<CodeHover<'a>>,
     allows_search: bool,
-    completions: complete::Completions<'a>,
+    completions: Completions<'a>,
     flip_completions: bool,
     /// The editor's id and its text area's, as a field gives them.
     ids: Option<(Id, Id)>,
@@ -161,7 +163,7 @@ impl<'a> CodeEditor<'a> {
             list_diagnostics: true,
             hover: None,
             allows_search: false,
-            completions: complete::Completions::None,
+            completions: Completions::None,
             flip_completions: true,
             ids: None,
         }
@@ -293,7 +295,7 @@ impl<'a> CodeEditor<'a> {
 
     /// The width; the available width, at most 420 points, by default.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
@@ -326,14 +328,20 @@ impl<'a> CodeEditor<'a> {
     /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
     /// caret moves open the list of matches, Ctrl+Space every completion.
     pub fn completions(mut self, completions: &'a [Completion]) -> Self {
-        self.completions = complete::Completions::Vocabulary(completions);
+        self.completions = Completions::Vocabulary(completions);
         self
     }
 
     /// Completes from a source called on each edit, caret move and Ctrl+Space
     /// (RC-CODE-EDITOR-4.6).
     pub fn completion_source(mut self, source: CodeCompletionSource<'a>) -> Self {
-        self.completions = complete::Completions::Source(source);
+        self.completions = Completions::Source(source);
+        self
+    }
+
+    /// Completes from what another field was given.
+    pub(crate) fn completes_from(mut self, completions: Completions<'a>) -> Self {
+        self.completions = completions;
         self
     }
 
@@ -467,7 +475,7 @@ impl<'a> CodeEditor<'a> {
         );
         let galley = output.galley.clone();
         let galley_pos = output.galley_pos;
-        let mut response = output.response.response.clone();
+        let mut response = self.reported(output.response.response.clone());
         if outcome.changed || search_replaced {
             response.mark_changed();
         }
@@ -479,10 +487,9 @@ impl<'a> CodeEditor<'a> {
         }
 
         let text_focused = response.has_focus();
-        let selection = output.cursor_range.map(|range| {
-            let [start, end] = range.sorted_cursors();
-            char_to_byte(self.value, start.index.0)..char_to_byte(self.value, end.index.0)
-        });
+        let selection = output
+            .cursor_range
+            .map(|range| edit::byte_range(self.value, &range));
 
         // What the view shows: only the marks and matches there are worked out and drawn.
         let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
@@ -662,6 +669,15 @@ impl<'a> CodeEditor<'a> {
         outcome
     }
 
+    /// The text area's response; read-only text never changes (RC-CODE-EDITOR-1.6).
+    fn reported(&self, response: egui::Response) -> egui::Response {
+        if self.read_only {
+            crate::input_group::unchanged(response)
+        } else {
+            response
+        }
+    }
+
     /// RC-CODE-EDITOR-1.7: in a single line, line breaks that arrived another way become spaces in
     /// place.
     fn fold_line_breaks(&mut self, response: &mut egui::Response) {
@@ -808,41 +824,18 @@ impl<'a> CodeEditor<'a> {
         } else {
             theme.disabled(theme.text())
         };
-        let colors = paint::TokenColors::of(theme, color);
+        let colors = TokenColors::in_editor(theme, color);
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;
         let tokens = tokens.clone();
-        let slot = text_id.with("galley");
         let mut layouter = move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
             let width = if wrap { wrap_width } else { f32::INFINITY };
             let text = text.as_str();
-            // The galley is kept until the text, its tokens, the drawn window, the look, the
-            // display's scale or egui's font atlas change, so a frame without an edit lays nothing
-            // out again (RC-CODE-EDITOR-1.10, 1.12).
-            let probe = crate::common::atlas_probe(ui);
-            let mut hasher = DefaultHasher::new();
-            (
-                text,
-                Arc::as_ptr(&tokens),
-                &window,
-                width.to_bits(),
-                &font,
-                &colors,
-                ui.pixels_per_point().to_bits(),
-                Arc::as_ptr(&probe).addr(),
-            )
-                .hash(&mut hasher);
-            let key = hasher.finish();
-            if let Some((kept, galley, _)) = ui.data(|d| d.get_temp::<KeptGalley>(slot))
-                && kept == key
-            {
-                return galley;
-            }
-            let job: LayoutJob =
-                paint::job(text, &tokens, window.clone(), &font, line, &colors, width);
-            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-            ui.data_mut(|d| d.insert_temp(slot, (key, galley.clone(), probe)));
-            galley
+            // egui keeps the whole layout and that of each line while every frame asks for it, by
+            // the scale and the font atlas: a frame without an edit lays nothing out again, and a
+            // key lays out its own line (RC-CODE-EDITOR-1.10, 1.12).
+            let job = paint::job(text, &tokens, window.clone(), &font, line, &colors, width);
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
         let pad = metrics.pad as i8;
         // `padding: var(--ref-code-editor-pad) var(--ref-code-editor-pad-inline)`.
@@ -871,6 +864,7 @@ impl<'a> CodeEditor<'a> {
             filter,
             rect,
             placeholder,
+            enabled: ui.is_enabled(),
         };
         let mut child = ui.new_child(
             UiBuilder::new()
@@ -965,6 +959,7 @@ struct EditLook {
     filter: egui::EventFilter,
     rect: Rect,
     placeholder: Option<egui::RichText>,
+    enabled: bool,
 }
 
 impl EditLook {
@@ -974,6 +969,7 @@ impl EditLook {
             .frame(egui::Frame::NONE.inner_margin(self.margin))
             .font(self.font.clone())
             .event_filter(self.filter)
+            .interactive(self.enabled)
             .desired_width(self.rect.width())
             .min_size(vec2(self.rect.width(), self.rect.height()));
         match &self.placeholder {
@@ -1117,39 +1113,12 @@ impl Memory {
     }
 }
 
-/// The laid-out source by the key it was laid out for, with the atlas probe in that key.
-type KeptGalley = (u64, Arc<Galley>, Arc<Galley>);
-
 /// The tokens an editor read, with the text and the reader they belong to.
 #[derive(Clone)]
 struct KeptTokens {
     reads: u64,
     text: Arc<String>,
     tokens: Arc<Vec<CodeToken>>,
-}
-
-/// Where `new` differs from `old`: the changed bytes of `new`, and where they end in `old`.
-fn changed_range(old: &str, new: &str) -> (Range<usize>, usize) {
-    let mut prefix = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !new.is_char_boundary(prefix) || !old.is_char_boundary(prefix) {
-        prefix -= 1;
-    }
-    let room = old.len().min(new.len()) - prefix;
-    let mut suffix = old
-        .bytes()
-        .rev()
-        .zip(new.bytes().rev())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !new.is_char_boundary(new.len() - suffix) || !old.is_char_boundary(old.len() - suffix) {
-        suffix -= 1;
-    }
-    (prefix..new.len() - suffix, old.len() - suffix)
 }
 
 /// Selects `selection` (bytes of `text`) in the text area `text_id`, recording the text before

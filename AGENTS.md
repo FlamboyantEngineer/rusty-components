@@ -101,7 +101,9 @@ proof, in light and dark:
    `node tools/showcase.mjs --labs <lab,…> --flavors --out <file.html> --title "…" --note "…"`.
    Images are embedded as data URIs and open larger on click. Add
    `--interact tools/interactions/open-overlays.mjs` (or your own script) to open menus, selects
-   and tooltips before each shot. Look at the PNGs in `dist/shots/` yourself before sharing.
+   and tooltips before each shot: it hides the labs' outline, so a script's points are those of a
+   page without one, and the run fails when a script's input changes nothing. Look at the PNGs in
+   `dist/shots/` yourself before sharing.
 3. Publish the live labs for the reviewer to try: the three files of `dist/web/`
    (`index.html`, `rusty_labs.js`, `rusty_labs_bg.wasm`) as one web page, linking
    `index.html?lab=<lab>` for the lab you changed. In a claude.ai project, stage them under the

@@ -188,7 +188,7 @@ impl Linear {
     /// without one.
     pub fn label(&self, value: f64) -> String {
         self.step().map_or_else(
-            || format::number(value),
+            || format::number_in(value, 0.0),
             |step| format::number_with(value, format::step_decimals(step)),
         )
     }

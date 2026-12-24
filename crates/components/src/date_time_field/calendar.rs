@@ -9,9 +9,8 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Date, Glyph, Placement, Variant,
-    common::{focus_visible, galley, paint_focus_halo},
-    overlay::Float,
-    picker::popup_frame,
+    common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
+    picker::field_popup,
     strings,
 };
 
@@ -40,6 +39,50 @@ pub(crate) fn day_name(date: Date) -> String {
 pub(crate) fn writable_days() -> (Date, Date) {
     let day = |year, month, day| Date::new(year, month, day).unwrap_or(Date::from_days(0));
     (day(1, 1, 1), day(9999, 12, 31))
+}
+
+/// The header of a page of days or periods, `width` wide: previous, the heading, next. A page
+/// that is not `offered` cannot be stepped to. Gives the step taken, -1, 0 or 1, and whether a
+/// button has focus.
+pub(crate) fn page_header(
+    ui: &mut Ui,
+    theme: &Theme,
+    width: f32,
+    heading: &str,
+    offered: [bool; 2],
+    disabled: bool,
+) -> (i64, bool) {
+    let button = |ui: &mut Ui, glyph, name: &str, offered: bool| {
+        ui.add(
+            Button::icon(glyph, name)
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .focusable_when_disabled(!disabled)
+                .enabled(offered && !disabled),
+        )
+    };
+    let [has_previous, has_next] = offered;
+    ui.allocate_ui_with_layout(
+        vec2(width, 28.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_width(width);
+            let previous = button(ui, Glyph::ChevronLeft, strings::PREVIOUS, has_previous);
+            let font = theme.font(theme.tokens.font_size_md, Weight::Strong);
+            let text = galley(ui, heading, font);
+            let room = ui.available_width() - previous.rect.width();
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(room.max(0.0), 28.0), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, heading));
+            ui.painter()
+                .galley(rect.center() - text.size() / 2.0, text, theme.text());
+            let next = button(ui, Glyph::ChevronRight, strings::NEXT, has_next);
+            let step = i64::from(next.clicked() && has_next)
+                - i64::from(previous.clicked() && has_previous);
+            (step, previous.has_focus() || next.has_focus())
+        },
+    )
+    .inner
 }
 
 /// What the calendar is given.
@@ -79,7 +122,6 @@ pub(crate) struct Calendar<'a> {
 pub(crate) struct Shown {
     pub rect: Rect,
     pub picked: Option<Date>,
-    pub hovered: Option<Date>,
     pub preset: Option<usize>,
     pub action: Option<usize>,
     pub view: Date,
@@ -92,17 +134,7 @@ pub(crate) struct Shown {
 impl Calendar<'_> {
     pub(crate) fn show(self, ctx: &Context) -> Shown {
         let theme = Theme::of_ctx(ctx);
-        let float = Float {
-            anchor: Some(self.anchor),
-            placement: self.placement,
-            offset: 4.0,
-            cross_offset: 0.0,
-            flip: true,
-            arrow: false,
-            max_width: 640.0,
-            min_width: 0.0,
-            frame: popup_frame(&theme),
-        };
+        let float = field_popup(&theme, self.anchor, self.placement);
         let mut shown = self.shown();
         let ((), rect, _, _) = float.show(ctx, self.id.with("popover"), Order::Foreground, |ui| {
             crate::overlay::describe(ui, Role::Dialog, self.label);
@@ -112,13 +144,7 @@ impl Calendar<'_> {
                 .show(ui, |ui| self.body(ui, &theme, &mut shown));
         });
         shown.rect = rect;
-        shown.pressed_inside = ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| rect.contains(pos))
-        });
+        shown.pressed_inside = pressed_within(ctx, rect);
         shown
     }
 
@@ -160,7 +186,6 @@ impl Calendar<'_> {
         Shown {
             rect: Rect::NOTHING,
             picked: None,
-            hovered: None,
             preset: None,
             action: None,
             view: if focus == self.focus {
@@ -241,7 +266,6 @@ impl Calendar<'_> {
         );
         let rect = column.response.rect;
         // `padding-inline-end: 8px; border-inline-end: 1px`.
-        ui.add_space(0.0);
         ui.painter().vline(
             rect.right() + 4.0,
             rect.top()..=ui.max_rect().bottom().max(rect.bottom()),
@@ -257,46 +281,19 @@ impl Calendar<'_> {
         let (min, max) = self.limits();
         let has_previous = shown.view.month_start(0) > min;
         let has_next = shown.view.month_start(1) <= max;
-        ui.allocate_ui_with_layout(
-            vec2(width, 28.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.set_width(width);
-                let previous = ui.add(
-                    Button::icon(Glyph::ChevronLeft, strings::PREVIOUS)
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .focusable_when_disabled(!self.disabled)
-                        .enabled(has_previous && !self.disabled),
-                );
-                let heading = month_heading(shown.view);
-                let text = galley(
-                    ui,
-                    heading.as_str(),
-                    theme.font(theme.tokens.font_size_md, Weight::Strong),
-                );
-                let room = ui.available_width() - previous.rect.width();
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(room.max(0.0), 28.0), Sense::hover());
-                response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &heading));
-                ui.painter()
-                    .galley(rect.center() - text.size() / 2.0, text, theme.text());
-                let next = ui.add(
-                    Button::icon(Glyph::ChevronRight, strings::NEXT)
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .focusable_when_disabled(!self.disabled)
-                        .enabled(has_next && !self.disabled),
-                );
-                shown.has_focus |= previous.has_focus() || next.has_focus();
-                let step = i64::from(next.clicked() && has_next)
-                    - i64::from(previous.clicked() && has_previous);
-                if step != 0 {
-                    shown.view = shown.view.month_start(step);
-                    shown.focus = self.reachable(same_day_in(shown.focus, shown.view));
-                }
-            },
+        let (step, has_focus) = page_header(
+            ui,
+            theme,
+            width,
+            &month_heading(shown.view),
+            [has_previous, has_next],
+            self.disabled,
         );
+        shown.has_focus |= has_focus;
+        if step != 0 {
+            shown.view = shown.view.month_start(step);
+            shown.focus = self.reachable(shown.focus.same_day_in(shown.view));
+        }
     }
 
     /// `.ui-date-time-field__calendar-grid`: weekday headers and 28 px day cells 1 px apart.
@@ -321,8 +318,14 @@ impl Calendar<'_> {
         let start = first.add_days(-offset);
         let font = theme.control_font(Size::Md, Weight::Regular);
         let strong = theme.control_font(Size::Md, Weight::Strong);
-        let mut moved = None;
+        let (mut moved, mut pointed) = (None, None);
         let (first_day, last_day) = self.limits();
+        // The marked days: the chosen ones, or while a range is being chosen those from its first
+        // to the focused one (RC-DATE-TIME-FIELD-4.3).
+        let marked = self.picking.map_or(self.selected, |(anchor, _, _)| {
+            Some((anchor.min(shown.focus), anchor.max(shown.focus)))
+        });
+        let pointing = ui.input(|input| input.pointer.delta() != Vec2::ZERO);
         for index in 0..weeks * 7 {
             let date = start.add_days(index);
             let row = (index / 7) as f32;
@@ -346,21 +349,16 @@ impl Calendar<'_> {
                 (false, false) => Sense::hover(),
             };
             let response = ui.interact(rect, id, sense);
-            let (low, high) = match (self.picking, shown.hovered, self.selected) {
-                (Some((anchor, _, _)), _, _) => {
-                    let other = if response.hovered() { date } else { anchor };
-                    (anchor.min(other), anchor.max(other))
-                }
-                (None, _, Some((low, high))) => (low, high),
-                _ => (Date::from_days(i64::MAX / 4), Date::from_days(i64::MIN / 4)),
-            };
-            let selected = (low <= date && date <= high) || self.set.contains(&date);
-            let end = date == low || date == high;
+            let within = marked.is_some_and(|(low, high)| low <= date && date <= high);
+            let end = marked.is_some_and(|(low, high)| date == low || date == high);
+            let selected = within || self.set.contains(&date);
             let name = day_name(date);
             crate::common::reveal_focus(&response);
             response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, &name));
-            if response.hovered() && enabled {
-                shown.hovered = Some(date);
+            // Pointing at a day while a range is being chosen focuses it, as it does in
+            // ui-components.
+            if self.picking.is_some() && pointing && response.hovered() && enabled {
+                pointed = Some(date);
             }
             if response.has_focus() {
                 shown.has_focus = true;
@@ -371,6 +369,8 @@ impl Calendar<'_> {
             if response.clicked() && enabled {
                 shown.picked = Some(date);
                 shown.focus = date;
+                // The keys go on from a range's first day.
+                shown.focus_next = self.range && self.picking.is_none();
             }
             if response.has_focus() {
                 let step = ui.input_mut(|input| {
@@ -386,10 +386,10 @@ impl Calendar<'_> {
                         }
                     }
                     if input.consume_key(Modifiers::NONE, Key::PageUp) {
-                        step = Some(same_day_in(date, date.month_start(-1)));
+                        step = Some(date.add_months(-1));
                     }
                     if input.consume_key(Modifiers::NONE, Key::PageDown) {
-                        step = Some(same_day_in(date, date.month_start(1)));
+                        step = Some(date.add_months(1));
                     }
                     step
                 });
@@ -439,6 +439,11 @@ impl Calendar<'_> {
                 paint_focus_halo(painter, rect, corner, theme);
             }
         }
+        if let Some(next) = pointed.filter(|next| moved.is_none() && *next != shown.focus) {
+            shown.focus = next;
+            shown.focus_next = shown.has_focus;
+            ui.ctx().request_repaint();
+        }
         if let Some(next) = moved.map(|next| self.reachable(next)) {
             ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             shown.focus = next;
@@ -448,11 +453,4 @@ impl Calendar<'_> {
             shown.focus_next = true;
         }
     }
-}
-
-/// The day of `date` in the month starting `month`, or that month's last day.
-pub(crate) fn same_day_in(date: Date, month: Date) -> Date {
-    let (_, _, day) = date.ymd();
-    let last = month.month_start(1).add_days(-1);
-    month.add_days(i64::from(day.min(last.ymd().2)) - 1)
 }

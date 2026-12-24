@@ -59,7 +59,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   `--ref-duration-fast` (`.ui-dropdown-menu__caret`, [MOTION](MOTION.md)).
 - **3.6** In an open menu or submenu Arrow Down and Arrow Up move focus over the enabled rows,
   wrapping, Home and End to the first and last, and typed text to the next row whose label starts
-  with it. The row a key moves to scrolls into view.
+  with it. A space typed while a search runs belongs to it and picks nothing. The row a key moves to
+  scrolls into view.
 - **3.7** Enter, Space and Arrow Down on the trigger open the menu with focus on its first row,
   Arrow Up on its last. Opened by the pointer, a menu takes no focus until a key or typing moves it.
 - **3.8** A menu that closes gives focus back to its trigger, however it was opened, unless the

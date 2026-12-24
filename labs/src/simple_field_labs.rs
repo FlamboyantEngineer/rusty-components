@@ -43,7 +43,7 @@ pub struct SimpleFieldState {
     group: [String; 6],
     captions: [String; 3],
     queries: [String; 6],
-    booleans: [Option<bool>; 10],
+    booleans: [Option<bool>; 11],
     plan: Option<&'static str>,
     plans: [Option<&'static str>; 4],
     toppings: Vec<&'static str>,
@@ -96,6 +96,7 @@ impl Default for SimpleFieldState {
                 Some(false),
                 Some(true),
                 Some(false),
+                None,
                 None,
             ],
             plan: Some("plus"),
@@ -539,6 +540,16 @@ pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                 let _ = BooleanField::new("Read-only toggle", &mut on)
                     .variant(BooleanVariant::ToggleButton)
                     .read_only(true)
+                    .width(160.0)
+                    .show(ui);
+                let _ = BooleanField::new("Read-only dropdown", &mut on)
+                    .variant(BooleanVariant::Dropdown)
+                    .read_only(true)
+                    .width(160.0)
+                    .show(ui);
+                let _ = BooleanField::new("Required answer", &mut state.booleans[10])
+                    .variant(BooleanVariant::Segmented)
+                    .required(true)
                     .width(160.0)
                     .show(ui);
                 let _ = BooleanField::new("Disabled checkbox", &mut on)

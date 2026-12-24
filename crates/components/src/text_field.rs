@@ -17,7 +17,10 @@ use crate::{
         FieldContext, FieldReport, FrameState, Issue, Validation, ValidationStatus, Validity,
         control_frame_shapes,
     },
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{
+        Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
+        smaller,
+    },
     strings,
 };
 
@@ -40,6 +43,7 @@ pub enum TextFieldType {
 }
 
 /// What the text box inside an input or a text field is given.
+#[derive(Clone, Copy)]
 pub(crate) struct TextBox<'b> {
     pub control_id: Id,
     pub size: Size,
@@ -64,6 +68,89 @@ pub(crate) struct TextBox<'b> {
     pub tokens: Option<TokenBox<'b>>,
 }
 
+impl TextBox<'_> {
+    /// An editable box for one line in `frame`, as a field draws it.
+    pub(crate) fn new(control_id: Id, frame: FrameState) -> Self {
+        Self {
+            control_id,
+            size: Size::Md,
+            placeholder: None,
+            masked: false,
+            multiline: false,
+            min_rows: 1,
+            max_rows: None,
+            autosize: false,
+            read_only: false,
+            ring_on_focus: true,
+            frame,
+            highlight: None,
+            mono: false,
+            tokens: None,
+        }
+    }
+}
+
+/// Names the text of `id` and says whether it is invalid and read-only.
+pub(crate) fn describe_text(
+    ctx: &egui::Context,
+    id: Id,
+    label: Option<String>,
+    invalid: bool,
+    read_only: bool,
+) {
+    ctx.accesskit_node_builder(id, |node| {
+        if let Some(label) = label {
+            node.set_label(label);
+        }
+        if invalid {
+            node.set_invalid(egui::accesskit::Invalid::True);
+        }
+        if read_only {
+            node.set_read_only();
+        }
+    });
+}
+
+/// Draws a plain input or textarea: `options` without a field around it, which draws the ring on
+/// keyboard focus only (`.ui-textarea[data-focus-visible]`).
+pub(crate) fn plain_text_box(
+    ui: &mut Ui,
+    value: &mut String,
+    width: Option<f32>,
+    options: TextBox<'_>,
+    label: Option<String>,
+    invalid: bool,
+) -> Response {
+    let enabled = !options.frame.disabled;
+    let width = width.unwrap_or_else(|| ui.available_width());
+    let options = TextBox {
+        ring_on_focus: false,
+        frame: FrameState {
+            status: if invalid {
+                ValidationStatus::Invalid
+            } else {
+                ValidationStatus::Valid
+            },
+            read_only: options.read_only,
+            ..options.frame
+        },
+        ..options
+    };
+    let response = ui
+        .add_enabled_ui(enabled, |ui| {
+            text_box(ui, value, width, &options, None, None)
+        })
+        .inner;
+    describe_text(
+        ui.ctx(),
+        options.control_id,
+        label,
+        invalid,
+        options.read_only,
+    );
+    response
+}
+
 /// The tokens a text box draws as pills, and how.
 #[derive(Clone, Copy)]
 pub(crate) struct TokenBox<'t> {
@@ -79,33 +166,14 @@ fn highlighted_job(
     text: &str,
     font: &egui::FontId,
     color: egui::Color32,
-    runs: &[(std::ops::Range<usize>, egui::Color32)],
+    runs: Vec<(std::ops::Range<usize>, egui::Color32)>,
     wrap_width: f32,
 ) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
     let format = |color| egui::TextFormat::simple(font.clone(), color);
-    let mut at = 0;
-    for (range, run_color) in runs {
-        if range.start < at || range.end > text.len() || range.start > range.end {
-            continue;
-        }
-        if range.start > at {
-            job.append(
-                text.get(at..range.start).unwrap_or_default(),
-                0.0,
-                format(color),
-            );
-        }
-        job.append(
-            text.get(range.clone()).unwrap_or_default(),
-            0.0,
-            format(*run_color),
-        );
-        at = range.end;
-    }
-    if at < text.len() {
-        job.append(text.get(at..).unwrap_or_default(), 0.0, format(color));
-    }
+    let runs = runs
+        .into_iter()
+        .map(|(range, color)| (range, format(color)));
+    let mut job = crate::text_runs::job(text, runs, &format(color));
     job.wrap.max_width = wrap_width;
     job
 }
@@ -253,7 +321,7 @@ fn text_box_upright(
         let font = font.clone();
         move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
             let text = text.as_str();
-            let job = highlighted_job(text, &font, text_color, &highlight(text), wrap_width);
+            let job = highlighted_job(text, &font, text_color, highlight(text), wrap_width);
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         }
     });
@@ -324,6 +392,11 @@ fn text_box_upright(
             pills,
             read,
         )
+    };
+    let response = if options.read_only {
+        crate::input_group::unchanged(response)
+    } else {
+        response
     };
     let used_height = if options.multiline {
         // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
@@ -531,59 +604,27 @@ impl Widget for Input<'_> {
             (None, Some(label)) => ui.make_persistent_id(label),
             (None, None) => ui.next_auto_id(),
         };
-        let enabled = self.enabled && ui.is_enabled();
-        let width = self.width.unwrap_or_else(|| ui.available_width());
+        let frame = FrameState {
+            disabled: !(self.enabled && ui.is_enabled()),
+            ..FrameState::default()
+        };
         let options = TextBox {
-            control_id,
             size: self.size,
             placeholder: self.placeholder.as_deref(),
             masked: self.masked,
-            multiline: false,
-            min_rows: 1,
-            max_rows: None,
-            autosize: false,
             read_only: self.read_only,
-            ring_on_focus: false,
-            highlight: None,
-            mono: false,
-            tokens: None,
-            frame: FrameState {
-                focused: false,
-                dirty: false,
-                status: if self.invalid {
-                    ValidationStatus::Invalid
-                } else {
-                    ValidationStatus::Valid
-                },
-                read_only: self.read_only,
-                disabled: !enabled,
-            },
+            ..TextBox::new(control_id, frame)
         };
-        let response = ui
-            .add_enabled_ui(enabled, |ui| {
-                text_box(ui, self.value, width, &options, None, None)
-            })
-            .inner;
-        let label = self.label;
-        let invalid = self.invalid;
-        let read_only = self.read_only;
-        ui.ctx().accesskit_node_builder(control_id, |node| {
-            if let Some(label) = label {
-                node.set_label(label);
-            }
-            if invalid {
-                node.set_invalid(egui::accesskit::Invalid::True);
-            }
-            if read_only {
-                node.set_read_only();
-            }
-        });
-        response
+        plain_text_box(
+            ui,
+            self.value,
+            self.width,
+            options,
+            self.label,
+            self.invalid,
+        )
     }
 }
-
-/// A caller's check of a text field's value.
-type Validator<'a> = Box<dyn Fn(&str) -> Vec<Issue> + 'a>;
 
 /// Content a caller draws inside a text field's frame.
 type Adornment<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
@@ -591,10 +632,8 @@ type Adornment<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
 /// What a text field keeps between frames.
 #[derive(Clone, Default)]
 struct Memory {
-    /// The committed value while the caller does not control it.
-    committed: Option<String>,
-    /// Focus was inside the field (its text or its buttons) last frame.
-    focus_within: bool,
+    /// The committed value while the caller does not control it, and the focus of the edit.
+    baseline: Baseline<String>,
     /// The text had focus last frame.
     control_focused: bool,
     /// An input method composition is running.
@@ -637,7 +676,7 @@ pub struct TextField<'a> {
     min_length: Option<usize>,
     max_length: Option<usize>,
     trim: bool,
-    validate: Option<Validator<'a>>,
+    validate: Option<TextCheck<'a>>,
     show_count: bool,
     allows_reveal: bool,
     revealed: Option<&'a mut bool>,
@@ -826,18 +865,11 @@ impl<'a> TextField<'a> {
         let control_id = context.control_id;
         let memory_id = context.id.with("state");
         let locked = self.options.read_only || !enabled;
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(self.value.clone()),
-            ..Memory::default()
-        });
-        // A value that changed while no edit was under way (another record, a late load) is the
-        // committed one from then on (RC-TEXT-FIELD-2.1).
-        if !memory.focus_within && !ui.memory(|memory| memory.has_focus(control_id)) {
-            memory.committed = Some(self.value.clone());
-        }
-        let committed = self.committed.map_or_else(
-            || memory.committed.clone().unwrap_or_default(),
-            str::to_owned,
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
+        let committed = memory.baseline.begin(
+            self.value,
+            self.committed.map(str::to_owned),
+            ui.memory(|memory| memory.has_focus(control_id)),
         );
         let masked_kind = self.kind == TextFieldType::Password;
 
@@ -860,8 +892,7 @@ impl<'a> TextField<'a> {
         let dirty_before = !locked && *self.value != committed;
         let show_restore = self.options.show_restore_button && dirty_before;
         let reveal_id = context.id.with("reveal");
-        let restore_id = context.id.with("restore");
-        let button_size = smaller(self.options.size);
+        let field_size = self.options.size;
         let label = self.options.label.clone();
         let mut reveal_clicked = None;
         let mut restore_clicked = None;
@@ -882,7 +913,7 @@ impl<'a> TextField<'a> {
                         ui.add(
                             Button::icon(glyph, name.clone())
                                 .variant(Variant::Ghost)
-                                .size(button_size)
+                                .size(smaller(field_size))
                                 .enabled(enabled),
                         )
                     })
@@ -893,16 +924,7 @@ impl<'a> TextField<'a> {
                 reveal_clicked = Some(response);
             }
             if show_restore {
-                let response = ui
-                    .push_id(restore_id, |ui| {
-                        ui.add(
-                            Button::icon(Glyph::ArrowPath, strings::restore_value(&label))
-                                .variant(Variant::Ghost)
-                                .size(button_size),
-                        )
-                    })
-                    .inner;
-                restore_clicked = Some(response);
+                restore_clicked = Some(restore_button(ui, context.id, &label, field_size));
             }
         };
         let mut start_adornment = self.start_adornment.take();
@@ -913,8 +935,14 @@ impl<'a> TextField<'a> {
         };
 
         let width = ui.available_width();
+        let frame = FrameState {
+            focused: false,
+            dirty: dirty_before,
+            status: memory.status,
+            read_only: self.options.read_only,
+            disabled: !enabled,
+        };
         let options = TextBox {
-            control_id,
             size: self.options.size,
             placeholder: self.placeholder.as_deref(),
             masked: masked_kind && !revealed_now,
@@ -923,17 +951,8 @@ impl<'a> TextField<'a> {
             max_rows: self.max_rows,
             autosize: self.autosize,
             read_only: locked,
-            ring_on_focus: true,
             highlight: self.highlight,
-            mono: false,
-            tokens: None,
-            frame: FrameState {
-                focused: false,
-                dirty: dirty_before,
-                status: memory.status,
-                read_only: self.options.read_only,
-                disabled: !enabled,
-            },
+            ..TextBox::new(control_id, frame)
         };
         let response = text_box(
             ui,
@@ -943,6 +962,7 @@ impl<'a> TextField<'a> {
             Some(&mut start),
             Some(&mut end),
         );
+        crate::focus::recover(ui, context.id, ui.min_rect(), Some(control_id));
         let mut response = response;
         let mut changed = response.changed();
         let edited = changed;
@@ -1002,26 +1022,21 @@ impl<'a> TextField<'a> {
             || restore_clicked.as_ref().is_some_and(Response::has_focus)
             || ui.memory(|memory| memory.has_focus(control_id));
         // Leaving the field commits; moving between its text and its buttons does not.
-        // A text assistive technology sets has no focus to leave later: it commits at once.
-        let left = memory.focus_within && !focus_within;
-        if left || edited && !focus_within {
-            commit = true;
-        }
-
-        let committed_value = if commit && !locked && *self.value != committed {
-            let value = self.value.clone();
-            if self.committed.is_none() {
-                memory.committed = Some(value.clone());
-            }
-            Some(value)
-        } else {
-            None
-        };
-        let committed_now = match (&committed_value, self.committed) {
-            (Some(value), None) => value.clone(),
-            _ => committed,
-        };
-        let dirty = !locked && *self.value != committed_now;
+        let Settled {
+            committed,
+            dirty,
+            left,
+        } = memory.baseline.settle(
+            self.value,
+            Step {
+                differs: *self.value != committed,
+                now: commit,
+                edited,
+                focus_within,
+                locked,
+                given: self.committed.is_some(),
+            },
+        );
 
         if let Some(below) = self.below.as_mut() {
             below(ui, self.value);
@@ -1062,19 +1077,15 @@ impl<'a> TextField<'a> {
 
         crate::common::typing::leave_text(ui.ctx(), control_id, self.value);
         memory.control_focused = control_focused;
-        memory.focus_within = focus_within;
         if memory.status != validation.status {
             // The border shows the new status on the next frame.
             memory.status = validation.status;
             ui.ctx().request_repaint();
         }
         // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
-        let settled = !(memory.focus_within
-            || memory.control_focused
-            || memory.composing
-            || memory.shown
-            || memory.revealed)
-            && memory.committed.as_ref() == Some(&*self.value);
+        let settled =
+            !(memory.control_focused || memory.composing || memory.shown || memory.revealed)
+                && memory.baseline.is_start(self.value);
         crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, settled);
         if changed {
             response.mark_changed();
@@ -1092,7 +1103,7 @@ impl<'a> TextField<'a> {
             TextFieldResponse {
                 response,
                 changed,
-                committed: committed_value,
+                committed,
                 reverted,
                 dirty,
                 validation,
@@ -1100,15 +1111,6 @@ impl<'a> TextField<'a> {
             },
             report,
         )
-    }
-}
-
-/// The size one step below, which the field's buttons take (`xs` stays `xs`).
-fn smaller(size: Size) -> Size {
-    match size {
-        Size::Xs | Size::Sm => Size::Xs,
-        Size::Md => Size::Sm,
-        Size::Lg => Size::Md,
     }
 }
 

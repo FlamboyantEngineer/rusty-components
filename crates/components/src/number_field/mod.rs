@@ -311,7 +311,7 @@ impl<'a> NumberField<'a> {
 
     /// The field's width; 280 by default, as ui-components' `.ui-field`.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
@@ -339,13 +339,13 @@ impl<'a> NumberField<'a> {
             .unwrap_or_else(|| egui::IdSalt::new(&self.label));
         field
             .show(ui, salt, |ui, context| {
-                let out = self.control(ui, context.id, context.control_id);
+                let (out, actual) = self.control(ui, context.id, context.control_id);
                 let report = FieldReport {
                     validation: out.validation.clone(),
                     note: None,
                     control_id: Some(context.control_id),
                     read_only: self.read_only,
-                    actual: None,
+                    actual,
                     focus_id: None,
                 };
                 (out, report)
@@ -360,15 +360,23 @@ impl<'a> NumberField<'a> {
     }
 
     /// The input between its adornments and step buttons, with the typing, committing and
-    /// stepping of the draft.
-    fn control(&mut self, ui: &mut Ui, id: Id, control_id: Id) -> NumberFieldResponse {
+    /// stepping of the draft; and the validation its value has while its form still hides it.
+    fn control(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        control_id: Id,
+    ) -> (NumberFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let editable = ui.is_enabled() && !self.read_only;
         let draft_id = id.with("draft");
         let mut draft: Draft = crate::form::kept(ui, draft_id).unwrap_or_default();
         let given = self.committed;
-        if draft.own_committed == Committed::Own {
+        // A value that changed while no edit was under way (another record, a late load) is the
+        // committed one from then on (RC-NUMBER-FIELD-4.3).
+        let idle = !draft.focused && !ui.memory(|memory| memory.has_focus(control_id));
+        if idle || draft.own_committed == Committed::Own {
             draft.own_committed = Committed::Is(*self.value);
         }
         let committed_of = |draft: &Draft| match (given, draft.own_committed) {
@@ -398,12 +406,11 @@ impl<'a> NumberField<'a> {
         crate::common::typing::settle_typing(ui.ctx(), control_id);
         let focused_before = ui.memory(|memory| memory.has_focus(control_id));
         let press_on_stepper = self.show_stepper
-            && ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input.pointer.interact_pos().is_some_and(|pos| {
-                        decrement_rect.contains(pos) || increment_rect.contains(pos)
-                    })
-            });
+            && crate::common::press::pressed_on(
+                ui.ctx(),
+                ui.layer_id(),
+                &[decrement_rect, increment_rect],
+            ) == Some(true);
 
         let FieldKeys {
             enter,
@@ -459,7 +466,14 @@ impl<'a> NumberField<'a> {
         );
         let before = draft.text.clone();
         crate::common::typing::before_edit(ui, control_id, &draft.text);
-        let mut edit = TextEdit::singleline(&mut draft.text)
+        // Shown read-only, the text offers assistive technology no edit (RC-NUMBER-FIELD-4.4).
+        let mut shown_text = before.as_str();
+        let mut edit = if self.read_only {
+            TextEdit::singleline(&mut shown_text)
+        } else {
+            TextEdit::singleline(&mut draft.text)
+        };
+        edit = edit
             .id(control_id)
             .font(font.clone())
             .text_color(text_color)
@@ -484,8 +498,8 @@ impl<'a> NumberField<'a> {
         }
         let mut response = ui.put(text_rect, edit);
         crate::common::reveal_focus_at(&response, group);
-        if self.read_only && draft.text != before {
-            draft.text.clone_from(&before);
+        if self.read_only {
+            response = crate::input_group::unchanged(response);
         }
         let parsed = if draft.edited || draft.text != before {
             text::read(&draft.text)
@@ -584,8 +598,10 @@ impl<'a> NumberField<'a> {
         let committed = committed_of(&draft);
         let dirty = editable && *self.value != committed;
 
-        let validation = self.validate(&draft, parsed);
         let focused = ui.memory(|memory| memory.has_focus(control_id));
+        // The form around the field says when its validation shows (RC-FORM-1.4).
+        let shown = crate::field_value::validation_shown(ui, id, None, changed, focused);
+        let (validation, actual) = crate::form::split(shown, self.validate(&draft, parsed));
         let frame = control_frame_shapes(
             group,
             &theme,
@@ -607,13 +623,14 @@ impl<'a> NumberField<'a> {
         if changed {
             response.mark_changed();
         }
-        NumberFieldResponse {
+        let out = NumberFieldResponse {
             response,
             committed: out_committed,
             entered: enter && parsed.is_ok(),
             validation,
             dirty,
-        }
+        };
+        (out, actual)
     }
 
     /// A value set from outside the input replaces the text (RC-NUMBER-FIELD-2.4).

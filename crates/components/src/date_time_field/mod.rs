@@ -2,6 +2,7 @@
 //! picked in a calendar, held as ISO 8601 texts (`specs/DATE-TIME-FIELD.md`).
 
 mod calendar;
+pub(crate) use calendar::page_header;
 #[cfg(feature = "data-views")]
 pub(crate) use calendar::{day_name, month_heading};
 mod multi;
@@ -32,8 +33,8 @@ use crate::{
     ascii_digits::to_ascii_digit,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
-    overlay::abandoned,
+    field_value::{self, FieldOptions, field_option_setters},
+    overlay::left_popup,
     strings,
 };
 
@@ -122,8 +123,9 @@ struct Memory {
     typed: Option<(usize, Kind, String)>,
     /// The segment that had focus last pass.
     focused: Option<(usize, Kind)>,
-    /// The value the segments show.
+    /// The value the segments show, and the clock they show it by.
     synced: Option<String>,
+    cycle: HourCycle,
     unreadable: bool,
     committed: Option<String>,
     shown: bool,
@@ -274,17 +276,16 @@ struct Outcome {
 
 /// The day of a wall clock reading in seconds since 1970.
 fn clock_date(now: f64) -> Date {
-    Date::from_days((now.floor() as i64).div_euclid(86_400))
+    Date::of_seconds(now.floor() as i64)
 }
 
 /// The moment the clock reads, at the field's granularity.
 fn clock(now: f64, granularity: Granularity) -> Moment {
     let seconds = now.floor() as i64;
-    let date = Date::from_days(seconds.div_euclid(86_400));
     let of_day = seconds.rem_euclid(86_400) as u32;
     cut(
         Moment {
-            date: Some(date),
+            date: Some(Date::of_seconds(seconds)),
             time: Some(Time {
                 hour: of_day / 3600,
                 minute: of_day / 60 % 60,
@@ -508,6 +509,11 @@ impl DateTimeField<'_> {
 
         // The segments follow the value whenever it changes outside them (RC-DATE-TIME-FIELD-1.2).
         let key = self.value.key();
+        // One that changes while no edit is under way (another record, a late load) is the
+        // committed one from then on (RC-DATE-TIME-FIELD-1.3).
+        if run.memory.synced.as_ref() != Some(&key) && !run.memory.had_focus {
+            run.memory.committed = Some(key.clone());
+        }
         self.sync(&mut run.memory, &key, pass.cycle);
         let committed = self
             .committed
@@ -614,9 +620,10 @@ impl DateTimeField<'_> {
         }
     }
 
-    /// Shows `key` in the segments when the value changed outside them (RC-DATE-TIME-FIELD-1.2).
+    /// Shows `key` in the segments when the value changed outside them (RC-DATE-TIME-FIELD-1.2),
+    /// or the clock that reads its hours did.
     fn sync(&self, memory: &mut Memory, key: &str, cycle: HourCycle) {
-        if memory.synced.as_deref() == Some(key) {
+        if memory.synced.as_deref() == Some(key) && memory.cycle == cycle {
             return;
         }
         let moments = self.moments_of(key);
@@ -627,6 +634,7 @@ impl DateTimeField<'_> {
         }
         memory.typed = None;
         memory.synced = Some(key.to_owned());
+        memory.cycle = cycle;
     }
 
     /// Lays out and draws the segments and literals of each part.
@@ -703,7 +711,7 @@ impl DateTimeField<'_> {
         let editable = pass.editable;
         crate::common::reveal_focus(&response);
         response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);
+            let mut info = WidgetInfo::labeled(Role::SpinButton, pass.enabled, &name);
             info.current_text_value = Some(value_text.clone());
             info
         });
@@ -813,7 +821,11 @@ impl DateTimeField<'_> {
             let allowed = |date: Date| self.day_allowed(date);
             calendar::Calendar {
                 id: pass.id,
-                anchor: frame_rect.union(button.rect),
+                anchor: crate::common::layer::on_screen(
+                    &button.ctx,
+                    button.layer_id,
+                    frame_rect.union(button.rect),
+                ),
                 placement: crate::Placement::BOTTOM.align(crate::PlacementAlign::Start),
                 label: &self.options.label,
                 view: run.memory.view.unwrap_or(Date::from_days(0)),
@@ -1015,19 +1027,18 @@ impl DateTimeField<'_> {
         let did_commit = (run.enter || left || run.commit_now)
             && own.is_none()
             && run.memory.committed.as_ref() != Some(&key);
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(mode, run.changed, left) {
-            run.memory.shown = true;
-        }
-        let mut issues: Vec<Issue> = own.iter().map(Issue::error).collect();
-        issues.extend(self.error.iter().map(Issue::error));
         let empty = key.is_empty() && !filled.incomplete;
         if did_commit {
             run.memory.committed = Some(key);
         }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, run.memory.shown),
-            Validation::decide(self.options.required, empty, issues, false),
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut run.memory.shown,
+            (run.changed, left),
+            empty,
+            own.iter().map(Issue::error).collect(),
+            self.error.as_ref(),
         );
         (validation, actual, did_commit)
     }
@@ -1195,12 +1206,14 @@ impl Pass {
         }
     }
 
-    /// Steps a segment by `delta`, from the clock's reading when it is empty.
+    /// Steps a segment by `delta`, from the clock's reading when it is empty. The digits typed
+    /// before it no longer count (RC-DATE-TIME-FIELD-5.1).
     fn step(&self, run: &mut Run, (part, kind): (usize, Kind), delta: i64) {
         let fallback = self.now.map_or(0, |now| start_of(kind, now, self.cycle));
         if let Some(shown) = run.memory.parts.get_mut(part) {
             shown.step(kind, delta, self.cycle, fallback);
         }
+        run.memory.typed = None;
         run.edited = true;
     }
 
@@ -1213,7 +1226,6 @@ impl Pass {
         let steps = crate::common::access::asked_steps(response);
         if steps != 0 {
             self.step(run, at, steps);
-            run.memory.typed = None;
         }
     }
 
@@ -1269,16 +1281,17 @@ impl Pass {
         let theme = Theme::of(ui);
         let side = row.height - 6.0;
         let rect = Rect::from_min_size(pos2(x, row.center() - side / 2.0), Vec2::splat(side));
-        let sense = if self.enabled {
+        let sense = if self.editable {
             Sense::click()
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, self.id.with("calendar-button"), sense);
+        let response =
+            crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
         response
             .widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
         run.field_focus |= response.has_focus();
-        run.toggle_open = response.clicked() && self.editable;
+        run.toggle_open = response.clicked();
         let radius = rusty_theme::radius(theme.tokens.radius_sm);
         if (response.hovered() || run.memory.open) && self.editable {
             ui.painter().rect_filled(rect, radius, theme.hover());
@@ -1302,23 +1315,19 @@ impl Pass {
     /// Closes the calendar on a press outside the field, the keyboard moving on or the button
     /// scrolling away (RC-OVERLAY-1.7).
     fn close_on_leave(&self, ui: &Ui, run: &mut Run, frame_rect: Rect, button: Option<&Response>) {
-        let pressed_outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !frame_rect.contains(pos))
-        });
-        if run.memory.open && pressed_outside && !run.pressed_inside && run.open_changed.is_none() {
-            run.set_open(false);
+        if !run.memory.open || run.open_changed.is_some() {
+            return;
         }
+        // Without a button the mode has no calendar any more.
+        let Some(button) = button else {
+            run.set_open(false);
+            return;
+        };
         let field_focus = run.field_focus;
         let own = ui.memory(|m| m.focused().filter(|_| field_focus));
-        if run.memory.open
-            && run.open_changed.is_none()
-            && let Some(button) = button
-            && let Some(refocus) = abandoned(button, &[self.id.with("popover")], own.as_slice())
-        {
+        let popup = self.id.with("popover");
+        let pressed = (run.pressed_inside, &[frame_rect][..]);
+        if let Some(refocus) = left_popup(button, pressed, &[popup], own.as_slice()) {
             run.set_open(false);
             if refocus {
                 button.request_focus();

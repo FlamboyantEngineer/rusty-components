@@ -22,7 +22,8 @@ use canvist::core::{
 };
 use canvist::extensions::{Heading, HeadingLevel, Link, StarterKit};
 use canvist::layout::{Caret, DisplayOptions, DocumentLayout, LayoutOptions};
-use canvist::model::{Attrs, Document, Point, Selection};
+pub(crate) use canvist::model::Selection;
+use canvist::model::{Attrs, Document, Point};
 use egui::epaint::text::FontsView;
 use egui::{Pos2, Rect, pos2};
 use serde_json::Value;
@@ -151,9 +152,14 @@ pub(crate) struct Keys {
     pub meta: bool,
 }
 
-/// The revision the answers hold for, and whether each command asked about (alone, or in place
-/// of the slash query) could run.
-type CanCache = (u64, Vec<(bool, RichTextCommand, bool)>);
+/// Whether the commands asked about could run.
+#[derive(Default)]
+struct CanCache {
+    /// The state of a revision, copied at its first question to try each command on.
+    tried: Option<(u64, canvist::core::EditorState)>,
+    /// Each command asked about, alone or in place of the slash query, and the answer.
+    answers: Vec<(bool, RichTextCommand, bool)>,
+}
 
 /// One open document: canvist's editor (document, selection, history) and its layout.
 pub(crate) struct Engine {
@@ -168,9 +174,10 @@ pub(crate) struct Engine {
     /// Counts the edits (selection and stored marks included), so answers about the selection
     /// are worked out once per state.
     revision: u64,
-    /// Whether each command asked about could run (alone, or in place of the slash query), for
-    /// `revision`.
+    /// Whether each command asked about could run, for `revision`.
     can_cache: RefCell<CanCache>,
+    /// The document's text, by its version.
+    plain: RefCell<Option<(u64, Arc<str>)>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -204,7 +211,8 @@ impl Engine {
             clock: Duration::ZERO,
             copied: None,
             revision: 0,
-            can_cache: RefCell::new((u64::MAX, Vec::new())),
+            can_cache: RefCell::default(),
+            plain: RefCell::default(),
         })
     }
 
@@ -213,9 +221,19 @@ impl Engine {
         json::write(self.editor.state().doc())
     }
 
-    /// The document's text, one line per text block.
-    pub(crate) fn plain_text(&self) -> String {
-        canvist::extensions::clipboard::to_plain_text_document(self.editor.state().doc())
+    /// The document's text, one line per text block, written once per version.
+    pub(crate) fn plain_text(&self) -> Arc<str> {
+        let version = self.version();
+        let mut plain = self.plain.borrow_mut();
+        if let Some((written, text)) = &*plain
+            && *written == version
+        {
+            return text.clone();
+        }
+        let doc = self.editor.state().doc();
+        let text: Arc<str> = canvist::extensions::clipboard::to_plain_text_document(doc).into();
+        *plain = Some((version, text.clone()));
+        text
     }
 
     /// Whether the document is one empty text block, which shows the placeholder
@@ -303,22 +321,7 @@ impl Engine {
 
     /// Whether the caret or selection head is inside a list item, where Tab nests the item.
     pub(crate) fn in_list(&self) -> bool {
-        let state = self.editor.state();
-        let doc = state.doc();
-        let schema = doc.schema();
-        let head = match state.selection() {
-            Selection::Text { head, .. } => head.block,
-            Selection::Blocks { head, .. } => head,
-        };
-        let mut block = doc.block(head);
-        while let Some(current) = block {
-            let name = &schema.block(current.kind()).name;
-            if matches!(&**name, "listItem" | "taskItem") {
-                return true;
-            }
-            block = current.parent().and_then(|parent| doc.block(parent));
-        }
-        false
+        commands::list_around(self.editor.state()).is_some()
     }
 
     fn env_now(&mut self, now: Duration) -> Duration {
@@ -593,7 +596,9 @@ impl Engine {
             | RichTextCommand::DeleteBlock => {}
         }
         self.cached(false, command, |state| {
-            commands::apply(state, command).is_ok_and(|update| update.is_some())
+            state
+                .dry_run(|state| commands::apply(state, command))
+                .unwrap_or(false)
         })
     }
 
@@ -602,7 +607,7 @@ impl Engine {
         self.cached(true, command, |state| slash::can_run(state, command))
     }
 
-    /// Asks `check` about a copy of the state once per revision.
+    /// Asks `check`, which leaves the state as it was, once per revision about a copy of it.
     fn cached(
         &self,
         slash: bool,
@@ -610,20 +615,28 @@ impl Engine {
         check: impl FnOnce(&mut canvist::core::EditorState) -> bool,
     ) -> bool {
         let mut cache = self.can_cache.borrow_mut();
-        if cache.0 != self.revision {
-            *cache = (self.revision, Vec::new());
-        }
-        if let Some((_, _, can)) = cache
-            .1
+        let CanCache { tried, answers } = &mut *cache;
+        let (_, state) = match tried {
+            Some(kept) if kept.0 == self.revision => kept,
+            _ => {
+                answers.clear();
+                tried.insert((self.revision, self.editor.state().clone()))
+            }
+        };
+        if let Some((_, _, can)) = answers
             .iter()
             .find(|(kind, asked, _)| *kind == slash && asked == command)
         {
             return *can;
         }
-        let mut state = self.editor.state().clone();
-        let can = check(&mut state);
-        cache.1.push((slash, command.clone(), can));
+        let can = check(state);
+        answers.push((slash, command.clone(), can));
         can
+    }
+
+    /// The selection.
+    pub(crate) fn selection(&self) -> Selection {
+        self.editor.state().selection()
     }
 
     /// The document's version, which every edit changes.
@@ -915,8 +928,9 @@ impl Engine {
     }
 
     /// Replaces the document with `json` as one undo step of its own, so undo brings the earlier
-    /// document back (RC-RICH-TEXT-EDITOR-4.2). Where the replacement cannot be one edit, the
-    /// document is opened afresh.
+    /// document back, and changes only the top-level blocks that differ, so the selection stays
+    /// where it was in the others (RC-RICH-TEXT-EDITOR-4.2). Where the replacement cannot be one
+    /// edit, the document is opened afresh.
     pub(crate) fn replace_document(
         &mut self,
         fonts: &mut FontsView<'_>,
@@ -924,22 +938,20 @@ impl Engine {
         json: &Value,
     ) -> Result<(), RichTextError> {
         let doc = json::read(self.editor.schema(), json)?;
+        let next = json::write(&doc);
+        let (range, len) = changed_blocks(&self.to_json(), &next);
         let trees: Vec<_> = doc
             .children(None)
+            .get(range.start..range.start + len)
+            .unwrap_or_default()
             .iter()
             .filter_map(|&id| doc.tree(id))
             .collect();
-        let slice = canvist::core::Slice::new(trees);
         let command = canvist::core::command(move |state| {
-            let selected = canvist::core::commands::select_all(state)?;
-            let replaced = canvist::core::commands::replace_selection(state, slice.clone())?;
-            Ok(match (selected, replaced) {
-                (Some(selected), Some(replaced)) => Some(selected.then(replaced)),
-                (selected, replaced) => replaced.or(selected),
-            })
+            blocks::replace_blocks(state, range.clone(), trees.clone())
         });
         self.edit(fonts, now, |editor, env| editor.run(&command, env));
-        if self.to_json() != json::write(&doc) {
+        if self.to_json() != next {
             let template = template(self.editor.platform())?;
             self.editor = template
                 .open(doc)
@@ -953,6 +965,24 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// The top-level blocks of `before` that `after` replaces, and how many stand in their place: what
+/// is left between the blocks both documents start and end with.
+fn changed_blocks(before: &Value, after: &Value) -> (std::ops::Range<usize>, usize) {
+    let blocks = |doc: &Value| {
+        let content = doc.get("content").and_then(Value::as_array);
+        content.cloned().unwrap_or_default()
+    };
+    let (before, after) = (blocks(before), blocks(after));
+    let same = |(old, new): &(&Value, &Value)| old == new;
+    let start = before.iter().zip(&after).take_while(same).count();
+    let rest = before.len().min(after.len()) - start;
+    let end = (before.iter().rev().zip(after.iter().rev()))
+        .take(rest)
+        .take_while(same)
+        .count();
+    (start..before.len() - end, after.len() - end - start)
 }
 
 /// canvist's line navigation over this layout, for the document the editor passes in.
@@ -1086,4 +1116,43 @@ pub(crate) fn point(block: BlockId, offset: u32) -> Point {
 /// The document point under screen point `at`, for a widget whose document starts at `origin`.
 pub(crate) fn to_document(at: Pos2, origin: Pos2) -> Pos2 {
     pos2(at.x - origin.x, at.y - origin.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusty_theme::Theme;
+    use serde_json::json;
+
+    // RC-RICH-TEXT-EDITOR-1.1, 5.2: the text for assistive technology is written once per version
+    // of the document, and asking what a command could do changes nothing.
+    #[test]
+    fn questions_write_nothing_again() {
+        let ctx = egui::Context::default();
+        let look = EditorLook::new(&Theme::of_ctx(&ctx), egui::Color32::LIGHT_BLUE, false);
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "One" }] },
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Two" }] },
+        ] });
+        let mut engine = Engine::open(&doc, Platform::Other, look, 300.0).unwrap();
+        let text = engine.plain_text();
+        assert!(Arc::ptr_eq(&text, &engine.plain_text()));
+        let insert = RichTextCommand::InsertText {
+            text: "Zero ".to_owned(),
+        };
+        let bold = RichTextCommand::ToggleMark {
+            mark: "bold".to_owned(),
+        };
+        for command in [&insert, &RichTextCommand::DeleteBlock, &bold, &insert] {
+            assert!(engine.can(command), "{command:?}");
+        }
+        assert!(!engine.can_slash(&insert));
+        assert_eq!(engine.to_json(), doc);
+        assert!(Arc::ptr_eq(&text, &engine.plain_text()));
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.fonts_mut(|fonts| engine.run(fonts, Duration::ZERO, &insert));
+        });
+        output.textures_delta.clear();
+        assert_eq!(engine.plain_text().lines().next(), Some("Zero One"));
+    }
 }

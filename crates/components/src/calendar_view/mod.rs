@@ -9,7 +9,7 @@ mod layout;
 
 use std::collections::HashMap;
 
-use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, accesskit::Live, vec2};
+use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, accesskit::Live, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
@@ -19,14 +19,10 @@ use crate::{
 use event::{Drawn, EventShape};
 use layout::{Part, Placed};
 
-/// The first day the calendar plans for (`UIC-CALENDAR-VIEW-1.6`).
-fn earliest() -> Date {
-    Date::new(2, 1, 1).unwrap_or_else(|| Date::from_days(0))
-}
-
-/// The last day the calendar plans for.
-fn latest() -> Date {
-    Date::new(9998, 12, 31).unwrap_or_else(|| Date::from_days(0))
+/// `day`, or the nearest day the calendar plans for (`UIC-CALENDAR-VIEW-1.6`).
+fn planned(day: Date) -> Date {
+    let (first, last) = crate::date::PLANNING_DAYS;
+    day.clamp(first, last)
 }
 
 /// A day and a time of day: wall-clock time in the owner's zone.
@@ -439,12 +435,11 @@ impl<'a> CalendarView<'a> {
                 return None;
             }
             let placed = layout::place(index, event);
-            let reached = if step.part == Part::End {
+            let reached = planned(if step.part == Part::End {
                 placed.end_day
             } else {
                 placed.start_day
-            }
-            .clamp(earliest(), latest());
+            });
             if reached != self.state.date {
                 self.state.date = reached;
                 date_changed = true;
@@ -452,7 +447,7 @@ impl<'a> CalendarView<'a> {
             Some((step.event, step.part))
         });
         let focus_cell = memory.focus_cell.take();
-        let focus = self.state.date.clamp(earliest(), latest());
+        let focus = planned(self.state.date);
         let placed = layout::place_all_near(self.events, focus, self.first_day_of_week);
         // A drag belongs to the event as it was when it began (RC-CALENDAR-VIEW-6.2).
         if let Some(drag) = &memory.drag {
@@ -461,7 +456,8 @@ impl<'a> CalendarView<'a> {
                     && event.when == drag.source
                     && !event.read_only
                     && self.editable
-            }) && view != CalendarViewKind::Agenda;
+            }) && view != CalendarViewKind::Agenda
+                && !crate::common::drag::over(ui.ctx());
             if !keep {
                 memory.drag = None;
             }
@@ -534,7 +530,7 @@ impl<'a> CalendarView<'a> {
             memory.abandoned = false;
         }
         if let Some(next) = out.moved_to {
-            let next = next.clamp(earliest(), latest());
+            let next = planned(next);
             if next != self.state.date {
                 self.state.date = next;
                 date_changed = true;
@@ -710,7 +706,7 @@ struct Drag {
     part: Part,
     /// When the event happened as the drag began.
     source: CalendarWhen,
-    /// Where the press began, and the day under it.
+    /// Where the press began, from the start of the day cells, and the day under it.
     origin: Pos2,
     origin_day: Option<Date>,
     /// Began on a time grid: moves by minutes too.
@@ -779,9 +775,9 @@ impl Run<'_> {
     /// The focused day moved by the view's period.
     fn step_period(&self, direction: i64) -> Date {
         match self.view {
-            CalendarViewKind::Month => layout::shift_months(self.focus, direction),
+            CalendarViewKind::Month => self.focus.add_months(direction),
             CalendarViewKind::Agenda if self.agenda_range == AgendaRange::Month => {
-                layout::shift_months(self.focus, direction)
+                self.focus.add_months(direction)
             }
             CalendarViewKind::Week | CalendarViewKind::Agenda => self.focus.add_days(7 * direction),
             CalendarViewKind::Day => self.focus.add_days(direction),
@@ -795,6 +791,14 @@ impl Run<'_> {
             .iter()
             .find(|(rect, _)| rect.contains(pos))
             .map(|(_, date)| *date)
+    }
+
+    /// Where the day cells began last pass.
+    fn cells_origin(&self) -> Vec2 {
+        self.memory
+            .cells
+            .first()
+            .map_or(Vec2::ZERO, |(rect, _)| rect.min.to_vec2())
     }
 
     /// The day `date`'s note, if the owner gives one.
@@ -853,7 +857,7 @@ impl Run<'_> {
     /// Moves the focused day to `next` and focus to its cell.
     fn move_focus(&mut self, ui: &Ui, next: Date) {
         ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
-        let next = next.clamp(earliest(), latest());
+        let next = planned(next);
         if next != self.focus {
             self.out.moved_to = Some(next);
         }
@@ -864,9 +868,9 @@ impl Run<'_> {
     /// an event that changes keeps its button and focus (RC-CALENDAR-VIEW-2.2).
     fn event_id(&mut self, drawn: &Drawn) -> Id {
         let kind = match drawn.shape {
-            EventShape::Bar { .. } | EventShape::Block { .. } => "grid",
+            EventShape::Bar | EventShape::Block => "grid",
             EventShape::List => "list",
-            EventShape::Agenda { .. } => "agenda",
+            EventShape::Agenda => "agenda",
         };
         let nth = self
             .drawings
@@ -889,7 +893,7 @@ impl Run<'_> {
         let place = FocusPlace {
             id: response.id,
             part,
-            day: drawn.day(),
+            day: drawn.day,
             tab_stop: drawn.tab_stop,
             grid: drawn.shape.changes(),
         };

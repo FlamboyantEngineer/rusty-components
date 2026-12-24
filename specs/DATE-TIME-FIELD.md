@@ -26,7 +26,8 @@ month and year selects, the previous value line, restore and undo, `getDateState
 - **1.3** Every complete change sets the value and reports `changed`. A change typed into the
   segments commits when the reader presses Enter or focus leaves the field (its calendar counts
   as the field); a calendar pick, a preset and a quick action commit at once. Nothing commits
-  while the value is refused (1.4) or typed in part (5.3).
+  while the value is refused (1.4) or typed in part (5.3). A value the caller changes while the
+  field has no focus (another record, a late load) is the committed one from then on.
 - **1.4** `min_value` and `max_value` are read by their meaning: a day bounds a date and time from
   its start or to its end, a date and time bounds a date by its day. The calendar refuses days
   outside them, and always those outside the years 1 to 9999, which no value can hold; a typed value outside them stays, invalid ("Choose a value on or after 3/10/2026."
@@ -34,7 +35,8 @@ month and year selects, the previous value line, restore and undo, `getDateState
   field accepts (`09:30` in whole hours reads `10 AM`), or as written when the day has none left.
   A range whose end precedes its start is invalid the same way.
 - **1.5** Required, `error` and `validation_mode` apply as in every field. A read-only field shows
-  its segments and never opens the calendar; a disabled one also mutes them.
+  its segments, which take focus and tell assistive technology they are read-only, not disabled,
+  and never opens the calendar, whose button then takes no focus; a disabled one also mutes them.
 
 ## RC-DATE-TIME-FIELD-2 Calendar
 
@@ -67,7 +69,9 @@ month and year selects, the previous value line, restore and undo, `getDateState
 - **4.1** `granularity` (`Hour`, `Minute`, the default, or `Second`) sets the smallest time
   segment; `hour_cycle` shows hours 1 to 12 with AM or PM (the default) or 00 to 23.
 - **4.3** A range picks its first day, then its last (either order); while the second is chosen
-  the days past an unavailable day from the first are disabled. Nothing else limits its length.
+  the days from the first to the focused one are marked as the range will be, pointing at a day
+  focuses it, and the days past an unavailable day from the first are disabled. Nothing else
+  limits its length.
 - **4.6** The wheel over a time segment steps it, one step a notch. A time field ends with later
   and earlier buttons (out of the tab order) that step the time segment focused last, else the
   hour.

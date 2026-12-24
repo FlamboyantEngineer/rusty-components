@@ -6,7 +6,7 @@ use std::hash::Hash;
 use egui::{CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
-use super::frame::{self, Parts, Side, Table, Tick};
+use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::viewport::{self, AxisScale, ViewOptions, ViewResponse, ViewState, viewport_options};
 use super::{Options, frame_options};
@@ -153,7 +153,7 @@ impl EventChart {
         let visible = |view: &ViewState| extent.map(|extent| view.visible(scale, extent));
         let before = visible(&view);
         let count = ordered.len();
-        let table = |_: &frame::Memory| Table {
+        let table = || Table {
             columns: vec!["Point".to_owned(), "Start".to_owned(), "End".to_owned()],
             rows: ordered
                 .iter()
@@ -231,11 +231,7 @@ impl EventChart {
             }
         });
         let format_x = self.view.format_x.as_deref();
-        let ticks: Vec<Tick> = axis
-            .ticks(format_x)
-            .into_iter()
-            .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
-            .collect();
+        let ticks = axis.tick_marks(axis.ticks(format_x));
         let line = Rect::from_x_y_ranges(x_range.0..=x_range.1, rect.min.y..=rect.min.y + AXIS_Y);
         frame::paint_axis(ui, line, Side::Bottom, &ticks, false);
         let centre = rect.min.y + CENTRE_Y;

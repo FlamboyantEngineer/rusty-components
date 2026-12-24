@@ -40,12 +40,10 @@ pub(crate) struct Token {
 impl Token {
     /// The token `shift` bytes on.
     fn moved(&self, shift: isize) -> Self {
-        let by = |range: &Range<usize>| {
-            range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
-        };
+        let shown = self.shown.iter();
         Self {
-            range: by(&self.range),
-            shown: self.shown.iter().map(by).collect(),
+            range: shift_range(&self.range, shift),
+            shown: shown.map(|run| shift_range(run, shift)).collect(),
             ..self.clone()
         }
     }
@@ -60,6 +58,11 @@ impl Token {
                 ordered && text.get(run.clone()).is_some()
             })
     }
+}
+
+/// `range` moved `shift` bytes on.
+pub(crate) fn shift_range(range: &Range<usize>, shift: isize) -> Range<usize> {
+    range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
 }
 
 /// The tokens of `old` where they stand in `new`, the text an edit made of it: those before the
@@ -356,13 +359,44 @@ pub(crate) fn picture_rects<'t>(
 pub(crate) fn paint_picture(ui: &egui::Ui, rect: Rect, uri: &str, look: &TokenLook) {
     let poll = egui::Image::new(uri.to_owned()).load_for_size(ui.ctx(), rect.size());
     if let Ok(egui::load::TexturePoll::Ready { texture }) = poll {
-        let natural = texture.size;
-        let scale = (rect.width() / natural.x.max(1.0)).min(rect.height() / natural.y.max(1.0));
-        let fitted = Rect::from_center_size(rect.center(), natural * scale);
-        egui::Image::from_texture(texture)
-            .corner_radius(look.corner)
-            .paint_at(ui, fitted);
+        paint_contained(ui, rect, texture, look.corner);
     }
+}
+
+/// Paints `texture` whole in the middle of `rect`, as large as fits (`object-fit: contain`).
+pub(crate) fn paint_contained(
+    ui: &egui::Ui,
+    rect: Rect,
+    texture: egui::load::SizedTexture,
+    corner: CornerRadius,
+) {
+    let natural = texture.size;
+    let scale = (rect.width() / natural.x.max(1.0)).min(rect.height() / natural.y.max(1.0));
+    egui::Image::from_texture(texture)
+        .corner_radius(corner)
+        .paint_at(ui, Rect::from_center_size(rect.center(), natural * scale));
+}
+
+/// The name of a raw token (`[A\]b]`) from byte `from` to its unquoted `]`: its runs without the
+/// quoting backslashes, and where it ends.
+#[cfg(feature = "conversation")]
+pub(crate) fn unquoted_runs(raw: &str, from: usize) -> (Vec<Range<usize>>, usize) {
+    let bytes = raw.as_bytes();
+    let mut runs = Vec::new();
+    let (mut start, mut at) = (from, from);
+    while let Some(&byte) = bytes.get(at)
+        && byte != b']'
+    {
+        if byte == b'\\' {
+            runs.push(start..at);
+            start = at + 1;
+            at += 1;
+        }
+        at += 1;
+    }
+    runs.push(start..at);
+    runs.retain(|run| !run.is_empty());
+    (runs, at)
 }
 
 /// The character index of byte `at`.

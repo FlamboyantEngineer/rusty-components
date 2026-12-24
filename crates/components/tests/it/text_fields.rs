@@ -1317,3 +1317,62 @@ fn issues_carry_severity_message_and_validity() {
     assert!(both.is_invalid());
     assert_eq!(both.message.as_deref(), Some("Too short."));
 }
+
+// RC-FIELD-6.4: in a zoomed scene a press in the focused field stays in it, and one outside
+// leaves it.
+#[test]
+fn a_press_in_a_zoomed_field_keeps_its_focus() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui_state(
+            |ui, (text, rect): &mut (String, egui::Rect)| {
+                egui::Scene::new()
+                    .zoom_range(0.1..=4.0)
+                    .show(ui, rect, |ui| {
+                        let _ = TextField::new("Name", text).show(ui);
+                    });
+            },
+            (
+                "alpha".to_owned(),
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 200.0)),
+            ),
+        );
+    harness.run();
+    let name = |harness: &Harness<'_, (String, egui::Rect)>| {
+        let field = harness.get_by_role_and_label(Role::TextInput, "Name");
+        (field.is_focused(), field.rect())
+    };
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .focus();
+    harness.run();
+    let ctx = harness.ctx.clone();
+    let shown = name(&harness).1;
+    let layer = ctx.memory(|memory| {
+        memory
+            .layer_ids()
+            .find(|id| ctx.layer_transform_to_global(*id).is_some())
+    });
+    let place = layer
+        .and_then(|layer| ctx.layer_transform_to_global(layer))
+        .map_or(shown.center(), |transform| transform * shown.center());
+    for (at, stays) in [(place, true), (egui::pos2(590.0, 390.0), false)] {
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        assert_eq!(name(&harness).0, stays, "pressed at {at}");
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+}

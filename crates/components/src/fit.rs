@@ -10,7 +10,7 @@ use egui::{
 };
 
 use crate::overflow_list::CollapseFrom;
-use crate::text_match::{MatchOptions, normalize_match_text};
+use crate::text_match::{MatchOptions, fold_base, normalize_match_text};
 
 /// A width is the same as another within this much, as ui-components' half-pixel tolerance.
 pub(crate) const TOLERANCE: f32 = 0.5;
@@ -128,16 +128,21 @@ pub(crate) fn one_line(
     color: egui::Color32,
     max_width: f32,
 ) -> (Arc<Galley>, bool) {
-    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
+    let job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
+    let galley = one_line_job(ui, job, max_width);
+    let cut = galley.elided;
+    (galley, cut)
+}
+
+/// `job` on one line, cut with an ellipsis to `max_width`.
+pub(crate) fn one_line_job(ui: &Ui, mut job: LayoutJob, max_width: f32) -> Arc<Galley> {
     job.wrap = TextWrapping {
         max_width: max_width.max(0.0),
         max_rows: 1,
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let cut = galley.elided;
-    (galley, cut)
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// Keeps the arrow keys (and Home and End) with the focused item of a group, which moves focus
@@ -166,10 +171,7 @@ pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
 /// Asks for the on-screen keyboard and the input method at `rect`, for a focused control that reads
 /// typing itself: a phone opens its keyboard only while a control asks.
 pub(crate) fn ask_for_keyboard(ui: &Ui, rect: Rect, purpose: IMEPurpose) {
-    let rect = ui
-        .ctx()
-        .layer_transform_to_global(ui.layer_id())
-        .map_or(rect, |to_global| to_global * rect);
+    let rect = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
     ui.output_mut(|output| {
         output.ime = Some(egui::output::IMEOutput {
             purpose,
@@ -318,6 +320,30 @@ pub(crate) fn step_target(
     }
 }
 
+/// The position Page Down (or with `down` false Page Up) reaches among `count` items from `from`:
+/// `page` items on, stopping at the end, or the usable one nearest to that on the way, else past it.
+pub(crate) fn page_target(
+    down: bool,
+    from: usize,
+    page: usize,
+    count: usize,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if down {
+        let to = (from + page).min(count.saturating_sub(1));
+        let mut on_the_way = (from + 1..=to).rev();
+        on_the_way
+            .find(|&index| usable(index))
+            .or_else(|| (to..count).find(|&index| usable(index)))
+            .filter(|&index| index > from)
+    } else {
+        let to = from.saturating_sub(page);
+        (to..from)
+            .find(|&index| usable(index))
+            .or_else(|| (0..to).rev().find(|&index| usable(index)))
+    }
+}
+
 /// How long typed letters keep adding to one typeahead search: React Aria's one second, which
 /// most of ui-components' collections use (the outline pauses half a second).
 pub(crate) const TYPEAHEAD_PAUSE: f64 = 1.0;
@@ -346,21 +372,7 @@ impl TypeaheadFold {
         if self == Self::MatchText {
             return normalize_match_text(text, MatchOptions::default());
         }
-        if text.is_ascii() {
-            return text.to_ascii_lowercase();
-        }
-        // The filter folding without its separators: `/`, `_` and `-` stay themselves.
-        let options = MatchOptions {
-            ignore_accents: true,
-            ..MatchOptions::default()
-        };
-        let mut folded = String::with_capacity(text.len());
-        for part in text.split_inclusive(['/', '_', '-']) {
-            let word = part.trim_end_matches(['/', '_', '-']);
-            folded.push_str(&normalize_match_text(word, options));
-            folded.push_str(part.get(word.len()..).unwrap_or_default());
-        }
-        folded
+        fold_base(text)
     }
 }
 

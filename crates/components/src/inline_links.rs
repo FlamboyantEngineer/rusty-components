@@ -9,7 +9,7 @@ use egui::{
 use rusty_theme::Theme;
 
 use crate::common::memory::{load, store};
-use crate::common::{focus_visible, paint_focus_inset};
+use crate::common::{focus_visible, paint_focus_inset, press};
 use crate::link_address::show_link_address;
 use crate::token_text::text_rects;
 
@@ -87,8 +87,7 @@ pub(crate) fn interact_links_with(
                 Sense::CLICK
             };
             let rect = rect.translate(origin.to_vec2());
-            let response = ui
-                .interact(rect, id.with(("link", index, row)), sense)
+            let response = press::once(ui.interact(rect, id.with(("link", index, row)), sense))
                 .on_hover_cursor(CursorIcon::PointingHand);
             whole = Some(if let Some(whole) = whole {
                 whole.union(response)

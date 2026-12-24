@@ -16,7 +16,8 @@ use crate::{
         Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, ValidationStatus,
         frame_shapes,
     },
-    input_group::{BareText, bare_edit},
+    field_value::TextCheck,
+    input_group::{BareText, bare_edit, unchanged},
     strings,
 };
 
@@ -29,8 +30,6 @@ pub enum SearchLabelLayout {
     /// The label above the box, the description and message below it.
     LabelControl,
 }
-
-type SearchValidator<'a> = Box<dyn Fn(&str) -> Vec<Issue> + 'a>;
 
 /// A search or filter box, as ui-components' `SearchField` (RC-SEARCH-FIELD-1): the query is
 /// not a stored value, so it has no dirty state or commit; Enter submits it, Escape and the clear
@@ -61,7 +60,7 @@ pub struct SearchField<'a> {
     enabled: bool,
     clear_label: Option<String>,
     clear_text: Option<String>,
-    validate: Option<SearchValidator<'a>>,
+    validate: Option<TextCheck<'a>>,
     id_salt: Option<IdSalt>,
 }
 
@@ -152,7 +151,7 @@ impl<'a> SearchField<'a> {
 
     /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
@@ -348,9 +347,11 @@ impl<'a> SearchField<'a> {
         };
         crate::common::typing::before_edit(ui, control_id, self.value);
         let mut response = if self.read_only {
-            bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look)
-                .return_key(None)
-                .ui(&mut child)
+            unchanged(
+                bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look)
+                    .return_key(None)
+                    .ui(&mut child),
+            )
         } else {
             bare_edit(TextEdit::singleline(self.value), &look)
                 .return_key(None)
@@ -401,7 +402,7 @@ impl<'a> SearchField<'a> {
         }
         ui.allocate_rect(rect, Sense::hover());
 
-        let submitted = (enter && had_focus && !cleared).then(|| self.value.clone());
+        let submitted = (enter && had_focus && editable && !cleared).then(|| self.value.clone());
         let issues = self
             .validate
             .as_ref()
@@ -436,22 +437,18 @@ impl<'a> SearchField<'a> {
         if changed {
             response.mark_changed();
         }
-        let label = self.label.clone();
-        let control_only = self.layout == SearchLabelLayout::ControlOnly;
-        let invalid = validation.is_invalid();
-        let read_only = self.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             node.set_role(accesskit::Role::SearchInput);
-            if control_only {
-                node.set_label(label);
-                if invalid {
-                    node.set_invalid(accesskit::Invalid::True);
-                }
-                if read_only {
-                    node.set_read_only();
-                }
-            }
         });
+        if self.layout == SearchLabelLayout::ControlOnly {
+            crate::text_field::describe_text(
+                ui.ctx(),
+                control_id,
+                Some(self.label.clone()),
+                validation.is_invalid(),
+                self.read_only,
+            );
+        }
         let report = FieldReport {
             validation: validation.clone(),
             note: None,

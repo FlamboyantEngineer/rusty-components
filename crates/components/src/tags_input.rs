@@ -1,7 +1,8 @@
 //! Tags input: a field for a list of free-text values (`specs/TAGS-INPUT.md`, after
 //! ui-components' `TagsInput`, `tag-entry.ts` and `labs/reference/tags-input.css`).
 
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 
 use egui::{
@@ -14,8 +15,9 @@ use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
     field::{FrameState, frame_shapes},
-    field_value::{FieldOptions, field_option_setters, restore_button, validation_shown},
+    field_value::{Baseline, FieldOptions, field_option_setters, restore_button, validation_shown},
     input_group::{BareText, bare_edit},
+    masked_text_field::set_caret,
     strings,
     tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
     text_match::fold_base,
@@ -44,25 +46,39 @@ pub(crate) struct TagRules<'a> {
 }
 
 impl TagRules<'_> {
-    fn same(&self, a: &str, b: &str) -> bool {
+    /// What two equal tags share.
+    fn key<'t>(&self, tag: &'t str) -> Cow<'t, str> {
         match self.duplicate_match {
-            DuplicateMatch::Exact => a == b,
-            DuplicateMatch::Similar => fold_base(a) == fold_base(b),
+            DuplicateMatch::Exact => Cow::Borrowed(tag),
+            DuplicateMatch::Similar => Cow::Owned(fold_base(tag)),
         }
+    }
+
+    /// The keys of `value`, while duplicates are refused; none when they are allowed.
+    fn keys<'t>(&self, value: &'t [String]) -> HashSet<Cow<'t, str>> {
+        if self.allows_duplicates {
+            return HashSet::new();
+        }
+        value.iter().map(|tag| self.key(tag)).collect()
     }
 
     /// Why the field refuses `tag` beside `value`: full, a duplicate, or the caller's check
     /// (RC-TAGS-INPUT-1.3).
     pub fn check(&self, tag: &str, value: &[String]) -> Option<Issue> {
+        self.check_among(tag, value.len(), &self.keys(value))
+    }
+
+    /// [`Self::check`] beside `count` tags with these `keys`.
+    fn check_among(&self, tag: &str, count: usize, keys: &HashSet<Cow<'_, str>>) -> Option<Issue> {
         if let Some(max) = self.max_values
-            && value.len() >= max
+            && count >= max
         {
             return Some(
                 Issue::error(strings::too_many_values(max))
                     .with_validity(crate::Validity::RangeOverflow),
             );
         }
-        if !self.allows_duplicates && value.iter().any(|held| self.same(held, tag)) {
+        if !self.allows_duplicates && keys.contains(&self.key(tag)) {
             return Some(Issue::error(strings::duplicate_value(tag)));
         }
         self.validate
@@ -76,17 +92,11 @@ impl TagRules<'_> {
         if self.allows_duplicates {
             return None;
         }
+        let mut keys = HashSet::with_capacity(value.len());
         value
             .iter()
-            .enumerate()
-            .find(|(at, tag)| {
-                value
-                    .get(..*at)
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|earlier| self.same(earlier, tag))
-            })
-            .map(|(_, tag)| Issue::error(strings::duplicate_value(tag)))
+            .find(|tag| !keys.insert(self.key(tag)))
+            .map(|tag| Issue::error(strings::duplicate_value(tag)))
     }
 
     /// Splits text at each delimiter and line break.
@@ -130,7 +140,7 @@ impl TagRules<'_> {
     pub fn resolve(&self, text: &str, keep_last: bool, value: &[String]) -> TagEntry {
         let mut parts = self.split(text);
         let last = if keep_last { parts.pop() } else { None };
-        let mut held: Vec<String> = value.to_vec();
+        let mut keys = self.keys(value);
         let mut added = Vec::new();
         let mut refused = Vec::new();
         for part in parts {
@@ -138,11 +148,14 @@ impl TagRules<'_> {
             if tag.is_empty() {
                 continue;
             }
-            if self.check(tag, &held).is_some() {
+            if self
+                .check_among(tag, value.len() + added.len(), &keys)
+                .is_some()
+            {
                 refused.push(tag.to_owned());
             } else {
                 added.push(tag.to_owned());
-                held.push(tag.to_owned());
+                keys.insert(self.key(tag));
             }
         }
         let mut kept = refused.clone();
@@ -204,22 +217,24 @@ struct OpenEdit {
     focus: bool,
 }
 
-/// What a tags input keeps between frames.
 /// What the input's keys asked for: text to enter as tags, or the focus on the last tag.
 #[derive(Default)]
 struct InputKeys {
     entered: Option<String>,
+    /// The text after a paste, which the caret stays before.
+    tail: Option<String>,
     to_last_tag: bool,
 }
 
+/// What a tags input keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    committed: Option<Vec<String>>,
+    /// The committed tags while the caller does not give them, and the focus of the edit.
+    baseline: Baseline<Vec<String>>,
     text: String,
     /// The tag the field refused and the input text that still holds it.
     attempt: Option<(String, String)>,
     edit: Option<OpenEdit>,
-    focus_within: bool,
     input_focused: bool,
     editor_focused: bool,
     /// The text edit of the tag being edited.
@@ -422,6 +437,8 @@ impl<'a> TagsInput<'a> {
                 Event::Key {
                     key: Key::Backspace,
                     pressed: true,
+                    // A key held to clear the text stops here.
+                    repeat: false,
                     modifiers,
                     ..
                 } if modifiers.is_none() && text.is_empty() => keys.to_last_tag = true,
@@ -438,6 +455,7 @@ impl<'a> TagsInput<'a> {
                         text.get(..start).unwrap_or_default(),
                         text.get(end..).unwrap_or_default()
                     ));
+                    keys.tail = Some(text.get(end..).unwrap_or_default().to_owned());
                     drop_paste = true;
                 }
                 _ => {}
@@ -499,7 +517,7 @@ impl<'a> TagsInput<'a> {
         if self.committed.is_some() {
             return (Some(value), committed);
         }
-        memory.committed = Some(value.clone());
+        memory.baseline.keep(&value);
         (Some(value.clone()), value)
     }
 
@@ -589,13 +607,11 @@ impl<'a> TagsInput<'a> {
         let memory_id = context.id.with("tags");
         let input_id = context.control_id;
         let tags_id = context.id.with("tag-list");
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(self.value.clone()),
-            ..Memory::default()
-        });
-        let committed = self.committed.map_or_else(
-            || memory.committed.clone().unwrap_or_default(),
-            <[String]>::to_vec,
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
+        let committed = memory.baseline.begin(
+            self.value,
+            self.committed.map(<[String]>::to_vec),
+            ui.memory(|memory| memory.has_focus(input_id)),
         );
         let locked = self.options.read_only || !enabled;
         let mut text = self
@@ -622,6 +638,7 @@ impl<'a> TagsInput<'a> {
             focus_tag = Some(self.value.len() - 1);
         }
         let mut enter_text = keys.entered;
+        let mut tail = keys.tail;
 
         // The tag editor's keys: Enter accepts, Escape restores the tag (RC-TAGS-INPUT-2.2).
         let mut finish = editor_keys(ui, &memory);
@@ -792,7 +809,12 @@ impl<'a> TagsInput<'a> {
         if let Some(entered) = enter_text.take() {
             let keep_last =
                 !set && entered == text && self.rules.splits(&entered) && entered != before;
+            if keep_last {
+                let (_, caret) = selection_bytes(ui, input_id, &text);
+                tail = text.get(caret..).map(str::to_owned);
+            }
             let (added, refused) = self.enter(&mut memory, &mut text, &entered, keep_last);
+            stay_before(ui, input_id, &text, tail.as_deref());
             changed |= added;
             commit |= added;
             reveal |= refused;
@@ -848,7 +870,7 @@ impl<'a> TagsInput<'a> {
 
         let input_focused = input.has_focus();
         let focus_within = input_focused || outcome.focused || editor_focused;
-        if memory.focus_within
+        if memory.baseline.focus_within
             && !focus_within
             && self.add_on_blur
             && !locked
@@ -925,7 +947,7 @@ impl<'a> TagsInput<'a> {
         memory.input_focused = input_focused;
         memory.editor_focused = editor_focused;
         memory.editor_id = outcome.editor.as_ref().map(|editor| editor.id);
-        memory.focus_within = focus_within;
+        memory.baseline.focus_within = focus_within;
         if let Some(controlled) = self.text.as_deref_mut() {
             controlled.clone_from(&text);
         }
@@ -956,6 +978,15 @@ impl<'a> TagsInput<'a> {
             },
             report,
         )
+    }
+}
+
+/// Leaves the caret before `tail`, the text that followed it, where `text` still ends with it
+/// (RC-TAGS-INPUT-1.2, 1.5).
+fn stay_before(ui: &Ui, id: Id, text: &str, tail: Option<&str>) {
+    if let Some(tail) = tail {
+        let before = text.strip_suffix(tail).unwrap_or(text);
+        set_caret(ui, id, before.chars().count());
     }
 }
 
@@ -1056,6 +1087,30 @@ mod tests {
         assert_eq!(
             rules().replace(&value, 0, "c"),
             Ok(Some(vec!["c".to_owned(), "b".to_owned()]))
+        );
+    }
+
+    // RC-TAGS-INPUT-1.3: the first repeated tag is reported, and a paste is checked against the
+    // tags it added itself, up to the most values. Each tag is folded once, not once per pair:
+    // 20,000 tags would take minutes.
+    #[test]
+    fn many_tags_are_each_compared_once() {
+        let many: Vec<String> = (0..20_000).map(|at| format!("tag {at}")).collect();
+        assert_eq!(rules().check_given(&many), None);
+        let mut repeated = many;
+        repeated.extend(["TAG 7".to_owned(), "tag 3".to_owned()]);
+        assert_eq!(
+            rules().check_given(&repeated),
+            Some(Issue::error(strings::duplicate_value("TAG 7")))
+        );
+        let entry = rules().resolve(&repeated.join(","), false, &["Tag 0".to_owned()]);
+        assert_eq!(entry.added.len(), 19_999);
+        assert_eq!(entry.input, "tag 0,TAG 7,tag 3");
+        let mut few = rules();
+        few.max_values = Some(3);
+        assert_eq!(
+            few.resolve("b,B,c,d", false, &["a".to_owned()]).added,
+            ["b", "c"]
         );
     }
 }

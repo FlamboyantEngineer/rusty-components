@@ -457,7 +457,9 @@ mod tests {
         let ctx = egui::Context::default();
         draw(&ctx, Some("x^2"));
         assert_eq!((held::<Kept>(&ctx), held::<KeptLayout>(&ctx)), (1, 1));
-        draw(&ctx, None);
+        for _ in 0..128 {
+            draw(&ctx, None);
+        }
         assert_eq!((held::<Kept>(&ctx), held::<KeptLayout>(&ctx)), (0, 0));
         assert!(draw(&ctx, Some("x^2")).is_some());
     }

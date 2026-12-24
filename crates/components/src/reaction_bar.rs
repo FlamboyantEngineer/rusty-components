@@ -7,6 +7,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
+    format::group_thousands,
     install_color_emoji,
     tooltip::tooltip,
 };
@@ -96,19 +97,6 @@ pub struct ReactionResponse {
     pub toggled: Option<(String, bool)>,
 }
 
-/// A number in English digits and grouping: `1,234`.
-fn grouped(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (position, digit) in digits.chars().enumerate() {
-        if position > 0 && (digits.len() - position).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 /// A chip's name: the emoji, the count and the first names (RC-REACTION-BAR-1.2), such as
 /// `👍 5, reacted by Ana Lima, Ben Ode and 3 others`.
 pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
@@ -119,7 +107,7 @@ pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
         .take(max_names)
         .map(String::as_str)
         .collect();
-    let head = format!("{} {}", reaction.emoji, grouped(count));
+    let head = format!("{} {}", reaction.emoji, group_thousands(&count.to_string()));
     if names.is_empty() {
         return head;
     }
@@ -127,7 +115,11 @@ pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
     let by = match others {
         0 => crate::strings::item_list_and(&names),
         1 => format!("{} and 1 other", names.join(", ")),
-        _ => format!("{} and {} others", names.join(", "), grouped(others)),
+        _ => format!(
+            "{} and {} others",
+            names.join(", "),
+            group_thousands(&others.to_string())
+        ),
     };
     format!("{head}, reacted by {by}")
 }
@@ -145,7 +137,11 @@ pub fn reaction_summary(reactions: &[Reaction], max_names: usize) -> String {
         .filter(|reaction| reaction.reacted)
         .map(|reaction| reaction.emoji.as_str())
         .collect();
-    let mut text = format!("{} {noun}: {}", grouped(total), labels.join(", "));
+    let mut text = format!(
+        "{} {noun}: {}",
+        group_thousands(&total.to_string()),
+        labels.join(", ")
+    );
     if !own.is_empty() {
         text.push_str(". You reacted with ");
         text.push_str(&crate::strings::item_list_and(&own));
@@ -280,7 +276,7 @@ impl<'a> ReactionBar<'a> {
         );
         let count = galley(
             ui,
-            grouped(reaction.total()),
+            group_thousands(&reaction.total().to_string()),
             theme.font(tokens.font_size_sm, Weight::Regular),
         );
         // .ui-reaction-bar__reaction { gap: 4px; min-height: 24px; padding: 1px 8px }
@@ -295,7 +291,7 @@ impl<'a> ReactionBar<'a> {
         };
         // Known by its emoji, not its place, which another chip may take.
         let (_, rect) = ui.allocate_space(size);
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let name = reaction_label(reaction, self.max_names);
         let toggles = self.toggles;
         let reacted = reaction.reacted;
@@ -313,17 +309,12 @@ impl<'a> ReactionBar<'a> {
         } else {
             theme.canvas()
         };
-        let border = if reacted {
-            theme.accent()
-        } else {
-            theme.border()
-        };
         let painter = ui.painter();
         painter.rect(
             rect,
             corner,
             fill,
-            Stroke::new(1.0, border),
+            Stroke::new(1.0, theme.border()),
             StrokeKind::Inside,
         );
         let emoji_width = emoji.size().x;
@@ -381,7 +372,7 @@ impl<'a> ReactionBar<'a> {
         let tokens = theme.tokens;
         let total: u64 = shown.iter().map(|r| r.total()).sum();
         let font = theme.font(tokens.font_size_sm, Weight::Regular);
-        let count = galley(ui, grouped(total), font.clone());
+        let count = galley(ui, group_thousands(&total.to_string()), font.clone());
         let stack: Vec<_> = shown
             .iter()
             .take(3)
@@ -405,6 +396,7 @@ impl<'a> ReactionBar<'a> {
             Sense::focusable_noninteractive()
         };
         let (rect, response) = ui.allocate_exact_size(size, sense);
+        let response = crate::common::press::once(response);
         let toggles = self.toggles;
         crate::common::access::info_labeled(&response, Role::Button, toggles, &name);
         let corner = rusty_theme::radius(tokens.radius_full.min(127.0));
@@ -468,6 +460,7 @@ pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Opt
         for (index, emoji) in emoji.iter().enumerate() {
             let text = galley(ui, emoji.as_str(), font.clone());
             let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+            let response = crate::common::press::once(response);
             crate::common::access::info_labeled(&response, Role::Button, true, emoji);
             if focus_first && index == 0 && !response.has_focus() {
                 response.request_focus();

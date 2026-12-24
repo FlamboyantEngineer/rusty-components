@@ -751,3 +751,38 @@ fn pin_input_restores_the_committed_code() {
             .is_none()
     );
 }
+
+// RC-MASKED-TEXT-FIELD-1.2: showing a value never changes it, whether the mask reads it whole or
+// not; an edit writes what the mask kept.
+#[test]
+fn showing_a_masked_value_keeps_it() {
+    for (value, mask) in [
+        ("+1 (555) 123-4567", "(999) 999-9999"),
+        ("twenty", "99"),
+        ("AB-1234 (old)", "AA-9999"),
+        ("(555) 123-4567", "(999) 999-9999"),
+    ] {
+        let mut harness = masked_harness(value, mask);
+        harness.run();
+        assert_eq!(harness.state().value, value, "shown");
+        harness
+            .get_by_role_and_label(Role::TextInput, "Phone")
+            .focus();
+        harness.run();
+        harness.get_by_label("Other").focus();
+        harness.run();
+        harness.run();
+        assert_eq!(harness.state().value, value, "visited");
+        assert_eq!(harness.state().commits, Vec::<String>::new());
+    }
+    let mut harness = masked_harness("(555) 123-4567", "(999) 999-9999");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Phone")
+        .focus();
+    harness.run();
+    harness.key_press(Key::End);
+    harness.run();
+    harness.key_press(Key::Backspace);
+    harness.run();
+    assert_eq!(harness.state().value, "555123456");
+}

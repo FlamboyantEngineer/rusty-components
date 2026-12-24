@@ -65,7 +65,7 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   image loaders, an optional `label` and `keywords`, under their own tab and to the search.
 - **2.4** The footer holds a `RadioGroup` named "Skin tone" with six 22 px radios, 1 px apart
   (`Default`, `Light`, `Medium-light`, `Medium`, `Medium-dark`, `Dark`), each a raised hand in
-  that tone; the checked one has the selected ground and a 1 px accent inset. Arrow keys move
+  that tone; the checked one has the selected ground. Arrow keys move
   the choice. The tone is the owner's with `skin_tone`, else the picker's own, and applies to the
   grid, the preview and the selection (the recent key stays the plain glyph). `hide_skin_tones`
   hides the group, and so does a monochrome font that cannot draw a toned hand as one glyph

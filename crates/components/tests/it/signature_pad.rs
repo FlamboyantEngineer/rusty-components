@@ -575,3 +575,62 @@ fn an_image_is_read_by_its_content_whatever_type_it_is_offered_as() {
         assert!(image.src.starts_with("data:image/png;base64,"));
     }
 }
+
+// RC-SIGNATURE-PAD-1.4: a read-only typed name takes focus and refuses typing.
+#[test]
+fn a_read_only_typed_name_takes_focus() {
+    let saved = SignatureValue::Typed("Ada Lane".to_owned());
+    let mut harness = pad(PadState {
+        value: Some(saved.clone()),
+        read_only: true,
+        ..PadState::default()
+    });
+    harness.run();
+    let name = harness.get_by_role_and_label(Role::TextInput, "Signature");
+    name.focus();
+    harness.run();
+    let name = harness.get_by_role_and_label(Role::TextInput, "Signature");
+    assert!(name.is_focused());
+    name.type_text("x");
+    harness.run();
+    assert_eq!(harness.state().value, Some(saved));
+    assert_eq!(harness.state().commits, 0);
+}
+
+// RC-SIGNATURE-PAD-4.2: egui's loaders keep a pad's image only while a pad shows it.
+#[test]
+fn a_pad_that_is_gone_leaves_no_image_behind() {
+    let held = |ctx: &egui::Context| -> usize {
+        let loaders = ctx.loaders();
+        let bytes = loaders.bytes.lock();
+        bytes.iter().map(|loader| loader.byte_size()).sum()
+    };
+    let mut harness = Harness::new_ui_state(
+        |ui, (shown, value, offer): &mut (bool, Option<SignatureValue>, Option<Vec<u8>>)| {
+            if *shown {
+                let mut pad = SignaturePad::new("Signature", value)
+                    .max_image_size(4000)
+                    .modes(&[SignatureMode::Image]);
+                if let Some(bytes) = offer.take() {
+                    pad = pad.offer_image(bytes, "image/png");
+                }
+                let _ = pad.show(ui);
+            }
+        },
+        (false, None, None),
+    );
+    harness.run();
+    let before = held(&harness.ctx);
+    let mut image = png(40, 20);
+    image.resize(3000, 0);
+    *harness.state_mut() = (true, None, Some(image));
+    harness.run_steps(70);
+    assert_eq!(held(&harness.ctx), before + 3000, "a shown image stays");
+    harness.state_mut().0 = false;
+    harness.run_steps(70);
+    assert_eq!(held(&harness.ctx), before);
+    // A pad that comes back shows its image again.
+    harness.state_mut().0 = true;
+    harness.run_steps(3);
+    assert_eq!(held(&harness.ctx), before + 3000);
+}

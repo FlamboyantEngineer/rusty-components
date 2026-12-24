@@ -53,7 +53,7 @@ The edits change the layout in place rather than returning a new one.
 - **3.2** `selected` holds the selected node's id; the response reports `change`
   (`FormLayoutChange::{Move, Insert, Remove, Update}`) and `selection_changed`. Clicking a node,
   or its body outside a nested node, selects it, and so does focusing it. The selected node is
-  drawn on the selected fill with an accent border and is the canvas's one Tab stop, the first
+  drawn on the selected fill and is the canvas's one Tab stop, the first
   node when none is selected.
 - **3.3** On a focused node, ArrowUp, ArrowDown, Home and End select and focus the previous,
   next, first and last node in document order; Alt+ArrowUp and Alt+ArrowDown move it to the

@@ -427,3 +427,103 @@ fn rc_state_machine_view_6_4_an_empty_sequence_shows_a_focusable_note() {
     assert!(harness.query_by_role(Role::Note).is_none());
     harness.get_by_role_and_label(Role::Button, "First");
 }
+
+// RC-STATE-MACHINE-VIEW-4.4: the selected transition's label takes the selected fill; one leaving
+// the selected state the accent frame.
+#[test]
+fn rc_state_machine_view_4_4_marks_the_selected_and_the_outgoing_labels() {
+    let label = |state: Option<&str>, transition: Option<&str>| {
+        let mut harness = sequence(Owner {
+            selected: state.map(str::to_owned),
+            selected_transition: transition.map(str::to_owned),
+            ..owner()
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let place = harness
+            .get_by_role_and_label(Role::Button, "submit")
+            .rect()
+            .center();
+        let shapes = harness.output().shapes.iter();
+        let marks = shapes.filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.stroke.width > 0.0
+                && rect.rect.contains(place)
+                && rect.rect.height() < 40.0
+            {
+                Some((
+                    rect.fill == theme.selected(),
+                    rect.stroke.color == theme.accent(),
+                ))
+            } else {
+                None
+            }
+        });
+        marks.collect::<Vec<_>>()
+    };
+    assert_eq!(label(None, None), [(false, false)]);
+    assert_eq!(label(None, Some("submit")), [(true, false)]);
+    assert_eq!(label(Some("draft"), None), [(false, true)]);
+}
+
+// RC-STATE-MACHINE-VIEW-5.4: the Context Menu key asks for the menu of what has focus, as
+// Shift+F10 does.
+#[test]
+fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
+    for (modifiers, key) in [(Modifiers::SHIFT, Key::F10), (Modifiers::NONE, Key::Menu)] {
+        let mut harness = sequence(owner());
+        harness.run();
+        for (name, logged) in [
+            ("Review", "menu review true"),
+            ("rework", "menu transition rework true"),
+        ] {
+            harness.get_by_role_and_label(Role::Button, name).focus();
+            harness.run();
+            take_log(&mut harness);
+            harness.key_press_modifiers(modifiers, key);
+            harness.run();
+            let log = take_log(&mut harness);
+            assert!(log.contains(&logged.to_owned()), "{key:?} {name}: {log:?}");
+        }
+        let mut empty = owner();
+        empty.states.clear();
+        let mut harness = sequence(empty);
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Note, "Flow states")
+            .focus();
+        harness.run();
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+        assert_eq!(take_log(&mut harness), ["menu background true"], "{key:?}");
+    }
+}
+
+// RC-STATE-MACHINE-VIEW-5.4, 6.4: the Context Menu key asks for the menu as Shift+F10 does, on a
+// state, on a transition and on the note of an empty sequence, and reports nothing besides.
+#[test]
+fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_nothing_else() {
+    let mut harness = sequence(owner());
+    harness.run();
+    for (label, asked) in [
+        ("Review", "menu review true"),
+        ("rework", "menu transition rework true"),
+    ] {
+        harness.get_by_role_and_label(Role::Button, label).focus();
+        harness.run();
+        harness.key_press(Key::Menu);
+        harness.run();
+        assert_eq!(take_log(&mut harness), [asked]);
+    }
+    let mut start = owner();
+    start.states.clear();
+    let mut harness = sequence(start);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Note, "Flow states")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Menu);
+    harness.run();
+    assert_eq!(take_log(&mut harness), ["menu background true"]);
+}

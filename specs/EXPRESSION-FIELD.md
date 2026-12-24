@@ -27,7 +27,8 @@ undo applies).
   `committed` and the restore value. A pasted line break becomes a space, as in every single-line
   editor.
 - **1.3** Enter, when no completion list is open, commits the source and asks the form around the
-  field to submit; focus leaving the field commits too. Escape on a changed source restores the
+  field to submit; focus leaving the field commits too, and a source that assistive technology
+  sets without focus at once. Escape on a changed source restores the
   committed source, keeps focus and goes no further; with nothing to restore it goes on.
   `committed(&text)` lets the caller hold the committed source; without it a source the caller
   changes while the field has no focus is the committed one from then on. A read-only field keeps the

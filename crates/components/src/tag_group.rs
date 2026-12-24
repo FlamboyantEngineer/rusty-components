@@ -4,16 +4,15 @@
 use std::collections::BTreeSet;
 
 use egui::{
-    Color32, CornerRadius, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, accesskit, pos2,
-    text::{LayoutJob, TextFormat, TextWrapping},
-    vec2,
+    Color32, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense,
+    Stroke, StrokeKind, TextEdit, Ui, accesskit, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph, SelectionMode, Tone,
     common::{focus_visible, paint_focus_halo},
+    fit::one_line,
     strings,
 };
 
@@ -417,10 +416,6 @@ impl TagsLayout<'_, '_> {
                     .filter(|index| self.usable(*index))
             })
             .or_else(|| (0..count).find(|index| self.usable(*index)));
-        // Focus the keys moved keeps its ring, as the browser's `:focus-visible` does after a key;
-        // egui marks focus moved by `request_focus` as no keyboard move.
-        let keyed_id = self.id.with("keyed");
-        let mut keyed: bool = ui.data(|data| data.get_temp(keyed_id)).unwrap_or(false);
         let mut out = TagsOutcome::default();
         let mut move_to = None;
         let mut remove_at: Option<Vec<usize>> = None;
@@ -434,11 +429,11 @@ impl TagsLayout<'_, '_> {
             } else {
                 Sense::CLICK
             };
-            let response = ui.interact(rect, tag_id, sense);
+            let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
             let is_selected = selection.contains(&tag.key);
             let shows_remove = self.shows_remove(index);
             let text = tag.text.clone();
-            let ring = response.has_focus() && (keyed || focus_visible(&response));
+            let ring = response.has_focus() && focus_visible(&response);
             let describe = shows_remove && ring;
             let selectable = self.selection_mode != SelectionMode::None;
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Row, usable, &text));
@@ -461,12 +456,9 @@ impl TagsLayout<'_, '_> {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
             }
             let editing_this = self.is_edited(index);
-            if response.is_pointer_button_down_on() {
-                keyed = false;
-            }
             if usable && !editing_this && response.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
-                if selectable && toggle_selection(self.selection_mode, selection, &tag.key) {
+                if selectable && self.selection_mode.toggle(selection, &tag.key) {
                     out.selection_changed = true;
                 }
             }
@@ -506,10 +498,10 @@ impl TagsLayout<'_, '_> {
                 pos2(rect.min.x + self.look.pad, rect.min.y),
                 pos2(rect.max.x - end, rect.max.y),
             );
-            let galley = one_line(
+            let (galley, _) = one_line(
                 ui,
                 &tag.text,
-                &self.look.font,
+                self.look.font.clone(),
                 theme.text(),
                 text_rect.width(),
             );
@@ -544,10 +536,6 @@ impl TagsLayout<'_, '_> {
                 }
             }
         }
-        if move_to.is_some() {
-            keyed = true;
-        }
-        ui.data_mut(|data| data.insert_temp(keyed_id, keyed));
         if let Some(indices) = remove_at {
             out.removed = indices
                 .iter()
@@ -617,12 +605,28 @@ impl TagsLayout<'_, '_> {
         }
         if self.editable
             && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Enter)
+                crate::common::press::take(input, Modifiers::NONE, Key::Enter)
                     || input.consume_key(Modifiers::NONE, Key::F2)
             })
         {
             out.open_edit = Some(index);
             return;
+        }
+        // In a tags input a held Backspace began in the text: it removes no tag
+        // (RC-TAGS-INPUT-1.4).
+        if self.focus_after_remove.is_some() {
+            ui.input_mut(|input| {
+                input.events.retain(|event| {
+                    !matches!(
+                        event,
+                        Event::Key {
+                            key: Key::Backspace,
+                            repeat: true,
+                            ..
+                        }
+                    )
+                });
+            });
         }
         if self.removable
             && ui.input_mut(|input| {
@@ -690,6 +694,7 @@ impl TagsLayout<'_, '_> {
         crate::common::typing::before_edit(ui, editor_id, edit.draft);
         let response = TextEdit::singleline(edit.draft)
             .id(editor_id)
+            .interactive(ui.is_enabled())
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(self.look.font.clone())
@@ -705,36 +710,9 @@ impl TagsLayout<'_, '_> {
             .get(edit.index)
             .map(|tag| tag.text.clone())
             .unwrap_or_default();
-        let invalid = edit.invalid;
-        ui.ctx().accesskit_node_builder(editor_id, |node| {
-            node.set_label(strings::edit_value(&tag));
-            if invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-        });
+        let label = Some(strings::edit_value(&tag));
+        crate::text_field::describe_text(ui.ctx(), editor_id, label, edit.invalid, false);
         out.editor = Some(response);
-    }
-}
-
-/// Selects or deselects `key` by the selection mode; whether the selection changed.
-fn toggle_selection(mode: SelectionMode, selection: &mut BTreeSet<String>, key: &str) -> bool {
-    match mode {
-        SelectionMode::None => false,
-        SelectionMode::Single => {
-            if selection.contains(key) {
-                selection.clear();
-            } else {
-                selection.clear();
-                selection.insert(key.to_owned());
-            }
-            true
-        }
-        SelectionMode::Multiple => {
-            if !selection.remove(key) {
-                selection.insert(key.to_owned());
-            }
-            true
-        }
     }
 }
 
@@ -746,25 +724,6 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
             .x
     })
     .ceil()
-}
-
-/// One line of `text`, cut with an ellipsis past `width` (`text-overflow: ellipsis`).
-fn one_line(
-    ui: &Ui,
-    text: &str,
-    font: &FontId,
-    color: Color32,
-    width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job =
-        LayoutJob::single_section(text.to_owned(), TextFormat::simple(font.clone(), color));
-    job.wrap = TextWrapping {
-        max_width: width.max(1.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// How one tag's body looks this frame.
@@ -794,24 +753,18 @@ fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Paint
             rusty_theme::Theme::mix(theme.canvas(), tone_fill, theme.tokens.tint_border),
         )
     };
-    let border = if look.selected {
-        theme.accent()
-    } else if look.hovered {
+    let fill = if look.selected {
+        theme.tint(theme.accent(), theme.tokens.tint)
+    } else {
+        fill
+    };
+    let border = if look.hovered {
         theme.border_strong()
     } else {
         border
     };
     painter.rect_filled(rect, corner, fill);
     painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
-    if look.selected {
-        // `box-shadow: inset 0 0 0 1px var(--ref-accent)`.
-        painter.rect_stroke(
-            rect.shrink(1.0),
-            corner,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
-    }
     if look.ring {
         // `outline: var(--ref-focus-ring); outline-offset: 1px`.
         paint_focus_halo(ui.painter(), rect.expand(1.0), corner, theme);

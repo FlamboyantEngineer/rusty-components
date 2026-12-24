@@ -21,8 +21,13 @@ right-to-left axes.
   list stay pinned and follow it.
 - **1.2** The chart shows `range` (both days included) when it is readable (it does not end before
   it starts), else the items' first
-  to last day (today without items), found in one pass, widened to whole units of the scale and one
-  more unit on each side. Items wholly outside it are left out; bars crossing an end are cut.
+  to last day (today without items), widened to whole units of the scale and one more unit on each
+  side. An axis taken from the items spans at most 2,000 units of the scale (days, weeks, months or
+  quarters): when the items start further apart, as with a placeholder date such as `0002-01-01` or
+  `9998-12-31`, it starts at the stretch of that length in which the most items start (the latest
+  of equals) and ends with their last day or the stretch. A readable `range` is drawn as given.
+  Items wholly outside the days shown are left out (the table lists them); bars crossing an end are
+  cut.
   The chart supports the days from 0002-01-01 to 9998-12-31, a year inside each end of the
   four-digit years: a range that reaches outside them is not readable, an item that does is left
   out of the chart (the table lists it), and no drag or key moves an item past them.
@@ -59,8 +64,8 @@ right-to-left axes.
   that end, never past the other. With an explicit range a drag stops where the item would keep no
   day in it. The item shows its new days as it goes, with a shadow, and the release reports one
   change with the item as it was, when the days changed. A drag is given up when the item's days or
-  kind, the scale or the explicit range change under it, the item leaves the chart or editing
-  stops, and Escape abandons it; the next one takes a new press. The release of a drag is not a press.
+  kind, the scale or the explicit range change under it, the item leaves the chart editing
+  stops or the chart is disabled, and Escape abandons it; the next one takes a new press. The release of a drag is not a press.
 - **2.2** Left and Right Arrow on a focused movable item move it one unit of the scale (a day, a
   week, a month or a quarter; months keep their day or the month's last), keeping a bar's length;
   Shift with them moves a bar's last day, never before its first. Shift with arrows does nothing on
@@ -70,8 +75,9 @@ right-to-left axes.
   draw. `can_change(item, kind)` decides moves and (on bars) resizes.
 - **2.4** A press on an item gives it focus, so its keys work at once. With a `selection` mode,
   pressing an item (a click, Enter or Space) toggles it: `Single`
-  replaces the selection or empties it, `Multiple` adds or removes the item. A selected item has a
-  2 px accent border.
+  replaces the selection or empties it, `Multiple` adds or removes the item. A selected item
+  deepens its own tone (a bar to `tint_strong`, a milestone to `tint_solid`); one in conflict keeps
+  its danger border.
 
 ## RC-TIMELINE-3 Table view
 

@@ -7,7 +7,7 @@ use egui::{Align, Layout, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, access
 use rusty_theme::{Size, Weight};
 
 use super::{Lane, PADDING, Part, Run, Spot};
-use crate::{ColumnAlign, EmptyState, EmptyVariant, strings};
+use crate::{EmptyState, EmptyVariant, strings};
 
 impl<T> Run<'_, '_, T> {
     /// Whether a drawn column has a footer, so the summary row shows; a notice hides it.
@@ -122,6 +122,7 @@ impl<T> Run<'_, '_, T> {
         let rows = std::mem::take(&mut self.footer_rows);
         // With the owner's revision the texts hold as long as the kept order does.
         let kept = self.memory.order.clone();
+        let kept = kept.filter(|_| !self.table.live_footers);
         let mut texts = match (&kept, self.memory.footers.take()) {
             (Some(order), Some((of, texts))) if Arc::ptr_eq(order, &of) => texts,
             _ => BTreeMap::new(),
@@ -169,11 +170,7 @@ impl<T> Run<'_, '_, T> {
             let galley = ui
                 .painter()
                 .layout_no_wrap(text, font.clone(), theme.text());
-            let x = match column.align {
-                ColumnAlign::Start => inner.left(),
-                ColumnAlign::Center => inner.center().x - galley.size().x / 2.0,
-                ColumnAlign::End => inner.right() - galley.size().x,
-            };
+            let x = column.align.left(inner, galley.size().x);
             let y = cell.center().y - galley.size().y / 2.0;
             ui.painter()
                 .with_clip_rect(inner.intersect(ui.clip_rect()))

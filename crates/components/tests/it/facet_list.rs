@@ -5,7 +5,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{FacetList, FacetOption, list_facet_options, order_ticked};
+use rusty_components::{FacetList, FacetOption, Form, list_facet_options, order_ticked};
 
 fn statuses() -> Vec<FacetOption> {
     vec![
@@ -177,4 +177,30 @@ fn query_pages_by_hundred() {
     );
     let page = list_facet_options(&options, "", None, 5, 2);
     assert_eq!((page.shown.len(), page.next), (205, 45));
+}
+
+// RC-FORM-1.9, RC-FACET-LIST-1.2: Enter on a value submits its form and ticks nothing; Space ticks.
+#[test]
+fn enter_on_a_value_submits_the_form() {
+    let options = statuses();
+    let mut harness = Harness::new_ui_state(
+        move |ui, (value, submitted): &mut (Vec<String>, u32)| {
+            let form = Form::new("filters").show(ui, |ui, _| {
+                let _ = FacetList::new("facet", "Status", &options).show(ui, value);
+            });
+            *submitted += u32::from(form.submitted);
+        },
+        (Vec::new(), 0),
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Done")
+        .focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state(), &(Vec::new(), 1));
+    harness.key_press(egui::Key::Space);
+    harness.run();
+    assert_eq!(harness.state(), &(vec!["done".to_owned()], 1));
 }

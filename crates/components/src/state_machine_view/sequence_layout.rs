@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use egui::{Pos2, Vec2, pos2};
 
 use super::StateMachineTransition;
+use crate::layout::length_or;
 
 /// A sequence's state size, `xs` to `xl` (`size`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -87,14 +88,6 @@ impl Default for SequenceGeometry {
             row_spacer: 15.0,
             corner_radius: 10.0,
         }
-    }
-}
-
-fn distance(value: f32, fallback: f32) -> f32 {
-    if value.is_finite() && value >= 0.0 {
-        value
-    } else {
-        fallback
     }
 }
 
@@ -384,9 +377,9 @@ fn lane_count(routes: &[Route], forward: bool) -> usize {
 #[expect(clippy::cast_precision_loss, reason = "lane counts are small")]
 pub(crate) fn layout_sequence(input: &LayoutInput<'_>) -> SequenceLayout {
     let defaults = SequenceGeometry::default();
-    let state_gap = distance(input.geometry.state_gap, defaults.state_gap);
-    let row_spacer = distance(input.geometry.row_spacer, defaults.row_spacer);
-    let corner_radius = distance(input.geometry.corner_radius, defaults.corner_radius);
+    let state_gap = length_or(input.geometry.state_gap, defaults.state_gap);
+    let row_spacer = length_or(input.geometry.row_spacer, defaults.row_spacer);
+    let corner_radius = length_or(input.geometry.corner_radius, defaults.corner_radius);
     let (states, row_height) = place_states(input, state_gap);
     let index_of: HashMap<&str, usize> = input
         .states
@@ -446,7 +439,7 @@ pub(crate) fn layout_sequence(input: &LayoutInput<'_>) -> SequenceLayout {
         .map(|route| route.label_size.y)
         .fold(12.0, f32::max);
     let lane_pitch =
-        distance(input.geometry.lane_pitch, defaults.lane_pitch).max(label_height + 4.0);
+        length_or(input.geometry.lane_pitch, defaults.lane_pitch).max(label_height + 4.0);
     let above = lane_count(&routes, true);
     let below = lane_count(&routes, false);
     let extent = |count: usize| {

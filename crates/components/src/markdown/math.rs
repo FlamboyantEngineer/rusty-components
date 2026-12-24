@@ -13,6 +13,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use super::Run;
 use crate::{
     DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathPreview, MathRenderer, MathTypeset,
     MessageToken, TokenKind,
@@ -181,9 +182,9 @@ pub(super) fn append_room(
     ui: &Ui,
     id: Id,
     math: (&Arc<MathElement>, &TokenMath),
-    (job, chars): (&mut LayoutJob, &mut usize),
+    run: &mut Run,
     format: &TextFormat,
-) -> MathRoom {
+) {
     let theme = Theme::of(ui);
     let size = math_size(format.font_id.size);
     let bold = theme.font(size, Weight::Strong).family;
@@ -202,16 +203,21 @@ pub(super) fn append_room(
     hidden.background = Color32::TRANSPARENT;
     hidden.line_height = Some(height + 2.0 * grow);
     hidden.valign = Align::Center;
+    if run.in_link() {
+        // The room is before its character: a link that starts with it takes it in from here.
+        run.piece.job.append("\u{a0}", 0.0, hidden.clone());
+        run.chars += 1;
+    }
     // A no-break space, so the room and its character stay on one row.
-    job.append("\u{a0}", laid.width, hidden);
-    let room = MathRoom {
-        char: *chars,
+    run.piece.job.append("\u{a0}", laid.width, hidden);
+    run.piece.rooms.push(MathRoom {
+        char: run.chars,
         laid,
         source: math.1.source.clone(),
         text: (above, height),
-    };
-    *chars += 1;
-    room
+    });
+    run.chars += 1;
+    run.extend_link(&math.1.source);
 }
 
 /// Paints inline math in its rooms of `galley`, drawn at `origin`, each on the baseline of its

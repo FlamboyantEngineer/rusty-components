@@ -186,10 +186,11 @@ fn deletes_after_confirmation() {
     harness
         .get_by_role_and_label(Role::Button, "Delete")
         .click();
-    harness.run();
-    harness.run();
+    // The deleted comment's menu button hands focus to the next control (RC-OVERLAY-3.3).
+    harness.run_steps(8);
     assert_eq!(harness.state().comments.len(), 1);
     assert_eq!(articles(&harness), 1);
+    assert!(harness.ctx.memory(egui::Memory::focused).is_some());
 }
 
 // RC-COMMENT-THREAD-1.5: with visible replies set, the opener and the last replies show, and
@@ -751,4 +752,20 @@ fn body_and_reactions_draw_for_each_comment() {
     let reactions = harness.get_by_label("Reactions of 1").rect();
     assert!(reactions.top() >= text.bottom());
     harness.get_by_label("Reactions of 2");
+}
+
+// RC-COMMENT-THREAD-1.5: any count of visible replies is safe, "all of them" included.
+#[test]
+fn every_reply_shows_when_the_limit_is_the_largest() {
+    for limit in [usize::MAX, usize::MAX - 1, 5] {
+        let mut harness = harness(Host {
+            comments: (1..=6)
+                .map(|n| comment(&n.to_string(), "Ben Okafor", &format!("Note {n}")))
+                .collect(),
+            visible_replies: Some(limit),
+            ..Host::default()
+        });
+        harness.run();
+        assert_eq!(articles(&harness), 6, "{limit}");
+    }
 }

@@ -2,11 +2,11 @@
 //! (RC-DIAGRAM-CANVAS-6.4).
 
 use crate::common::access;
-use egui::{Margin, RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder};
+use egui::{Margin, RichText, Role, Sense, Stroke, Ui, UiBuilder};
 use rusty_theme::Weight;
 
 use super::canvas::Pass;
-use super::model::{DiagramLink, links_by_label, node_labels};
+use super::model::{DiagramLink, DiagramLinks};
 use super::{DiagramEdge, DiagramNode, select};
 use crate::{Glyph, common::focus_visible, strings};
 
@@ -48,7 +48,7 @@ pub(super) fn show(
             .accessibility_label(strings::DIAGRAM_OUTLINE_VIEW);
         ui.scope_builder(list, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let labels = node_labels(nodes);
+            let links = DiagramLinks::of(nodes, edges);
             for (index, node) in nodes.iter().enumerate() {
                 let selected = shown.contains(&node.id);
                 if index > 0 {
@@ -90,7 +90,7 @@ pub(super) fn show(
                                         .color(theme.muted()),
                                 );
                             }
-                            let (outgoing, incoming) = links_by_label(&node.id, &labels, edges);
+                            let (outgoing, incoming) = links.of_node(&node.id);
                             let mut links =
                                 |ui: &mut Ui, label: &str, list: &[DiagramLink], out: bool| {
                                     if list.is_empty() {
@@ -163,18 +163,7 @@ pub(super) fn show(
                 if selected {
                     ui.painter().set(
                         background,
-                        egui::Shape::Vec(vec![
-                            egui::Shape::rect_filled(rect, 0.0, theme.selected()),
-                            egui::Shape::rect_stroke(
-                                rect,
-                                0.0,
-                                Stroke::new(
-                                    1.0,
-                                    theme.accent().gamma_multiply(theme.tokens.tint_border),
-                                ),
-                                StrokeKind::Inside,
-                            ),
-                        ]),
+                        egui::Shape::rect_filled(rect, 0.0, theme.selected()),
                     );
                 }
                 if focus_visible(&response) {
@@ -188,7 +177,8 @@ pub(super) fn show(
                     select(state.selection, &shown, state.mode, &node.id, toggles);
                 }
                 if response.has_focus()
-                    && ui.input_mut(|i| i.consume_key(i.modifiers, egui::Key::Space))
+                    && ui
+                        .input_mut(|i| crate::common::press::take(i, i.modifiers, egui::Key::Space))
                 {
                     let toggles = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                     select(state.selection, &shown, state.mode, &node.id, toggles);

@@ -641,3 +641,133 @@ fn save_status_fades_each_new_phase_in() {
         "easing out: past half way at half time: {alphas:?}"
     );
 }
+
+// RC-DRAWER-2.3: a drawer released past a third of its size leaves from where it was let go, and
+// opens in its place again.
+#[test]
+fn a_swiped_drawer_leaves_from_where_it_was_released() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .with_step_dt(0.02)
+        .build_ui_state(
+            |ui, open: &mut bool| {
+                rusty_components::Drawer::new("d").title("Details").show(
+                    ui.ctx(),
+                    open,
+                    |ui, _| {
+                        ui.label("Body");
+                    },
+                );
+            },
+            true,
+        );
+    set_motion(&harness, true);
+    harness.run_steps(60);
+    let left = |harness: &Harness<'_, bool>| {
+        harness
+            .query_by_label("Body")
+            .map(|body| body.rect().left())
+    };
+    let rest = left(&harness).expect("the drawer is open");
+    for _ in 0..2 {
+        let start = egui::pos2(rest + 40.0, 500.0);
+        harness.drag_at(start);
+        harness.run_steps(2);
+        for step in 1..=4 {
+            harness.hover_at(start + egui::vec2(45.0 * step as f32, 0.0));
+            harness.run_steps(2);
+        }
+        let mut last = left(&harness).expect("it follows the pointer");
+        assert!(last > rest + 120.0, "{last} from {rest}");
+        harness.drop_at(start + egui::vec2(180.0, 0.0));
+        for _ in 0..60 {
+            harness.step();
+            let Some(now) = left(&harness) else {
+                break;
+            };
+            assert!(now >= last - 0.5, "it jumped back from {last} to {now}");
+            last = now;
+        }
+        assert!(!*harness.state(), "it closed");
+        assert_eq!(left(&harness), None);
+        *harness.state_mut() = true;
+        harness.run_steps(60);
+        assert_eq!(left(&harness), Some(rest), "it opens in its place");
+    }
+}
+
+// RC-MOTION-1.8: a popover that stands open in a window at rest does not fade in again after
+// another window of the application drew for a while.
+#[test]
+fn an_open_popover_outlasts_another_windows_frames() {
+    use egui::{Context, RawInput, ViewportBuilder, ViewportId};
+    use rusty_components::Popover;
+
+    let ctx = Context::default();
+    ctx.set_embed_viewports(false);
+    let resting = ViewportId::from_hash_of("resting");
+    let time = std::cell::Cell::new(0.0);
+    let frame = |viewport_id: ViewportId| {
+        time.set(time.get() + 1.0 / 60.0);
+        let viewports = [ViewportId::ROOT, resting].map(|id| (id, egui::ViewportInfo::default()));
+        let input = RawInput {
+            viewport_id,
+            viewports: viewports.into_iter().collect(),
+            time: Some(time.get()),
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 300.0),
+            )),
+            ..RawInput::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            if viewport_id == ViewportId::ROOT {
+                ui.ctx()
+                    .show_viewport_deferred(resting, ViewportBuilder::default(), |_, _| {});
+            } else {
+                let trigger = ui.add(Button::new("Open"));
+                let popover = Popover::new("Details");
+                popover.show_open(
+                    ui.ctx(),
+                    &mut true,
+                    Some(&trigger),
+                    trigger.rect,
+                    |ui, _| {
+                        ui.label("Inside");
+                    },
+                );
+            }
+        });
+        output.textures_delta.clear();
+        opacity_of(&output.shapes, "Inside")
+    };
+    frame(ViewportId::ROOT);
+    for _ in 0..60 {
+        frame(resting);
+    }
+    assert_eq!(frame(resting), Some(1.0), "open and settled");
+    for _ in 0..200 {
+        frame(ViewportId::ROOT);
+    }
+    for _ in 0..4 {
+        assert_eq!(frame(resting), Some(1.0), "it did not appear anew");
+    }
+}
+
+/// How opaque the text `words` is painted, or `None` where it is not.
+fn opacity_of(shapes: &[ClippedShape], words: &str) -> Option<f32> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's shapes: only the named ones hold text, and epaint adds more"
+    )]
+    fn walk(shape: &Shape, words: &str) -> Option<f32> {
+        match shape {
+            Shape::Text(text) if text.galley.text() == words => Some(text.opacity_factor),
+            Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, words)),
+            _ => None,
+        }
+    }
+    shapes
+        .iter()
+        .find_map(|clipped| walk(&clipped.shape, words))
+}

@@ -252,7 +252,7 @@ impl CardGrid {
                         .data_mut(|data| data.remove_temp::<bool>(check_id.with("clicked")))
                         .unwrap_or(false);
                     if clicked {
-                        selection_changed |= self.toggle(selection, &item.key);
+                        selection_changed |= self.selection_mode.toggle(selection, &item.key);
                     }
                     if response.clicked() && !keyed(ui, &response) {
                         self.press(selection, &item.key, &mut selection_changed, &mut action);
@@ -290,12 +290,15 @@ impl CardGrid {
                     });
                     step = keys;
                     let (enter, space) = ui.input(|input| {
-                        (input.key_pressed(Key::Enter), input.key_pressed(Key::Space))
+                        (
+                            crate::common::press::down(input, Key::Enter),
+                            crate::common::press::down(input, Key::Space),
+                        )
                     });
                     if enter {
                         self.press(selection, &item.key, &mut selection_changed, &mut action);
                     } else if space && toggles {
-                        selection_changed |= self.toggle(selection, &item.key);
+                        selection_changed |= self.selection_mode.toggle(selection, &item.key);
                     }
                     if crate::focus_visible(&response) {
                         paint_focus_halo(
@@ -381,29 +384,10 @@ impl CardGrid {
         action: &mut Option<String>,
     ) {
         if self.selection_mode != SelectionMode::None && (!selection.is_empty() || !self.actions) {
-            *changed |= self.toggle(selection, key);
+            *changed |= self.selection_mode.toggle(selection, key);
         } else if self.actions {
             *action = Some(key.to_owned());
         }
-    }
-
-    fn toggle(&self, selection: &mut BTreeSet<String>, key: &str) -> bool {
-        match self.selection_mode {
-            SelectionMode::None => return false,
-            SelectionMode::Single => {
-                let was = selection.contains(key);
-                selection.clear();
-                if !was {
-                    selection.insert(key.to_owned());
-                }
-            }
-            SelectionMode::Multiple => {
-                if !selection.remove(key) {
-                    selection.insert(key.to_owned());
-                }
-            }
-        }
-        true
     }
 }
 

@@ -124,7 +124,7 @@ impl<'a> InputGroup<'a> {
 
     /// The group's width; the space available by default.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
@@ -321,23 +321,14 @@ impl InputGroup<'_> {
         }
         .response
         .response;
+        if self.read_only {
+            response = unchanged(response);
+        }
         let used = child.min_rect().height() + if self.multiline { 12.0 } else { 0.0 };
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
         crate::common::reveal_focus(&response);
         let label = self.label.clone();
-        let invalid = self.invalid;
-        let read_only = self.read_only;
-        ui.ctx().accesskit_node_builder(control_id, |node| {
-            if let Some(label) = label {
-                node.set_label(label);
-            }
-            if invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-            if read_only {
-                node.set_read_only();
-            }
-        });
+        crate::text_field::describe_text(ui.ctx(), control_id, label, self.invalid, self.read_only);
         response
     }
 }
@@ -369,6 +360,13 @@ pub(crate) fn bare_edit<'t>(edit: TextEdit<'t>, look: &BareText<'_>) -> TextEdit
     }
 }
 
+/// The response of a read-only text edit: egui says a refused key changed its text, though nothing
+/// did.
+pub(crate) fn unchanged(mut response: Response) -> Response {
+    response.flags.remove(egui::response::Flags::CHANGED);
+    response
+}
+
 /// Lays the addons of a block edge out as full-width rows from `y`, returning where they end.
 fn block_addons(
     ui: &mut Ui,
@@ -382,14 +380,7 @@ fn block_addons(
     for (_, add) in addons.iter_mut().filter(|(edge, _)| *edge == align) {
         // A row as tall as a control, growing with what it holds.
         let rect = Rect::from_min_size(pos2(x + 1.0, y), vec2(width - 2.0, height));
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect.shrink(ADDON_PAD))
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        child.spacing_mut().item_spacing = vec2(ADDON_PAD, 0.0);
-        add(&mut child);
-        y = child.min_rect().max.y.max(rect.max.y - ADDON_PAD) + ADDON_PAD;
+        y = addon_child(ui, rect, add).max.y;
     }
     y
 }

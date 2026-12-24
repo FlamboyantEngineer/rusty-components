@@ -88,10 +88,12 @@ serves every use.
   line of the shared field (`specs/FIELD.md`), names the input by the label and describes it by
   the description and message.
 - **4.2** `issue` and `error` add the caller's issues (its validation, an external error such
-  as a rejected value); an error makes the field invalid.
+  as a rejected value); an error makes the field invalid. In a [form](FORM.md) the field shows its
+  validation when the form's mode says (RC-FORM-1.4); outside one it shows from the start.
 - **4.3** The field is dirty while its value differs from its committed value. A caller that
   passes `committed_value` keeps the field dirty until it passes the new one; otherwise the
-  field keeps its own, starting at the value and moving on each commit.
+  field keeps its own, moving on each commit: a value the caller changes while the field has no
+  focus (another record, a late load) is the committed one from then on.
 - **4.4** `enabled(false)` dims the field and refuses typing, steps and focus but keeps the
   draft; `read_only` keeps the text selectable and copyable, refuses edits and steps and dashes
   the frame. Neither is ever dirty.

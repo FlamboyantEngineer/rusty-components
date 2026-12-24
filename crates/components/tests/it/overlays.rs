@@ -413,18 +413,35 @@ fn dialog_traps_tab() {
 // pending action refuses presses.
 #[test]
 fn dismiss_disabled_dialog_stays_open() {
-    let mut harness = spinning(true, |ui, open| {
-        Dialog::new("locked")
+    let mut harness = spinning((true, 0), |ui, (open, saved)| {
+        let out = Dialog::new("locked")
             .title("Saving")
             .dismiss_disabled(true)
             .primary_action(DialogAction::new("Save").pending(true))
             .show(ui.ctx(), open, |ui, _| {
                 ui.label("Please wait");
             });
+        *saved += usize::from(out.action.is_some());
     });
     harness.key_press(Key::Escape);
     harness.run_steps(PASSES);
-    assert!(*harness.state());
+    assert!(harness.state().0);
+    let save = harness.get_by(|node| {
+        let label = node.label().unwrap_or_default();
+        node.role() == Role::Button && label.starts_with("Save")
+    });
+    save.focus();
+    let at = save.rect().center();
+    harness.run_steps(PASSES);
+    harness.key_press(Key::Enter);
+    harness.run_steps(PASSES);
+    harness.hover_at(at);
+    harness.run_steps(PASSES);
+    harness.drag_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(PASSES);
+    assert_eq!(*harness.state(), (true, 0), "a pending action ran");
     assert!(
         harness
             .get_by_role_and_label(Role::Button, "Cancel")
@@ -2149,4 +2166,99 @@ fn fullscreen_loading_covers_an_open_dialog() {
             .is_some_and(|(cover, dialog)| cover > dialog),
         "the dialog paints over the cover: {cover:?}, {dialog:?}"
     );
+}
+
+// RC-DIALOG-6.1: Control+Enter runs the primary action from a control that plain Enter presses or
+// opens, and leaves the control alone.
+#[test]
+fn control_enter_in_a_dialog_leaves_the_focused_control_alone() {
+    use rusty_components::{DropdownMenu, PickerOption, SelectField};
+    #[derive(Default)]
+    struct Seen {
+        ran: usize,
+        pressed: usize,
+        open: bool,
+        value: Option<String>,
+    }
+    for (role, label) in [
+        (Role::ComboBox, "Fruit"),
+        (Role::Button, "More"),
+        (Role::Button, "Note"),
+        (Role::Button, "Cancel"),
+    ] {
+        let mut harness = Harness::new_ui_state(
+            |ui, seen: &mut Seen| {
+                let response = Dialog::new("dialog")
+                    .title("New plan")
+                    .primary_action(DialogAction::new("Create"))
+                    .show(ui.ctx(), &mut true, |ui, _| {
+                        let field = SelectField::single("Fruit", &mut seen.value)
+                            .options([PickerOption::new("a", "Apple")])
+                            .show(ui);
+                        let menu = DropdownMenu::new("More").show(ui, |menu| {
+                            menu.item("Open");
+                        });
+                        seen.open |= field.open || menu.1.is_some();
+                        seen.pressed += usize::from(ui.add(Button::new("Note")).clicked());
+                    });
+                seen.ran += usize::from(response.action == Some(DialogActionKind::Primary));
+                seen.pressed += usize::from(response.closed.is_some());
+            },
+            Seen::default(),
+        );
+        harness.run_steps(PASSES);
+        harness.get_by_role_and_label(role, label).focus();
+        harness.run_steps(2);
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
+        harness.run_steps(3);
+        let seen = harness.state();
+        assert_eq!(
+            (seen.ran, seen.pressed, seen.open),
+            (1, 0, false),
+            "{label}"
+        );
+    }
+}
+
+// RC-TOAST-4.2, RC-FOCUS-3.2: Escape gives a toast's swipe up, however far it went; let go, the
+// same swipe dismisses the toast.
+#[test]
+fn escape_gives_up_a_toasts_swipe() {
+    for (escape, dismissed) in [(false, 1), (true, 0)] {
+        let queue = ToastQueue::new();
+        queue.add(
+            ToastContent::new("Saved"),
+            ToastOptions::default().timeout(0),
+        );
+        let mut harness = harness(0, move |ui, count: &mut usize| {
+            *count += ToastRegion::new(&queue).show(ui.ctx()).dismissed.len();
+        });
+        harness.run_steps(PASSES);
+        let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+        // The card's start padding, left of its glyph: no button or selectable text there.
+        let from = Pos2::new(harness.ctx.content_rect().right() - 412.0, title.center().y);
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let to = from + vec2(80.0, 0.0);
+        for event in [
+            Event::PointerMoved(from),
+            press(from, true),
+            Event::PointerMoved(from + vec2(20.0, 0.0)),
+            Event::PointerMoved(to),
+        ] {
+            harness.event(event);
+            harness.run_steps(2);
+        }
+        if escape {
+            harness.key_press(Key::Escape);
+            harness.run_steps(2);
+        }
+        harness.event(press(to, false));
+        harness.run_steps(PASSES);
+        assert_eq!(*harness.state(), dismissed, "escape: {escape}");
+    }
 }

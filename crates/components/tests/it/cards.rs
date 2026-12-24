@@ -294,9 +294,10 @@ fn cards_open_until_some_are_selected() {
 /// The card's frame as painted: the 1 px stroked rect in the raised or surface fill.
 fn card_frame<S>(harness: &Harness<'_, S>) -> Option<egui::epaint::RectShape> {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tinted = theme.tint(theme.accent(), theme.tokens.tint);
     harness.output().shapes.iter().find_map(|clipped| {
         if let egui::Shape::Rect(rect) = &clipped.shape
-            && (rect.fill == theme.raised() || rect.fill == theme.surface())
+            && [theme.raised(), theme.surface(), tinted].contains(&rect.fill)
             && (rect.stroke.width - 1.0).abs() < f32::EPSILON
         {
             Some(rect.clone())
@@ -369,29 +370,18 @@ fn panel_cards_draw_on_the_muted_surface() {
     );
 }
 
-// RC-CARD-2.3: a selected card draws a 2 px accent edge: its border and a 1 px line inside it.
+// RC-CARD-2.3: a selected card fills with the accent tint and keeps its border.
 #[test]
-fn selected_cards_draw_an_accent_edge() {
+fn selected_cards_fill_with_the_accent_tint() {
     let harness = built_card(selected);
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let frame = card_frame(&harness);
     assert_eq!(
-        frame.as_ref().map(|frame| frame.stroke.color),
-        Some(theme.accent())
+        card_frame(&harness).map(|frame| (frame.fill, frame.stroke.color)),
+        Some((
+            theme.tint(theme.accent(), theme.tokens.tint),
+            theme.border()
+        ))
     );
-    let inner = frame.and_then(|frame| {
-        harness.output().shapes.iter().find_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.stroke.color == theme.accent()
-                && rect.rect == frame.rect.shrink(1.0)
-            {
-                Some(rect.stroke.width)
-            } else {
-                None
-            }
-        })
-    });
-    assert_eq!(inner, Some(1.0));
 }
 
 // RC-CARD-2.4: an interactive card strengthens its border under the pointer; a flush card has

@@ -10,6 +10,7 @@ use egui::{Align2, Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Rol
 use rusty_theme::Theme;
 
 use crate::common::access::widget_info;
+use crate::layout::size_or;
 use crate::qr_code::dark_runs;
 use crate::strings;
 use crate::symbol::{SymbolFrame, paint_symbol_frame};
@@ -204,9 +205,7 @@ impl Barcode {
 
     /// The height of the bars, in points; 64 by default.
     pub fn height(mut self, height: f32) -> Self {
-        if height.is_finite() && height > 0.0 {
-            self.height = height;
-        }
+        self.height = size_or(height, self.height);
         self
     }
 

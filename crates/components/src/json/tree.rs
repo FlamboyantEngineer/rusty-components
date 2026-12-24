@@ -265,13 +265,6 @@ struct Frame {
     expects: Expects,
 }
 
-fn is_scalar(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Key | Kind::String | Kind::Number | Kind::Literal
-    )
-}
-
 /// Moves a container past a token inside it: a key, a colon, a comma or a value.
 fn step(frame: &mut Frame, text: &str, kind: Kind) {
     if frame.expects == Expects::Key && matches!(kind, Kind::Key | Kind::String) {
@@ -288,7 +281,7 @@ fn step(frame: &mut Frame, text: &str, kind: Kind) {
                 *index += 1;
             }
         }
-    } else if is_scalar(kind) || text == "}" || text == "]" {
+    } else if kind.is_scalar() || text == "}" || text == "]" {
         frame.expects = Expects::Comma;
     }
 }
@@ -311,7 +304,7 @@ fn advance(stack: &mut Vec<Frame>, source: &str, token: Placed) -> bool {
         stack.pop();
     }
     let Some(frame) = stack.last_mut() else {
-        return closes || is_scalar(token.kind);
+        return closes || token.kind.is_scalar();
     };
     step(frame, text, token.kind);
     false
@@ -353,7 +346,7 @@ pub(crate) fn find_context(source: &str, offset: usize) -> Option<CaretContext> 
         .iter()
         .rev()
         .find(|token| token.start < offset)
-        .filter(|token| is_scalar(token.kind) && offset <= token.end)
+        .filter(|token| token.kind.is_scalar() && offset <= token.end)
         .copied();
     let mut stack: Vec<Frame> = Vec::new();
     let mut done = false;

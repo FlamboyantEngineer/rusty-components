@@ -37,7 +37,7 @@ pub(crate) fn next_spot<K: AsRef<str>>(
 
 /// The row a drop of `keys` at `spot` lands beside: the row after the spot, unless it is dragged
 /// too or there is none; then the nearest row before it that stays, else the nearest after it.
-pub(crate) fn drop_target<K: AsRef<str>>(
+fn drop_target<K: AsRef<str>>(
     order: &[K],
     keys: &[String],
     spot: usize,
@@ -55,6 +55,26 @@ pub(crate) fn drop_target<K: AsRef<str>>(
             let next = after.iter().find(stays)?;
             Some(named(next, DropPosition::Before))
         })
+}
+
+/// What dropping `keys` at `spot` moves, in the order of the rows and with only those `movable`
+/// still accepts, and the row it lands beside; `None` where nothing would move.
+pub(crate) fn drop_at<K: AsRef<str>>(
+    order: &[K],
+    keys: &[String],
+    spot: usize,
+    movable: impl Fn(&str) -> bool,
+) -> Option<(Vec<String>, String, DropPosition)> {
+    let moved: Vec<String> = order
+        .iter()
+        .filter(|key| is_among(keys, *key) && movable(key.as_ref()))
+        .map(|key| key.as_ref().to_owned())
+        .collect();
+    if !spot_allowed(order, &moved, spot) {
+        return None;
+    }
+    let (target, position) = drop_target(order, &moved, spot)?;
+    Some((moved, target, position))
 }
 
 fn is_among<K: AsRef<str>>(keys: &[String], key: &K) -> bool {
@@ -102,5 +122,19 @@ mod tests {
         assert_eq!(target(3), before("d"));
         assert_eq!(target(5), after("e"));
         assert_eq!(drop_target(&ORDER, &keys(&ORDER), 2), None);
+    }
+
+    #[test]
+    fn drops_beside_a_dragged_row_are_refused() {
+        // RC-TABLE-5.1, RC-LIST-ROW-3.5
+        let order = keys(&["a", "b", "c"]);
+        let dragged = keys(&["b"]);
+        assert_eq!(drop_at(&order, &dragged, 1, |_| true), None);
+        assert_eq!(drop_at(&order, &dragged, 2, |_| true), None);
+        assert_eq!(
+            drop_at(&order, &dragged, 3, |_| true),
+            Some((dragged.clone(), "c".to_owned(), DropPosition::After))
+        );
+        assert_eq!(drop_at(&order, &dragged, 0, |key| key != "b"), None);
     }
 }

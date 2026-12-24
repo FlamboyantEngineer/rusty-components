@@ -243,34 +243,21 @@ fn page_angle(t: f32) -> f32 {
     angle
 }
 
-/// The outline of the page turned `angle` about the spine, as path data.
-fn page_outline(angle: f32) -> String {
+/// The outline of the page turned `angle` about the spine.
+fn page_outline(angle: f32) -> Vec<Pos2> {
     let (lift, across) = angle.sin_cos();
-    let point = |(u, y): (f32, f32)| {
-        format!(
-            "{} {}",
-            12.0 + u * across,
-            y - PAGE_RISE * u / PAGE_WIDTH * lift
-        )
-    };
-    let curves = |edge: &[(f32, f32); 7]| {
-        format!(
-            "C{} {} {}C{} {} {}",
-            point(edge[1]),
-            point(edge[2]),
-            point(edge[3]),
-            point(edge[4]),
-            point(edge[5]),
-            point(edge[6])
-        )
-    };
-    format!(
-        "M{}{}L{}{}Z",
-        point(PAGE_BOTTOM[0]),
-        curves(&PAGE_BOTTOM),
-        point(PAGE_TOP[0]),
-        curves(&PAGE_TOP)
-    )
+    let point = |(u, y): (f32, f32)| pos2(12.0 + u * across, y - PAGE_RISE * u / PAGE_WIDTH * lift);
+    let mut outline = path::Builder::new(0.1);
+    for (edge, [start, a, b, c, d, e, end]) in [PAGE_BOTTOM, PAGE_TOP].into_iter().enumerate() {
+        if edge == 0 {
+            outline.move_to(point(start));
+        } else {
+            outline.line_to(point(start));
+        }
+        outline.cubic(point(a), point(b), point(c));
+        outline.cubic(point(d), point(e), point(end));
+    }
+    outline.into_points()
 }
 
 /// Whether `point` lies inside the closed polygon `outline` (even-odd).
@@ -326,10 +313,7 @@ fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
 }
 
 fn book(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
-    let page: Vec<Pos2> = path::flatten(&page_outline(page_angle(t)), 0.1)
-        .into_iter()
-        .flat_map(|subpath| subpath.points)
-        .collect();
+    let page = page_outline(page_angle(t));
     let width = view.width(STROKE);
     for part in Glyph::BookOpen.strokes() {
         for subpath in path::flattened(part.d).iter() {
@@ -568,11 +552,34 @@ fn search(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
 // links that leap off its face toward the viewer, breaking the globe's lines where they pass.
 
 const GLOBE: &str = "M12 21a9.004 9.004 0 0 0 8.716-6.747M12 21a9.004 9.004 0 0 1-8.716-6.747M12 3a8.997 8.997 0 0 1 7.843 4.582M12 3a8.997 8.997 0 0 0-7.843 4.582m15.686 0A11.953 11.953 0 0 1 12 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0 1 21 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0 1 12 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 0 1 3 12c0-1.605.42-3.113 1.157-4.418";
-const LINKS: [&str; 3] = [
-    "M8.5 12.5C5 -1 19 -1 15.5 12.5",
-    "M15.5 12.5C24 13 20.5 24 12 19",
-    "M12 19C3.5 24 0 13 8.5 12.5",
+const LINKS: [[Pos2; 4]; 3] = [
+    [
+        pos2(8.5, 12.5),
+        pos2(5.0, -1.0),
+        pos2(19.0, -1.0),
+        pos2(15.5, 12.5),
+    ],
+    [
+        pos2(15.5, 12.5),
+        pos2(24.0, 13.0),
+        pos2(20.5, 24.0),
+        pos2(12.0, 19.0),
+    ],
+    [
+        pos2(12.0, 19.0),
+        pos2(3.5, 24.0),
+        pos2(0.0, 13.0),
+        pos2(8.5, 12.5),
+    ],
 ];
+
+/// The points of the cubic curve from the first of `at` to the last.
+fn curve([from, a, b, to]: &[Pos2; 4], tolerance: f32) -> Vec<Pos2> {
+    let mut points = path::Builder::new(tolerance);
+    points.move_to(*from);
+    points.cubic(*a, *b, *to);
+    points.into_points()
+}
 
 /// A link in transit: its visible stretch of arc and its width, on the view box.
 struct Leap {
@@ -598,11 +605,7 @@ fn leap(index: usize, t: f32) -> Option<Leap> {
     let swell = [0.0, start, start + 0.35, start + 0.7, 2.7];
     let width = track(t, &swell, &[1.0, 1.0, 2.25, 1.0, 1.0], &[]);
     let knockout = track(t, &swell, &[3.5, 3.5, 4.75, 3.5, 3.5], &[]);
-    let link = LINKS.get(index)?;
-    let arc: Vec<Pos2> = path::flatten(link, 0.1)
-        .into_iter()
-        .flat_map(|subpath| subpath.points)
-        .collect();
+    let arc = curve(LINKS.get(index)?, 0.1);
     let length = draw::polyline_length(&arc);
     let (from, to) = ((-offset).max(0.0), (-offset + 0.35).min(1.0));
     (from < to).then(|| Leap {
@@ -664,20 +667,21 @@ fn globe(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
     let leaps: Vec<Leap> = (0..LINKS.len())
         .filter_map(|index| leap(index, t))
         .collect();
-    let mut lines: Vec<(Vec<Pos2>, bool)> = path::flatten(GLOBE, 0.25)
-        .into_iter()
-        .map(|subpath| (subpath.points, subpath.closed))
+    let mut lines: Vec<(Vec<Pos2>, bool)> = path::flattened(GLOBE)
+        .iter()
+        .map(|subpath| (subpath.points.clone(), subpath.closed))
         .collect();
     for index in 0..3 {
         // Each meridian sweeps from the left edge to the right, a third of a turn apart.
         let phase = (t + index as f32 * 0.9).rem_euclid(2.7) / 2.7;
         let x = 24.0 * crate::progress::cubic_bezier(EASE[0], EASE[1], EASE[2], EASE[3], phase);
-        let meridian = format!("M12 3C{x} 3 {x} 21 12 21");
-        lines.extend(
-            path::flatten(&meridian, 0.25)
-                .into_iter()
-                .map(|subpath| (subpath.points, false)),
-        );
+        let meridian = [
+            pos2(12.0, 3.0),
+            pos2(x, 3.0),
+            pos2(x, 21.0),
+            pos2(12.0, 21.0),
+        ];
+        lines.push((curve(&meridian, 0.25), false));
     }
     let width = view.width(STROKE);
     for (mut points, closed) in lines {
@@ -832,16 +836,21 @@ mod tests {
     // RC-GLYPH-3.2: the lifted page hides the book's lines behind it.
     #[test]
     fn the_lifted_page_cuts_the_book_lines_behind_it() {
-        let page: Vec<Pos2> = path::flatten(&page_outline(REST_ANGLE), 0.1)
-            .into_iter()
-            .flat_map(|subpath| subpath.points)
-            .collect();
+        let page = page_outline(REST_ANGLE);
         assert!(is_inside(pos2(10.0, 12.0), &page));
         assert!(!is_inside(pos2(16.0, 12.0), &page));
         let across = [pos2(2.0, 12.0), pos2(22.0, 12.0)];
         let runs = behind_page(&across, &page);
         assert_eq!(runs.len(), 2);
         assert!(runs[0].last().unwrap().x < 6.0 && runs[1][0].x > 13.0);
+    }
+
+    // A curve drawn anew in each frame is built from its points, as its path text would read.
+    #[test]
+    fn a_curve_flattens_as_its_path_data() {
+        let read = path::flatten("M8.5 12.5C5 -1 19 -1 15.5 12.5", 0.1);
+        assert_eq!(read.len(), 1);
+        assert_eq!(curve(&LINKS[0], 0.1), read[0].points);
     }
 
     #[test]

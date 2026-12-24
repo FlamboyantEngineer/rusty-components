@@ -6,11 +6,12 @@ use std::collections::HashMap;
 use egui::{Id, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
-    Button, DropdownMenu, Glyph, MenuEntry, MenuItem, Variant,
+    Button, DropdownMenu, Glyph, Menu, MenuEntry, Variant,
     fit::{Widths, hold_arrows, kept_items, step_pressed, step_target},
     menu_entries::show_entries,
-    overflow_list::{CollapseFrom, measure},
+    overflow_list::{CollapseFrom, measure, more_entry, more_menu},
 };
 
 /// Lead content drawn before the actions.
@@ -226,27 +227,44 @@ impl ActionRow {
         });
     }
 
-    /// The lead's room: with a menu for the actions that do not fit, the lead keeps its width up
-    /// to half the row and the actions take the rest; else the actions take what they need.
-    fn lead_room(&self, available: f32, actions: f32, natural: f32, row_gap: f32) -> f32 {
+    /// The most room the lead gets: with a menu for the actions that do not fit, up to half the row;
+    /// else what the actions leave.
+    fn lead_limit(&self, available: f32, actions: f32, row_gap: f32) -> f32 {
         if self.overflow == ActionOverflow::Menu {
             let limit = if self.lead_scroll {
                 available - (available / 2.0).min(actions)
             } else {
                 available / 2.0
             };
-            natural.min(limit).min(available - row_gap)
+            limit.min(available - row_gap).max(0.0)
         } else {
             (available - actions - row_gap).max(0.0)
         }
     }
 
-    /// Draws the lead in `rect`, scrolling sideways when it scrolls, and gives its natural width.
-    fn show_lead(&self, ui: &mut Ui, key: Id, rect: Rect, theme: &Theme, lead: Lead<'_>) -> f32 {
+    /// The room of a lead that was `known` wide last frame, of the `limit` it may get.
+    fn lead_room(&self, known: Option<f32>, limit: f32) -> f32 {
+        match self.overflow {
+            ActionOverflow::Menu => known.unwrap_or(0.0).min(limit),
+            ActionOverflow::None => limit,
+        }
+    }
+
+    /// Draws the lead in `rect`, scrolling sideways when it scrolls, and gives its natural width. It
+    /// is laid out with the `limit` of its room, not the room it has by last frame's width: a text
+    /// that cuts itself to its room would then never grow back.
+    fn show_lead(
+        &self,
+        ui: &mut Ui,
+        key: Id,
+        (rect, limit): (Rect, f32),
+        theme: &Theme,
+        lead: Lead<'_>,
+    ) -> f32 {
         let mut child = ui.new_child(
             UiBuilder::new()
                 .id_salt(key)
-                .max_rect(rect)
+                .max_rect(Rect::from_min_size(rect.min, vec2(limit, rect.height())))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
@@ -254,7 +272,7 @@ impl ActionRow {
             ScrollArea::horizontal()
                 .id_salt(key.with("scroll"))
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(&mut child, |ui| {
+                .show_revealing(&mut child, |ui| {
                     ui.horizontal(|ui| lead(ui)).response.rect.width()
                 })
                 .inner
@@ -281,28 +299,23 @@ impl ActionRow {
         let gap = if size == Size::Lg { 4.0 } else { 2.0 };
         let keys: Vec<Id> = actions.iter().map(|action| id.with(&action.id)).collect();
         let mut widths = Widths::load(ui.ctx(), id);
-        for (action, &key) in actions.iter().zip(&keys) {
-            if widths.get(key).is_none() {
-                let button = action.button(size);
-                let width = measure(ui, key, |ui| {
-                    ui.add(button);
-                });
-                widths.record(key, width);
-            }
-        }
+        measure_new(ui, &mut widths, size, actions, &keys);
         let sizes: Vec<f32> = keys
             .iter()
             .map(|k| widths.get(*k).unwrap_or(height))
             .collect();
         let all: f32 = sizes.iter().sum::<f32>() + gap * sizes.len().saturating_sub(1) as f32;
         let lead_key = id.with("lead");
-        let lead_natural = widths.get(lead_key).unwrap_or(0.0);
+        let known_lead = widths.get(lead_key);
         let has_lead = lead.is_some();
+        let lead_limit = self.lead_limit(available, all, row_gap);
         let lead_room = if has_lead {
-            self.lead_room(available, all, lead_natural, row_gap)
+            self.lead_room(known_lead, lead_limit)
         } else {
             0.0
         };
+        // Whether a width changed that this frame was laid out by.
+        let mut changed = false;
         let actions_room = (available - lead_room - if has_lead { row_gap } else { 0.0 }).max(0.0);
         let visible: Vec<usize> = if self.overflow == ActionOverflow::Menu {
             let priorities: Vec<i32> = actions.iter().map(|a| a.priority).collect();
@@ -357,8 +370,8 @@ impl ActionRow {
         let response = ui.allocate_rect(row_rect, Sense::hover());
         if let Some(lead) = lead {
             let lead_rect = Rect::from_min_size(start, vec2(lead_room, height));
-            let natural = self.show_lead(ui, lead_key, lead_rect, &theme, lead);
-            widths.record(lead_key, natural);
+            let natural = self.show_lead(ui, lead_key, (lead_rect, lead_limit), &theme, lead);
+            changed |= widths.record(lead_key, natural);
         }
         let actions_width: f32 = visible.iter().filter_map(|&i| sizes.get(i)).sum::<f32>()
             + gap * visible.len().saturating_sub(1) as f32
@@ -399,7 +412,7 @@ impl ActionRow {
             if let Some(item) = item {
                 chosen = Some((action.id.clone(), item));
             }
-            widths.record(key, response.rect.width());
+            changed |= widths.record(key, response.rect.width());
             button_ids.insert(action.id.clone(), response.id);
             if action.items.is_empty() && response.clicked() {
                 pressed = Some(action.id.clone());
@@ -422,47 +435,12 @@ impl ActionRow {
         }
         let more_id = id.with("more");
         if !hidden.is_empty() {
-            let name = more_items(hidden.len());
             let is_stop = !toolbar || stop.as_deref() == Some("\u{0}more");
-            let trigger = Button::icon(Glyph::EllipsisHorizontal, name)
-                .variant(Variant::Ghost)
-                .size(size)
-                .tab_stop(is_stop);
             let (response, inner) = strip
                 .push_id(more_id, |ui| {
-                    DropdownMenu::from_button(trigger)
-                        .size(if size == Size::Xs { Size::Sm } else { size })
-                        .show(ui, |menu| {
-                            let mut result = None;
-                            for action in hidden.iter().filter_map(|&index| actions.get(index)) {
-                                let blocked = !action.enabled || action.pending;
-                                if action.items.is_empty() {
-                                    let mut item =
-                                        MenuItem::new(action.label.as_str()).enabled(!blocked);
-                                    if let Some(glyph) = action.glyph {
-                                        item = item.glyph(glyph);
-                                    }
-                                    if let Some(selected) = action.selected {
-                                        item = item.checked(selected);
-                                    }
-                                    if menu.add(item).clicked() {
-                                        result = Some((action.id.clone(), None));
-                                    }
-                                } else {
-                                    let mut row =
-                                        MenuItem::new(action.label.as_str()).enabled(!blocked);
-                                    if let Some(glyph) = action.glyph {
-                                        row = row.glyph(glyph);
-                                    }
-                                    let (_, item) =
-                                        menu.submenu(row, |menu| show_entries(menu, &action.items));
-                                    if let Some(Some(item)) = item {
-                                        result = Some((action.id.clone(), Some(item)));
-                                    }
-                                }
-                            }
-                            result
-                        })
+                    more_menu(ui, (size, true, is_stop), hidden.len(), |menu| {
+                        hidden_entries(menu, actions, &hidden)
+                    })
                 })
                 .inner;
             match inner.flatten() {
@@ -518,6 +496,10 @@ impl ActionRow {
         known.push(lead_key);
         widths.retain(&known);
         widths.store(ui.ctx(), id);
+        if changed {
+            let first = has_lead && known_lead.is_none();
+            crate::common::lay_out_again(ui.ctx(), first, "an action row measured");
+        }
         ui.data_mut(|data| {
             data.insert_temp(stop_id, stop);
             data.insert_temp(buttons_id, button_ids);
@@ -597,11 +579,39 @@ impl Shown<'_> {
     }
 }
 
-/// The name of the button that holds `count` actions that do not fit.
-fn more_items(count: usize) -> String {
-    if count == 1 {
-        "1 more item".to_owned()
-    } else {
-        format!("{count} more items")
+/// Measures the actions whose widths are not known yet.
+fn measure_new(ui: &mut Ui, widths: &mut Widths, size: Size, actions: &[RowAction], keys: &[Id]) {
+    for (action, &key) in actions.iter().zip(keys) {
+        if widths.get(key).is_none() {
+            let button = action.button(size);
+            let width = measure(ui, key, |ui| {
+                ui.add(button);
+            });
+            widths.record(key, width);
+        }
     }
+}
+
+/// The menu entries of the `hidden` actions: the one chosen, with the item of its own menu.
+fn hidden_entries(
+    menu: &mut Menu<'_>,
+    actions: &[RowAction],
+    hidden: &[usize],
+) -> Option<(String, Option<String>)> {
+    let mut result = None;
+    for action in hidden.iter().filter_map(|&index| actions.get(index)) {
+        let usable = action.enabled && !action.pending;
+        let has_menu = !action.items.is_empty();
+        let selected = action.selected.filter(|_| !has_menu);
+        let entry = more_entry(&action.label, action.glyph, usable, selected);
+        if has_menu {
+            let (_, item) = menu.submenu(entry, |menu| show_entries(menu, &action.items));
+            if let Some(Some(item)) = item {
+                result = Some((action.id.clone(), Some(item)));
+            }
+        } else if menu.add(entry).clicked() {
+            result = Some((action.id.clone(), None));
+        }
+    }
+    result
 }

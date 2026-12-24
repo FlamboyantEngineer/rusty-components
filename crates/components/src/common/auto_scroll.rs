@@ -1,8 +1,6 @@
 //! Scrolling while a drag is held at the edge of what scrolls (RC-DRAG-HANDLE-1.5).
 
-#[cfg(feature = "data-views")]
-use egui::{Rangef, UiKind};
-use egui::{Rect, Ui, Vec2, Vec2b, style::ScrollAnimation, vec2};
+use egui::{Rangef, Rect, Ui, UiKind, Vec2, Vec2b, style::ScrollAnimation, vec2};
 
 /// How near an edge the pointer scrolls, in points.
 const EDGE: f32 = 24.0;
@@ -13,7 +11,7 @@ const SPEED: f32 = 900.0;
 /// edge of `view` the pointer is near or past, along the enabled axes, faster the nearer it is,
 /// until the end of `content`. Call it once a pass, inside the area.
 pub(crate) fn auto_scroll(ui: &Ui, view: Rect, content: Rect, axes: Vec2b) {
-    let Some(pointer) = ui.ctx().pointer_latest_pos() else {
+    let Some(pointer) = super::layer::latest_pos(ui) else {
         return;
     };
     if !ui.input(|input| input.pointer.primary_down()) {
@@ -51,17 +49,14 @@ pub(crate) fn auto_scroll(ui: &Ui, view: Rect, content: Rect, axes: Vec2b) {
 ///
 /// It asks for a place to come into view, which only an area around `ui` answers: a scroll delta
 /// no area around it takes would move the next one drawn.
-#[cfg(feature = "data-views")]
 pub(crate) fn auto_scroll_around(ui: &Ui, content: Rect, owed: &mut f32) {
     let hosted = ui
         .stack()
         .iter()
         .take_while(|stack| !stack.is_area_ui())
         .any(|stack| stack.kind() == Some(UiKind::ScrollArea));
-    let pointer = ui.input(|input| {
-        let pointer = input.pointer.latest_pos();
-        pointer.filter(|_| input.pointer.primary_down())
-    });
+    let held = ui.input(|input| input.pointer.primary_down());
+    let pointer = super::layer::latest_pos(ui).filter(|_| held);
     let view = ui.clip_rect();
     let speed = pointer
         .filter(|pointer| hosted && view.expand(EDGE).x_range().contains(pointer.x))

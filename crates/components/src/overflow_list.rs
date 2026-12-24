@@ -3,8 +3,12 @@
 use std::hash::Hash;
 
 use egui::{Align, Id, IdSalt, Layout, Response, Sense, Ui, UiBuilder, vec2};
+use rusty_theme::Size;
 
-use crate::fit::{Widths, kept_items};
+use crate::{
+    Button, DropdownMenu, Glyph, Menu, MenuItem, Variant,
+    fit::{Widths, kept_items},
+};
 
 /// The end of a row that items leave from when they do not fit (`data-collapse-from`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -64,6 +68,44 @@ impl OverflowResponse {
     pub fn overflowing(&self) -> bool {
         !self.hidden.is_empty()
     }
+}
+
+/// The "N more items" button of a row and its menu of the `hidden` items that `entries` adds
+/// (RC-OVERFLOW-LIST-1).
+pub(crate) fn more_menu<R>(
+    ui: &mut Ui,
+    (size, enabled, tab_stop): (Size, bool, bool),
+    hidden: usize,
+    entries: impl FnOnce(&mut Menu<'_>) -> R,
+) -> (Response, Option<R>) {
+    let trigger = Button::icon(
+        Glyph::EllipsisHorizontal,
+        crate::strings::more_items(hidden),
+    )
+    .variant(Variant::Ghost)
+    .size(size)
+    .enabled(enabled)
+    .tab_stop(tab_stop);
+    DropdownMenu::from_button(trigger)
+        .size(if size == Size::Xs { Size::Sm } else { size })
+        .show(ui, entries)
+}
+
+/// The entry of a hidden item in a [`more_menu`].
+pub(crate) fn more_entry(
+    label: &str,
+    glyph: Option<Glyph>,
+    enabled: bool,
+    selected: Option<bool>,
+) -> MenuItem {
+    let mut entry = MenuItem::new(label).enabled(enabled);
+    if let Some(glyph) = glyph {
+        entry = entry.glyph(glyph);
+    }
+    if let Some(selected) = selected {
+        entry = entry.checked(selected);
+    }
+    entry
 }
 
 impl OverflowList {

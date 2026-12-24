@@ -127,8 +127,9 @@ pub fn read_cell_text(held: &CellValue, text: &str) -> CellValue {
     CellValue::Text(text.to_owned())
 }
 
-/// A sign, digits and a fraction, with at least one digit: no exponent, no other base.
-fn is_plain_decimal(text: &str) -> bool {
+/// A sign, digits and a fraction, with at least one digit: no exponent, no other base
+/// (`^[+-]?(?:\d+\.?\d*|\.\d+)$`).
+pub(super) fn is_plain_decimal(text: &str) -> bool {
     let body = text.strip_prefix(['+', '-']).unwrap_or(text);
     let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
     let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());

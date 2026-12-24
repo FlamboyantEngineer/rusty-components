@@ -2,8 +2,8 @@
 //! whole-card action, collapse and adaptive presentations (`specs/CARD.md`).
 
 use egui::{
-    CursorIcon, Id, IdSalt, Margin, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    Vec2, WidgetInfo, pos2, vec2,
+    CursorIcon, Id, IdSalt, Margin, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -127,7 +127,6 @@ impl Default for CardMemory {
             rect: Rect::NOTHING,
             expanded: None,
             more_open: false,
-            leading: 0.0,
         }
     }
 }
@@ -138,7 +137,6 @@ struct CardMemory {
     rect: Rect,
     expanded: Option<bool>,
     more_open: bool,
-    leading: f32,
 }
 
 type Part<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
@@ -426,18 +424,18 @@ impl<'a> Card<'a> {
         let has_action = self.has_action();
         let card_press =
             has_action.then(|| ui.interact(memory.rect, id.with("press"), Sense::CLICK));
-        let hovered = ui.rect_contains_pointer(memory.rect);
+        let hovered = crate::common::layer::pointer_over(ui, memory.rect);
         let interior = self.interior();
         let (inset, footer_inset) = self.insets();
         let radius = if self.flush { 0.0 } else { tokens.radius_lg };
         let corner = rusty_theme::radius(radius);
         let fill = match self.variant {
+            // `.ui-card[data-selected] { background: color-mix(accent var(--ref-tint), canvas) }`.
+            _ if self.selected => theme.tint(theme.accent(), tokens.tint),
             CardVariant::Default => theme.raised(),
             CardVariant::Panel => theme.surface(),
         };
-        let border = if self.selected {
-            theme.accent()
-        } else if (self.interactive || has_action) && hovered {
+        let border = if !self.selected && (self.interactive || has_action) && hovered {
             theme.border_strong()
         } else {
             theme.border()
@@ -535,7 +533,7 @@ impl<'a> Card<'a> {
                             let row = self.header_row(
                                 ui,
                                 id,
-                                &mut memory,
+                                &memory,
                                 presentation,
                                 expanded,
                                 more_open,
@@ -556,7 +554,7 @@ impl<'a> Card<'a> {
                             // Moved regions show where they stand while More is open; actions on a
                             // line of their own.
                             if more_open {
-                                self.moved_text(ui, presentation, &theme);
+                                self.moved_text(ui, &theme);
                             }
                             let actions_moved = presentation != Presentation::Full;
                             if let Some(actions) = self.actions.take()
@@ -661,15 +659,6 @@ impl<'a> Card<'a> {
             })
         });
         let rect = shown.response.rect;
-        if self.selected {
-            // .ui-card[data-selected] { box-shadow: inset 0 0 0 1px accent }
-            ui.painter().rect_stroke(
-                rect.shrink(1.0),
-                corner,
-                Stroke::new(1.0, theme.accent()),
-                StrokeKind::Inside,
-            );
-        }
         if let Some(press) = &card_press {
             if press.clicked() {
                 activated = true;
@@ -716,10 +705,7 @@ impl<'a> Card<'a> {
     }
 
     /// The moved description and metadata, shown below the header row while More is open.
-    fn moved_text(&self, ui: &mut Ui, presentation: Presentation, theme: &Theme) {
-        if presentation == Presentation::Full {
-            return;
-        }
+    fn moved_text(&self, ui: &mut Ui, theme: &Theme) {
         let tokens = theme.tokens;
         if !self.description.is_empty() {
             ui.label(
@@ -814,7 +800,7 @@ impl<'a> Card<'a> {
         &mut self,
         ui: &mut Ui,
         id: Id,
-        memory: &mut CardMemory,
+        memory: &CardMemory,
         presentation: Presentation,
         expanded: bool,
         more_open: bool,
@@ -858,9 +844,7 @@ impl<'a> Card<'a> {
                 child.set_clip_rect(rect.intersect(child.clip_rect()));
             }
             leading(&mut child);
-            let used = child.min_rect().width().min(room);
-            memory.leading = used;
-            x += used + gap.min(8.0);
+            x += child.min_rect().width().min(room) + gap.min(8.0);
             row_height = row_height.max(child.min_rect().height().max(28.0));
         }
         // The title block takes what is left.
@@ -916,7 +900,7 @@ impl<'a> Card<'a> {
             if title.clicked() {
                 result.activated = true;
             }
-            let card_hovered = ui.rect_contains_pointer(memory.rect);
+            let card_hovered = crate::common::layer::pointer_over(ui, memory.rect);
             ui.painter().galley(title_rect.min, galley, title_color);
             if has_action && card_hovered {
                 // .ui-card:has(.ui-card__action):hover .ui-card__action { text-decoration: underline }

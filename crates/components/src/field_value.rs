@@ -4,7 +4,7 @@
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
-use crate::{Button, Glyph, Variant, field::ValidationMode, strings};
+use crate::{Button, Glyph, Issue, Validation, Validity, Variant, field::ValidationMode, strings};
 
 /// Whether a field's validation shows yet, by its mode: from the start, once a pick changed the
 /// value, or once focus left the field. Keeps what it needs under `id`.
@@ -19,7 +19,10 @@ pub(crate) fn validation_shown(
     let (mut shown, was_within): (bool, bool) =
         crate::form::kept(ui, id.with("shown")).unwrap_or((false, false));
     shown |= crate::form::starts_showing(mode, changed, was_within && !focus_within);
-    ui.data_mut(|data| data.insert_temp(id.with("shown"), (shown, focus_within)));
+    // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
+    let settled = !shown && !focus_within;
+    let state = (shown, focus_within);
+    crate::common::memory::keep_settled(ui.ctx(), id.with("shown"), state, settled);
     crate::form::shows(ui, mode, shown)
 }
 
@@ -29,6 +32,46 @@ pub(crate) fn validation_was_shown(ui: &Ui, id: Id, own: Option<ValidationMode>)
     let own_shown =
         crate::form::kept::<(bool, bool)>(ui, id.with("shown")).is_some_and(|(shown, _)| shown);
     crate::form::shows(ui, mode, own_shown)
+}
+
+/// The first of `values` past a bound, as the issue a date field reports; `show` writes a bound.
+pub(crate) fn bound_issue<T: Copy + PartialOrd>(
+    values: &[T],
+    (min, max): (Option<T>, Option<T>),
+    show: impl Fn(T) -> String,
+) -> Option<Issue> {
+    values.iter().find_map(|value| {
+        if let Some(min) = min.filter(|min| value < min) {
+            return Some(
+                Issue::error(strings::date_too_early(&show(min)))
+                    .with_validity(Validity::RangeUnderflow),
+            );
+        }
+        max.filter(|max| value > max).map(|max| {
+            Issue::error(strings::date_too_late(&show(max))).with_validity(Validity::RangeOverflow)
+        })
+    })
+}
+
+/// A field's validation from its own `issues` and the caller's `error`: what it shows, and what
+/// its form blocks on while it shows nothing. `shown` turns on once a change or focus leaving the
+/// field starts showing it.
+pub(crate) fn settle(
+    ui: &Ui,
+    options: &FieldOptions,
+    shown: &mut bool,
+    (changed, left): (bool, bool),
+    empty: bool,
+    mut issues: Vec<Issue>,
+    error: Option<&String>,
+) -> (Validation, Option<Validation>) {
+    let mode = crate::form::field_mode(ui, options.validation_mode);
+    *shown |= crate::form::starts_showing(mode, changed, left);
+    issues.extend(error.map(Issue::error));
+    crate::form::split(
+        crate::form::shows(ui, mode, *shown),
+        Validation::decide(options.required, empty, issues, false),
+    )
 }
 
 /// The size one step below a field's, which its buttons take (`xs` stays `xs`).
@@ -68,6 +111,95 @@ pub(crate) type Check<'a, T> = Box<dyn Fn(T) -> Vec<crate::Issue> + 'a>;
 /// The value a caller saved, which a field shows dirty against and restores.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Saved<T>(pub T);
+
+/// The committed value a field keeps while its caller gives none, and whether focus was inside
+/// the field last frame: when an edit starts, commits and is over (RC-TEXT-FIELD-2.1).
+#[derive(Clone, Debug)]
+pub(crate) struct Baseline<T> {
+    own: Option<T>,
+    /// Focus was inside the field, on its value or its buttons, last frame.
+    pub focus_within: bool,
+}
+
+impl<T> Default for Baseline<T> {
+    fn default() -> Self {
+        Self {
+            own: None,
+            focus_within: false,
+        }
+    }
+}
+
+/// What a frame did to a field's value, for [`Baseline::settle`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Step {
+    /// The value differs from the committed one.
+    pub differs: bool,
+    /// Something other than leaving commits: Enter, a finished code.
+    pub now: bool,
+    /// The value changed this frame.
+    pub edited: bool,
+    /// Focus is inside the field, on its value or its buttons.
+    pub focus_within: bool,
+    /// The field is read-only or disabled: it neither commits nor is dirty.
+    pub locked: bool,
+    /// The caller gives the committed value, so a commit leaves the field dirty until it does.
+    pub given: bool,
+}
+
+/// How a frame ends for a field's value.
+#[derive(Clone, Debug)]
+pub(crate) struct Settled<T> {
+    /// The value committed this frame.
+    pub committed: Option<T>,
+    pub dirty: bool,
+    /// Focus left the field.
+    pub left: bool,
+}
+
+impl<T: Clone + PartialEq> Baseline<T> {
+    /// The committed value for this frame: the one `given` by the caller, else the field's own. A
+    /// `value` that changed while no edit was under way (another record, a late load) is the
+    /// committed one from then on. `focused` tells whether focus is in the field already.
+    pub fn begin(&mut self, value: &T, given: Option<T>, focused: bool) -> T {
+        if !self.focus_within && !focused {
+            self.keep(value);
+        }
+        given
+            .or_else(|| self.own.clone())
+            .unwrap_or_else(|| value.clone())
+    }
+
+    /// Takes `value` as the field's own committed one.
+    pub fn keep(&mut self, value: &T) {
+        match &mut self.own {
+            Some(own) => own.clone_from(value),
+            None => self.own = Some(value.clone()),
+        }
+    }
+
+    /// Commits a value that differs when the `step` says so, when focus left the field, and when
+    /// an edit came without focus, as assistive technology makes one: no focus leaves it later.
+    pub fn settle(&mut self, value: &T, step: Step) -> Settled<T> {
+        let left = self.focus_within && !step.focus_within;
+        self.focus_within = step.focus_within;
+        let differs = step.differs && !step.locked;
+        let commits = differs && (step.now || left || step.edited && !step.focus_within);
+        if commits && !step.given {
+            self.keep(value);
+        }
+        Settled {
+            committed: commits.then(|| value.clone()),
+            dirty: differs && (step.given || !commits),
+            left,
+        }
+    }
+
+    /// Nothing is kept that a field starting with `value` would not have.
+    pub fn is_start(&self, value: &T) -> bool {
+        !self.focus_within && self.own.as_ref() == Some(value)
+    }
+}
 
 /// The field props every commit-on-pick field takes (`FieldInputProps`).
 #[derive(Clone, Debug)]
@@ -112,7 +244,8 @@ impl FieldOptions {
             .label_layout(self.layout)
             .required(self.required)
             .size(self.size)
-            .density(self.density);
+            .density(self.density)
+            .enabled(self.enabled);
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }
@@ -197,7 +330,7 @@ macro_rules! field_option_setters {
 
         /// The field's width; 280 pixels by default.
         pub fn width(mut self, width: f32) -> Self {
-            self.options.width = Some(width);
+            self.options.width = $crate::layout::bound(width);
             self
         }
 

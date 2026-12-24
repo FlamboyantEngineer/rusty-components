@@ -89,7 +89,6 @@ impl Bitmap {
 struct State {
     font: Option<SystemFont>,
     draws: HashMap<String, bool>,
-    images: HashMap<String, Option<Arc<ColorImage>>>,
 }
 
 thread_local! {
@@ -101,7 +100,6 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
         f(state.get_or_insert_with(|| State {
             font: SystemFont::find(),
             draws: HashMap::new(),
-            images: HashMap::new(),
         }))
     })
 }
@@ -114,7 +112,7 @@ pub(super) fn family() -> Option<String> {
 /// Whether the system font draws `text` (without variation selectors) as one color emoji.
 pub(super) fn draws(text: &str) -> bool {
     with_state(|state| {
-        let State { font, draws, .. } = state;
+        let State { font, draws } = state;
         let Some(font) = font else {
             return false;
         };
@@ -124,24 +122,15 @@ pub(super) fn draws(text: &str) -> bool {
     })
 }
 
-/// `text` drawn by the system font, [`BOX`] ems square, or `None` when it does not draw it.
+/// `text` drawn by the system font, [`BOX`] ems square, or `None` when it does not draw it. Not
+/// kept: egui keeps the texture it makes of it.
 pub(super) fn image(text: &str) -> Option<Arc<ColorImage>> {
-    with_state(|state| {
-        let State { font, images, .. } = state;
-        let font = font.as_mut()?;
-        images
-            .entry(text.to_owned())
-            .or_insert_with(|| {
-                let bitmap = font
-                    .draw(text, DRAW_PX)
-                    .filter(|bitmap| !bitmap.is_blank())?;
-                Some(Arc::new(ColorImage::from_rgba_unmultiplied(
-                    [bitmap.width, bitmap.height],
-                    &bitmap.rgba,
-                )))
-            })
-            .clone()
-    })
+    let bitmap = draw(text, DRAW_PX)?;
+    let size = [bitmap.width, bitmap.height];
+    Some(Arc::new(ColorImage::from_rgba_unmultiplied(
+        size,
+        &bitmap.rgba,
+    )))
 }
 
 /// `text` drawn by the system font at `px` pixels per em, [`BOX`] ems square, or `None` when it

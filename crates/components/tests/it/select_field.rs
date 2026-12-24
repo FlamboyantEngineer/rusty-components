@@ -1006,3 +1006,24 @@ fn an_unknown_tree_id_reads_as_itself_in_italics() {
     });
     assert!(italic, "the unknown id is not drawn in italics");
 }
+
+// RC-SELECT-FIELD-3.5: a list whose options are all disabled shows them, and is not empty.
+#[test]
+fn a_list_of_disabled_options_is_not_empty() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<String>| {
+            let quince = PickerOption::new("a", "Quince").disabled(true);
+            let _ = SelectField::single("Fruit", value)
+                .options([quince])
+                .show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("Quince").is_some());
+    assert!(harness.query_by_label("No results").is_none());
+}

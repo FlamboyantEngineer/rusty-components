@@ -275,6 +275,11 @@ impl PdfViewer<'_> {
     pub(super) fn update_search(&self, inner: &mut Inner, near: &[usize], out: &mut Report) {
         let open = inner.phase == Phase::Open;
         let blank = inner.find.query.trim().is_empty();
+        let new_query = inner.find.restart();
+        if new_query {
+            // A new query asks again for the texts that failed (RC-PDF-VIEWER-5.10).
+            inner.text_failed.clear();
+        }
         if open {
             let wanted: Vec<usize> = if blank {
                 near.to_vec()
@@ -289,7 +294,7 @@ impl PdfViewer<'_> {
                     && !inner.text_failed.contains(&page)
                     && inner.text_requested.insert(page)
                 {
-                    inner.engine.read_text(inner.lifetime, page);
+                    inner.engine.read_text(page);
                 }
             }
         }
@@ -300,11 +305,6 @@ impl PdfViewer<'_> {
                 }));
         let find = &mut inner.find;
         find.pending = pending && !blank;
-        let new_query = find.restart();
-        if new_query {
-            // A new query asks again for the texts that failed (RC-PDF-VIEWER-5.10).
-            inner.text_failed.clear();
-        }
         if !blank {
             find.search_new(&inner.texts);
         }
@@ -401,9 +401,7 @@ impl PdfViewer<'_> {
                 theme.tokens.highlight.color()
             };
             for rect in text.line_boxes(found.start..found.end) {
-                let rect = inner.turned(index, rect);
-                let rect =
-                    Rect::from_min_size(page.min + rect.min.to_vec2() * scale, rect.size() * scale);
+                let rect = inner.on_page(index, rect, page, scale);
                 // `.ui-pdf-viewer__match { margin: -1px; padding: 1px }`
                 ui.painter()
                     .rect_filled(rect.expand(1.0), theme.tokens.radius_sm, color);
@@ -431,11 +429,7 @@ impl PdfViewer<'_> {
         if !bounds.is_positive() {
             return None;
         }
-        let bounds = inner.turned(found.page, bounds);
-        let rect = Rect::from_min_size(
-            page.min + bounds.min.to_vec2() * column.scale,
-            bounds.size() * column.scale,
-        );
+        let rect = inner.on_page(found.page, bounds, *page, column.scale);
         let viewport = Rect::from_min_size(inner.offset.to_pos2(), view);
         if viewport.contains_rect(rect) {
             return None;

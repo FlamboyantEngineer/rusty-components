@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Align, Layout, Margin, OpenUrl, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
+use egui::{Align, Layout, Margin, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
 use crate::{
@@ -514,7 +514,7 @@ fn download_link(ui: &mut Ui, item: &FileFieldItem, url: &str) {
     ui.ctx()
         .accesskit_node_builder(link.id, |node| node.set_role(egui::accesskit::Role::Link));
     if link.clicked() {
-        ui.ctx().open_url(OpenUrl::new_tab(url));
+        crate::common::press::open_link(ui.ctx(), url, true);
     }
 }
 

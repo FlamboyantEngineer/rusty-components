@@ -123,7 +123,7 @@ fn read_moment(text: &str, zone: &jiff::tz::TimeZone) -> Option<Moment> {
     let local = instant.as_second() + i64::from(zone.to_offset(instant).seconds());
     Some(Moment {
         instant: instant.as_second(),
-        day: Date::from_days(local.div_euclid(86_400)),
+        day: Date::of_seconds(local),
     })
 }
 

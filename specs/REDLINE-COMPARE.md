@@ -66,7 +66,8 @@ are bytes, not UTF-16 units, and similarity counts bytes.
   moved block's rows the "Go to new position" or "Go to old position" link button, which focuses
   the other position.
 - **2.5** A comparison of more than 100 rows draws only the rows in view, the current one and
-  the one being focused; the others keep last frame's height.
+  the one being focused; the others keep last frame's height. Another layout, or another width once
+  it is the same for a frame, measures every row again.
 
 ## RC-REDLINE-COMPARE-3 Navigation and decisions
 

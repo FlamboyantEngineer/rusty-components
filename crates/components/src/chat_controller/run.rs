@@ -402,14 +402,13 @@ impl ChatController {
         }
     }
 
-    /// Streams the host's reply to `messages` into the conversation's reply `reply_id`, after
-    /// publishing `transcript`.
-    fn start_run(
-        &mut self,
-        reply_id: String,
-        messages: &[ChatMessageData],
-        transcript: Vec<ChatMessageData>,
-    ) {
+    /// Streams the host's reply to the first `count` messages into the conversation's reply
+    /// `reply_id`; `base_parts` are its parts before, when the run continues it.
+    fn start_run(&mut self, reply_id: String, count: usize, base_parts: Option<Vec<ChatPart>>) {
+        self.last_run = Some(LastRun {
+            reply_id: reply_id.clone(),
+            base_parts,
+        });
         self.serial += 1;
         let (sender, events) = mpsc::channel();
         let shared = RunShared::new(self.wake.clone());
@@ -424,10 +423,10 @@ impl ChatController {
         });
         // The queue now waits on this reply: how it ends decides whether the queue goes on.
         self.held_for_edit = false;
-        self.messages = transcript;
         self.pending = true;
         self.reply_id = Some(reply_id);
-        (self.send_fn)(messages, ChatSendContext::new(sender, shared));
+        let sent = self.messages.get(..count).unwrap_or(&self.messages);
+        (self.send_fn)(sent, ChatSendContext::new(sender, shared));
     }
 
     /// Records the reader's response on the part while it waits for them and the response fits
@@ -472,46 +471,33 @@ impl ChatController {
     /// Sends the reader's message and streams the reply to it.
     pub(super) fn start_turn(&mut self, outgoing: ChatQueuedMessage) {
         let sent = create_outgoing_message(outgoing, &self.current_user, self.now().to_string());
-        let mut messages = self.messages.clone();
-        messages.push(sent);
+        self.messages.push(sent);
+        let count = self.messages.len();
         let reply = self.create_reply();
-        self.last_run = Some(LastRun {
-            reply_id: reply.id.clone(),
-            base_parts: None,
-        });
-        let mut transcript = messages.clone();
         let reply_id = reply.id.clone();
-        transcript.push(reply);
-        self.start_run(reply_id, &messages, transcript);
+        self.messages.push(reply);
+        self.start_run(reply_id, count, None);
         self.refresh_history();
     }
 
     /// Streams on into `reply` where it stands, from the conversation up to and including it;
     /// messages the host added after it stay after it.
-    pub(super) fn continue_reply(&mut self, reply: ChatMessageData) {
+    pub(super) fn continue_reply(&mut self, mut reply: ChatMessageData) {
         let Some(index) = self.index_of(&reply.id) else {
             return;
         };
-        let base = ChatMessageData {
-            status: ChatStatus::Complete,
-            error: None,
-            ..reply
-        };
-        self.last_run = Some(LastRun {
-            reply_id: base.id.clone(),
-            base_parts: Some(base.parts.clone()),
-        });
-        let mut transcript = self.messages.clone();
-        if let Some(streaming) = transcript.get_mut(index) {
-            *streaming = ChatMessageData {
-                status: ChatStatus::Streaming,
-                ..base.clone()
-            };
+        // The host receives the reply as complete, then it streams on.
+        reply.status = ChatStatus::Complete;
+        reply.error = None;
+        let id = reply.id.clone();
+        let parts = reply.parts.clone();
+        if let Some(slot) = self.messages.get_mut(index) {
+            *slot = reply;
         }
-        let mut conversation = self.messages.get(..index).unwrap_or_default().to_vec();
-        let reply_id = base.id.clone();
-        conversation.push(base);
-        self.start_run(reply_id, &conversation, transcript);
+        self.start_run(id.clone(), index + 1, Some(parts));
+        if let Some(reply) = self.message_mut(&id) {
+            reply.status = ChatStatus::Streaming;
+        }
     }
 
     /// Streams a new reply in place of the failed one, to the conversation before it.
@@ -520,17 +506,11 @@ impl ChatController {
             return;
         };
         let reply = self.create_reply();
-        self.last_run = Some(LastRun {
-            reply_id: reply.id.clone(),
-            base_parts: None,
-        });
-        let conversation = self.messages.get(..index).unwrap_or_default().to_vec();
-        let mut transcript = self.messages.clone();
         let reply_id = reply.id.clone();
-        if let Some(failed) = transcript.get_mut(index) {
+        if let Some(failed) = self.messages.get_mut(index) {
             *failed = reply;
         }
-        self.start_run(reply_id, &conversation, transcript);
+        self.start_run(reply_id, index, None);
     }
 
     /// Sends the first queued message, or waits while the reader edits it.

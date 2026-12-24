@@ -49,6 +49,8 @@ fn misreads_characters(source: &str) -> bool {
     }
     let mut numbers = false;
     let mut colors = false;
+    let mut any_color = false;
+    let mut aliases = false;
     let mut defines = false;
     let mut pieces = false;
     let mut rest = source;
@@ -75,9 +77,11 @@ fn misreads_characters(source: &str) -> bool {
                 }
             }
             name if name.contains("color") => {
-                colors = true;
                 // The arguments that follow: `{#rrggbb}`, twice for a framed box.
                 let mut arguments = next;
+                let read = if name == "fcolorbox" { 2 } else { 1 };
+                let mut fixed = 0;
+                let mut index = 0;
                 while let Some((color, rest)) = arguments
                     .strip_prefix('{')
                     .and_then(|rest| rest.split_once('}'))
@@ -85,17 +89,39 @@ fn misreads_characters(source: &str) -> bool {
                     if color.starts_with('#') && !color.is_ascii() {
                         return true;
                     }
+                    fixed += usize::from(index < read && is_fixed_color(color));
+                    index += 1;
                     arguments = rest.trim_start();
                 }
+                colors |= fixed < read;
+                any_color = true;
             }
             // A macro may put a name together from pieces.
             "c" | "ch" | "cha" => pieces = true,
-            name => defines |= defines_macro(name),
+            name => {
+                defines |= defines_macro(name);
+                aliases |= matches!(name, "let" | "futurelet");
+            }
         }
         rest = after;
     }
+    // Another name for a color command takes its color from anywhere.
+    colors |= aliases && any_color;
     // A macro may bring the character and the command together.
     defines && (numbers || colors || pieces)
+}
+
+/// Whether no macro can change the color between the braces of a color command: a name, or
+/// hexadecimal digits that are not a macro's parameter (`#1`).
+fn is_fixed_color(color: &str) -> bool {
+    match color.strip_prefix('#') {
+        Some(digits) => {
+            digits.len() >= 3
+                && digits.bytes().all(|b| b.is_ascii_hexdigit())
+                && !digits.starts_with(|c: char| ('1'..='9').contains(&c))
+        }
+        None => !color.is_empty() && color.bytes().all(|b| b.is_ascii_alphabetic()),
+    }
 }
 
 /// The command name at the start of `text`, which follows a backslash, and what follows it.
@@ -164,6 +190,8 @@ struct Group {
     open: Vec<Open>,
     /// A `[…]` group, which fills no argument.
     optional: bool,
+    /// A macro is defined in it, so a group in it may be that macro's replacement text.
+    defines: bool,
 }
 
 /// Follows which commands stand as each other's arguments.
@@ -180,6 +208,8 @@ struct Arguments {
     delimited: bool,
     /// Some macro has parameters.
     parameters: bool,
+    /// How many `\relax` stand before any macro, outside groups: each is read once.
+    relaxed_once: usize,
     /// How many `\relax`, and definitions within groups, a macro may repeat.
     relaxed: usize,
     inner_macros: usize,
@@ -202,7 +232,13 @@ impl Arguments {
                         rest = self.define(name, rest)?;
                         continue;
                     }
-                    self.relaxed += usize::from(name == "relax");
+                    if name == "relax" {
+                        if self.macros == 0 && self.groups.is_empty() {
+                            self.relaxed_once += 1;
+                        } else {
+                            self.relaxed += 1;
+                        }
+                    }
                     let left = arguments_of(name);
                     after_command = left > 0;
                     self.open(left, Kind::Command)?;
@@ -244,13 +280,14 @@ impl Arguments {
     /// the parser's stack. A parameter could repeat a `\relax` any number of times.
     fn may_be_silent(&self) -> bool {
         let repeats = if self.macros == 0 { 1 } else { MACRO_DEPTH };
-        let silent = self.macros + (self.relaxed + self.inner_macros) * repeats;
+        let silent = self.macros + self.relaxed_once + (self.relaxed + self.inner_macros) * repeats;
         silent > MAX_SILENT || self.parameters && self.relaxed > 0
     }
 
     /// Reads a definition up to its replacement text.
     fn define<'a>(&mut self, name: &str, rest: &'a str) -> Option<&'a str> {
         self.macros += 1;
+        self.current.defines = true;
         self.inner_macros += usize::from(!self.groups.is_empty());
         let rest = rest.trim_start();
         let named = rest.strip_prefix('{').unwrap_or(rest).trim_start();
@@ -320,12 +357,26 @@ impl Arguments {
             Group {
                 open: Vec::new(),
                 optional,
+                defines: false,
             },
         ));
     }
 
     fn leave(&mut self) {
-        self.left_open = self.left_open.max(self.current.open.len());
+        // A parameter alone in the braces of a command's argument, as in `\mathbf{#1}`, hands
+        // nothing on: whatever it stands for ends with the braces.
+        let ends_with_its_braces = !self.current.optional
+            && matches!(self.current.open.as_slice(), [open] if open.kind == Kind::Parameter)
+            && self.groups.last().is_some_and(|around| {
+                !around.defines
+                    && around
+                        .open
+                        .last()
+                        .is_some_and(|open| open.kind == Kind::Command)
+            });
+        if !ends_with_its_braces {
+            self.left_open = self.left_open.max(self.current.open.len());
+        }
         self.bare |= self
             .current
             .open
@@ -353,12 +404,42 @@ mod tests {
             r"\begin{pmatrix}a & b \\ c & d\end{pmatrix}",
             "\\text{é} + \\textcolor{red}{日}",
             "\\begin{aligned}é &= 1\\end{aligned}",
+            // Colors no macro can change, and `\relax` before any macro.
+            "\\newcommand{\\v}[1]{\\mathbf{#1}}\\v{x} + \\color{red}y \\text{ pour été}",
+            "\\newcommand{\\v}[1]{\\fcolorbox{#0af}{white}{#1}}\\v{é}",
+            r"\relax\newcommand{\v}[1]{\mathbf{#1}}\v{x}",
         ] {
             assert_eq!(refusal(source), None, "{source}");
         }
         let greek = r"\alpha\beta\,\quad".repeat(200);
         assert_eq!(refusal(&greek), None);
         assert_eq!(refusal(&r"\sqrt x".repeat(300)), None);
+        let mut macros = String::new();
+        for first in 'a'..='z' {
+            for second in 'a'..='e' {
+                crate::common::append(
+                    &mut macros,
+                    format_args!("\\newcommand{{\\m{first}{second}}}[1]{{\\mathbf{{#1}}}}"),
+                );
+            }
+        }
+        assert_eq!(refusal(&macros), None);
         assert_eq!(refusal(r"\relax x\def\R{\mathbb R\relax}\R"), None);
+    }
+
+    // RC-MATH-PREVIEW-1.5: a color a macro may still change is refused beside a character
+    // outside ASCII, which the parser would cut.
+    #[test]
+    fn colors_a_macro_may_change_are_refused() {
+        for source in [
+            "\\def\\c#1{\\color{#1}}\\c{#aé123}",
+            "\\def\\v#1.{\\color{#1234}}\\v#é.",
+            "\\def\\v#1{\\fcolorbox{red}{#1}{x}}\\v{é}",
+            "\\let\\x\\color{red}\\x{\\y é}",
+            "\\futurelet\\x b\\color{red}\\x{é}",
+            "\\def\\h{\\color}\\h{é}",
+        ] {
+            assert!(refusal(source).is_some(), "{source}");
+        }
     }
 }

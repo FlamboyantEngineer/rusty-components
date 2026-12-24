@@ -1,11 +1,12 @@
 //! The collapsible side navigation of an application (`specs/NAVIGATION-RAIL.md`).
 
 use egui::{
-    Color32, CornerRadius, EventFilter, FontSelection, Id, Key, Rect, Response, Role, Sense,
-    Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
+    CornerRadius, EventFilter, FontSelection, Id, Key, Rect, Response, Role, Sense, Stroke,
+    TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::layout::{bound, finite_area, length_or};
 use crate::{
     Badge, Button, Glyph, Orientation, ResizeHandle, Variant,
@@ -87,9 +88,9 @@ pub struct NavigationRailResponse {
 pub struct RailUi<'u> {
     /// The body's ui, for content of the caller's own.
     pub ui: &'u mut Ui,
-    rail: Id,
+    /// The rail's id, or the open group's inside it.
+    parent: Id,
     collapsed: bool,
-    in_panel: bool,
     order: Vec<Id>,
     response: NavigationRailResponse,
     expand_rail: bool,
@@ -133,7 +134,7 @@ impl RailUi<'_> {
             count,
             current,
         } = item;
-        let id = self.rail.with(("item", &label, self.in_panel));
+        let id = self.place("item", &label);
         let response = self.entry(id, &label, icon, count, current, None);
         crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
             if current {
@@ -154,7 +155,7 @@ impl RailUi<'_> {
         icon: Option<Glyph>,
         add: impl FnOnce(&mut RailUi<'_>),
     ) -> Response {
-        let id = self.rail.with(("group", label));
+        let id = self.place("group", label);
         let mut open: bool = self.ui.data(|data| data.get_temp(id)).unwrap_or(false);
         let shown_open = open && !self.collapsed;
         let response = self.entry(id, label, icon, None, false, Some(shown_open));
@@ -169,17 +170,14 @@ impl RailUi<'_> {
             self.ui.data_mut(|data| data.insert_temp(id, open));
         }
         if shown_open {
-            let was_panel = self.in_panel;
-            self.in_panel = true;
             self.ui.horizontal(|ui| {
                 ui.add_space(16.0); // .ui-navigation-rail__group-panel list padding-inline-start
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let mut nested = RailUi {
                         ui,
-                        rail: self.rail,
+                        parent: id,
                         collapsed: self.collapsed,
-                        in_panel: true,
                         order: std::mem::take(&mut self.order),
                         response: std::mem::take(&mut self.response),
                         expand_rail: self.expand_rail,
@@ -190,9 +188,21 @@ impl RailUi<'_> {
                     self.expand_rail = nested.expand_rail;
                 });
             });
-            self.in_panel = was_panel;
         }
         response
+    }
+
+    /// The id of the entry `label` of the group or the rail being built: entries of one label are
+    /// told apart by their order.
+    fn place(&self, kind: &str, label: &str) -> Id {
+        let mut nth = 0_usize;
+        loop {
+            let id = self.parent.with((kind, label, nth));
+            if !self.order.contains(&id) {
+                return id;
+            }
+            nth += 1;
+        }
     }
 
     fn entry(
@@ -233,8 +243,6 @@ impl RailUi<'_> {
             let corner = CornerRadius::from(tokens.radius);
             if current {
                 painter.rect_filled(rect, corner, theme.selected());
-                let accent = Theme::mix(Color32::TRANSPARENT, theme.accent(), tokens.tint_border);
-                painter.rect_stroke(rect, corner, Stroke::new(1.0, accent), StrokeKind::Inside);
             } else if response.hovered() {
                 painter.rect_filled(rect, corner, theme.hover());
             }
@@ -447,7 +455,6 @@ impl<'a> NavigationRail<'a> {
                                     node.set_expanded(expanded);
                                 },
                             );
-                            let toggle = tooltip(toggle, label);
                             if toggle.clicked() {
                                 toggled = true;
                             }
@@ -473,13 +480,12 @@ impl<'a> NavigationRail<'a> {
                             egui::ScrollArea::vertical()
                                 .id_salt(id.with("body"))
                                 .auto_shrink([false, false])
-                                .show(ui, |ui| {
+                                .show_revealing(ui, |ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0; // list gap: 2px
                                     let mut rail_ui = RailUi {
                                         ui,
-                                        rail: id,
+                                        parent: id,
                                         collapsed,
-                                        in_panel: false,
                                         order: Vec::new(),
                                         response: NavigationRailResponse::default(),
                                         expand_rail: false,

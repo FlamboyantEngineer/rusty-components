@@ -139,6 +139,19 @@ class Check(unittest.TestCase):
         self.assertEqual(self.findings("requirement-without-test"),
                          [("specs/WIDGET.md", 0, "RC-WIDGET-1.6")])
 
+    def test_a_comment_on_library_code_names_no_tested_requirement(self):
+        self.seed("specs/WIDGET.md", SPEC + "- **1.4** to **1.6** Four to six.\n")
+        self.seed("crates/widgets/src/lib.rs",
+                  "// RC-WIDGET-1.4\nfn draw() {}\n"
+                  "#[cfg(test)]\nmod tests {\n    // RC-WIDGET-1.5\n    #[test]\n"
+                  "    fn five() { assert!(true); }\n}\n")
+        self.seed("crates/widgets/src/gated.rs",
+                  "// RC-WIDGET-1.4\nfn paint() {}\n"
+                  '#[cfg(all(test, not(target_arch = "wasm32")))]\nmod tests {\n    #[test]\n'
+                  "    fn rc_widget_1_6_six() { assert!(true); }\n}\n")
+        self.assertEqual(self.findings("requirement-without-test"),
+                         [("specs/WIDGET.md", 0, "RC-WIDGET-1.4")])
+
     def test_weakened_lints_and_mocking_crates(self):
         self.seed("Cargo.toml", MANIFEST + 'missing_errors_doc = "allow"\n')
         self.seed("crates/widgets/Cargo.toml", MEMBER + '\n[lints.rust]\ndead_code = "allow"\n')

@@ -64,7 +64,7 @@ pub(super) fn order_rows<'a, T>(
         .map(|revision| order_key(table, state, revision));
     if let (Some(key), Some(kept)) = (&key, cache.as_deref())
         && kept.key == *key
-        && kept.children.len() == forest.rows.len()
+        && kept.children.len() == forest.children.len()
     {
         forest.roots.clone_from(&kept.roots);
         forest.children.clone_from(&kept.children);

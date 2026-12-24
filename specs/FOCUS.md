@@ -9,7 +9,8 @@
   shadcn flavor. Rows that fill their container (menu rows, tabs, segments) draw the 2 px inset
   ring. Checkboxes, radios and switches draw a 2 px outline 2 px off their mark.
 - **1.3** A control that takes focus, a link inside text too, shows: the views around it (a scroll region, a dialog's body, a
-  conversation, an egui scroll area) scroll the least that brings it into view, as a browser does
+  conversation, an egui scroll area) scroll the least that brings it into view, all of them where
+  one stands in another (a table, a tab list or a rail in a page), as a browser does
   for Tab and `focus()`. A control focused by a press on it stays where it is. So does the page
   when a control takes focus by itself as it first appears (a field that asks for focus on mount):
   a page opens at its top. A control that a press or a key brought up within the last second, such
@@ -43,9 +44,12 @@
 
 - **3.1** Only the primary button drags: tabs, list and table rows, columns, cards, steps, files,
   tiles, bars and events, separators, carousels, sliders, a color's area, a diagram's background,
-  nodes, ports, palette and minimap, a chart's view, axes and cursors, a document's text and
-  blocks, toasts and drawers swiped away, the code editor's grip and code moved sideways. Another
+  nodes, ports, palette and minimap, a chart's view, axes and cursors, a zoomed image, a
+  document's text and blocks, toasts and drawers swiped away, the code editor's grip and code moved sideways. Another
   button starts no drag and sets no value, so its press opens the context menu wherever it is let
   go.
 - **3.2** Another button pressed or let go during a drag neither moves the drag's start nor ends
   it; the drag lasts until the primary button is up or Escape.
+- **3.3** A drag let go while its widget is not drawn (the page shows something else for a moment)
+  is over: when the widget draws again nothing moves, nothing is dropped and nothing is left drawn
+  where the drag had taken it.

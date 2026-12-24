@@ -2503,3 +2503,252 @@ fn size_sets_the_row_height() {
     assert!((height(|table| table) - 40.0).abs() < 0.5);
     assert!((height(|table| table.size(rusty_components::Size::Sm)) - 32.0).abs() < 0.5);
 }
+
+// RC-TABLE-1.2: a custom cell of a centred column and the row's actions stand in the middle of
+// their cell, as text does.
+#[test]
+fn centred_cells_of_controls_stand_in_the_middle() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 300.0))
+        .build_ui(|ui| {
+            let columns = [
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .width(ColumnWidth::Points(120.0)),
+                TableColumn::new("go", "Go", |_: &Fruit| CellValue::Empty)
+                    .custom(true)
+                    .align(ColumnAlign::Center)
+                    .width(ColumnWidth::Points(300.0)),
+            ];
+            let rows = fruit();
+            let _ = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                .row_controls(100.0)
+                .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+                    let verb = if matches!(slot, TableSlot::Actions) {
+                        "Do"
+                    } else {
+                        "Go"
+                    };
+                    let _button = ui.button(format!("{verb} {}", row.id));
+                });
+        });
+    harness.run();
+    for verb in ["Go", "Do"] {
+        for row in ["apple", "banana"] {
+            let button = harness
+                .get_by_role_and_label(Role::Button, &format!("{verb} {row}"))
+                .rect();
+            let cell = harness
+                .query_all_by_role(Role::Cell)
+                .map(|cell| cell.rect())
+                .find(|cell| cell.contains(button.center()))
+                .expect("the button's cell");
+            let off = button.center().x - cell.center().x;
+            assert!(off.abs() < 1.0, "{verb} {row} is {off} off the middle");
+        }
+    }
+}
+
+#[test]
+fn an_open_set_filter_lists_its_values_once_a_revision() {
+    // RC-TABLE-2.8, RC-TABLE-7.4
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..500).collect();
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 700.0))
+        .build_ui_state(
+            move |ui, (state, revision): &mut (TableState, u64)| {
+                let seen = std::rc::Rc::clone(&seen);
+                let last = 3 + *revision as u32;
+                let columns = [
+                    TableColumn::new("number", "Number", |row: &u32| f64::from(*row).into()),
+                    TableColumn::new("shelf", "Shelf", move |row: &u32| {
+                        seen.set(seen.get() + 1);
+                        format!("Shelf {}", row % last).into()
+                    })
+                    .filter(ColumnFilter::Set(Vec::new())),
+                ];
+                let _ = Table::new("Numbers", &rows, &columns, ToString::to_string)
+                    .max_height(300.0)
+                    .revision(*revision)
+                    .show(ui, state);
+            },
+            (TableState::default(), 0),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Filter Shelf")
+        .click();
+    harness.run_steps(20);
+    let options = |harness: &Harness<'_, (TableState, u64)>| {
+        harness
+            .query_all_by_role(Role::CheckBox)
+            .filter_map(|choice| choice.accesskit_node().label())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(options(&harness), ["Shelf 0", "Shelf 1", "Shelf 2"]);
+    calls.set(0);
+    harness.step();
+    // Only the drawn cells are read again.
+    assert!(calls.get() < 100, "{} values were read", calls.get());
+    harness.state_mut().1 = 1;
+    harness.run_steps(3);
+    assert_eq!(
+        options(&harness),
+        ["Shelf 0", "Shelf 1", "Shelf 2", "Shelf 3"]
+    );
+}
+
+#[test]
+fn a_revision_keeps_the_keys_between_idle_passes() {
+    // RC-TABLE-7.4, RC-TABLE-10.1: with pages, an idle pass asks for the keys it draws.
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..2_000).collect();
+    let columns = [TableColumn::new("number", "Number", |row: &u32| {
+        f64::from(*row).into()
+    })];
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 700.0))
+        .build_ui_state(
+            move |ui, state: &mut TableState| {
+                let seen = std::rc::Rc::clone(&seen);
+                let key = move |row: &u32| {
+                    seen.set(seen.get() + 1);
+                    row.to_string()
+                };
+                let _ = Table::new("Numbers", &rows, &columns, key)
+                    .selection_mode(SelectionMode::Multiple)
+                    .page_size(10)
+                    .revision(1)
+                    .show(ui, state);
+            },
+            TableState::default(),
+        );
+    harness.run();
+    calls.set(0);
+    harness.step();
+    assert!(calls.get() < 100, "{} keys were asked for", calls.get());
+    // The rows of every page are still there to select.
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Select All")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().selected.len(), 2_000);
+}
+
+// RC-FOCUS-3.3: a row, a column or a column's edge let go while the table is not drawn stays where
+// it was, and the header is no longer faded.
+#[test]
+fn a_drag_let_go_unseen_moves_nothing_in_a_table() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "row",
+        || {
+            reorder_table(Bench {
+                rows: fruit(),
+                trigger: Some(DragTrigger::Row),
+                ..Bench::default()
+            })
+        },
+        |harness| {
+            let cell = |label| harness.get_by_role_and_label(Role::RowHeader, label).rect();
+            (cell("Apple").center(), cell("Date").center())
+        },
+        |harness| format!("{:?}", harness.state().moves),
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "column",
+        || layout_table(TableState::default()),
+        |harness| {
+            let header = |label| {
+                harness
+                    .get_by_role_and_label(Role::ColumnHeader, label)
+                    .rect()
+            };
+            let from = header("Color").center();
+            (from, egui::pos2(from.x + 200.0, from.y))
+        },
+        |harness| {
+            let filled = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| matches!(clipped.shape, egui::Shape::Rect(_)))
+                .count();
+            format!("{} {filled}", harness.state().1)
+        },
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "width",
+        || table(desk()),
+        |harness| {
+            let resizer = harness.get_by_role_and_label(Role::Slider, "Resize Name");
+            let from = resizer.rect().center();
+            (from, from + egui::vec2(40.0, 0.0))
+        },
+        |harness| {
+            let width = harness
+                .get_by_role_and_label(Role::ColumnHeader, "Name")
+                .rect();
+            format!("{:?} {width:?}", harness.state().state.widths)
+        },
+    );
+}
+
+// RC-TABLE-4.2: a width being dragged when the table is disabled is given up, and nothing is
+// reported.
+#[test]
+fn a_width_dragged_in_a_table_disabled_under_it_is_given_up() {
+    struct Sizing {
+        state: TableState,
+        enabled: bool,
+        reports: usize,
+    }
+    let mut harness =
+        Harness::builder()
+            .with_size(egui::vec2(600.0, 400.0))
+            .build_ui_state(
+                |ui, sizing: &mut Sizing| {
+                    ui.add_enabled_ui(sizing.enabled, |ui| {
+                        let rows = fruit();
+                        let columns = [TableColumn::new("name", "Name", |row: &Fruit| {
+                            row.name.as_str().into()
+                        })
+                        .width(ColumnWidth::Points(160.0))
+                        .resizable(true)];
+                        let response =
+                            Table::new("Fruit", &rows, &columns, |row: &Fruit| row.id.clone())
+                                .show(ui, &mut sizing.state);
+                        sizing.reports += usize::from(response.widths_changed);
+                    });
+                },
+                Sizing {
+                    state: TableState::default(),
+                    enabled: true,
+                    reports: 0,
+                },
+            );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Slider, "Resize Name")
+        .rect()
+        .center();
+    let to = from + egui::vec2(24.0, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(egui::Event::PointerMoved(from));
+    harness.event(button(from, true));
+    harness.run();
+    harness.event(egui::Event::PointerMoved(to));
+    harness.run();
+    harness.state_mut().enabled = false;
+    harness.run();
+    harness.event(button(to, false));
+    harness.run();
+    assert!(harness.state().state.widths.is_empty());
+    assert_eq!(harness.state().reports, 0);
+}

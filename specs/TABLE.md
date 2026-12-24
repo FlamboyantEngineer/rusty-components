@@ -79,7 +79,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   button. With `now`, the clock, a date filter's calendar opens on today's month and offers
   today. Each change filters the rows at once and an emptied filter is dropped. The button is
   reached from its header with the right arrow while the header keeps Enter for sorting; closing
-  the dialog returns focus to the button.
+  the dialog returns focus to the button. A disabled table closes it, and one left open with its
+  page is closed when it comes back.
 - **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
   ignoring case and accents; `Number` keeps number cells within its bounds, either open; `Date`
   keeps date cells, or text starting with a `YYYY-MM-DD` day, on or between its days, in years 1
@@ -96,7 +97,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   presents, on every page and under closed rows, or clears them. Space toggles the focused row; Ctrl+A selects every
   enabled row. In replace mode a press replaces the selection and Ctrl adds a row. In both modes Shift with a
   press selects a range from the row last pressed, in place of the last such range and beside the
-  other selected rows: the rows
+  other selected rows (with no row pressed yet, from the first row reached): the rows
   between the two as they are drawn, group by group, without the rows of closed rows and groups.
   Shift with Up, Down, Page Up or Page Down, and Ctrl+Shift with Home or End, extend the range to
   the row focus reaches. In replace mode the selection follows focus through the keys that move
@@ -114,7 +115,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   moves into the row's cells and Left back out to the row. In cells, Left and Right move between
   cells, Home and End to the row's first and last cell, and Ctrl+Home and Ctrl+End to the first
   and last row. Typed letters move focus to the next row of the page whose row header starts with
-  them, selecting nothing. Up from the first row reaches the header row, where Left and Right move between
+  them, selecting nothing; a space typed while a search runs belongs to it. Up from the first row reaches the header row, where Left and Right move between
   headers and resizers. A pointer press focuses its row. The focused row or cell is drawn with
   the inset focus ring when the keyboard moved there, follows its row through sorts and pages, and
   the row now at its place takes over when it goes.
@@ -184,8 +185,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **7.3** Only the rows in view of the scroll area, three past each edge, and the focused row are
   drawn and in the accessibility tree; the scroll area keeps the full height, so scrolling reaches
   the last row and a moved-to row scrolls into view clear of the header.
-- **7.4** `revision(u64)` is the owner's word that the rows, and what the columns' closures return
-  for them, are unchanged while the number holds. The table then keeps the rows' searched, filtered
+- **7.4** `revision(u64)` is the owner's word that the rows, their keys, and what the columns' closures
+  return for them, are unchanged while the number holds. The table then keeps the rows' searched, filtered
   and sorted order, and the summary row's texts, between passes and works them out again only when
   the revision, the row count, the columns, the query, the column filters, the sort or the pinned
   rows change; without a revision it works them out on every pass. Either way it presents the same
@@ -199,7 +200,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   column hidden the table draws no rows, notice, checkbox column or actions column.
 - **8.2** The layout the reader sets is `TableState::layout` (`ColumnLayout`: the column order and
   the hidden ids), reported in `layout_changed`. Columns the order does not list follow in their
-  declared order; unknown ids are ignored. A column that is no longer drawn loses its open filter
+  declared order; the id of a column that is away keeps its place in the order when another column
+  moves, up to 200 of them, so the column comes back where it was. A column that is no longer drawn loses its open filter
   dialog, and the resize or drag of it ends without a change.
 - **8.4** A `reorderable` column's header drags: while dragging, an accent line marks where it
   would land and the header follows the pointer; dropping it before or after another column of

@@ -101,7 +101,8 @@ own at `SequenceContextMenu::anchor`.
   state is washed with the accent (`--ref-tint`) and reads toggled. Routes are 1.5-point
   `--ref-border-strong`, routes leaving the selected state and the selected transition 2-point
   `--ref-accent`, painted over the others; labels sit over every route on `--ref-surface`
-  (`--ref-raised` hovered) with a `--ref-border-strong` frame, `--ref-accent` when marked. Every
+  (`--ref-raised` hovered) with a `--ref-border-strong` frame, `--ref-accent` when it leaves the
+  selected state; the selected transition's label is filled with `--ref-selected`. Every
   state's description reads current, initial (`initial`, by default the first state) and final
   as in 1.2.
 - **4.5** The layout is measured each pass from the state content and label text, so a content
@@ -141,8 +142,8 @@ own at `SequenceContextMenu::anchor`.
 - **5.3** When the selected state, shown and enabled in an earlier pass, is removed or disabled,
   the selection becomes `None` once; likewise the selected transition when its label button goes.
   A key not shown yet is left alone, so the owner may select ahead of its data.
-- **5.4** A secondary click or Shift+F10 on a state reports `context_menu` with
-  `SequenceMenuTarget::State`, on a label `Transition`, and on the viewport background or the
+- **5.4** A secondary click, Shift+F10 or the Context Menu key on a state reports `context_menu`
+  with `SequenceMenuTarget::State`, on a label `Transition`, and on the viewport background or the
   empty note `Background`; a request on a state or label never also reaches the background. The
   request carries the `anchor` (the pointer, or the target's bottom left from the keyboard) and
   whether it came from the `keyboard`.
@@ -160,5 +161,5 @@ own at `SequenceContextMenu::anchor`.
   the end of the button's description; a transition's `description` is read on its label button.
 - **6.4** With no states the sequence holds a focusable note (`Role::Note`) named by the `empty`
   label (default "No states") and described by its text, in a dashed `--ref-border-strong`
-  frame; Shift+F10 or a secondary click on it reports a `Background` request. Adding states
-  replaces it.
+  frame; Shift+F10, the Context Menu key or a secondary click on it reports a `Background` request.
+  Adding states replaces it.

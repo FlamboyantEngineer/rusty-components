@@ -508,3 +508,76 @@ fn marked_lines_and_footer() {
     });
     assert!(rule, "no rule over the footer");
 }
+
+/// The painted lines of a numbered block of `count` lines in a page 400 points tall, scrolled
+/// down by `scrolled`.
+fn lines_on_screen(count: usize, scrolled: f32) -> Vec<Drawn> {
+    let code = (0..count)
+        .map(|index| format!("line_{index};"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(420.0, 400.0))
+        .build_ui_state(
+            move |ui, _: &mut Host| {
+                egui::ScrollArea::vertical()
+                    .vertical_scroll_offset(scrolled)
+                    .show(ui, |ui| CodeBlock::new(&code).line_numbers(true).show(ui));
+            },
+            Host::default(),
+        );
+    harness.run();
+    drawn(&harness)
+        .into_iter()
+        .filter(|found| found.text.starts_with("line_"))
+        .collect()
+}
+
+// RC-CODE-BLOCK-1.9: only the lines on screen are laid out and drawn, each at its own place.
+#[test]
+fn only_the_lines_on_screen_are_drawn() {
+    let short = lines_on_screen(20, 0.0);
+    let long = lines_on_screen(1000, 0.0);
+    assert!((15..60).contains(&long.len()), "{} lines drawn", long.len());
+    for (short, long) in short.iter().zip(&long) {
+        assert_eq!((&short.text, short.at.y), (&long.text, long.at.y));
+    }
+    let below = lines_on_screen(1000, 1000.0);
+    let height = long[1].at.y - long[0].at.y;
+    let found = below.iter().find(|found| found.text == "line_60;");
+    let at = found.map(|found| found.at.y);
+    let expected = long[0].at.y + 60.0 * height - 1000.0;
+    assert!(
+        at.is_some_and(|at| (at - expected).abs() < 1.0),
+        "{at:?} instead of {expected}"
+    );
+}
+
+// RC-CODE-BLOCK-1.3, 1.9: a long line out of sight still makes the code scroll sideways, also one
+// that grew since the block was first shown.
+#[test]
+fn a_long_line_out_of_sight_counts_for_the_width() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(420.0, 200.0))
+        .build_ui_state(
+            |ui, code: &mut String| {
+                egui::ScrollArea::vertical().show(ui, |ui| CodeBlock::new(code).show(ui));
+            },
+            "short;\n".repeat(100) + "wide",
+        );
+    harness.run();
+    let takes_focus = |harness: &mut Harness<'_, String>| {
+        (0..3).any(|_| {
+            harness.key_press(Key::Tab);
+            harness.run();
+            harness
+                .get_by_label_contains("short;")
+                .accesskit_node()
+                .is_focused()
+        })
+    };
+    assert!(!takes_focus(&mut harness));
+    harness.state_mut().push_str(&"r".repeat(100));
+    harness.run();
+    assert!(takes_focus(&mut harness));
+}

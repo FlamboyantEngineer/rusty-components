@@ -4,7 +4,7 @@
 use std::{ops::Range, sync::Arc};
 
 use egui::{
-    Id, Rect, Response, Sense, Ui, Vec2, Widget,
+    Id, Rect, Response, Ui, Vec2, Widget,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// `.ui-comment-text__image[data-missing] { padding: 0 6px }`.
-const MISSING_PAD: f32 = 6.0;
+pub(crate) const MISSING_PAD: f32 = 6.0;
 
 /// What a mention chip names, for its card (`renderCard`'s argument).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -518,7 +518,7 @@ fn mention_card(
         return;
     }
     let rect = rect.expand2(vec2(4.0, 0.0));
-    let chip = ui.interact(rect, chip_id, Sense::click());
+    let chip = crate::common::press::button(ui, rect, chip_id);
     crate::common::access::info_labeled(&chip, Role::Button, true, &mention.name);
     let held_id = chip_id.with("held");
     let mut held = ui

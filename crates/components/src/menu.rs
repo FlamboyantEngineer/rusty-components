@@ -449,6 +449,22 @@ struct Row {
     focusable: bool,
 }
 
+/// Lets the menu whose content `ui` draws move its keys to `response` as to a row of its own: an
+/// item that draws itself, found by typing `label`.
+pub(crate) fn note_item(ui: &Ui, response: &Response, label: &str, checked: bool) {
+    if let Some(level) = Level::of(ui) {
+        let row = Row {
+            id: response.id,
+            label: label.to_owned(),
+            checked,
+            submenu: false,
+            hovered: response.hovered(),
+            focusable: true,
+        };
+        level.row(ui, response, row);
+    }
+}
+
 /// The row an opening menu starts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Start {
@@ -470,6 +486,8 @@ struct Opening {
     /// The row to start on, once the rows can take focus.
     start: Option<Start>,
     reveal: Option<Id>,
+    /// The row that had focus last, which a search moves on from.
+    row: Option<Id>,
     typeahead: Typeahead,
 }
 
@@ -558,6 +576,13 @@ impl Level {
         Opening::change(ui.ctx(), layer.id, |opening| {
             self.reveal = opening.reveal.take();
         });
+        // A space typed during a search is a letter of it, not a press on the focused row.
+        if focused.is_some()
+            && let Some(opening) = Opening::get(ui.ctx(), layer.id)
+            && opening.row == focused
+        {
+            opening.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
+        }
         let id = Self::id(layer);
         ui.data_mut(|data| data.insert_temp(id, self));
         content(&mut Menu::new(ui, size));
@@ -606,6 +631,8 @@ impl Level {
         let ctx = ui.ctx();
         let popup = ui.layer_id().id;
         let mut opening = Opening::get(ctx, popup).unwrap_or_default();
+        let focused = ctx.memory(egui::Memory::focused);
+        let at = rows.iter().position(|row| Some(row.id) == focused);
         let target = if let Some(start) = opening.start.take() {
             let checked = rows.iter().position(|row| row.checked);
             match start {
@@ -614,8 +641,6 @@ impl Level {
                 Start::Checked { keyed } => checked.or(keyed.then_some(0)),
             }
         } else {
-            let focused = ctx.memory(egui::Memory::focused);
-            let at = rows.iter().position(|row| Some(row.id) == focused);
             let deepest = MenuState::is_deepest_open_sub_menu(ctx, popup);
             if at.is_none()
                 && !(deepest && matches!(self.focus, MenuFocus::None | MenuFocus::Trigger))
@@ -624,6 +649,7 @@ impl Level {
             }
             self.step(ui, rows, at, &mut opening.typeahead)
         };
+        opening.row = target.or(at).and_then(|at| rows.get(at)).map(|row| row.id);
         if let Some(row) = target.and_then(|target| rows.get(target)) {
             opening.reveal = Some(row.id);
             ctx.memory_mut(|memory| {
@@ -948,8 +974,12 @@ impl<'u> Menu<'u> {
                 // 8 px clear of the window edge. Only the far side's 4 px padding and
                 // border add to the rows: the near side's sits beside the trigger row.
                 let window = ui.ctx().content_rect();
-                let span = (window.bottom() - response.rect.top())
-                    .max(response.rect.bottom() - window.top());
+                let row = crate::common::layer::on_screen(
+                    &response.ctx,
+                    response.layer_id,
+                    response.rect,
+                );
+                let span = (window.bottom() - row.top()).max(row.bottom() - window.top());
                 let room = (span - 8.0 - 5.0).max(ui.spacing().interact_size.y);
                 // The popup's first pass is capped at egui's default area height (400).
                 ui.set_max_height(room);
@@ -1389,7 +1419,7 @@ impl DropdownMenu {
 /// Opens a menu when `response` is right-clicked, at the pointer, or, while it has focus, by
 /// Shift+F10 or the Context Menu key, below it (RC-MENU-4).
 pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) -> R) -> Option<R> {
-    let open_keys = context_menu_shortcut(response, response.has_focus());
+    let open_keys = context_menu_shortcut(&response.ctx, response.has_focus());
     let keyed = Popup::is_id_open(&response.ctx, keyed_context_menu_id(response));
     if open_keys || (keyed && !response.secondary_clicked()) {
         keyed_context_menu(response, open_keys, content)
@@ -1411,10 +1441,21 @@ pub(crate) fn pointer_context_menu<R>(
     inner
 }
 
+/// Names a menu for assistive technology; called while its rows are drawn.
+#[cfg(feature = "conversation")]
+pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
+    let ui = menu.ui();
+    // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
+    if let Some(menu) = ui.stack().iter().find(|ui| ui.kind() == Some(UiKind::Menu)) {
+        ui.ctx()
+            .accesskit_node_builder(menu.unique_id, |node| node.set_label(label));
+    }
+}
+
 /// Consumes either keyboard shortcut for the focused item's context menu.
-pub(crate) fn context_menu_shortcut(response: &Response, focused: bool) -> bool {
+pub(crate) fn context_menu_shortcut(ctx: &egui::Context, focused: bool) -> bool {
     focused
-        && response.ctx.input_mut(|input| {
+        && ctx.input_mut(|input| {
             input.consume_key(Modifiers::SHIFT, Key::F10)
                 || input.consume_key(Modifiers::NONE, Key::Menu)
         })
@@ -1452,15 +1493,26 @@ pub(crate) fn keyed_context_menu<R>(
 /// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once, so `content`
 /// (and the entries it builds) runs only while a menu is shown. Returns what `content` returned
 /// while a menu is open.
-#[cfg(feature = "data-views")]
+#[cfg(any(feature = "data-views", feature = "conversation"))]
 pub(crate) fn context_menu_keyed<R>(
     response: &Response,
     focused: bool,
+    content: impl FnMut(&mut Menu<'_>) -> R,
+) -> Option<R> {
+    let open_keys = context_menu_shortcut(&response.ctx, focused);
+    context_menu_opened(response, open_keys, content)
+}
+
+/// The context menu of `response` for a widget that reads the keys itself: by the pointer, or below
+/// it when `open_keys` opens it this pass. While neither menu is open and nothing opens one it
+/// returns at once (RC-MENU-4).
+pub(crate) fn context_menu_opened<R>(
+    response: &Response,
+    open_keys: bool,
     mut content: impl FnMut(&mut Menu<'_>) -> R,
 ) -> Option<R> {
     let ctx = &response.ctx;
     let keyed_id = keyed_context_menu_id(response);
-    let open_keys = context_menu_shortcut(response, focused);
     let pointer_open = Popup::is_id_open(ctx, Popup::default_response_id(response));
     let keyed_open = Popup::is_id_open(ctx, keyed_id);
     if !(response.secondary_clicked() || open_keys || pointer_open || keyed_open) {
@@ -1604,6 +1656,8 @@ pub struct Select<'a, T: PartialEq + Clone> {
     width: Option<f32>,
     placeholder: String,
     label: Option<String>,
+    invalid: bool,
+    read_only: bool,
 }
 
 impl<'a, T: PartialEq + Clone> Select<'a, T> {
@@ -1622,6 +1676,8 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             width: None,
             placeholder: "Select…".to_owned(),
             label: None,
+            invalid: false,
+            read_only: false,
         }
     }
 
@@ -1647,6 +1703,18 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
     /// What the button shows when `current` is none of the options.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Borders the button in danger, as the field around it shows an error.
+    pub(crate) fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Keeps the button focusable, dashed, and its list closed.
+    pub(crate) fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
         self
     }
 }
@@ -1693,7 +1761,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             let painter = ui.painter();
             let corner = rusty_theme::radius(tokens.radius);
             let enabled = ui.is_enabled();
-            let fill = if open || response.hovered() {
+            let fill = if open || response.hovered() && !self.read_only {
                 Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle)
             } else {
                 theme.surface()
@@ -1705,13 +1773,16 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
                     theme.disabled(color)
                 }
             };
-            painter.rect(
-                rect,
-                corner,
-                fade(fill),
-                egui::Stroke::new(1.0, fade(if open { theme.focus() } else { theme.border() })),
-                egui::StrokeKind::Inside,
-            );
+            let border = if self.invalid {
+                tokens.danger.color()
+            } else if open {
+                theme.focus()
+            } else {
+                theme.border()
+            };
+            painter.rect_filled(rect, corner, fade(fill));
+            let stroke = egui::Stroke::new(1.0, fade(border));
+            crate::choice::paint_border(painter, rect, corner, stroke, self.read_only);
             let text = galley(ui, shown, font);
             let color = if selected.is_some() {
                 theme.text()
@@ -1732,6 +1803,11 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             if focus_visible(&response) {
                 crate::common::paint_focus_halo(painter, rect, corner, &theme);
             }
+        }
+        if self.read_only {
+            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_read_only());
+            Popup::close_id(ui.ctx(), popup_id);
+            return response;
         }
         close_out_of_sight(&response);
         let size = self.size;

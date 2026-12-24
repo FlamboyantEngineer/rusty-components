@@ -3,12 +3,12 @@
 
 use std::fmt;
 
-use egui::{IdSalt, Response, Ui, Widget, accesskit};
+use egui::{IdSalt, Response, Ui, Widget};
 use rusty_theme::Size;
 
 use crate::{
-    field::{FrameState, ValidationStatus},
-    text_field::{TextBox, text_box},
+    field::FrameState,
+    text_field::{TextBox, plain_text_box},
 };
 
 /// A framed multiline input without a label, description or message, as ui-components'
@@ -120,53 +120,27 @@ impl Widget for Textarea<'_> {
             (None, Some(label)) => ui.make_persistent_id(("textarea", label)),
             (None, None) => ui.next_auto_id(),
         };
-        let enabled = self.enabled && ui.is_enabled();
-        let width = self.width.unwrap_or_else(|| ui.available_width());
+        let frame = FrameState {
+            disabled: !(self.enabled && ui.is_enabled()),
+            ..FrameState::default()
+        };
         let options = TextBox {
-            control_id,
             size: self.size,
             placeholder: self.placeholder.as_deref(),
-            masked: false,
             multiline: true,
             min_rows: self.rows,
             max_rows: self.max_rows,
-            autosize: false,
             read_only: self.read_only,
-            // `.ui-textarea[data-focus-visible]`: the ring follows keyboard focus only.
-            ring_on_focus: false,
-            highlight: None,
             mono: self.mono,
-            tokens: None,
-            frame: FrameState {
-                status: if self.invalid {
-                    ValidationStatus::Invalid
-                } else {
-                    ValidationStatus::Valid
-                },
-                read_only: self.read_only,
-                disabled: !enabled,
-                ..FrameState::default()
-            },
+            ..TextBox::new(control_id, frame)
         };
-        let response = ui
-            .add_enabled_ui(enabled, |ui| {
-                text_box(ui, self.value, width, &options, None, None)
-            })
-            .inner;
-        let label = self.label;
-        let invalid = self.invalid;
-        let read_only = self.read_only;
-        ui.ctx().accesskit_node_builder(control_id, |node| {
-            if let Some(label) = label {
-                node.set_label(label);
-            }
-            if invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-            if read_only {
-                node.set_read_only();
-            }
-        });
-        response
+        plain_text_box(
+            ui,
+            self.value,
+            self.width,
+            options,
+            self.label,
+            self.invalid,
+        )
     }
 }

@@ -16,7 +16,8 @@ Not ported: forms (`name`, `form`, native reset and constraint validation).
   `clear_label` ("Clear search" by default). Pressing it empties the query, reports `changed` and
   `cleared`, and puts focus back in the input.
 - **1.4** Escape in a box holding text empties the query and stops there; in an empty box it goes
-  on to the surface around it. Enter reports `submitted` with the query. An Enter or Escape inside
+  on to the surface around it. Enter reports `submitted` with the query, but not from a
+  read-only box. An Enter or Escape inside
   an input method composition is the input method's.
 
 ## RC-SEARCH-FIELD-2 Label, messages and loading

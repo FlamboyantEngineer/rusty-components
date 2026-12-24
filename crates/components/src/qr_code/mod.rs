@@ -11,6 +11,7 @@ use egui::{Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
 use crate::common::access::widget_info;
+use crate::layout::size_or;
 use crate::strings;
 use crate::symbol::{SymbolFrame, paint_symbol_frame};
 
@@ -138,9 +139,7 @@ impl QrCode {
 
     /// The drawn size of one module, in points; 4 by default. Other sizes keep the default.
     pub fn module_size(mut self, size: f32) -> Self {
-        if size.is_finite() && size > 0.0 {
-            self.module_size = size;
-        }
+        self.module_size = size_or(size, self.module_size);
         self
     }
 

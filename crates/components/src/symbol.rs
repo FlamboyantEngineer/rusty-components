@@ -2,8 +2,10 @@
 //! scanners need that contrast, inside a token border; a dashed surface frame when the value has
 //! no symbol (ui-components `labs/reference/qr-code.css`, `barcode.css`).
 
-use egui::{Color32, Painter, Rect, Shape, Stroke, StrokeKind};
+use egui::{Color32, Painter, Rect, Stroke, StrokeKind};
 use rusty_theme::Theme;
+
+use crate::common::dashed_rect;
 
 /// The colors and outline of a symbol's frame.
 pub(crate) struct SymbolFrame {
@@ -43,16 +45,6 @@ pub(crate) fn paint_symbol_frame(painter: &Painter, rect: Rect, frame: &SymbolFr
         painter.rect_stroke(rect, frame.corner, frame.border, StrokeKind::Outside);
         return;
     }
-    let outer = rect.expand(0.5);
-    let corners = [
-        outer.left_top(),
-        outer.right_top(),
-        outer.right_bottom(),
-        outer.left_bottom(),
-        outer.left_top(),
-    ];
     // `outline-style: dashed`: browsers draw dashes about three times the line's width.
-    let dash = 3.0;
-    let shapes = Shape::dashed_line(&corners, frame.border, dash, dash);
-    painter.extend(shapes);
+    painter.extend(dashed_rect(rect.expand(0.5), frame.border, 3.0, 3.0));
 }

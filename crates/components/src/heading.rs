@@ -54,6 +54,7 @@ pub struct Heading {
     color: Option<Color32>,
     italics: bool,
     line_height: Option<f32>,
+    keeps_focus: bool,
 }
 
 impl Heading {
@@ -66,6 +67,7 @@ impl Heading {
             color: None,
             italics: false,
             line_height: None,
+            keeps_focus: false,
         }
     }
 
@@ -93,6 +95,13 @@ impl Heading {
         self.italics = italics;
         self
     }
+
+    /// Keeps the keyboard focus it was given, though it is no Tab stop without it, as
+    /// `tabindex={-1}` does.
+    pub(crate) fn keeps_focus(mut self) -> Self {
+        self.keeps_focus = true;
+        self
+    }
 }
 
 impl Widget for Heading {
@@ -115,7 +124,13 @@ impl Widget for Heading {
         job.wrap.max_width = ui.available_width();
         job.halign = ui.layout().horizontal_placement();
         let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
+        let focused = self.keeps_focus && ui.memory(|m| m.has_focus(ui.next_auto_id()));
+        let sense = if focused {
+            Sense::FOCUSABLE
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(text.size(), sense);
         info_labeled(&response, Role::Heading, true, &self.text);
         let level = usize::from(self.level);
         accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));

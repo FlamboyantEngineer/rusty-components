@@ -840,3 +840,157 @@ fn a_table_with_every_column_hidden_draws_no_rows() {
     assert_eq!(harness.query_all_by_role(Role::CheckBox).count(), 0);
     assert_eq!(harness.query_all_by_role(Role::Row).count(), 0);
 }
+
+fn multiple(table: Table<'_, Item>) -> Table<'_, Item> {
+    table.selection_mode(SelectionMode::Multiple)
+}
+
+#[test]
+fn a_space_in_a_search_leaves_the_selection() {
+    // RC-TABLE-3.4: typing a name with a space in it selects nothing.
+    let cities = vec![
+        item("Apple", "Red"),
+        item("New Delhi", "Blue"),
+        item("New York", "Red"),
+    ];
+    let mut harness = show(sheet(cities, multiple));
+    press_row(&mut harness, "Apple", Modifiers::NONE);
+    for letter in "New York".chars() {
+        if letter == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(Event::Text(letter.to_string()));
+        harness.step();
+        if letter == ' ' {
+            harness.key_up(Key::Space);
+            harness.step();
+        }
+    }
+    assert!(focused_row(&harness, "New York"));
+    assert_eq!(selected(&harness), ["Apple"]);
+    // Once the search is over, a space toggles the row again.
+    harness.run_steps(20);
+    key(&mut harness, Modifiers::NONE, Key::Space);
+    assert_eq!(selected(&harness), ["Apple", "New York"]);
+}
+
+#[test]
+fn shift_from_a_row_with_no_anchor_grows_a_range() {
+    // RC-TABLE-3.1: the first row reached starts the range, and the next ones extend it.
+    let mut harness = show(sheet(colors(), multiple));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    key(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(selected(&harness), Vec::<&str>::new());
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["b"]);
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["b", "c", "d"]);
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowUp);
+    assert_eq!(selected(&harness), ["b", "c"]);
+}
+
+#[test]
+fn a_disabled_table_closes_its_column_filter() {
+    // RC-TABLE-2.8, RC-POPOVER-2.5, RC-OVERLAY-3.6
+    let rows = colors();
+    let columns = [
+        TableColumn::new("name", "Name", |row: &Item| row.id.into()),
+        TableColumn::new("color", "Color", |row: &Item| row.color.into())
+            .filter(ColumnFilter::Text),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
+                if *drawn {
+                    ui.add_enabled_ui(*enabled, |ui| {
+                        let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
+                            .show(ui, state);
+                    });
+                }
+            },
+            (true, true, TableState::default()),
+        );
+    harness.run();
+    let open = |harness: &mut Harness<'_, (bool, bool, TableState)>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Filter Color")
+            .click();
+        harness.run_steps(20);
+    };
+    let shown = |harness: &Harness<'_, (bool, bool, TableState)>| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Filter Color")
+            .is_some()
+    };
+    open(&mut harness);
+    assert!(shown(&harness));
+    harness.state_mut().0 = false;
+    harness.run_steps(20);
+    assert!(!shown(&harness), "the filter of a disabled table");
+    harness.state_mut().0 = true;
+    harness.run_steps(20);
+    assert!(!shown(&harness), "it stays closed");
+    // A second press on the button closes it again.
+    open(&mut harness);
+    assert!(shown(&harness));
+    open(&mut harness);
+    assert!(!shown(&harness), "pressed twice");
+    // Left open with its page, it comes back closed.
+    open(&mut harness);
+    assert!(shown(&harness));
+    harness.state_mut().1 = false;
+    harness.run_steps(20);
+    harness.state_mut().1 = true;
+    harness.run_steps(20);
+    assert!(!shown(&harness), "the page came back");
+}
+
+#[test]
+fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
+    // RC-DRAG-HANDLE-1.5: the table has no height of its own.
+    let rows: Vec<String> = (0..40).map(|n| format!("row {n}")).collect();
+    let columns = [TableColumn::new("name", "Name", |row: &String| {
+        row.as_str().into()
+    })];
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, offset: &mut f32| {
+                *offset = egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .show(ui, |ui| {
+                        ui.set_max_height(3000.0);
+                        let _ = Table::new("Items", &rows, &columns, String::clone)
+                            .reorder(Some(DragTrigger::Row))
+                            .show(ui, &mut TableState::default());
+                    })
+                    .state
+                    .clamped_offset()
+                    .y;
+            },
+            0.0,
+        );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::RowHeader, "row 1")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(button(from, true));
+    harness.step();
+    let edge = pos2(from.x, 204.0);
+    harness.event(Event::PointerMoved(edge));
+    harness.run_steps(120);
+    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
+    harness.event(button(edge, false));
+    harness.run();
+}

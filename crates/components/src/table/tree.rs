@@ -11,7 +11,7 @@ pub(super) type ChildRows<'a, T> = Box<dyn Fn(&'a T) -> &'a [T] + 'a>;
 /// Rows and the rows nested under them, by index into `rows`.
 pub(super) struct Forest<'a, T> {
     pub rows: Vec<&'a T>,
-    /// Each row's nested rows, in order.
+    /// Each row's nested rows, in order; empty when no row can nest any.
     pub children: Vec<Vec<usize>>,
     /// The top-level rows, in order.
     pub roots: Vec<usize>,
@@ -45,12 +45,13 @@ impl<'a, T> Forest<'a, T> {
     pub fn build(rows: &'a [T], child_rows: Option<&ChildRows<'a, T>>) -> Self {
         let mut forest = Self {
             rows: rows.iter().collect(),
-            children: vec![Vec::new(); rows.len()],
+            children: Vec::new(),
             roots: (0..rows.len()).collect(),
         };
         let Some(child_rows) = child_rows else {
             return forest;
         };
+        forest.children = vec![Vec::new(); rows.len()];
         // Breadth first: a row's nested rows always come after it.
         let mut at = 0;
         while let Some(row) = forest.row(at) {
@@ -69,6 +70,12 @@ impl<'a, T> Forest<'a, T> {
     /// Keeps the rows that pass, or that hold a nested row that passes, with only their nested
     /// rows that are kept (RC-TABLE-9.3).
     pub fn retain(&mut self, mut passes: impl FnMut(&'a T) -> bool) {
+        if self.children.is_empty() {
+            let rows = &self.rows;
+            self.roots
+                .retain(|root| rows.get(*root).is_some_and(|row| passes(row)));
+            return;
+        }
         let mut kept = vec![false; self.rows.len()];
         let is_kept = |kept: &[bool], at: &usize| kept.get(*at).copied().unwrap_or(false);
         // Nested rows come after their row, so a reverse walk settles them first.
@@ -169,68 +176,76 @@ pub(super) fn detail_key(key: &str) -> String {
     format!("{key}\u{0}detail")
 }
 
-/// The drawn rows of `roots`: each row, then while expanded its detail row and its nested rows
-/// (RC-TABLE-9.1, RC-TABLE-9.2).
-pub(super) fn lay_out<'a, T>(
-    forest: &Forest<'a, T>,
-    roots: &[usize],
-    key: &dyn Fn(&T) -> String,
-    has_detail: Option<&dyn Fn(&T) -> bool>,
-    expanded: &BTreeSet<String>,
-) -> Vec<Node<'a, T>> {
-    let keys: Vec<Option<String>> = vec![None; forest.rows.len()];
-    let mut keys = keys;
-    let mut key_of = |at: usize, row: &T| -> String {
-        match keys.get_mut(at) {
-            Some(kept) => kept.get_or_insert_with(|| key(row)).clone(),
-            None => key(row),
-        }
-    };
-    let parents = forest.parents();
-    let walked = forest.walk(roots, |at| {
-        forest
-            .row(at)
-            .is_some_and(|row| expanded.contains(&key(row)))
-    });
-    let mut nodes = Vec::with_capacity(walked.len());
-    for (at, level) in walked {
-        let Some(row) = forest.row(at) else {
-            continue;
-        };
-        let row_key = key_of(at, row);
-        let open = expanded.contains(&row_key);
-        let with_detail = has_detail.is_some_and(|has| has(row));
-        let parent = parents
-            .get(at)
-            .copied()
-            .flatten()
-            .and_then(|parent| forest.row(parent).map(|row| key_of(parent, row)));
-        nodes.push(Node {
-            row,
-            key: row_key.clone(),
-            level,
-            kind: NodeKind::Data,
-            expandable: with_detail || !forest.children_of(at).is_empty(),
-            expanded: open,
-            parent,
-            group: None,
-            pin: None,
-        });
-        if open && with_detail {
-            nodes.push(Node {
+/// What decides the drawn rows of a [`Forest`].
+pub(super) struct RowLayout<'f, 'a, T> {
+    pub forest: &'f Forest<'a, T>,
+    pub key: &'f dyn Fn(&T) -> String,
+    pub has_detail: Option<&'f dyn Fn(&T) -> bool>,
+    pub expanded: &'f BTreeSet<String>,
+}
+
+impl<'a, T> RowLayout<'_, 'a, T> {
+    /// Adds the drawn rows of `roots` to `nodes`, under `parent` and `depth` levels of groups: each
+    /// row, then while expanded its detail row and its nested rows (RC-TABLE-9.1, RC-TABLE-9.2).
+    pub fn add(
+        &self,
+        roots: &[usize],
+        depth: usize,
+        parent: Option<&str>,
+        nodes: &mut Vec<Node<'a, T>>,
+    ) {
+        // Each waiting row with its level and the place of the node it is nested under.
+        let mut stack: Vec<(usize, usize, Option<usize>)> = roots
+            .iter()
+            .rev()
+            .map(|at| (*at, depth + 1, None))
+            .collect();
+        while let Some((at, level, under)) = stack.pop() {
+            let Some(row) = self.forest.row(at) else {
+                continue;
+            };
+            let key = (self.key)(row);
+            let open = self.expanded.contains(&key);
+            let with_detail = self.has_detail.is_some_and(|has| has(row));
+            let children = self.forest.children_of(at);
+            let parent = match under {
+                Some(under) => nodes.get(under).map(|node| node.key.clone()),
+                None => parent.map(str::to_owned),
+            };
+            if open {
+                let place = Some(nodes.len());
+                stack.extend(
+                    children
+                        .iter()
+                        .rev()
+                        .map(|child| (*child, level + 1, place)),
+                );
+            }
+            let detail = (open && with_detail).then(|| Node {
                 row,
-                key: detail_key(&row_key),
+                key: detail_key(&key),
                 level,
                 kind: NodeKind::Detail,
                 expandable: false,
                 expanded: false,
-                parent: Some(row_key),
+                parent: Some(key.clone()),
                 group: None,
                 pin: None,
             });
+            nodes.push(Node {
+                row,
+                key,
+                level,
+                kind: NodeKind::Data,
+                expandable: with_detail || !children.is_empty(),
+                expanded: open,
+                parent,
+                group: None,
+                pin: None,
+            });
+            nodes.extend(detail);
         }
     }
-    nodes
 }
 
 #[cfg(test)]
@@ -289,7 +304,14 @@ mod tests {
         let expanded: BTreeSet<String> = ["b".to_owned()].into();
         let key = |row: &Item| row.name.to_owned();
         let detail = |row: &Item| row.name == "b";
-        let nodes = lay_out(&forest, &forest.roots, &key, Some(&detail), &expanded);
+        let layout = RowLayout {
+            forest: &forest,
+            key: &key,
+            has_detail: Some(&detail),
+            expanded: &expanded,
+        };
+        let mut nodes = Vec::new();
+        layout.add(&forest.roots, 0, None, &mut nodes);
         let shown: Vec<(&str, usize, NodeKind, bool)> = nodes
             .iter()
             .map(|node| (node.key.as_str(), node.level, node.kind, node.expandable))
@@ -305,5 +327,43 @@ mod tests {
             ]
         );
         assert_eq!(nodes[3].parent.as_deref(), Some("b"));
+    }
+
+    /// RC-TABLE-13.2: the rows of a group stand under it, laid out into the one list, and each
+    /// row's key is asked for once.
+    #[test]
+    fn rows_of_a_group_join_the_list_under_it() {
+        let rows = rows();
+        let children: ChildRows<'_, Item> = Box::new(|row: &Item| row.children.as_slice());
+        let forest = Forest::build(&rows, Some(&children));
+        let expanded: BTreeSet<String> = ["b".to_owned()].into();
+        let asked = std::cell::Cell::new(0);
+        let key = |row: &Item| {
+            asked.set(asked.get() + 1);
+            row.name.to_owned()
+        };
+        let layout = RowLayout {
+            forest: &forest,
+            key: &key,
+            has_detail: None,
+            expanded: &expanded,
+        };
+        let mut nodes = Vec::new();
+        layout.add(&[1], 1, Some("first"), &mut nodes);
+        layout.add(&[0], 1, Some("second"), &mut nodes);
+        let shown: Vec<(&str, usize, Option<&str>)> = nodes
+            .iter()
+            .map(|node| (node.key.as_str(), node.level, node.parent.as_deref()))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("a", 2, Some("first")),
+                ("b", 2, Some("second")),
+                ("b2", 3, Some("b")),
+                ("b1", 3, Some("b")),
+            ]
+        );
+        assert_eq!(asked.get(), nodes.len(), "a key was asked for again");
     }
 }

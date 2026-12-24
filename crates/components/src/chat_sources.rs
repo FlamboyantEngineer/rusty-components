@@ -68,7 +68,7 @@ impl ChatSource {
     }
 
     /// The URL when it is safe to open (RC-CHAT-SOURCES-1.2).
-    fn safe_url(&self) -> Option<&str> {
+    pub(crate) fn safe_url(&self) -> Option<&str> {
         self.url
             .as_deref()
             .filter(|url| !url.is_empty() && is_openable_url(url, &DEFAULT_URL_SCHEMES))
@@ -103,13 +103,11 @@ fn summary(ui: &mut Ui, source: &ChatSource) {
             ui.add(Link::new(source.title.as_str()).url(url));
         }
         None => {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&source.title)
-                        .font(theme.font(tokens.font_size_md, Weight::Medium))
-                        .color(theme.text()),
-                )
-                .wrap(),
+            crate::common::text(
+                ui,
+                &source.title,
+                theme.font(tokens.font_size_md, Weight::Medium),
+                theme.text(),
             );
         }
     }
@@ -225,7 +223,7 @@ impl<'a> ChatSources<'a> {
         );
         let origin = ui.cursor().min - vec2(6.0, 0.0);
         let rect = Rect::from_min_size(origin, size);
-        let trigger = ui.interact(rect, id.with("trigger"), Sense::click());
+        let trigger = crate::common::press::button(ui, rect, id.with("trigger"));
         let hot = trigger.hovered();
         let painter = ui.painter();
         if hot {

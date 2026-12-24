@@ -8,7 +8,10 @@
 //                           [--note <text>] [--interact <script.mjs>]
 //
 // --interact names a module whose default export `async (page, lab) => void` runs before each
-// screenshot, to open a menu or hover a button. Screenshots land in dist/shots/ too.
+// screenshot, to open a menu or hover a button. Its points are those of a page without the lab's
+// outline, which `--interact` hides, unless the module exports `outline = true`. A lab whose
+// picture the script's input does not change is named at the end, and the run fails. Screenshots
+// land in dist/shots/ too.
 
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -39,9 +42,22 @@ const out = resolve(option('out', join(root, 'dist', 'showcase.html')));
 const title = option('title', 'rusty-components labs');
 const note = option('note', '');
 const interactPath = option('interact', null);
-const interact = interactPath
-  ? (await import(pathToFileURL(resolve(interactPath)).href)).default
-  : async () => {};
+const script = interactPath ? await import(pathToFileURL(resolve(interactPath)).href) : null;
+const outline = !script || script.outline === true ? 'on' : 'off';
+/** Counts what a script presses, moves and types on `page`. */
+function countInput(page) {
+  const input = { count: 0 };
+  for (const [device, names] of [[page.mouse, ['click', 'move', 'wheel']], [page.keyboard, ['press', 'type']]]) {
+    for (const name of names) {
+      const act = device[name].bind(device);
+      device[name] = (...args) => {
+        input.count += 1;
+        return act(...args);
+      };
+    }
+  }
+  return input;
+}
 const width = Number(option('width', '1100'));
 const height = Number(option('height', '1300'));
 
@@ -62,6 +78,7 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const shots = [];
+const untouched = [];
 const shotDir = join(root, 'dist', 'shots');
 mkdirSync(shotDir, { recursive: true });
 for (const lab of labs) {
@@ -71,11 +88,14 @@ for (const lab of labs) {
       const errors = [];
       page.on('pageerror', (error) => errors.push(String(error)));
       page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
-      await page.goto(`${base}index.html?lab=${lab}&theme=${theme}&flavor=${flavor}`);
+      await page.goto(`${base}index.html?lab=${lab}&theme=${theme}&flavor=${flavor}&outline=${outline}`);
       await page.waitForTimeout(2500);
-      await interact(page, lab);
+      const before = script && (await page.screenshot());
+      const input = countInput(page);
+      await script?.default(page, lab);
       await page.waitForTimeout(400);
       const png = await page.screenshot();
+      if (input.count > 0 && before?.equals(png)) untouched.push(`${lab} ${flavor} ${theme}`);
       writeFileSync(join(shotDir, `${lab}-${flavor}-${theme}.png`), png);
       // WebP through the browser's own encoder keeps the showcase small.
       const webp = await page.evaluate(async (data) => {
@@ -139,3 +159,7 @@ ${rows}
 `,
 );
 console.log(`Wrote ${out} (${shots.length} screenshots).`);
+if (untouched.length) {
+  console.error(`${interactPath} changed nothing on: ${untouched.join(', ')}`);
+  process.exitCode = 1;
+}

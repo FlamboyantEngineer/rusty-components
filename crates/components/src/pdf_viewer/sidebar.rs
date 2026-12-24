@@ -50,10 +50,13 @@ pub(super) struct SidebarState {
     tree: TreeState,
     /// Thumbnails drawn so far, by page.
     pub(super) thumbs: HashMap<usize, PageTexture>,
+    /// How the thumbnails that failed were asked for, by page: they stay blank paper until they
+    /// are asked for another way (RC-PDF-VIEWER-10.2).
+    pub(super) failed: HashMap<usize, RenderKey>,
     /// The thumbnail the arrow keys moved to, which takes focus once it is the reader's page.
     focus_thumb: Option<usize>,
     /// The reader's page the list last brought into view.
-    followed: Option<usize>,
+    pub(super) followed: Option<usize>,
     /// The list's scroll offset to apply on the next pass.
     scroll_to: Option<f32>,
     /// The caller's opening state has been applied.
@@ -71,6 +74,7 @@ impl Default for SidebarState {
             targets: HashMap::new(),
             tree: TreeState::default(),
             thumbs: HashMap::new(),
+            failed: HashMap::new(),
             focus_thumb: None,
             followed: None,
             scroll_to: None,
@@ -85,6 +89,7 @@ impl SidebarState {
     pub(super) fn reset(&mut self) {
         self.tab = None;
         self.thumbs.clear();
+        self.failed.clear();
         self.focus_thumb = None;
         self.followed = None;
         self.nodes.clear();
@@ -214,6 +219,7 @@ impl PdfViewer<'_> {
     /// Gives back the thumbnails and their drawings in flight, when they are not shown.
     pub(super) fn drop_thumbnails(inner: &mut Inner) {
         inner.sidebar.thumbs.clear();
+        inner.sidebar.failed.clear();
         inner.sidebar.followed = None;
         inner.requested.retain(|key| !key.thumbnail);
     }
@@ -243,7 +249,7 @@ impl PdfViewer<'_> {
             let canvas_width = (width - 2.0 * (LIST_PADDING + THUMB_PADDING)).max(8.0);
             let mut rects = Vec::with_capacity(count);
             let mut y = LIST_PADDING;
-            for size in &inner.sizes {
+            for size in inner.shown_sizes() {
                 let canvas_height = size.y * canvas_width / size.x.max(1.0);
                 let height = 2.0 * THUMB_PADDING + canvas_height + THUMB_GAP + label_height;
                 rects.push((
@@ -359,11 +365,14 @@ impl PdfViewer<'_> {
                 Color32::WHITE,
             );
         }
-        if shown.is_none_or(|shown| shown.key != key) && inner.requested.insert(key) {
+        if shown.is_none_or(|shown| shown.key != key)
+            && inner.sidebar.failed.get(&index) != Some(&key)
+            && inner.requested.insert(key)
+        {
             inner
                 .requested
                 .retain(|other| !other.thumbnail || other.page != index || *other == key);
-            inner.engine.render(inner.lifetime, key);
+            inner.engine.render(key);
         }
         // `box-shadow: 0 0 0 1px var(--ref-border)`
         ui.painter().rect_stroke(

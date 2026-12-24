@@ -1,7 +1,10 @@
 //! Behaviour of a dock panel's user menu, driven through its accessibility tree as a user would.
 
-use egui::{Role, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui::{Key, Role, accesskit::Toggled, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     AppearanceMode, DockPane, DockPanel, DockPosition, DockUserAppearance, DockUserMenu, MenuItem,
 };
@@ -121,7 +124,7 @@ fn user_menu_leaves_a_drawer_rail_collapsed() {
     );
 }
 
-// RC-DOCK-PANEL-5.3: a mode button picks its appearance and keeps the menu open.
+// RC-DOCK-PANEL-5.3: a mode's item picks its appearance and keeps the menu open.
 #[test]
 fn user_appearance_picks_a_mode_and_keeps_the_menu_open() {
     let mut harness = harness("test-user-appearance", true, 900.0, 0.0);
@@ -130,9 +133,9 @@ fn user_appearance_picks_a_mode_and_keeps_the_menu_open() {
         .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
         .click();
     harness.run();
-    assert!(harness.query_by_label("Appearance mode").is_some());
+    harness.get_by_role_and_label(Role::Group, "Theme");
     harness
-        .get_by_role_and_label(Role::Button, "Dark appearance")
+        .get_by_role_and_label(Role::MenuItemRadio, "Dark appearance")
         .click();
     harness.run();
     assert_eq!(harness.state().mode, AppearanceMode::Dark);
@@ -143,7 +146,7 @@ fn user_appearance_picks_a_mode_and_keeps_the_menu_open() {
 // the foot's edge, and in a panel shorter than it, below the panel's top, its rows scrolling.
 #[test]
 fn user_menu_stays_inside_a_short_panel() {
-    let mut harness = sized("test-user-short", true, vec2(900.0, 150.0), 0.0);
+    let mut harness = sized("test-user-short", true, vec2(900.0, 140.0), 0.0);
     harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
@@ -195,4 +198,38 @@ fn user_menu_sinks_back_when_it_closes() {
     );
     harness.run_steps(30);
     assert!(harness.query_by_label("Logout").is_none());
+}
+
+// RC-DOCK-PANEL-5.3: the modes are checkable items of the menu: Home, End and typing move among
+// them and the rows, and Enter checks one and keeps the menu open.
+#[test]
+fn the_appearance_modes_are_items_of_the_menu() {
+    let mut harness = harness("test-user-keys", true, 900.0, 0.0);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    let mode = |harness: &Harness<'_, Person>, name: &str| {
+        let item = harness.get_by_role_and_label(Role::MenuItemRadio, name);
+        let checked = item.accesskit_node().toggled() == Some(Toggled::True);
+        (item.is_focused(), checked)
+    };
+    harness.key_press(Key::End);
+    harness.run();
+    assert!(harness.get_by_label("Logout").is_focused());
+    harness.key_press(Key::Home);
+    harness.run();
+    assert_eq!(mode(&harness, "Light appearance"), (true, false));
+    assert_eq!(mode(&harness, "System appearance"), (false, true));
+    harness.event(egui::Event::Text("d".to_owned()));
+    harness.run();
+    assert_eq!(mode(&harness, "Dark appearance"), (true, false));
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().mode, AppearanceMode::Dark);
+    assert_eq!(mode(&harness, "Dark appearance"), (true, true));
+    assert_eq!(mode(&harness, "System appearance"), (false, false));
 }

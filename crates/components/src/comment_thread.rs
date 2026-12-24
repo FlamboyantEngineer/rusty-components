@@ -54,14 +54,9 @@ impl CommentAuthor {
     }
 
     fn avatar(&self, size: Size) -> Avatar {
-        let mut avatar = Avatar::new(self.name.clone()).size(size).decorative(true);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
-        }
-        avatar
+        Avatar::of(&self.name, self.initials.as_ref(), self.color_key.as_ref())
+            .size(size)
+            .decorative(true)
     }
 }
 
@@ -99,6 +94,13 @@ pub struct ThreadComment {
 }
 
 impl ThreadComment {
+    /// Why its last edit or deletion failed.
+    fn failure(&self) -> String {
+        self.error
+            .clone()
+            .unwrap_or_else(|| strings::ACTION_FAILED.to_owned())
+    }
+
     /// A comment `id` by `author` reading `text`.
     pub fn new(id: impl Into<String>, author: CommentAuthor, text: impl Into<String>) -> Self {
         Self {
@@ -520,7 +522,7 @@ impl<'a> CommentThread<'a> {
         self
     }
 
-    /// The thread whose anchor is current: an accent border.
+    /// The thread whose anchor is current: raised, with the shared shadow.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -754,20 +756,24 @@ impl<'a> CommentThread<'a> {
             .label
             .clone()
             .unwrap_or_else(|| strings::COMMENT_THREAD.to_owned());
+        // A selected thread lifts: `[data-selected] { background: raised; box-shadow: shadow }`.
         let fill = if self.resolved {
             theme.canvas()
+        } else if self.selected {
+            theme.raised()
         } else {
             theme.surface()
         };
-        let border = if self.selected {
-            theme.accent()
+        let shadow = if self.selected {
+            rusty_theme::shadow(&theme)
         } else {
-            theme.border()
+            egui::Shadow::NONE
         };
         // `.ui-comment-thread { gap: 8px; padding: 10px; border: 1px; border-radius }`.
         let frame = Frame::new()
             .fill(fill)
-            .stroke(Stroke::new(1.0, border))
+            .shadow(shadow)
+            .stroke(Stroke::new(1.0, theme.border()))
             .corner_radius(rusty_theme::radius(tokens.radius))
             .inner_margin(Margin::same(10));
         let builder = UiBuilder::new()
@@ -786,15 +792,6 @@ impl<'a> CommentThread<'a> {
                 });
                 // Resolve, Retry and Cancel go once pressed; a control near them takes the focus.
                 crate::focus::recover(ui, id, shown.response.rect, None);
-                if self.selected {
-                    // `box-shadow: 0 0 0 1px accent`.
-                    ui.painter().rect_stroke(
-                        shown.response.rect.expand(1.0),
-                        rusty_theme::radius(tokens.radius + 1.0),
-                        Stroke::new(1.0, theme.accent()),
-                        egui::StrokeKind::Inside,
-                    );
-                }
             })
             .response;
         out.response = response;
@@ -950,12 +947,9 @@ impl<'a> CommentThread<'a> {
                     .size(Size::Sm)
                     .pending(self.resolve_pending);
                 if self.resolve_icon_only {
-                    button = Button::icon(glyph, "")
-                        .variant(Variant::Ghost)
+                    button = Button::icon(glyph, text)
                         .size(Size::Sm)
-                        .pending(self.resolve_pending)
-                        .name(text)
-                        .tooltip(text);
+                        .pending(self.resolve_pending);
                 }
                 // One id for both, so Resolve keeps its focus as it turns into Reopen.
                 let place = UiBuilder::new().scope_id(id.with("resolve"));
@@ -972,11 +966,8 @@ impl<'a> CommentThread<'a> {
                 });
             }
             if has_menu {
-                let trigger = Button::icon(Glyph::EllipsisHorizontal, "")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .name(strings::MORE_ACTIONS)
-                    .tooltip(strings::MORE_ACTIONS);
+                let trigger =
+                    Button::icon(Glyph::EllipsisHorizontal, strings::MORE_ACTIONS).size(Size::Sm);
                 let menu = self.menu.clone();
                 let mut chosen = None;
                 child.push_id(id.with("menu"), |ui| {
@@ -1016,11 +1007,7 @@ impl<'a> CommentThread<'a> {
                 }
             }
             if self.closable {
-                let close = Button::icon(Glyph::XMark, "")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .name(strings::CLOSE)
-                    .tooltip(strings::CLOSE);
+                let close = Button::icon(Glyph::XMark, strings::CLOSE).size(Size::Sm);
                 if child
                     .push_id(id.with("close"), |ui| ui.add(close))
                     .inner
@@ -1073,7 +1060,7 @@ impl<'a> CommentThread<'a> {
         // Which replies show: the opener, then the latest `visible_replies`, unless revealed or a
         // hidden reply is being edited, confirmed or highlighted (RC-COMMENT-THREAD-1.5).
         let hidden = match self.visible_replies {
-            Some(limit) if !memory.show_all && comments.len() > limit + 1 => {
+            Some(limit) if !memory.show_all && comments.len().saturating_sub(1) > limit => {
                 let start = 1;
                 let end = comments.len() - limit;
                 let busy = comments
@@ -1364,11 +1351,8 @@ impl<'a> CommentThread<'a> {
                         .max_rect(rect)
                         .layout(Layout::left_to_right(Align::Center)),
                 );
-                let trigger = Button::icon(Glyph::EllipsisHorizontal, "")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .name(strings::COMMENT_ACTIONS)
-                    .tooltip(strings::COMMENT_ACTIONS);
+                let trigger = Button::icon(Glyph::EllipsisHorizontal, strings::COMMENT_ACTIONS)
+                    .size(Size::Sm);
                 let mut chosen = None;
                 child.push_id(comment_id.with("menu"), |ui| {
                     DropdownMenu::from_button(trigger).show(ui, |menu| {
@@ -1414,13 +1398,7 @@ impl<'a> CommentThread<'a> {
                         }
                     }
                     if memory.delete_failed.contains(&comment.id) {
-                        InlineError::new(
-                            comment
-                                .error
-                                .clone()
-                                .unwrap_or_else(|| strings::ACTION_FAILED.to_owned()),
-                        )
-                        .show(ui);
+                        InlineError::new(comment.failure()).show(ui);
                     }
                 });
             });
@@ -1436,12 +1414,7 @@ impl<'a> CommentThread<'a> {
                         .tone(Tone::Danger)
                         .confirm_label(strings::DELETE)
                         .pending(pending)
-                        .error(failed.then(|| {
-                            comment
-                                .error
-                                .clone()
-                                .unwrap_or_else(|| strings::ACTION_FAILED.to_owned())
-                        }))
+                        .error(failed.then(|| comment.failure()))
                         .show(ui.ctx(), &mut open);
                 match outcome {
                     Some(ConfirmOutcome::Confirm) if !pending => {
@@ -1501,13 +1474,7 @@ impl<'a> CommentThread<'a> {
             editor.failed = false;
         }
         if editor.failed {
-            InlineError::new(
-                comment
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| strings::ACTION_FAILED.to_owned()),
-            )
-            .show(ui);
+            InlineError::new(comment.failure()).show(ui);
         }
         if let Some(text) = shown.submitted {
             editor.awaiting = Some(text.clone());

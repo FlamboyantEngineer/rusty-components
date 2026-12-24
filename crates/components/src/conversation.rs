@@ -285,21 +285,19 @@ impl Bubble {
 
 /// Stacks consecutive bubbles of one message, 4 pixels apart (RC-BUBBLE-1.2).
 pub fn bubble_group<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-    ui.scope_builder(
-        UiBuilder::new().layout(Layout::top_down(Align::Min)),
-        |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            content(ui)
-        },
-    )
+    stack(ui, 4.0, content)
 }
 
 /// Stacks consecutive messages of one author, 8 pixels apart (RC-MESSAGE-1.2).
 pub fn message_group<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    stack(ui, 8.0, content)
+}
+
+fn stack<R>(ui: &mut Ui, gap: f32, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     ui.scope_builder(
         UiBuilder::new().layout(Layout::top_down(Align::Min)),
         |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.spacing_mut().item_spacing.y = gap;
             content(ui)
         },
     )

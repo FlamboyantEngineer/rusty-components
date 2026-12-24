@@ -5,8 +5,8 @@ use std::fmt;
 
 use crate::common::keys::{CommitKeys, CommitRule, commit_keys};
 use egui::{
-    Frame, IdSalt, Key, Margin, Modifiers, Response, Sense, Stroke, StrokeKind, TextEdit, Ui,
-    Widget as _, vec2,
+    Frame, IdSalt, Key, Margin, Modifiers, Response, Stroke, StrokeKind, TextEdit, Ui, Widget as _,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -102,7 +102,7 @@ impl<'a> InlineTextField<'a> {
 
     /// The width; the space available by default (`width: 100%`).
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
@@ -144,8 +144,10 @@ impl<'a> InlineTextField<'a> {
             CommitRule::default(),
         );
         // The keys are the field's: a host reading them after it sees nothing
-        // (RC-INLINE-TEXT-FIELD-1.5).
-        if enter || escape {
+        // (RC-INLINE-TEXT-FIELD-1.5). With nothing to put back, Escape goes on to what holds the
+        // field.
+        let reverts = escape && draft.text != self.value;
+        if enter || reverts {
             ui.input_mut(|input| {
                 input.consume_key(Modifiers::NONE, Key::Enter);
                 input.consume_key(Modifiers::NONE, Key::Escape);
@@ -158,7 +160,6 @@ impl<'a> InlineTextField<'a> {
         let line = crate::common::edit_line(ui, &font);
         crate::common::typing::before_edit(ui, id, &draft.text);
         let before = draft.text.clone();
-        let mut edit_text = draft.text.clone();
         let hint = self
             .placeholder
             .as_ref()
@@ -167,6 +168,7 @@ impl<'a> InlineTextField<'a> {
         let mut edit = |text: &mut dyn egui::TextBuffer| {
             let mut edit = TextEdit::singleline(text)
                 .id(id)
+                .interactive(ui.is_enabled())
                 .frame(Frame::NONE)
                 .margin(Margin::symmetric(5, 3))
                 .font(font.clone())
@@ -182,14 +184,13 @@ impl<'a> InlineTextField<'a> {
         let mut response = if self.read_only {
             edit(&mut before.as_str())
         } else {
-            edit(&mut edit_text)
+            edit(&mut draft.text)
         };
 
         crate::common::leave_on_press(&response, response.rect);
         let mut committed = None;
         let mut cancelled = false;
-        if edit_text != before {
-            draft.text = edit_text;
+        if draft.text != before {
             draft.settled = Settled::Open;
             response.mark_changed();
         }
@@ -200,15 +201,17 @@ impl<'a> InlineTextField<'a> {
             ui.memory_mut(|memory| memory.request_focus(id));
         } else if escape {
             draft.settled = Settled::Discarded;
-            self.value.clone_into(&mut draft.text);
             cancelled = true;
-            response.mark_changed();
-            // egui drops focus on Escape; the field keeps it, as an input does.
-            ui.memory_mut(|memory| memory.request_focus(id));
+            if reverts {
+                self.value.clone_into(&mut draft.text);
+                response.mark_changed();
+                // egui drops focus on Escape; the field keeps it, as an input does.
+                ui.memory_mut(|memory| memory.request_focus(id));
+            }
         }
         // Leaving commits a changed draft that no key has settled. A text assistive technology
         // sets has no focus to leave later: it commits at once.
-        let focused = response.has_focus() || enter || escape;
+        let focused = response.has_focus() || enter || reverts;
         let set = draft.text != before && !focused && !draft.focused;
         if (draft.focused && !focused || set) && !self.read_only {
             let settled = match &draft.settled {
@@ -229,7 +232,7 @@ impl<'a> InlineTextField<'a> {
         let dirty = draft.text != self.value;
 
         let rect = response.rect;
-        let hovered = response.hovered() || ui.rect_contains_pointer(rect);
+        let hovered = response.hovered() || crate::common::layer::pointer_over(ui, rect);
         let border = if dirty {
             Some(theme.tokens.dirty.color())
         } else if focus_visible(&response) && response.has_focus() {
@@ -259,7 +262,6 @@ impl<'a> InlineTextField<'a> {
             ));
         }
         ui.painter().set(background, egui::Shape::Vec(shapes));
-        let _ = ui.interact(rect, id.with("hover"), Sense::hover());
         let label = self.label;
         let read_only = self.read_only;
         ui.ctx().accesskit_node_builder(id, |node| {

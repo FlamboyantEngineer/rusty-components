@@ -14,6 +14,7 @@ use rusty_theme::{Theme, Weight};
 
 pub use model::{MatrixRelation, set_relation, toggle_relation};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Glyph, MenuItem, Tone,
     common::{focus_visible, paint_focus_inset},
@@ -462,7 +463,7 @@ impl<'a> RelationMatrix<'a> {
                 .id_salt(id.with("scroll"))
                 .max_height(MAX_HEIGHT)
                 .auto_shrink([true, true])
-                .show_viewport(ui, |ui, viewport| {
+                .show_viewport_revealing(ui, |ui, viewport| {
                     let origin = ui.max_rect().min;
                     ui.set_min_size(content);
                     run.draw(ui, origin, viewport);
@@ -686,7 +687,7 @@ impl Run<'_, '_> {
         } else {
             Sense::CLICK
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let role = match part {
             Part::Corner | Part::Column(_) => accesskit::Role::ColumnHeader,
             Part::Row(_) => accesskit::Role::RowHeader,

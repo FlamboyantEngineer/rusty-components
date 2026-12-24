@@ -783,3 +783,77 @@ fn prose_table_columns_share_by_content() {
         width("Moons")
     );
 }
+
+/// A table whose heading sticks, of three rows.
+fn sticky_table(ui: &mut egui::Ui) {
+    ui.add(
+        ProseTable::new([ProseColumn::new("Pad"), ProseColumn::new("Net")])
+            .sticky_header(true)
+            .rows((0..3).map(|row| ProseRow::new([format!("a{row}"), format!("b{row}")]))),
+    );
+}
+
+/// The place in the paint list and the rectangle of each text that reads `text`.
+fn painted(harness: &Harness<'_>, text: &str) -> Vec<(usize, egui::Rect)> {
+    let shapes = harness.output().shapes.iter().enumerate();
+    shapes
+        .filter_map(|(at, clipped)| {
+            let egui::Shape::Text(drawn) = &clipped.shape else {
+                return None;
+            };
+            let place = egui::Rect::from_min_size(drawn.pos, drawn.galley.size());
+            (drawn.galley.text() == text).then_some((at, place))
+        })
+        .collect()
+}
+
+// RC-PROSE-TABLE-2.5: a sticky heading draws on the table's own layer: over a dialog's surface,
+// under a window that covers the table, and scaled with a zoomed scene.
+#[test]
+fn a_sticky_heading_stays_on_its_tables_layer() {
+    let mut dialog = Harness::new_ui(|ui| {
+        rusty_components::Dialog::new("d")
+            .title("Pads")
+            .show(ui.ctx(), &mut true, |ui, _| sticky_table(ui));
+    });
+    dialog.run();
+    let (heading, _) = painted(&dialog, "Pad")[0];
+    let (title, _) = painted(&dialog, "Pads")[0];
+    let (row, _) = painted(&dialog, "a0")[0];
+    assert!(
+        heading > title && heading > row,
+        "over the dialog's surface"
+    );
+
+    let mut covered = Harness::new_ui(|ui| {
+        sticky_table(ui);
+        egui::Window::new("Over")
+            .fixed_pos(egui::pos2(0.0, 0.0))
+            .show(ui.ctx(), |ui| ui.label("content"));
+    });
+    covered.run();
+    let (heading, _) = painted(&covered, "Pad")[0];
+    let (content, _) = painted(&covered, "content")[0];
+    assert!(heading < content, "under the window");
+
+    let mut scene = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 150.0));
+    let mut zoomed = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui(move |ui| {
+            egui::Scene::new()
+                .zoom_range(0.5..=2.0)
+                .show(ui, &mut scene, |ui| {
+                    ui.set_width(180.0);
+                    ui.add_space(30.0);
+                    sticky_table(ui);
+                });
+        });
+    zoomed.run();
+    let (_, heading) = painted(&zoomed, "Pad")[0];
+    let (_, row) = painted(&zoomed, "a0")[0];
+    assert!(
+        (heading.left() - row.left()).abs() < 1.0,
+        "{heading:?} {row:?}"
+    );
+    assert!(heading.bottom() <= row.top() + 1.0, "{heading:?} {row:?}");
+}

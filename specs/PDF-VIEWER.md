@@ -168,7 +168,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 
 - **6.1** The controls sit above the pages in a horizontally scrolling toolbar named
   "{label} controls": the sidebar toggle, zoom, the fit modes, then page navigation, the find
-  row and the commands menu, each after a separator.
+  row and the commands menu, each after a separator. The toolbar is one Tab stop, and the arrow
+  keys move between its controls (RC-FOCUS-1.6).
 
 ## RC-PDF-VIEWER-7 Overlays
 
@@ -229,7 +230,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   the list also scrolls the reader's page into view each time it changes or the list shows.
   Thumbnails draw at the screen's pixels while within a sidebar's height of the list's view and
   give back their bitmaps and drawings in flight when they leave it or the sidebar closes or
-  shows the outline; one that fails to draw stays blank paper.
+  shows the outline; one that fails to draw stays blank paper, and is drawn again only at another
+  size, when the panel shows it anew or when the page's Retry is pressed.
 - **10.3** `outline` reports the document's outline as `PdfOutlineItem`s (title, target, whether
   the document opens it, children), read up to 32 levels and 10 000 entries; empty while no
   document is open. The "Outline" tab shows it as a [tree](TREE.md) named "Outline" (padded 8 px

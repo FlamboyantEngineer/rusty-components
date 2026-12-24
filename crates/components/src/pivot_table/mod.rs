@@ -306,7 +306,8 @@ impl<'a, T> PivotTable<'a, T> {
             table = table.max_height(height);
         }
         if let Some(generation) = generation {
-            table = table.revision(generation);
+            // The totals are worked out already; how a field writes them may change at any time.
+            table = table.revision(generation).live_footers();
         }
         if let Some(text) = &self.empty_text {
             table = table.empty_text(text.as_str());

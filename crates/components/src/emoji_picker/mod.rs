@@ -944,7 +944,8 @@ impl<'a> EmojiPicker<'a> {
             memory.preview = entries.first().cloned();
         }
         if grid.gained_focus() {
-            memory.keyboard = memory.keyboard || focus_visible(&grid);
+            // Asked first: it also scrolls the views around to the grid.
+            memory.keyboard = focus_visible(&grid) || memory.keyboard;
             memory.preview = entries.get(memory.active).cloned();
         }
         let mut chosen = None;
@@ -966,12 +967,13 @@ impl<'a> EmojiPicker<'a> {
                 memory.reveal = true;
                 memory.preview = entries.get(next).cloned();
             }
-            if ui.input(|i| i.key_pressed(Key::Enter)) {
+            if ui.input(|input| crate::common::press::down(input, Key::Enter)) {
                 chosen = entries.get(memory.active).cloned();
             }
         }
         // Scroll the active row into view, from where the grid was scrolled last frame.
         let mut offset = None;
+        let revealing = memory.reveal;
         if memory.reveal && memory.viewport > 0.0 {
             let top = (memory.active / COLUMNS) as f32 * row_height;
             if top < memory.offset {
@@ -985,6 +987,7 @@ impl<'a> EmojiPicker<'a> {
         let tone = memory.tone;
         let cell_font = self.font(theme.tokens.font_size_xl);
         let mut active_node = None;
+        let mut active_rect = None;
         let mut hovered = None;
         let mut scroll = ScrollArea::vertical()
             .id_salt(id.with(("scroll", &memory.list)))
@@ -1013,6 +1016,7 @@ impl<'a> EmojiPicker<'a> {
                             let active = index == memory.active;
                             if active {
                                 active_node = Some(response.id);
+                                active_rect = Some(rect);
                             }
                             if paint_cell(
                                 ui,
@@ -1045,6 +1049,13 @@ impl<'a> EmojiPicker<'a> {
         memory.hovered = hovered;
         memory.offset = output.state.clamped_offset().y;
         memory.viewport = output.inner_rect.height();
+        if revealing
+            && grid.has_focus()
+            && let Some(cell) = active_rect
+        {
+            // The grid's own scroll area keeps this to itself, so the views around are asked here.
+            ui.scroll_to_rect(cell.intersect(output.inner_rect), None);
+        }
         memory.max_offset = (output.content_size.y - memory.viewport).max(0.0);
         let label_text = name.to_owned();
         accesskit_node(ui.ctx(), grid_id, &mut |node| {
@@ -1226,14 +1237,8 @@ impl<'a> EmojiPicker<'a> {
             let corner = CornerRadius::from(theme.tokens.radius_sm);
             let painter = ui.painter();
             if tone == current {
-                // `background: var(--ref-selected); box-shadow: inset 0 0 0 1px var(--ref-accent)`.
+                // `background: var(--ref-selected)`.
                 painter.rect_filled(cell, corner, theme.selected());
-                painter.rect_stroke(
-                    cell,
-                    corner,
-                    Stroke::new(1.0, theme.accent()),
-                    egui::StrokeKind::Inside,
-                );
             } else if response.hovered() {
                 painter.rect_filled(cell, corner, theme.hover());
             }

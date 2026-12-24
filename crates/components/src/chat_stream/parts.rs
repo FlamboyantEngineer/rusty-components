@@ -164,8 +164,7 @@ fn settle_part(part: &mut ChatPart, outcome: &ChatReplyOutcome) {
             if !cut && call.status == ToolCallStatus::Running && is_approved(call) {
                 return;
             }
-            let waiting = call.status == ToolCallStatus::ApprovalRequested
-                && call.approval.as_ref().is_none_or(|a| a.decision.is_none());
+            let waiting = call.approval_pending();
             let unfinished = matches!(
                 call.status,
                 ToolCallStatus::Pending | ToolCallStatus::Running

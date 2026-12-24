@@ -11,10 +11,11 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     DropPosition, Glyph,
     common::{drag_dropped, focus_visible, galley, paint_focus_inset, touch},
-    menu::{Menu, MenuItem, keyed_context_menu},
+    menu::{Menu, MenuItem, context_menu_opened},
     strings,
     text::Badge,
 };
@@ -503,11 +504,7 @@ impl Strip<'_> {
         } else {
             None
         };
-        let menu = has_menu
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::SHIFT, Key::F10)
-                    || input.consume_key(Modifiers::NONE, Key::Menu)
-            });
+        let menu = crate::menu::context_menu_shortcut(ui.ctx(), has_menu);
         let usable = |at: &usize| !self.is_disabled(*at);
         let step = ui.input(|input| {
             if input.modifiers.alt {
@@ -656,7 +653,7 @@ impl Strip<'_> {
         let strip = ScrollArea::horizontal()
             .id_salt(group.id.with("scroll"))
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
-            .show(&mut strip_ui, |ui| {
+            .show_revealing(&mut strip_ui, |ui| {
                 let (inner, _) =
                     ui.allocate_exact_size(vec2(total.max(list.width()), height), Sense::hover());
                 let mut x = inner.min.x;
@@ -760,14 +757,11 @@ impl Strip<'_> {
                             this_closes: closes,
                             others_close: (0..count).any(|at| at != index && self.closes(at)),
                         };
-                        let by_pointer = crate::menu::pointer_context_menu(&response, |menu| {
+                        let chosen = context_menu_opened(&response, keyed_menu, |menu| {
                             tab_menu(menu, &facts, &mut extra, index)
                         });
-                        let by_keys = keyed_context_menu(&response, keyed_menu, |menu| {
-                            tab_menu(menu, &facts, &mut extra, index)
-                        });
-                        menu_open = by_pointer.is_some() || by_keys.is_some();
-                        match by_pointer.flatten().or(by_keys.flatten()) {
+                        menu_open = chosen.is_some();
+                        match chosen.flatten() {
                             Some(MenuAction::Move(position)) => {
                                 moved = self.tab_step(index, position);
                             }
@@ -852,38 +846,17 @@ impl Strip<'_> {
                     });
                     // A lifted finger ends the pointer in the frame it drops the tab, which clears
                     // the latest position but not the one interacted at.
-                    let spot = ui
-                        .input(|input| input.pointer.interact_pos())
+                    let spot = crate::common::layer::interact_pos(ui)
                         .filter(|pointer| list.expand2(vec2(0.0, height / 2.0)).contains(*pointer))
-                        .and_then(|pointer| {
-                            let (target, hit) = rects
-                                .iter()
-                                .enumerate()
-                                .find(|(_, rect)| rect.x_range().contains(pointer.x))?;
-                            let position = if pointer.x < hit.center().x {
-                                DropPosition::Before
-                            } else {
-                                DropPosition::After
-                            };
-                            Some((target, position))
-                        });
-                    let drop = spot.and_then(|(target, position)| {
+                        .and_then(|pointer| beside(rects.iter().copied(), pointer.x));
+                    let drop = spot.and_then(|(target, position, bar)| {
                         self.tab_move(index, target, position)
-                            .map(|tab_move| (target, position, tab_move))
+                            .map(|tab_move| (tab_move, bar))
                     });
-                    if let Some((target, position, tab_move)) = drop {
+                    if let Some((tab_move, bar)) = drop {
                         if dropped {
                             moved = Some(tab_move);
-                        } else if let Some(&edge) = rects.get(target) {
-                            // .ui-tabs__tab[data-drop-position] { box-shadow: inset 2px 0 0 accent }
-                            let bar = match position {
-                                DropPosition::Before => {
-                                    Rect::from_min_max(edge.min, pos2(edge.min.x + 2.0, edge.max.y))
-                                }
-                                DropPosition::After => {
-                                    Rect::from_min_max(pos2(edge.max.x - 2.0, edge.min.y), edge.max)
-                                }
-                            };
+                        } else {
                             ui.painter()
                                 .rect_filled(bar, CornerRadius::ZERO, theme.accent());
                         }
@@ -916,6 +889,25 @@ impl Strip<'_> {
             ids,
         }
     }
+}
+
+/// The tab of a row under `x`: its place among `rects`, the side of its middle a dropped tab lands
+/// on and the accent bar on that edge (RC-TABS-2.1, RC-SPLIT-TABS-2.1).
+pub(crate) fn beside(
+    rects: impl Iterator<Item = Rect>,
+    x: f32,
+) -> Option<(usize, DropPosition, Rect)> {
+    let (index, rect) = rects
+        .enumerate()
+        .find(|(_, rect)| rect.width() > 0.0 && rect.x_range().contains(x))?;
+    // .ui-tabs__tab[data-drop-position] { box-shadow: inset 2px 0 0 accent }
+    let (position, left) = if x < rect.center().x {
+        (DropPosition::Before, rect.min.x)
+    } else {
+        (DropPosition::After, rect.max.x - 2.0)
+    };
+    let bar = Rect::from_min_size(pos2(left, rect.min.y), vec2(2.0, rect.height()));
+    Some((index, position, bar))
 }
 
 /// The standard entries of a tab's menu, then the caller's (RC-TABS-3.3).

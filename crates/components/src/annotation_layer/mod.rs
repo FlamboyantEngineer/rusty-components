@@ -11,6 +11,8 @@ use std::ops::Range;
 use egui::{Align, Galley, IdSalt, Layout, Pos2, Rect, Response, Sense, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::Theme;
 
+use crate::common::layer::{in_layer, on_top};
+
 pub use margin::{
     AnnotationCardState, AnnotationMargin, AnnotationMarkerState, AnnotationPresentation,
 };
@@ -335,11 +337,11 @@ impl<'a> AnnotationLayer<'a> {
                 .then(|| input.pointer.interact_pos())
                 .flatten()
         });
-        if let Some(pos) = clicked
+        if let Some((at, pos)) = clicked.map(|at| (at, in_layer(ui.ctx(), ui.layer_id(), at)))
             && content_area.contains(pos)
             // Not one scrolled out of the area around the layer.
             && ui.clip_rect().contains(pos)
-            && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
+            && on_top(ui.ctx(), ui.layer_id(), at)
             && let Some(hit) = find_annotation_at(&anchors, pos - top_left.to_vec2())
         {
             current = Some(hit.to_owned());

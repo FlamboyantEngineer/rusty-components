@@ -575,3 +575,271 @@ fn focus_rings_take_their_place() {
         "{ring:?} by {row:?}"
     );
 }
+
+/// The place of a control with keyboard focus, or of the active descendant of a grid with it.
+fn focused_place(harness: &Harness<'_>) -> Option<(String, Rect)> {
+    let node = harness.query_by(|node| node.is_focused() && node.label().is_some())?;
+    let label = node.accesskit_node().label().unwrap_or_default();
+    if let Some(active) = node.accesskit_node().active_descendant() {
+        let name = active.label()?;
+        let place = harness.query_by_label(&name)?.rect();
+        return Some((name, place));
+    }
+    Some((label, node.rect()))
+}
+
+/// Shows `widget` below the edge of a page 60 points high, moves focus into it with Tab and on
+/// with `keys`, and checks that the page shows what has focus each time.
+fn assert_page_follows(name: &str, widget: impl Fn(&mut egui::Ui) + 'static, keys: &[Key]) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(60.0)
+                .show(ui, |ui| {
+                    ui.add(Button::new("above"));
+                    ui.add_space(120.0);
+                    widget(ui);
+                });
+        });
+    harness.run();
+    harness.get_by_label("above").focus();
+    harness.run();
+    let mut seen = Vec::new();
+    for key in std::iter::once(&Key::Tab).chain(keys) {
+        harness.key_press(*key);
+        harness.run();
+        let Some((label, rect)) = focused_place(&harness) else {
+            continue;
+        };
+        assert!(
+            rect.top() >= -0.5 && rect.center().y <= 68.0,
+            "{name}: {key:?} gave {label} focus out of view, at {rect:?}"
+        );
+        seen.push(label);
+    }
+    assert_eq!(seen.len(), keys.len() + 1, "{name}: {seen:?}");
+}
+
+// RC-FOCUS-1.3: a widget that scrolls its own content leaves the page around it to scroll.
+#[test]
+fn a_page_scrolls_to_what_takes_focus_in_a_widget_that_scrolls() {
+    use rusty_components::{
+        ListView, ListViewItem, NavigationRail, RailItem, Tabs, Tree, TreeNode, TreeState,
+    };
+    assert_page_follows(
+        "Tabs",
+        |ui| {
+            let mut tab = 0;
+            let _ = Tabs::new(&mut tab, [(0, "One"), (1, "Two"), (2, "Three")]).show(ui);
+        },
+        &[Key::ArrowRight, Key::Home],
+    );
+    assert_page_follows(
+        "ListView",
+        |ui| {
+            let rows = ["Apples", "Pears", "Plums"].map(|name| ListViewItem::new(name, name));
+            let entries: Vec<_> = rows.into_iter().map(Into::into).collect();
+            let _ = ListView::new("list").show(
+                ui,
+                &entries,
+                &mut std::collections::BTreeSet::new(),
+                |_, _| {},
+            );
+        },
+        &[Key::ArrowDown, Key::End, Key::Home],
+    );
+    #[cfg(feature = "data-views")]
+    {
+        use rusty_components::{SelectionMode, Table, TableColumn, TableState};
+        assert_page_follows(
+            "Table",
+            |ui| {
+                let rows = ["Row 1", "Row 2", "Row 3", "Row 4"];
+                let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+                let _ = Table::new("Rows", &rows, &columns, |row| (*row).to_owned())
+                    .selection_mode(SelectionMode::Multiple)
+                    .show(ui, &mut TableState::default());
+            },
+            &[Key::ArrowDown, Key::End],
+        );
+    }
+    assert_page_follows(
+        "NavigationRail",
+        |ui| {
+            ui.set_max_height(150.0);
+            let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |rail| {
+                let _ = rail.item(RailItem::new("Inbox"));
+                let _ = rail.item(RailItem::new("Sent"));
+            });
+        },
+        &[Key::ArrowDown],
+    );
+    assert_page_follows(
+        "Tree",
+        |ui| {
+            let nodes = ["Ash", "Beech", "Cedar"].map(|name| TreeNode::new(name, name));
+            let _ = Tree::new("tree", "Trees").max_height(90.0).show(
+                ui,
+                &nodes,
+                &mut TreeState::default(),
+                |_, _| {},
+            );
+        },
+        &[Key::ArrowDown, Key::End],
+    );
+}
+
+// RC-FOCUS-1.3: Down from the emoji search shows the emoji it reaches, and so do the arrows.
+#[test]
+fn a_page_scrolls_to_the_emoji_that_takes_focus() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(500.0, 500.0))
+        .build_ui(|ui| {
+            egui::ScrollArea::vertical()
+                .max_height(60.0)
+                .show(ui, |ui| {
+                    ui.add_space(120.0);
+                    let _ = rusty_components::EmojiPicker::new("emoji").show(ui);
+                });
+        });
+    harness.run();
+    harness.get_by_role(Role::SearchInput).focus();
+    harness.run();
+    for key in [Key::ArrowDown, Key::ArrowDown, Key::ArrowRight] {
+        // The reader scrolls the page away in between.
+        harness.event(egui::Event::PointerMoved(egui::pos2(20.0, 20.0)));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, 500.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness.key_press(key);
+        harness.run();
+        let (label, rect) = focused_place(&harness).expect("an active emoji");
+        assert!(
+            rect.top() >= -0.5 && rect.center().y <= 68.0,
+            "{label} is out of view, at {rect:?}"
+        );
+    }
+}
+
+// RC-FOCUS-1.3: a widget that scrolls, after the control that took focus, leaves the page alone.
+#[test]
+fn a_list_after_the_focused_control_does_not_move_the_page() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui(|ui| {
+            egui::ScrollArea::vertical()
+                .max_height(100.0)
+                .show(ui, |ui| {
+                    for index in 0..8 {
+                        ui.add(Button::new(format!("b{index}")));
+                    }
+                    let _ = rusty_components::ScrollRegion::new("After")
+                        .max_height(60.0)
+                        .show(ui, |ui| ui.add_space(300.0));
+                });
+        });
+    harness.run();
+    for index in 0..8 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        let (label, rect) = focused(&harness).expect("a focused button");
+        assert_eq!(label, format!("b{index}"));
+        assert!(
+            rect.top() >= -0.5 && rect.bottom() <= 108.5,
+            "{label} at {rect:?}"
+        );
+    }
+}
+
+/// The focus rings on screen.
+fn rings<S>(harness: &Harness<'_, S>) -> Vec<Rect> {
+    let color = Theme::of_ctx(&harness.ctx).focus();
+    let shapes = &harness.output().shapes;
+    shapes
+        .iter()
+        .filter_map(|shape| {
+            if let egui::Shape::Rect(rect) = &shape.shape
+                && rect.stroke.color == color
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Checks that Tab, then each of `keys`, leaves one ring, at the control with focus, and that a
+/// press on that control takes it away.
+fn assert_rings_follow(name: &str, keys: &[Key], show: impl FnMut(&mut egui::Ui) + 'static) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(show);
+    harness.run();
+    assert_eq!(rings(&harness), [], "{name} before a key");
+    let mut last = Rect::NOTHING;
+    for key in [Key::Tab].iter().chain(keys) {
+        harness.key_press(*key);
+        harness.run();
+        let ring = rings(&harness);
+        assert_eq!(ring.len(), 1, "{name} after {key:?}: {ring:?}");
+        assert_ne!(ring[0], last, "{name} after {key:?}: the ring moves");
+        last = ring[0];
+        let (_, rect) = focused(&harness).expect("a control with focus");
+        assert!(ring[0].intersects(rect), "{name}: {ring:?} at {rect:?}");
+    }
+    harness.hover_at(last.center());
+    harness.drag_at(last.center());
+    harness.run();
+    harness.drop_at(last.center());
+    harness.run();
+    assert_eq!(rings(&harness), [], "{name} after a press");
+}
+
+// RC-FOCUS-1.1: a key that moves focus within a group shows the ring where it goes, a press none.
+#[test]
+fn the_ring_follows_the_arrows_in_every_group() {
+    use rusty_components::{
+        CardGrid, CardGridItem, ListView, ListViewEntry, ListViewItem, RatingField, SelectionMode,
+        Tabs,
+    };
+    let right = [Key::ArrowRight, Key::ArrowRight, Key::ArrowLeft];
+    let down = [Key::ArrowDown, Key::ArrowDown, Key::ArrowUp];
+    let mut tab = 0;
+    assert_rings_follow("tabs", &right, move |ui| {
+        ui.add(Tabs::new(&mut tab, [(0, "One"), (1, "Two"), (2, "Three")]));
+    });
+    let mut side = 0;
+    assert_rings_follow("segmented choice", &right, move |ui| {
+        let options = [(0, "One"), (1, "Two"), (2, "Three")];
+        ui.add(SegmentedChoice::new(&mut side, options));
+    });
+    let mut rating = Some(1.0);
+    assert_rings_follow("rating", &right, move |ui| {
+        let _ = RatingField::new("Rating", &mut rating).show(ui);
+    });
+    let mut chosen = std::collections::BTreeSet::new();
+    let rows = ["a", "b", "c"].map(|key| ListViewEntry::from(ListViewItem::new(key, key)));
+    assert_rings_follow("list", &down, move |ui| {
+        let _ = ListView::new("list")
+            .label("Rows")
+            .show(ui, &rows, &mut chosen, |_, _| {});
+    });
+    let mut chosen = std::collections::BTreeSet::new();
+    let cards = ["a", "b", "c"].map(|key| CardGridItem::new(key, key));
+    assert_rings_follow("cards", &right, move |ui| {
+        let _ = CardGrid::new("cards")
+            .label("Cards")
+            .selection_mode(SelectionMode::Multiple)
+            .min_item_width(150.0)
+            .show(ui, &cards, &mut chosen, |ui, _, _| {
+                ui.label("bed");
+            });
+    });
+}

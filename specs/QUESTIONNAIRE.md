@@ -19,7 +19,7 @@ UIC-QUESTIONNAIRE-1.4).
   Every step sets `current`, reports `moved`, and then focuses the question's chosen radio, else
   its first enabled control. A question that is not shown in the next frame, since the host set
   `current` back, takes no focus when it shows later.
-- **1.3** `Question::choices` draws bordered options (accent border and tint when chosen), a
+- **1.3** `Question::choices` draws bordered options (an accent tint when chosen), a
   radio group of one choice or checkboxes for `multiple`; `Question::input` draws a text input
   named by the title. Changes write `answers` and report `changed`. Enter in an input acts as
   Next, or submits from the last question (or when every question shows).

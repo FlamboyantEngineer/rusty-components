@@ -2556,7 +2556,7 @@ impl PartsSamples {
         };
         let answer = vec![
             ChatPart::Text(ChatTextPart {
-                text: "A rye starter wants a **warmer** spot than wheat [1], and feeding it twice a day keeps it lively [2, 3]. Ask @Ana before moving the jars.".to_owned(),
+                text: "A rye starter wants a **warmer** spot than wheat [1], and feeding it twice a day keeps it lively [2, 3]. Ask @Ana before moving the jars. The times are in [the feeding log](#record).".to_owned(),
                 tokens: vec![{
                     let mut token = MessageToken::new(TokenKind::Mention, "ana", "Ana Ruiz");
                     token.range = 109..113;

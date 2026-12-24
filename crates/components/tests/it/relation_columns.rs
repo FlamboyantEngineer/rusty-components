@@ -199,3 +199,38 @@ fn resolving_and_choosing() {
     assert_eq!(chosen.downstream, ["d"]);
     assert_eq!(chosen.upstream, ["gone"]);
 }
+
+// RC-RELATION-COLUMNS-3.1: the host is asked for the relations of the rows drawn, not of the whole
+// column.
+#[test]
+fn counts_are_asked_for_the_rows_drawn() {
+    let start = item("start");
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = std::rc::Rc::clone(&asked);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 600.0))
+        .build_ui_state(
+            move |ui, path: &mut RelationPath| {
+                let _ = RelationColumns::new("walk", "Links", &start).show(
+                    ui,
+                    path,
+                    |of, direction| {
+                        count.set(count.get() + 1);
+                        if direction == RelationDirection::Upstream {
+                            Vec::new()
+                        } else if of.id == "start" {
+                            (0..300).map(|n| item(&format!("row {n}"))).collect()
+                        } else {
+                            vec![item("end")]
+                        }
+                    },
+                );
+            },
+            RelationPath::default(),
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "ROW 0, 1 downstream");
+    asked.set(0);
+    harness.step();
+    assert!(asked.get() < 60, "asked {} times", asked.get());
+}

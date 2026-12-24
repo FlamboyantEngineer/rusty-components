@@ -12,6 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::breadcrumb::{Breadcrumb, Crumb};
 use crate::common::access::widget_info;
 use crate::common::galley;
+use crate::common::reveal::RevealingScroll as _;
 use crate::feedback::EmptyState;
 use crate::list_view::{ListView, ListViewEntry, ListViewItem, SelectionBehavior, SelectionMode};
 
@@ -257,7 +258,7 @@ impl<'a> RelationColumns<'a> {
                 ScrollArea::horizontal()
                     .id_salt(id.with("columns"))
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                    .show_revealing(ui, |ui| {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = GAP;
                             for (index, column) in columns.iter().enumerate() {
@@ -527,16 +528,7 @@ fn draw_column(
             let entries: Vec<ListViewEntry> = column
                 .items
                 .iter()
-                .map(|item| {
-                    let mut row = ListViewItem::new(item.id.as_str(), item.text.as_str());
-                    if let Some(direction) = column.direction {
-                        let further = related(item, direction).len();
-                        row = row
-                            .meta(further.to_string())
-                            .spoken_meta(related_count_text(further, direction));
-                    }
-                    ListViewEntry::from(row)
-                })
+                .map(|item| ListViewItem::new(item.id.as_str(), item.text.as_str()).into())
                 .collect();
             let side = column.direction.is_some();
             let mut selection: BTreeSet<String> = column.selected.iter().cloned().collect();
@@ -554,7 +546,16 @@ fn draw_column(
             if let Some(key) = focus_key {
                 view = view.focus_row(key);
             }
-            let list = view.show(ui, &entries, &mut selection, |_, _| ());
+            let list = if let Some(direction) = column.direction {
+                // The count beside a row is asked for while the row is drawn.
+                view.show_with_meta(ui, &entries, &mut selection, &mut |row| {
+                    let item = column.items.iter().find(|item| item.id == row.key());
+                    let further = item.map_or(0, |item| related(item, direction).len());
+                    (further.to_string(), related_count_text(further, direction))
+                })
+            } else {
+                view.show(ui, &entries, &mut selection, |_, _| ())
+            };
             out.focused = list.focused.is_some();
             if list.selection_changed {
                 out.chosen = selection.into_iter().next();

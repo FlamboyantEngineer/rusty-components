@@ -125,6 +125,31 @@ impl Date {
         }
     }
 
+    /// The day of `self` in the month holding `month`, or that month's last day.
+    pub(crate) fn same_day_in(self, month: Self) -> Self {
+        let first = month.month_start(0);
+        let (year, month, _) = first.ymd();
+        let day = self.ymd().2.min(days_in_month(year, month));
+        first.add_days(i64::from(day) - 1)
+    }
+
+    /// `self` moved by `months` months, its day held to the end of a shorter month.
+    pub(crate) fn add_months(self, months: i64) -> Self {
+        self.same_day_in(self.month_start(months))
+    }
+
+    /// The first day of the week holding `self`; weeks start on `first_day` (0 for Sunday).
+    #[cfg(feature = "data-views")]
+    pub(crate) fn week_start(self, first_day: u32) -> Self {
+        let back = (i64::from(self.weekday()) - i64::from(first_day)).rem_euclid(7);
+        self.add_days(-back)
+    }
+
+    /// The day of a clock reading in seconds since 1970.
+    pub(crate) fn of_seconds(seconds: i64) -> Self {
+        Self::from_days(seconds.div_euclid(86_400))
+    }
+
     /// `Mar 5, 2026`, a medium date.
     pub fn medium(self) -> String {
         let (year, month, day) = self.ymd();
@@ -169,11 +194,91 @@ impl std::fmt::Display for Date {
     }
 }
 
+/// The first and last of `days`, unless they lie more than `limit` days apart: then those of the
+/// stretch of that length that holds the most of them, the latest of equals. A drawing that takes
+/// its days from its data uses it, so one placeholder date (a year 1 or 9999) cannot stretch it
+/// over thousands of years.
+#[cfg(any(feature = "charts", feature = "data-views"))]
+pub(crate) fn densest_span(mut days: Vec<Date>, limit: i64) -> Option<(Date, Date)> {
+    let (first, last) = (*days.iter().min()?, *days.iter().max()?);
+    if last.days() - first.days() <= limit {
+        return Some((first, last));
+    }
+    days.sort_unstable();
+    let mut starts = days.iter().copied().enumerate().peekable();
+    let (mut most, mut best) = (0, (first, last));
+    for (place, &day) in days.iter().enumerate() {
+        while starts
+            .next_if(|(_, start)| day.days() - start.days() > limit)
+            .is_some()
+        {}
+        if let Some(&(from, start)) = starts.peek()
+            && place + 1 - from >= most
+        {
+            (most, best) = (place + 1 - from, (start, day));
+        }
+    }
+    Some(best)
+}
+
+/// The first and last day a calendar and a timeline plan for: a year inside each end of the
+/// four-digit years, so every unit around such a day is a real date (RC-TIMELINE-1.2,
+/// RC-CALENDAR-VIEW-1.6).
+#[cfg(feature = "data-views")]
+pub(crate) const PLANNING_DAYS: (Date, Date) = (
+    Date {
+        days: days_from_civil(2, 1, 1),
+    },
+    Date {
+        days: days_from_civil(9998, 12, 31),
+    },
+);
+
+/// What part of a span of days, or of an event, a drag or a key changes.
+#[cfg(feature = "data-views")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum SpanPart {
+    /// The whole of it.
+    Body,
+    /// Its start.
+    Start,
+    /// Its end.
+    End,
+}
+
+/// The days from `first` to `last` with `part` of them moved by `days`, neither end past the
+/// other.
+#[cfg(feature = "data-views")]
+pub(crate) fn drag_span((first, last): (Date, Date), part: SpanPart, days: i64) -> (Date, Date) {
+    match part {
+        SpanPart::Body => (first.add_days(days), last.add_days(days)),
+        SpanPart::Start => (first.add_days(days).min(last), last),
+        SpanPart::End => (first, last.add_days(days).max(first)),
+    }
+}
+
+/// An hour of the day on a twelve-hour clock, with its half of the day: `(9, "AM")`.
+pub(crate) fn twelve(hour: u32) -> (u32, &'static str) {
+    let period = if hour < 12 { "AM" } else { "PM" };
+    let shown = match hour % 12 {
+        0 => 12,
+        other => other,
+    };
+    (shown, period)
+}
+
+/// `9:05 AM`: a time of day in minutes.
+pub(crate) fn format_time(minute: u32) -> String {
+    let (shown, period) = twelve(minute / 60 % 24);
+    format!("{shown}:{:02} {period}", minute % 60)
+}
+
 fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn days_in_month(year: i32, month: u32) -> u32 {
+/// How many days `month` (1 to 12) of `year` has.
+pub(crate) fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
         2 if is_leap(year) => 29,
         2 => 28,
@@ -229,6 +334,28 @@ mod tests {
             Date::parse("0099-12-31").map(|d| d.add_days(1).to_string()),
             Some("0100-01-01".to_owned())
         );
+    }
+
+    // RC-TIMELINE-2.2
+    #[test]
+    fn months_keep_their_day_or_the_last_one() {
+        let day = |text: &str| Date::parse(text).expect("a date");
+        assert_eq!(day("2026-01-31").add_months(1), day("2026-02-28"));
+    }
+
+    // RC-TIMELINE-1.2, RC-CHART-11.1
+    #[cfg(any(feature = "charts", feature = "data-views"))]
+    #[test]
+    fn the_densest_span_leaves_far_days_out() {
+        let span = |days: &[i64], limit| {
+            let days = days.iter().copied().map(Date::from_days).collect();
+            densest_span(days, limit).map(|(first, last)| (first.days(), last.days()))
+        };
+        assert_eq!(span(&[], 10), None);
+        assert_eq!(span(&[5], 10), Some((5, 5)));
+        assert_eq!(span(&[9, 0, 10], 10), Some((0, 10)));
+        assert_eq!(span(&[-900, 1, 4, 3, 900], 10), Some((1, 4)));
+        assert_eq!(span(&[0, 1, 50, 51], 10), Some((50, 51)), "the latest");
     }
 
     #[test]

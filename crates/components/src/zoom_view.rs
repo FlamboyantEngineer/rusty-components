@@ -125,7 +125,11 @@ impl ZoomView<'_> {
         let theme = Theme::of(ui);
         let width = ui.available_width();
         let (_, rect) = ui.allocate_space(vec2(width, self.height));
-        let response = ui.interact(rect, viewport_id(self.id), Sense::click_and_drag());
+        let response = crate::common::drag::primary(ui.interact(
+            rect,
+            viewport_id(self.id),
+            Sense::click_and_drag(),
+        ));
         // A press focuses the viewport, as a focusable element in a page.
         if response.clicked() || response.drag_started() {
             response.request_focus();
@@ -264,12 +268,14 @@ impl ZoomView<'_> {
         add(&mut child, canvas);
         paint_bars(ui, stage, canvas, &theme);
         let painter = ui.painter();
-        painter.rect_stroke(
-            rect,
-            corner,
-            Stroke::new(1.0, theme.border()),
-            StrokeKind::Inside,
-        );
+        if self.border {
+            painter.rect_stroke(
+                rect,
+                corner,
+                Stroke::new(1.0, theme.border()),
+                StrokeKind::Inside,
+            );
+        }
         if focus_visible(&response) {
             paint_focus_halo(painter, rect, corner, &theme);
         }

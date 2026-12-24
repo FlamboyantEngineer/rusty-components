@@ -10,7 +10,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    Actions, Columns, DynOnce, Level, Part, Sections, Tally, after_section, panel_info, report,
+    Actions, Columns, DynOnce, Level, Part, Sections, Tally, after_section, panel_info,
     space_before,
 };
 use crate::common::access::{accesskit_node, widget_info};
@@ -95,7 +95,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     } else {
         Sense::hover()
     };
-    let response = ui.interact(rect, header.id.with("trigger"), sense);
+    let response = crate::common::press::once(ui.interact(rect, header.id.with("trigger"), sense));
     if header.enabled && (response.hovered() || response.is_pointer_button_down_on()) {
         ui.painter().rect_filled(rect, corner, theme.hover());
     }
@@ -399,10 +399,7 @@ impl<'a> PropertySection<'a> {
         let own_id = id.with("open");
         let open = match (sections, &self.expanded) {
             (Some(sections), _) => managed_open(ui, sections, &key, self.default_expanded),
-            (None, Some(expanded)) => **expanded,
-            (None, None) => ui
-                .data(|data| data.get_temp(own_id))
-                .unwrap_or(self.default_expanded),
+            (None, held) => own_open(ui, own_id, held.as_deref(), self.default_expanded),
         };
         // A query opens every section it keeps (RC-PROPERTY-PANEL-5.1).
         let shown = filtering || open;
@@ -451,63 +448,36 @@ impl<'a> PropertySection<'a> {
             );
             changed = response.clicked() && self.enabled && !filtering;
             trigger = Some(response);
-            let mut draw = |ui: &mut Ui, framed: bool| {
-                let mut body = |ui: &mut Ui| {
-                    if let Some(description) = &description {
-                        // `.ui-property-section__description { margin-bottom: 8px }`.
-                        ui.label(
-                            RichText::new(description)
-                                .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                                .color(theme.muted()),
-                        );
-                        ui.add_space(8.0);
-                    }
-                    heading::with_section_level(ui, heading_level, |ui| content(ui));
-                };
-                if framed {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: 10,
-                            right: 10,
-                            top: 0,
-                            bottom: 12,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            body(ui);
-                        });
-                } else {
-                    body(ui);
-                }
+            let margin = egui::Margin {
+                left: 10,
+                right: 10,
+                top: 0,
+                bottom: 12,
             };
-            if shown {
-                level.draw(ui, id.with("content"), true, &mut |ui| draw(ui, true));
-            } else {
-                changed |= level.draw_collapsed(ui, id.with("content"), &mut draw);
-            }
+            changed |= level.draw_body(ui, id.with("content"), shown, margin, &mut |ui| {
+                if let Some(description) = &description {
+                    // `.ui-property-section__description { margin-bottom: 8px }`.
+                    ui.label(
+                        RichText::new(description)
+                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
+                            .color(theme.muted()),
+                    );
+                    ui.add_space(8.0);
+                }
+                heading::with_section_level(ui, heading_level, |ui| content(ui));
+            });
         }
         let now_open = open != changed;
         if changed {
             match (sections, self.expanded) {
                 (Some(sections), _) => toggle_managed(ui, sections, &key, now_open),
-                (None, Some(expanded)) => *expanded = now_open,
-                (None, None) => ui.data_mut(|data| {
-                    data.insert_temp(own_id, now_open);
-                }),
+                (None, held) => set_own_open(ui, own_id, held, now_open),
             }
         }
-        let parent = level.parent.clone();
-        let tally = level.finish(ui);
-        if let Some(parent) = parent {
-            report(
-                ui,
-                parent.tally,
-                Tally {
-                    matches: if self.hidden { 0 } else { tally.matches },
-                    ..tally
-                },
-            );
-        }
+        level.finish_into_parent(ui, |tally| Tally {
+            matches: if self.hidden { 0 } else { tally.matches },
+            ..tally
+        });
         PropertyDisclosureResponse {
             inner: (),
             trigger: trigger
@@ -515,6 +485,22 @@ impl<'a> PropertySection<'a> {
             expanded: filtering || now_open,
             changed,
         }
+    }
+}
+
+/// Whether a disclosure is open: as the caller `held` it, else as it was left, else `default`.
+fn own_open(ui: &Ui, id: Id, held: Option<&bool>, default: bool) -> bool {
+    held.copied()
+        .unwrap_or_else(|| ui.data(|data| data.get_temp(id)).unwrap_or(default))
+}
+
+/// Opens or closes a disclosure where [`own_open`] reads it.
+fn set_own_open(ui: &Ui, id: Id, held: Option<&mut bool>, open: bool) {
+    match held {
+        Some(held) => *held = open,
+        None => ui.data_mut(|data| {
+            data.insert_temp(id, open);
+        }),
     }
 }
 
@@ -628,12 +614,7 @@ impl<'a> PropertyCard<'a> {
         let is_match = title_matches || level.last.is_none_or(|last| last.matches > 0);
         let overridden = self.overridden || level.last.is_some_and(|last| last.overridden);
         let own_id = id.with("open");
-        let open = match &self.expanded {
-            Some(expanded) => **expanded,
-            None => ui
-                .data(|data| data.get_temp(own_id))
-                .unwrap_or(self.default_expanded),
-        };
+        let open = own_open(ui, own_id, self.expanded.as_deref(), self.default_expanded);
         let shown = if filtering { is_match } else { open };
         let mut changed = false;
         let mut trigger = None;
@@ -661,28 +642,13 @@ impl<'a> PropertyCard<'a> {
             let header_bottom = response.rect.max.y;
             trigger = Some(response);
             let width = ui.available_width();
-            let mut draw = |ui: &mut Ui, framed: bool| {
-                if framed {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: 8,
-                            right: 8,
-                            top: 6,
-                            bottom: 8,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            content(ui);
-                        });
-                } else {
-                    content(ui);
-                }
+            let margin = egui::Margin {
+                left: 8,
+                right: 8,
+                top: 6,
+                bottom: 8,
             };
-            if shown {
-                level.draw(ui, id.with("body"), true, &mut |ui| draw(ui, true));
-            } else {
-                changed |= level.draw_collapsed(ui, id.with("body"), &mut draw);
-            }
+            changed |= level.draw_body(ui, id.with("body"), shown, margin, content);
             let rect = Rect::from_min_max(top, pos2(top.x + width, ui.cursor().min.y));
             let stroke = Stroke::new(1.0, theme.border());
             let mut shapes = vec![Shape::rect_stroke(
@@ -701,26 +667,13 @@ impl<'a> PropertyCard<'a> {
         }
         let now_open = open != changed;
         if changed {
-            match self.expanded {
-                Some(expanded) => *expanded = now_open,
-                None => ui.data_mut(|data| {
-                    data.insert_temp(own_id, now_open);
-                }),
-            }
+            set_own_open(ui, own_id, self.expanded, now_open);
         }
-        let parent = level.parent.clone();
-        let tally = level.finish(ui);
-        if let Some(parent) = parent {
-            report(
-                ui,
-                parent.tally,
-                Tally {
-                    count: 1,
-                    matches: usize::from(title_matches || tally.matches > 0),
-                    overridden: self.overridden || tally.overridden,
-                },
-            );
-        }
+        level.finish_into_parent(ui, |tally| Tally {
+            count: 1,
+            matches: usize::from(title_matches || tally.matches > 0),
+            overridden: self.overridden || tally.overridden,
+        });
         PropertyDisclosureResponse {
             inner: (),
             trigger: trigger

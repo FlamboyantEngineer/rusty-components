@@ -9,10 +9,8 @@ mod summary;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use egui::cache::{ComputerMut, FrameCache};
 use egui::{
-    Align, Context, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, accesskit::Role,
-    vec2,
+    Align, Context, Frame, Id, Layout, Margin, Response, Sense, Stroke, Ui, accesskit::Role, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -21,6 +19,7 @@ pub use model::{
     QuestionSelection,
 };
 
+use crate::common::memory::memo;
 use crate::{
     Announcer, Button, Glyph, InlineError, MarkdownBlock, MarkdownDocument, Politeness, Tabs,
     Variant, markdown_plain_text, parse_markdown, strings,
@@ -85,7 +84,6 @@ struct Kept {
     was_pending: bool,
     /// Focus was inside the card at the end of last frame.
     focus_inside: bool,
-    rect: Option<Rect>,
     /// The last request was a dismissal.
     dismissing: bool,
     /// What Markdown images draw, as the host set it this frame.
@@ -98,6 +96,13 @@ impl Kept {
         if link.is_some() {
             self.clicked_link = link;
         }
+    }
+
+    /// Whether the reader's draft answers `item`.
+    fn answered(&self, item: &ChatQuestionItem) -> bool {
+        self.drafts
+            .get(&item.id)
+            .is_some_and(|draft| is_answered(item, draft))
     }
 }
 
@@ -112,12 +117,11 @@ pub(crate) struct SplitQuestion {
     pub body: Option<MarkdownDocument>,
 }
 
-/// Splits questions for [`split_question`]'s frame cache.
-#[derive(Default)]
-struct Splitter;
-
-impl<'a> ComputerMut<&'a str, Arc<SplitQuestion>> for Splitter {
-    fn compute(&mut self, question: &'a str) -> Arc<SplitQuestion> {
+/// The title of a question: the words of its opening paragraph or heading, and the blocks after
+/// it, which say more (RC-CHAT-QUESTION-1.2). Parsed once while the question is drawn.
+pub(crate) fn split_question(ctx: &Context, question: &str) -> Arc<SplitQuestion> {
+    let id = Id::unique(("chat-question-split", question));
+    memo(ctx, id, question, || {
         let document = parse_markdown(question);
         let mut blocks = document.children.into_iter();
         Arc::new(match blocks.next() {
@@ -133,19 +137,6 @@ impl<'a> ComputerMut<&'a str, Arc<SplitQuestion>> for Splitter {
                 body: None,
             },
         })
-    }
-}
-
-/// The title of a question: the words of its opening paragraph or heading, and the blocks after
-/// it, which say more (RC-CHAT-QUESTION-1.2). Parsed once while the question is drawn.
-pub(crate) fn split_question(ctx: &Context, question: &str) -> Arc<SplitQuestion> {
-    ctx.memory_mut(|memory| {
-        Arc::clone(
-            memory
-                .caches
-                .cache::<FrameCache<Arc<SplitQuestion>, Splitter>>()
-                .get(question),
-        )
     })
 }
 
@@ -276,7 +267,6 @@ impl<'a> ChatQuestion<'a> {
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;
         kept.focus_inside = crate::common::focus_within(ui.ctx(), Some(rect));
-        kept.rect = Some(rect);
         ui.data_mut(|data| data.insert_temp(id, kept));
         out.response = root;
         out
@@ -336,14 +326,7 @@ impl<'a> ChatQuestion<'a> {
             counter.as_str(),
             theme.font(tokens.font_size_sm, Weight::Regular),
         );
-        let answered: Vec<bool> = questions
-            .iter()
-            .map(|item| {
-                kept.drafts
-                    .get(&item.id)
-                    .is_some_and(|draft| is_answered(item, draft))
-            })
-            .collect();
+        let answered: Vec<bool> = questions.iter().map(|item| kept.answered(item)).collect();
         let labels: Vec<(usize, String)> = questions
             .iter()
             .enumerate()
@@ -409,20 +392,11 @@ impl<'a> ChatQuestion<'a> {
         let questions = &self.data.questions;
         let submitting = self.request == QuestionRequest::Pending;
         let count = questions.len();
-        let all_answered = questions.iter().all(|item| {
-            kept.drafts
-                .get(&item.id)
-                .is_some_and(|draft| is_answered(item, draft))
-        });
+        let all_answered = questions.iter().all(|item| kept.answered(item));
         let (step, enter) = shown.unwrap_or((0, false));
         let last = step + 1 >= count;
-        let shown_answered = shown.is_some_and(|_| {
-            questions.get(step).is_some_and(|question| {
-                kept.drafts
-                    .get(&question.id)
-                    .is_some_and(|draft| is_answered(question, draft))
-            })
-        });
+        let shown_answered =
+            shown.is_some() && questions.get(step).is_some_and(|item| kept.answered(item));
         let stepped = count > 1;
         let has_actions = stepped || self.answerable || self.dismissible;
         if !has_actions {
@@ -489,12 +463,7 @@ impl<'a> ChatQuestion<'a> {
         });
         // Enter in an answer field goes on as the primary button would (RC-CHAT-QUESTION-2.4).
         if enter && editable && shown_answered {
-            if let Some(open) = questions.iter().position(|item| {
-                !kept
-                    .drafts
-                    .get(&item.id)
-                    .is_some_and(|draft| is_answered(item, draft))
-            }) {
+            if let Some(open) = questions.iter().position(|item| !kept.answered(item)) {
                 go = Some(if last { open } else { step + 1 });
             } else if last {
                 submit = true;

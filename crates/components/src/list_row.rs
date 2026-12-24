@@ -707,7 +707,7 @@ impl ListUi<'_> {
         }
         if enabled && kind == Kind::Link && response.middle_clicked() {
             if let Some(url) = &row.url {
-                self.ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                crate::common::press::open_link(self.ui.ctx(), url, true);
             }
             self.aux_pressed = Some(row.key.clone());
         }

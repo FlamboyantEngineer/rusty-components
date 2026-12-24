@@ -25,8 +25,8 @@ collapse button, sections of links and groups, a footer and an optional resize h
   (padding 4 px 8 px), hidden while collapsed; links are 2 px apart.
 - **2.2** `item(RailItem)` is a `Link` at least 32 px tall (padding 4 px 8 px, 8 px gaps) with an
   18 px icon and its medium-weight label, truncated. A press reports its label in `pressed`.
-  `current` marks it `aria-current="page"`, with the selected fill and an accent outline at
-  `tint_border`; hover takes the hover fill.
+  `current` marks it `aria-current="page"`, with the selected fill;
+  hover takes the hover fill.
 - **2.3** A positive `count` shows after the label as a small badge, capped as `99+`, and over the
   icon's top end while collapsed; the link's name ends with it (`rail_count_text`).
 - **2.4** Collapsed, labels hide and show in a tooltip; an item without an icon shows its initials

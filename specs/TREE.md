@@ -39,8 +39,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## RC-TREE-3 Interaction
 
 - **3.1** The tree is one tab stop: the row focused last, else the current row, else the first
-  enabled row. Down and Up move between the shown rows that are not disabled, Home and End to the
-  first and last, Right expands a branch and on an expanded one moves to its first child, Left
+  enabled row. Down and Up move between the shown rows that are not disabled, Page Up and
+  Page Down by a view of rows, Home and End to the first and last, Right expands a branch and on an expanded one moves to its first child, Left
   collapses and otherwise moves to the parent, and typed letters run typeahead over the text values
   (RC-LIST-ROW-3.2). A row that assistive
   technology focuses becomes the tab stop, and so does one whose expand button is pressed. When the
@@ -48,8 +48,9 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   nearest row left (after it first, then before), with focus when the row had it.
 - **3.2** `selection_mode` and `selection_behavior` select rows into `TreeState::selected`:
   toggle presses toggle, replace presses replace (Ctrl adds or removes); Space toggles, and Enter
-  selects as a press does without `actions` or a link. In a replacing tree the arrows, Home, End and
-  typeahead select the row they reach, and in multiple selection Shift with a press or those keys
+  selects as a press does without `actions` or a link. In a replacing tree the arrows, Page Up,
+  Page Down, Home, End and typeahead select the row they reach, except with Ctrl, which moves focus
+  alone, and in multiple selection Shift with a press or those keys
   selects from the row selected last to it. Selected rows report
   `selected`. Disabled rows cannot be selected, activated or expanded by the reader (a disabled
   branch in `expanded`, or opened by a filter, shows its children), and are drawn disabled, or
@@ -59,7 +60,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   selects. The owner's trailing controls act on their own.
 - **3.4** A `link` row reports `action` on a press or Enter.
 - **3.5** `current` marks its row `aria-current` (`page` on a link row, `true` otherwise).
-- **3.7** `marks` draws the current row with an accent tint and outline (the default), a strong or
+- **3.7** `marks` draws the current row with an accent tint (the default), a strong or
   underlined label, or an accent dot or caret, and selected rows with the selected fill (the
   default) or a muted dot or caret; dots and carets sit in a slot every row reserves. A `new` row
   is described as "New" and draws a 6 px success dot after its label.
@@ -86,7 +87,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **4.2** An empty tree shows `empty_text` in a small empty state, and nothing without it.
 - **4.3** `size` (`Sm` default, `Md`, `Lg`) and `picker`.
 - **4.5** Past 100 items (or with `virtualized(Some(true))`), only the rows in view, the tab stop
-  and a row being focused are drawn; `max_height` bounds the tree, which then scrolls.
+  and a row being focused are drawn. `max_height`, else the height its box has, bounds the tree,
+  which then scrolls.
 
 ## RC-TREE-5 Checkbox selection
 

@@ -291,7 +291,8 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let editable = !self.read_only && self.enabled;
-        if !editable {
+        // A drag let go while no designer drew is over (RC-FOCUS-3.3).
+        if !editable || crate::common::drag::over(ui.ctx()) {
             memory.drag = None;
         }
         // Forget a selection whose node is gone.
@@ -301,7 +302,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             *self.selected = None;
         }
         let selected_before = self.selected.clone();
-        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let pointer = crate::common::layer::interact_pos(ui);
         let mark = match (&memory.drag, pointer) {
             (Some(item), Some(pointer)) => self.drop_target(&memory, item, pointer),
             _ => None,
@@ -356,7 +357,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             let (released, escape) = ui.input(|input| {
                 (
-                    input.pointer.primary_released() || !input.pointer.primary_down(),
+                    input.pointer.primary_released(),
                     input.key_pressed(Key::Escape),
                 )
             });
@@ -954,11 +955,11 @@ impl Canvas<'_> {
         });
         let dragging = self.dragging == Some(node.id.as_str());
         // `.ui-form-layout-designer__node { padding: 4px 6px 6px; border: 1px solid border;
-        // background: surface }`, `[data-selected] { border-color: accent; background: selected }`.
-        let (fill, border) = if selected {
-            (theme.selected(), theme.accent())
+        // background: surface }`, `[data-selected] { background: selected }`.
+        let fill = if selected {
+            theme.selected()
         } else {
-            (theme.surface(), theme.border())
+            theme.surface()
         };
         let frame = Frame::new()
             .inner_margin(Margin {
@@ -971,7 +972,7 @@ impl Canvas<'_> {
             .stroke(if node.locked {
                 Stroke::NONE
             } else {
-                Stroke::new(1.0, border)
+                Stroke::new(1.0, theme.border())
             })
             .corner_radius(rusty_theme::radius(tokens.radius));
         let response = ui
@@ -1011,7 +1012,7 @@ impl Canvas<'_> {
         if node.locked {
             // `[data-locked] { border-style: dashed }`.
             let mut shapes = Vec::new();
-            dashed_frame(&mut shapes, rect, Stroke::new(1.0, border));
+            dashed_frame(&mut shapes, rect, Stroke::new(1.0, theme.border()));
             painter.extend(shapes);
         }
         // `[data-position='before'] { box-shadow: inset 0 3px 0 accent }`, and after at the

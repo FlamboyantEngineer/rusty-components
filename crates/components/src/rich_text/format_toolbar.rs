@@ -2,10 +2,11 @@
 //! selected text (RC-RICH-TEXT-EDITOR-6, 7), as ui-components' `format-toolbar.tsx`,
 //! `selection-toolbar.tsx` and `format-controls.tsx` draw them.
 
-use egui::{Align, Id, Key, Layout, Rect, Ui, accesskit, vec2};
+use egui::{Align, Id, Key, Layout, Ui, accesskit, vec2};
 use rusty_theme::{Size, Theme};
 
 use super::command::{FormatItem, block_items, history_items, mark_items, wrap_items};
+use super::engine::Selection;
 use super::{RichTextCommand, RichTextController};
 use crate::button::{Button, ToggleButton, Variant};
 use crate::common::rove;
@@ -271,9 +272,6 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
         let address = link.clone().unwrap_or_default();
         ui.data_mut(|data| data.insert_temp(address_id, address));
     }
-    let mut address: String = ui
-        .data(|data| data.get_temp(address_id))
-        .unwrap_or_default();
     let _ = Popover::new(salt.with("popover"))
         .label(LINK)
         .placement(Placement::BOTTOM.align(PlacementAlign::Start))
@@ -283,6 +281,9 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
                 close.close();
                 return;
             }
+            let mut address: String = ui
+                .data(|data| data.get_temp(address_id))
+                .unwrap_or_default();
             let safe = |href: &str| {
                 !href.is_empty()
                     && crate::safe_url::is_safe_url(href, &crate::safe_url::DEFAULT_URL_SCHEMES)
@@ -325,11 +326,11 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
                     }
                 }
             });
+            ui.data_mut(|data| data.insert_temp(address_id, address));
             if finished {
                 close.close();
             }
         });
-    ui.data_mut(|data| data.insert_temp(address_id, address));
 }
 
 /// A toolbar floating above selected text, for the editor's
@@ -354,8 +355,8 @@ pub struct SelectionToolbar {
 /// What the selection toolbar keeps between frames.
 #[derive(Clone, Copy, Debug, Default)]
 struct SelectionMemory {
-    /// The range the reader dismissed with Escape; the toolbar stays hidden for it.
-    dismissed: Option<Rect>,
+    /// The selection the reader dismissed the toolbar for with Escape; it stays hidden for it.
+    dismissed: Option<Selection>,
     /// A control of the toolbar had focus at the end of the last frame.
     focus_inside: bool,
 }
@@ -380,9 +381,8 @@ impl SelectionToolbar {
         let id = controller.content().with("selection-toolbar");
         let mut memory: SelectionMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let target = controller.selection_rect();
-        if memory.dismissed.is_some() && memory.dismissed != target {
-            memory.dismissed = None;
-        }
+        let selection = controller.selection();
+        memory.dismissed = memory.dismissed.filter(|_| memory.dismissed == selection);
         let open = controller.is_editable()
             && target.is_some()
             && memory.dismissed.is_none()
@@ -400,7 +400,7 @@ impl SelectionToolbar {
                 }
             });
         if shown.close {
-            memory.dismissed = target;
+            memory.dismissed = selection;
             controller.focus();
         }
         memory.focus_inside = shown.has_focus;
