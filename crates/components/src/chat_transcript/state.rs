@@ -16,8 +16,17 @@ pub(crate) struct Changes {
     pub(crate) fresh: bool,
 }
 
-/// The messages of a frame, by key, each with its place among them from 0.
-pub(crate) type Known = HashMap<String, usize>;
+/// The messages of a frame, by key.
+pub(crate) type Known = HashMap<String, Seen>;
+
+/// What was last seen of a message: its place among the messages from 0, and its status and error,
+/// to announce completions and failures.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Seen {
+    pub(crate) place: usize,
+    pub(crate) status: ChatStatus,
+    pub(crate) error: Option<String>,
+}
 
 /// The messages among `entries`, in order.
 fn messages_of<'e, 'a>(entries: &'e [TranscriptEntry<'a>]) -> Vec<&'e TranscriptEntry<'a>> {
@@ -34,12 +43,12 @@ pub(crate) fn neighbour(
     entries: &[TranscriptEntry<'_>],
     key: &str,
 ) -> Option<String> {
-    let place = *known.get(key)?;
+    let place = known.get(key)?.place;
     let messages = messages_of(entries);
     let before = messages.iter().rposition(|entry| {
         known
             .get(entry.key.as_ref())
-            .is_some_and(|&known| known < place)
+            .is_some_and(|known| known.place < place)
     });
     messages
         .get(before.map_or(0, |before| before + 1))
@@ -57,7 +66,7 @@ pub(crate) fn renamed<'e>(
     sent: &str,
     named: bool,
 ) -> Option<&'e str> {
-    let place = *known.get(sent)?;
+    let place = known.get(sent)?.place;
     let messages = messages_of(entries);
     let is_known = |entry: &&TranscriptEntry<'_>| known.contains_key(entry.key.as_ref());
     let same_conversation = if known.len() == 1 {
@@ -69,7 +78,9 @@ pub(crate) fn renamed<'e>(
         None => 0,
         Some(before) => {
             let stands = |entry: &&TranscriptEntry<'_>| {
-                known.get(entry.key.as_ref()).copied() == Some(before)
+                known
+                    .get(entry.key.as_ref())
+                    .is_some_and(|known| known.place == before)
             };
             messages.iter().position(stands)? + 1
         }
@@ -178,13 +189,6 @@ pub(crate) fn group_notices(notices: &[Notice]) -> String {
     parts.join(". ")
 }
 
-/// A message's last seen status and error, to announce completions and failures.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Seen {
-    pub(crate) status: ChatStatus,
-    pub(crate) error: Option<String>,
-}
-
 /// A request to move focus after Page Up or Page Down, once scrolling pauses.
 #[derive(Clone, Debug)]
 pub(crate) struct Paging {
@@ -198,10 +202,9 @@ pub(crate) struct Memory {
     pub(crate) started: bool,
     pub(crate) conversation: Option<u64>,
     /// The messages of last frame, by key.
-    pub(crate) known: Known,
+    pub(crate) seen: Known,
     /// The reader's last sent message.
     pub(crate) sent: Option<String>,
-    pub(crate) seen: HashMap<String, Seen>,
     /// Measured heights by key.
     pub(crate) heights: HashMap<String, f32>,
     /// The scroll offset handed to the scroll area this frame.
@@ -270,15 +273,21 @@ impl Memory {
         for key in keys.into_iter().flatten().filter(|key| *key == old) {
             new.clone_into(key);
         }
-        if let Some(place) = self.known.remove(old) {
-            self.known.insert(new.to_owned(), place);
-        }
         if let Some(seen) = self.seen.remove(old) {
             self.seen.insert(new.to_owned(), seen);
         }
         if let Some(height) = self.heights.remove(old) {
             self.heights.insert(new.to_owned(), height);
         }
+    }
+
+    /// Forgets the messages that left `entries`, and their heights: the rows not measured yet are
+    /// taken for the average of those still there.
+    pub(crate) fn forget_left(&mut self, entries: &[TranscriptEntry<'_>]) {
+        let held: HashSet<&str> = entries.iter().map(|entry| entry.key.as_ref()).collect();
+        self.seen.retain(|key, _| held.contains(key.as_str()));
+        self.unseen.retain(|key| held.contains(key.as_str()));
+        self.heights.retain(|key, _| held.contains(key.as_str()));
     }
 
     /// The height a row not measured yet is taken for: the measured rows' average, in whole
@@ -302,8 +311,33 @@ mod tests {
     }
 
     fn known(keys: &[&str]) -> Known {
+        let seen = |place| Seen {
+            place,
+            status: ChatStatus::Complete,
+            error: None,
+        };
         let keys = keys.iter().enumerate();
-        keys.map(|(at, key)| ((*key).to_owned(), at)).collect()
+        keys.map(|(place, key)| ((*key).to_owned(), seen(place)))
+            .collect()
+    }
+
+    // RC-CHAT-TRANSCRIPT-1.6: a row not measured yet is taken for the average of the messages
+    // still there, not of those that left.
+    #[test]
+    fn forgets_the_heights_of_messages_that_left() {
+        let mut memory = Memory {
+            seen: known(&["0", "1"]),
+            unseen: ["0".to_owned(), "1".to_owned()].into_iter().collect(),
+            ..Memory::default()
+        };
+        for (key, height) in [("0", 900.0), ("1", 40.0), ("date", 20.0)] {
+            memory.heights.insert(key.to_owned(), height);
+        }
+        assert!((memory.average_height() - 320.0).abs() < 1e-3);
+        memory.forget_left(&[TranscriptEntry::part("date"), message("1")]);
+        assert_eq!(memory.seen.keys().collect::<Vec<_>>(), ["1"]);
+        assert_eq!(memory.unseen.iter().collect::<Vec<_>>(), ["1"]);
+        assert!((memory.average_height() - 30.0).abs() < 1e-3);
     }
 
     // RC-CHAT-TRANSCRIPT-3.6, 3.7: arrivals come after the known messages, older history before

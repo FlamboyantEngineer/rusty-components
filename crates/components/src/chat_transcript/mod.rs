@@ -794,7 +794,7 @@ impl<'a> ChatTranscript<'a> {
         }
         // The message that held focus left (RC-CHAT-TRANSCRIPT-3.1).
         if let Some(holder) = memory.holder.take_if(|key| !self.holds(key))
-            && let Some(to) = neighbour(&memory.known, self.entries, &holder)
+            && let Some(to) = neighbour(&memory.seen, self.entries, &holder)
         {
             memory.lost_focus = Some(LostFocus {
                 from: memory.last_focused,
@@ -805,7 +805,7 @@ impl<'a> ChatTranscript<'a> {
         // The reader's message under the server's id is the message there was.
         if let Some(sent) = memory.sent.take_if(|key| !self.holds(key))
             && let Some(key) = renamed(
-                &memory.known,
+                &memory.seen,
                 self.entries,
                 &sent,
                 self.conversation.is_some(),
@@ -814,13 +814,13 @@ impl<'a> ChatTranscript<'a> {
             memory.rename(&sent, key);
             memory.sent = Some(key.to_owned());
         }
-        let mut changes = classify(&memory.known, self.entries);
-        if changes.fresh && memory.started && !memory.known.is_empty() {
+        let mut changes = classify(&memory.seen, self.entries);
+        if changes.fresh && memory.started && !memory.seen.is_empty() {
             *memory = Memory::fresh(self.conversation);
-            changes = classify(&memory.known, self.entries);
+            changes = classify(&memory.seen, self.entries);
         }
-        let quiet = !memory.started || self.loading_initial || memory.known.is_empty();
-        if memory.started && memory.known.is_empty() {
+        let quiet = !memory.started || self.loading_initial || memory.seen.is_empty();
+        if memory.started && memory.seen.is_empty() {
             // The first message of an empty conversation is no arrival, but may be renamed too.
             memory.sent = self
                 .entries
@@ -1215,49 +1215,42 @@ impl<'a> ChatTranscript<'a> {
             memory.glide = None;
         }
         // Completions and failures of messages already there.
-        let arrived: HashSet<usize> = changes.arrivals.iter().copied().collect();
-        let mut seen = std::collections::HashMap::new();
-        for (index, entry) in self.entries.iter().enumerate() {
-            let Some(message) = entry.message_ref() else {
+        let Memory { seen, notices, .. } = &mut *memory;
+        let messages = self.entries.iter().enumerate();
+        let messages = messages.filter_map(|(index, e)| Some((index, e, e.message_ref()?)));
+        let mut count = 0;
+        for (place, (index, entry, message)) in messages.enumerate() {
+            count = place + 1;
+            let error = message.error.as_deref().filter(|e| !e.is_empty());
+            let Some(before) = seen.get_mut(entry.key.as_ref()) else {
+                let now = Seen {
+                    place,
+                    status: message.status,
+                    error: error.map(str::to_owned),
+                };
+                seen.insert(entry.key.to_string(), now);
                 continue;
             };
-            let now = Seen {
-                status: message.status,
-                error: message
-                    .error
-                    .as_deref()
-                    .filter(|e| !e.is_empty())
-                    .map(str::to_owned),
-            };
-            if let Some(before) = memory.seen.get(entry.key.as_ref())
-                && !arrived.contains(&index)
-                && !quiet
-            {
-                if now.error.is_some() && now.error != before.error {
-                    memory
-                        .notices
-                        .push(Notice::Status(now.error.clone().unwrap_or_default()));
-                } else if before.status == ChatStatus::Streaming
-                    && now.status == ChatStatus::Complete
-                    && message.origin != ChatOrigin::Sent
-                {
-                    memory
-                        .notices
-                        .push(Notice::Message(self.announcement(index, message)));
-                }
+            let failed = error.filter(|error| before.error.as_deref() != Some(*error));
+            let completed = before.status == ChatStatus::Streaming
+                && message.status == ChatStatus::Complete
+                && message.origin != ChatOrigin::Sent;
+            if quiet {
+                // Nothing to announce.
+            } else if let Some(error) = failed {
+                notices.push(Notice::Status(error.to_owned()));
+            } else if completed {
+                notices.push(Notice::Message(self.announcement(index, message)));
             }
-            seen.insert(entry.key.to_string(), now);
+            before.place = place;
+            before.status = message.status;
+            if before.error.as_deref() != error {
+                before.error = error.map(str::to_owned);
+            }
         }
-        memory.seen = seen;
-        memory.known = self
-            .entries
-            .iter()
-            .filter(|e| e.message_ref().is_some())
-            .enumerate()
-            .map(|(place, e)| (e.key.to_string(), place))
-            .collect();
-        let Memory { unseen, known, .. } = memory;
-        unseen.retain(|key| known.contains_key(key));
+        if seen.len() != count {
+            memory.forget_left(self.entries);
+        }
     }
 
     /// The row drawn last frame that holds the focused control, if any; not one an overlay over
