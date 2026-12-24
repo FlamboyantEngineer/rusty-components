@@ -42,6 +42,7 @@ struct Host {
     allows_empty: bool,
     group_gap: Option<f64>,
     hooks: bool,
+    clipboard: Vec<rusty_components::ChatFile>,
     drafts: Vec<String>,
     selection: Option<std::ops::Range<usize>>,
     /// Whether the host holds each send and save until the test answers.
@@ -94,6 +95,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         allows_empty: false,
         group_gap: None,
         hooks: false,
+        clipboard: Vec::new(),
         drafts: Vec::new(),
         selection: None,
         slow: false,
@@ -101,6 +103,9 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
 }
 
 fn record(host: &mut Host, out: &ChatResponse) {
+    for file in &out.pasted_files {
+        host.events.push(format!("pasted {}", file.name));
+    }
     if let Some(id) = &out.history_selected {
         host.events.push(format!("open {id}"));
     }
@@ -231,6 +236,7 @@ fn harness_at(host: Host, pixels_per_point: f32) -> Harness<'static, Host> {
                 if host.hooks {
                     chat = chat
                         .composer_input_id(egui::Id::NULL.with("chat-input"))
+                        .clipboard_files(|| std::mem::take(&mut host.clipboard))
                         .on_composer_paste(|paste| {
                             if paste.text.contains("secret") {
                                 rusty_components::PasteAnswer::Refuse
@@ -1315,6 +1321,36 @@ fn rc_chat_1_9_group_gap_splits_bursts() {
     let grouped = names(None);
     // A one-minute gap splits the three-minute pause: Ana's name leads each message.
     assert_eq!(names(Some(60.0)), grouped + 1);
+}
+
+#[test]
+fn rc_chat_4_12_file_lists_take_precedence_over_their_text_preview() {
+    let mut host = host(conversation(), ChatPreset::Standard);
+    host.hooks = true;
+    host.clipboard = vec![
+        rusty_components::ChatFile::new("walk.pdf"),
+        rusty_components::ChatFile::new("map.svg"),
+    ];
+    let mut harness = harness(host);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Paste("walk.pdf\nmap.svg".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().events,
+        ["pasted walk.pdf", "pasted map.svg"]
+    );
+    assert_eq!(harness.state().drafts, [""]);
+    harness.event(egui::Event::Paste("a secret".to_owned()));
+    harness.event(egui::Event::Paste("a plain path.txt".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().drafts.last().map(String::as_str),
+        Some("a plain path.txt")
+    );
 }
 
 #[test]

@@ -187,12 +187,17 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   now is offered, and the text "<chord> to <action>". `allows_empty_submit` lets a message go
   without text or files (`allowsEmptySubmit`).
 - **4.11** Composer hooks: `composer_input_id` gives the composer's text box an id apart from
-  the chat's, which a control outside the chat focuses; `on_composer_paste` sees each paste first
+  the chat's, which a control outside the chat focuses; `on_composer_paste` sees each text paste first
   (RC-MESSAGE-COMPOSER-4.12); `composer_trigger` adds a host vocabulary
   (RC-MESSAGE-COMPOSER-4.13); `composer_selection` reports the selection as it moves
   (RC-MESSAGE-COMPOSER-4.11). `draft_changed` (`onDraftChange`) reports the conversation's draft
   when it loads and after each edit, as when a pill is added or removed, but not the text of a
   message being edited.
+- **4.12** With `accepts_files`, the chat passes its `clipboard_files` reader to the composer
+  and returns pasted images and files in `ChatResponse::pasted_files`
+  (RC-MESSAGE-COMPOSER-3.11). A file paste leaves the text selection intact and bypasses
+  `on_composer_paste`. A host without a controller can add the files to that conversation's
+  `attachments` (4.8).
 
 ## RC-CHAT-5 Header
 

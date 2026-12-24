@@ -21,6 +21,7 @@ const LAB_START: f64 = 1_772_445_900.0;
 pub struct ControllerLab {
     agent: ScriptedAgent,
     files: usize,
+    paste_samples: bool,
     allowed: Vec<String>,
 }
 
@@ -139,6 +140,7 @@ impl ControllerLab {
         Self {
             agent: ScriptedAgent::new("me", "assistant", LAB_START, vec![welcome], script),
             files: 0,
+            paste_samples: false,
             allowed: Vec::new(),
         }
     }
@@ -151,13 +153,14 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
     section(
         ui,
         "Assistant chat over a controller",
-        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “fail” fails the reply for Retry; “thanks” earns a reaction. Attach files with the paperclip: each uploads for a second and a half, and the next message carries the uploaded ones. New chat resets the conversation.",
+        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “fail” fails the reply for Retry; “thanks” earns a reaction. Use the paperclip or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
         |ui| {
             let people = [
                 ChatParticipant::new("me", "Sam Rivera"),
                 ChatParticipant::assistant("assistant", "Trip planner"),
             ];
             let now = lab.agent.now();
+            let clipboard = crate::conversation_labs::sample_clipboard(ui, &mut lab.paste_samples);
             let controller = &mut lab.agent.controller;
             let response = controller
                 .chat("lab-chat-controller", &people)
@@ -166,6 +169,7 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
                 .now(now)
                 .height(560.0)
                 .placeholder("Ask the planner")
+                .clipboard_files(clipboard)
                 .replies(true)
                 .new_chat_button(true)
                 .label("Conversation with the trip planner")

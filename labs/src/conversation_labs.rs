@@ -1678,6 +1678,7 @@ struct ComposerSamples {
     plan: bool,
     attachments: Vec<AttachmentData>,
     files: usize,
+    paste_samples: bool,
     editing: Option<usize>,
     history: Vec<ComposerMessage>,
     event: Option<String>,
@@ -1701,6 +1702,7 @@ impl ComposerSamples {
                 "application/pdf",
             )],
             files: 1,
+            paste_samples: false,
             editing: None,
             history: vec![
                 "Proof the dough overnight in the fridge.".into(),
@@ -1795,6 +1797,24 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
     ]
 }
 
+/// The lab supplies a file list on demand so the same paste works without OS clipboard access.
+pub(crate) fn sample_clipboard(
+    ui: &mut Ui,
+    enabled: &mut bool,
+) -> fn() -> Vec<rusty_components::ChatFile> {
+    ui.add(Switch::new(enabled, "Paste sample files instead of text"));
+    if *enabled {
+        || {
+            vec![
+                rusty_components::ChatFile::new("Notes.txt").media_type("text/plain"),
+                rusty_components::ChatFile::new("Photos.zip").media_type("application/zip"),
+            ]
+        }
+    } else {
+        Vec::new
+    }
+}
+
 /// The message composer lab.
 pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
     let now = ui.input(|input| input.time);
@@ -1813,8 +1833,9 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Assistant chat",
-        "Enter sends and Shift+Enter breaks the line. Type @ or / for people and commands, which go in as pills; Backspace removes a pill whole, Ctrl+B and Ctrl+I wrap the selection in Markdown. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle.",
+        "Enter sends and Shift+Enter breaks the line. Type @ or / for people and commands, which go in as pills; Backspace removes a pill whole, Ctrl+B and Ctrl+I wrap the selection in Markdown. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle. Turn on sample files and paste text into the message box to attach two files while keeping your draft.",
         |ui| {
+            let clipboard = sample_clipboard(ui, &mut samples.paste_samples);
             let options = approval_options();
             let sections = composer_sections(samples.plan);
             let pending = samples.pending_until.is_some();
@@ -1829,6 +1850,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                 .mentions(&mentions)
                 .commands(&commands)
                 .persist_key("lab-chat")
+                .clipboard_files(clipboard)
                 .pending(pending)
                 .stoppable(true)
                 .allows_pending_submit(true)
@@ -1891,6 +1913,15 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                     "image/jpeg",
                 ));
                 samples.event = Some("Attached a file.".to_owned());
+            }
+            for file in out.pasted_files {
+                samples.files += 1;
+                samples.attachments.push(AttachmentData::new(
+                    format!("a{}", samples.files),
+                    file.name,
+                    file.media_type,
+                ));
+                samples.event = Some("Pasted files into the draft.".to_owned());
             }
             match out.menu {
                 Some(ComposerMenuEvent::Toggled(id, on)) if id == "plan" => {
