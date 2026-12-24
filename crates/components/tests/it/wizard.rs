@@ -13,6 +13,7 @@ use rusty_components::{
     Answers, Question, QuestionChoice, Questionnaire, TextField, Wizard, WizardCheck, WizardStep,
 };
 
+use super::drawing::dash_ends_in;
 use super::support::Drive as _;
 
 /// A three-step wizard: a required name, an optional step and a review step.
@@ -372,6 +373,28 @@ fn every_question_shows_without_stepping() {
     assert_eq!(harness.state().answers["tools"], ["notes", "boards"]);
     assert!(has_button(&harness, "Submit"));
     assert!(!has_button(&harness, "Next"));
+}
+
+// RC-QUESTIONNAIRE-1.4, RC-CHOICE-1.3: the radios of a read-only questionnaire are edged in dashes,
+// the chosen one too; those of one that can be answered are not.
+#[test]
+fn a_read_only_questionnaire_edges_its_radios_in_dashes() {
+    for read_only in [true, false] {
+        let mut answers = Answers::new();
+        answers.insert("size".to_owned(), vec!["small".to_owned()]);
+        let mut harness = survey(SurveyHost {
+            stepping: false,
+            read_only,
+            answers,
+            ..SurveyHost::default()
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        for color in [theme.accent(), theme.border_strong()] {
+            let dashes = dash_ends_in(&harness, color);
+            assert_eq!(dashes.len() >= 16, read_only, "{color:?}: {dashes:?}");
+        }
+    }
 }
 
 // RC-QUESTIONNAIRE-1.4: a read-only questionnaire keeps its answers and never submits.

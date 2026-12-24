@@ -268,3 +268,16 @@ pub(crate) fn circles_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<(Po
         })
         .collect()
 }
+
+/// The ends of the one-pixel lines painted in `color`.
+pub(crate) fn dash_ends_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<Pos2> {
+    let mut ends = Vec::new();
+    for clipped in &harness.output().shapes {
+        if let Shape::LineSegment { points, stroke } = &clipped.shape
+            && stroke.color == color
+        {
+            ends.extend(points);
+        }
+    }
+    ends
+}
