@@ -6,12 +6,14 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{
-    CodeEditor, CodeField, ExpressionField, InlineTextField, Input, InputGroup, MaskedTextField,
-    NumberField, SearchField, TextField, Textarea,
-};
+#[cfg(feature = "code")]
+use rusty_components::{CodeEditor, CodeField, ExpressionField};
 #[cfg(feature = "conversation")]
 use rusty_components::{ComposerMessage, MessageComposer};
+use rusty_components::{
+    InlineTextField, Input, InputGroup, MaskedTextField, NumberField, SearchField, TextField,
+    Textarea,
+};
 
 /// A text control over `value`, disabled when the last argument says so; tells whether it
 /// reported a change or a commit.
@@ -39,6 +41,7 @@ fn editors() -> Vec<(&'static str, Draw)> {
         ("TextField", |ui, value, off| {
             TextField::new("F", value).enabled(!off).show(ui).changed
         }),
+        #[cfg(feature = "code")]
         ("CodeEditor", |ui, value, off| {
             CodeEditor::new(value)
                 .label("F")
@@ -46,6 +49,7 @@ fn editors() -> Vec<(&'static str, Draw)> {
                 .show(ui)
                 .changed
         }),
+        #[cfg(feature = "code")]
         ("CodeEditor on one line", |ui, value, off| {
             CodeEditor::new(value)
                 .label("F")
@@ -54,9 +58,11 @@ fn editors() -> Vec<(&'static str, Draw)> {
                 .show(ui)
                 .changed
         }),
+        #[cfg(feature = "code")]
         ("CodeField", |ui, value, off| {
             CodeField::new("F", value).enabled(!off).show(ui).changed
         }),
+        #[cfg(feature = "code")]
         ("ExpressionField", |ui, value, off| {
             ExpressionField::new("F", value)
                 .enabled(!off)
@@ -128,7 +134,7 @@ fn a_disabled_text_control_takes_no_set_text() {
 // read-only control change nothing, and it reports no change.
 #[test]
 fn a_read_only_text_control_reports_no_change() {
-    let controls: [(&str, Draw); 10] = [
+    let controls: Vec<(&str, Draw)> = vec![
         ("TextField", |ui, value, _| {
             let shown = TextField::new("F", value).read_only(true).show(ui);
             shown.changed || shown.response.changed()
@@ -160,10 +166,12 @@ fn a_read_only_text_control_reports_no_change() {
             let shown = SearchField::new("F", value).read_only(true).show(ui);
             shown.changed || shown.response.changed()
         }),
+        #[cfg(feature = "code")]
         ("CodeEditor", |ui, value, _| {
             let shown = CodeEditor::new(value).label("F").read_only(true).show(ui);
             shown.changed || shown.response.changed()
         }),
+        #[cfg(feature = "code")]
         ("ExpressionField", |ui, value, _| {
             let shown = ExpressionField::new("F", value).read_only(true).show(ui);
             shown.changed || shown.response.changed()

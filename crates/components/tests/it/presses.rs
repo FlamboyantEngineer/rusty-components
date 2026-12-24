@@ -4,20 +4,17 @@
 use std::collections::BTreeSet;
 
 use egui::{Event, Key, Modifiers, OutputCommand, Role, Ui, vec2};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 #[cfg(feature = "charts")]
 use rusty_components::{BarChart, BarSeries};
 use rusty_components::{
-    BooleanField, BooleanVariant, Breadcrumb, Button, Card, Checkbox, Choice, Crumb, ListView,
-    ListViewItem, MultiChoiceGroup, NavigationLink, NavigationMenu, SelectionBehavior,
+    BooleanField, BooleanVariant, Breadcrumb, Button, Card, Checkbox, Choice, Crumb, Link,
+    ListView, ListViewItem, MultiChoiceGroup, NavigationLink, NavigationMenu, SelectionBehavior,
     SelectionMode, Switch,
 };
 #[cfg(feature = "conversation")]
 use rusty_components::{
-    ChatQuote, ChatSource, ChatSources, ChatToolCall, Link, ToolCallData, ToolCallStatus,
+    ChatQuote, ChatSource, ChatSources, ChatToolCall, ToolCallData, ToolCallStatus,
 };
 
 /// Presses `key` and holds it for five frames: one press, four repeats, no release.
@@ -400,10 +397,13 @@ fn a_script_address_opens_nothing() {
 }
 
 /// The states assistive technology reads of what is named `label`: pressed or on, and open.
+#[cfg(any(feature = "charts", feature = "conversation"))]
 fn told<S>(
     harness: &Harness<'_, S>,
     label: &str,
 ) -> Vec<(Option<egui::accesskit::Toggled>, Option<bool>)> {
+    use egui_kittest::kittest::NodeT as _;
+
     harness
         .query_all_by_label(label)
         .map(|node| {
@@ -414,6 +414,7 @@ fn told<S>(
 }
 
 /// Holds Space on the control named `label`: its state changes with the press and then stays.
+#[cfg(any(feature = "charts", feature = "conversation"))]
 fn expect_one_change(name: &str, label: &str, show: impl Fn(&mut Ui)) {
     let mut harness = Harness::builder()
         .with_size(vec2(640.0, 480.0))
@@ -517,7 +518,6 @@ fn a_held_space_turns_the_disclosures_of_a_chat_once() {
 // opens in the same tab, or in a new one with Ctrl or Cmd.
 #[test]
 fn an_external_link_says_it_opens_a_new_tab() {
-    use rusty_components::Link;
     let url = "https://example.com/a";
     let plain = |ui: &mut Ui| {
         ui.add(Link::new("Guide").url(url));

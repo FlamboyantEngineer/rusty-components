@@ -625,8 +625,7 @@ fn assert_page_follows(name: &str, widget: impl Fn(&mut egui::Ui) + 'static, key
 #[test]
 fn a_page_scrolls_to_what_takes_focus_in_a_widget_that_scrolls() {
     use rusty_components::{
-        ListView, ListViewItem, NavigationRail, RailItem, SelectionMode, Table, TableColumn,
-        TableState, Tabs, Tree, TreeNode, TreeState,
+        ListView, ListViewItem, NavigationRail, RailItem, Tabs, Tree, TreeNode, TreeState,
     };
     assert_page_follows(
         "Tabs",
@@ -650,17 +649,21 @@ fn a_page_scrolls_to_what_takes_focus_in_a_widget_that_scrolls() {
         },
         &[Key::ArrowDown, Key::End, Key::Home],
     );
-    assert_page_follows(
-        "Table",
-        |ui| {
-            let rows = ["Row 1", "Row 2", "Row 3", "Row 4"];
-            let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
-            let _ = Table::new("Rows", &rows, &columns, |row| (*row).to_owned())
-                .selection_mode(SelectionMode::Multiple)
-                .show(ui, &mut TableState::default());
-        },
-        &[Key::ArrowDown, Key::End],
-    );
+    #[cfg(feature = "data-views")]
+    {
+        use rusty_components::{SelectionMode, Table, TableColumn, TableState};
+        assert_page_follows(
+            "Table",
+            |ui| {
+                let rows = ["Row 1", "Row 2", "Row 3", "Row 4"];
+                let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+                let _ = Table::new("Rows", &rows, &columns, |row| (*row).to_owned())
+                    .selection_mode(SelectionMode::Multiple)
+                    .show(ui, &mut TableState::default());
+            },
+            &[Key::ArrowDown, Key::End],
+        );
+    }
     assert_page_follows(
         "NavigationRail",
         |ui| {

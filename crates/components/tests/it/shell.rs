@@ -10,14 +10,13 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BooleanField, Button, Carousel, Choice, ChoiceGroup, CodeEditor, Columns, Disclosure, DockPane,
-    DockPanel, DockPosition, DockState, DropPosition, EditorStep, FileField, FileFieldItem,
-    FileUpload, FileUploadItem, FileUploadMove, Grid, GridSize, InlineTextField, InputGroup, Link,
-    ListView, ListViewEntry, ListViewItem, LoadMore, NavigationRail, NumberField, Orientation,
-    PageItem, Pane, PropertyRow, RailItem, RatingField, Ratio, RelativeTime, ResizeHandle,
-    ScrollRegion, ScrollbarMode, SearchField, Skeleton, SnippetContext, Spinner, SplitState,
-    SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs,
-    TextField, Textarea, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion,
+    BooleanField, Button, Carousel, Choice, ChoiceGroup, Columns, Disclosure, DockPane, DockPanel,
+    DockPosition, DockState, DropPosition, EditorStep, FileField, FileFieldItem, FileUpload,
+    FileUploadItem, FileUploadMove, Grid, GridSize, ListView, ListViewEntry, ListViewItem,
+    LoadMore, NavigationRail, Orientation, PageItem, Pane, PropertyRow, RailItem, RatingField,
+    Ratio, RelativeTime, ResizeHandle, ScrollRegion, ScrollbarMode, Skeleton, SnippetContext,
+    Spinner, SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor,
+    Steps, TabMove, Tabs, Textarea, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion,
     ToolbarRow, ZoomControl, build_search_snippet, describe_relative_time, fixed_split,
     move_grid_size, overview_segments, pagination_items,
 };
@@ -1839,8 +1838,13 @@ fn toolbar_rows_with_one_salt_are_apart_under_push_id() {
 
 // RC-LAYOUT-1.6: the text controls, a link and a timeline keep their size when given one that is no
 // length; a link's type is never 0.
+#[cfg(feature = "code")]
 #[test]
 fn text_controls_keep_their_size_without_a_length() {
+    use rusty_components::{
+        InlineTextField, InputGroup, Link, NumberField, SearchField, TextField,
+    };
+
     let sizes = |given: Option<f32>| {
         let harness = app(
             900.0,
@@ -1865,7 +1869,7 @@ fn text_controls_keep_their_size_without_a_length() {
                 let field = TextField::new("Field", field);
                 let search = SearchField::new("Search", search);
                 let group = InputGroup::input(group).label("Group");
-                let code = CodeEditor::new(code).label("Code");
+                let code = rusty_components::CodeEditor::new(code).label("Code");
                 let inline = InlineTextField::new("Inline", inline);
                 if given.is_some() {
                     let width = sized(0.0);

@@ -12,9 +12,11 @@ use rusty_components::{
     ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Disclosure, Form, Issue,
     LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker,
     PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
-    RelativeDateField, RichTextDocument, RichTextEditor, Section, SelectField, Severity, Switch,
-    TagsInput, TextField, TimeZoneField, ValidationMode,
+    RelativeDateField, Section, SelectField, Severity, Switch, TagsInput, TextField,
+    ValidationMode,
 };
+#[cfg(feature = "rich-text")]
+use rusty_components::{RichTextDocument, RichTextEditor};
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
 /// account that is invalid but never blocks.
@@ -1096,7 +1098,7 @@ fn submit_with(draw: fn(&mut egui::Ui)) -> (bool, bool, bool) {
 #[test]
 fn a_disabled_required_field_of_any_kind_never_blocks() {
     type Draw = fn(&mut egui::Ui);
-    let fields: [(&str, Draw); 13] = [
+    let fields: Vec<(&str, Draw)> = vec![
         ("text", |ui| {
             let mut text = String::new();
             let field = TextField::new("Field", &mut text).required(true);
@@ -1107,9 +1109,10 @@ fn a_disabled_required_field_of_any_kind_never_blocks() {
             let field = SelectField::single("Field", &mut value).required(true);
             let _ = field.enabled(false).show(ui);
         }),
+        #[cfg(feature = "data-views")]
         ("time zone", |ui| {
             let mut value = None;
-            let field = TimeZoneField::new("Field", &mut value).required(true);
+            let field = rusty_components::TimeZoneField::new("Field", &mut value).required(true);
             let _ = field.zones(["UTC"]).enabled(false).show(ui);
         }),
         ("cascader", |ui| {
@@ -1171,6 +1174,7 @@ fn a_disabled_required_field_of_any_kind_never_blocks() {
 }
 
 /// The marks and messages of two required, empty fields that keep a draft of their own.
+#[cfg(feature = "rich-text")]
 fn required_drafts() -> Harness<'static, Vec<String>> {
     Harness::new_ui_state(
         |ui, blockers: &mut Vec<String>| {
@@ -1193,6 +1197,7 @@ fn required_drafts() -> Harness<'static, Vec<String>> {
 
 // RC-FORM-1.4, RC-FIELD-3.3: an empty required number field and rich text editor say nothing
 // before the first submit, which they block, and both say why after it.
+#[cfg(feature = "rich-text")]
 #[test]
 fn number_and_rich_text_fields_wait_for_the_submit() {
     let mut harness = required_drafts();

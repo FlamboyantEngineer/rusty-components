@@ -95,6 +95,7 @@ mod expression_field;
 mod facet_list;
 mod features;
 mod feedback_drawing;
+#[cfg(all(feature = "code", feature = "rich-text"))]
 mod field_records;
 #[cfg(feature = "conversation")]
 mod file_drops;
