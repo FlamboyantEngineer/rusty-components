@@ -11,8 +11,11 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
 use crate::common::text_edit::{BareText, select_all};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Button, DropdownMenu, Glyph, SearchField, Variant,
     common::{
@@ -335,16 +338,11 @@ impl<'a> FindBar<'a> {
         }
     }
 
-    /// Names the find box; "Find" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// A hint shown in the empty find box.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// Names the find box; "Find" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// A hint shown in the empty find box.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// How many matches the caller found (`None` while nothing is searched) and the current one,
@@ -355,16 +353,11 @@ impl<'a> FindBar<'a> {
         self
     }
 
-    /// The matches are being looked for (`isPending`).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// What Previous and Next match do while there is no match.
-    pub fn empty_navigation(mut self, empty_navigation: EmptyNavigation) -> Self {
-        self.empty_navigation = empty_navigation;
-        self
+    setters! {
+        /// The matches are being looked for (`isPending`).
+        pending(pending: bool) = pending;
+        /// What Previous and Next match do while there is no match.
+        empty_navigation(empty_navigation: EmptyNavigation) = empty_navigation;
     }
 
     /// Offers `options` in a menu the reader turns them on and off in, `selected` holding the
@@ -392,22 +385,13 @@ impl<'a> FindBar<'a> {
         self
     }
 
-    /// Disables Replace, and Enter in the replacement box, even while there are matches.
-    pub fn replace_disabled(mut self, disabled: bool) -> Self {
-        self.replace_disabled = disabled;
-        self
-    }
-
-    /// Disables Replace all even while there are matches.
-    pub fn replace_all_disabled(mut self, disabled: bool) -> Self {
-        self.replace_all_disabled = disabled;
-        self
-    }
-
-    /// Adds a Close button, which Escape anywhere in the bar also presses (`onClose`).
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = closable;
-        self
+    setters! {
+        /// Disables Replace, and Enter in the replacement box, even while there are matches.
+        replace_disabled(disabled: bool) = disabled;
+        /// Disables Replace all even while there are matches.
+        replace_all_disabled(disabled: bool) = disabled;
+        /// Adds a Close button, which Escape anywhere in the bar also presses (`onClose`).
+        closable(closable: bool) = closable;
     }
 
     /// Focuses the find box and selects its text this frame, as a host's Ctrl+F does.

@@ -8,7 +8,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
-use crate::common::{raised_frame, rove};
+use crate::common::{raised_frame, rove, setters};
 use crate::overlay::{Float, Placement, PlacementAlign};
 
 /// What the toolbar remembers between frames.
@@ -68,30 +68,17 @@ impl FloatingToolbar {
         }
     }
 
-    /// Shows the toolbar (`isOpen`).
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    /// The box the toolbar floats over, in the coordinates of the `ui` it is shown from, such as a
-    /// selected text range (`getTargetRect`). `None` keeps the last box.
-    pub fn target(mut self, target: Option<Rect>) -> Self {
-        self.target = target;
-        self
-    }
-
-    /// Where the target is visible, such as the scroller holding it; by default the clip of the
-    /// `ui` the toolbar is shown from.
-    pub fn clip(mut self, clip: Rect) -> Self {
-        self.clip = Some(clip);
-        self
-    }
-
-    /// The side and alignment against the target (`top start` by default).
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
+    setters! {
+        /// Shows the toolbar (`isOpen`).
+        open(open: bool) = open;
+        /// The box the toolbar floats over, in the coordinates of the `ui` it is shown from, such as a
+        /// selected text range (`getTargetRect`). `None` keeps the last box.
+        target(target: Option<Rect>) = target;
+        /// Where the target is visible, such as the scroller holding it; by default the clip of the
+        /// `ui` the toolbar is shown from.
+        clip(clip: Rect) = Some(clip);
+        /// The side and alignment against the target (`top start` by default).
+        placement(placement: Placement) = placement;
     }
 
     /// Draws the toolbar over its target on a layer of its own, which blocks nothing and takes

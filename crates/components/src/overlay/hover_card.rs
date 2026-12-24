@@ -1,6 +1,6 @@
 //! Hover card (`specs/HOVER-CARD.md`).
 
-use crate::common::access::accesskit_node;
+use crate::common::{access::accesskit_node, setters};
 use std::time::Duration;
 
 use egui::{Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
@@ -79,36 +79,19 @@ impl HoverCard {
         }
     }
 
-    /// Keeps the card open, without the delay, whatever the pointer does, as a press on a trigger
-    /// with nothing else to do holds it (ui-components' controlled `isOpen`); Escape still closes
-    /// it, which the response's `open` reports (RC-HOVER-CARD-1.5).
-    pub fn held(mut self, held: bool) -> Self {
-        self.held = held;
-        self
-    }
-
-    /// Milliseconds the pointer rests or focus stays before the card opens (600 by default).
-    pub fn delay(mut self, delay: u64) -> Self {
-        self.delay = delay;
-        self
-    }
-
-    /// Milliseconds after the pointer and focus left before it closes (200 by default).
-    pub fn close_delay(mut self, delay: u64) -> Self {
-        self.close_delay = delay;
-        self
-    }
-
-    /// The side and alignment against the trigger (RC-HOVER-CARD-2.2).
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
-    }
-
-    /// The distance from the trigger.
-    pub fn offset(mut self, offset: f32) -> Self {
-        self.offset = offset;
-        self
+    setters! {
+        /// Keeps the card open, without the delay, whatever the pointer does, as a press on a trigger
+        /// with nothing else to do holds it (ui-components' controlled `isOpen`); Escape still closes
+        /// it, which the response's `open` reports (RC-HOVER-CARD-1.5).
+        held(held: bool) = held;
+        /// Milliseconds the pointer rests or focus stays before the card opens (600 by default).
+        delay(delay: u64) = delay;
+        /// Milliseconds after the pointer and focus left before it closes (200 by default).
+        close_delay(delay: u64) = delay;
+        /// The side and alignment against the trigger (RC-HOVER-CARD-2.2).
+        placement(placement: Placement) = placement;
+        /// The distance from the trigger.
+        offset(offset: f32) = offset;
     }
 
     /// Draws an arrow pointing at the trigger.
@@ -120,16 +103,11 @@ impl HoverCard {
         self
     }
 
-    /// `false` opens nothing and closes an open card (`isDisabled`).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Names the card (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    setters! {
+        /// `false` opens nothing and closes an open card (`isDisabled`).
+        enabled(enabled: bool) = enabled;
+        /// Names the card (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
     }
 
     /// Shows the card against `trigger` while it is open; `content` draws the card's content.

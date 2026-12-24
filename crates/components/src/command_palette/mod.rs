@@ -15,8 +15,8 @@ use rusty_theme::{Size, Theme, Weight};
 pub use entries::{Command, CommandEntry, CommandFilter, rank_commands};
 use entries::{PaletteRow, Ranked, RowKind, commands_in, find_command, resolve_page, rows_of};
 
-use crate::common::access::accesskit_node;
 use crate::common::text_edit::BareText;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
@@ -117,29 +117,16 @@ impl<'a> CommandPalette<'a> {
         }
     }
 
-    /// Names the dialog (`aria-label`); "Command palette" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Names and hints the search field; "Search commands" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = placeholder.into();
-        self
-    }
-
-    /// `Sm`, `Md` (the default) or `Lg`: the panel's width, the field's height and the rows'
-    /// density.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The chord that opens and closes it; `None` registers none.
-    pub fn shortcut(mut self, shortcut: Option<KeyboardShortcut>) -> Self {
-        self.shortcut = shortcut;
-        self
+    setters! {
+        /// Names the dialog (`aria-label`); "Command palette" by default.
+        label(label: impl Into<String>) = label.into();
+        /// Names and hints the search field; "Search commands" by default.
+        placeholder(placeholder: impl Into<String>) = placeholder.into();
+        /// `Sm`, `Md` (the default) or `Lg`: the panel's width, the field's height and the rows'
+        /// density.
+        size(size: Size) = size;
+        /// The chord that opens and closes it; `None` registers none.
+        shortcut(shortcut: Option<KeyboardShortcut>) = shortcut;
     }
 
     /// Replaces the ranking with a test of a command's label or keyword against the typed text.
@@ -154,16 +141,11 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// Shown while no command matches; "No results" by default.
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty = text.into();
-        self
-    }
-
-    /// Ends the list with a loading row (`loadingState`).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
+    setters! {
+        /// Shown while no command matches; "No results" by default.
+        empty_text(text: impl Into<String>) => empty = text.into();
+        /// Ends the list with a loading row (`loadingState`).
+        loading(loading: bool) = loading;
     }
 
     /// Shows the palette while `open` is true, and opens it on its chord; running a command,

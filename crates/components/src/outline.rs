@@ -1,6 +1,6 @@
 //! The outline of a document's headings and outline numbers (`specs/OUTLINE.md`).
 
-use crate::common::{flag, set_flag};
+use crate::common::{flag, set_flag, setters};
 use crate::fit::{Arrows, Typeahead, TypeaheadFold, step_pressed, step_target};
 use std::collections::HashMap;
 
@@ -275,23 +275,14 @@ impl<'a> Outline<'a> {
         }
     }
 
-    /// The outline's accessible name (RC-OUTLINE-1.1).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Controls the current heading: the outline shows what `current` holds and writes the
-    /// heading it makes current back to it (RC-OUTLINE-2.1).
-    pub fn current(mut self, current: &'a mut Option<String>) -> Self {
-        self.current = Some(current);
-        self
-    }
-
-    /// The heading current at first, when the outline holds the current heading itself.
-    pub fn default_current(mut self, id: impl Into<String>) -> Self {
-        self.default_current = Some(id.into());
-        self
+    setters! {
+        /// The outline's accessible name (RC-OUTLINE-1.1).
+        label(label: impl Into<String>) = label.into();
+        /// Controls the current heading: the outline shows what `current` holds and writes the
+        /// heading it makes current back to it (RC-OUTLINE-2.1).
+        current(current: &'a mut Option<String>) = Some(current);
+        /// The heading current at first, when the outline holds the current heading itself.
+        default_current(id: impl Into<String>) = Some(id.into());
     }
 
     /// The heading scroll tracking finds this frame, from [`crate::scroll_spy`] over the
@@ -302,28 +293,15 @@ impl<'a> Outline<'a> {
         self
     }
 
-    /// Starts each link with the entry's outline number (RC-OUTLINE-1.3).
-    pub fn numbered(mut self, options: NumberOptions) -> Self {
-        self.numbers = Some(options);
-        self
-    }
-
-    /// Collapses entries whose heading is `level` or deeper at first (RC-OUTLINE-4.2).
-    pub fn collapse_below_level(mut self, level: u8) -> Self {
-        self.collapse_below_level = Some(level);
-        self
-    }
-
-    /// Marks the outline busy, with a loading notice while it has no headings (RC-OUTLINE-1.4).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// The notice of an outline without headings (RC-OUTLINE-1.4).
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty = Some(text.into());
-        self
+    setters! {
+        /// Starts each link with the entry's outline number (RC-OUTLINE-1.3).
+        numbered(options: NumberOptions) => numbers = Some(options);
+        /// Collapses entries whose heading is `level` or deeper at first (RC-OUTLINE-4.2).
+        collapse_below_level(level: u8) = Some(level);
+        /// Marks the outline busy, with a loading notice while it has no headings (RC-OUTLINE-1.4).
+        loading(loading: bool) = loading;
+        /// The notice of an outline without headings (RC-OUTLINE-1.4).
+        empty_text(text: impl Into<String>) => empty = Some(text.into());
     }
 
     fn expanded(&self, state: &OutlineState, heading: &OutlineHeading) -> bool {

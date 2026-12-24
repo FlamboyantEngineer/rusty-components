@@ -6,8 +6,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::fit::Arrows;
 use crate::layout::{bound, finite_area, length_or};
 use crate::{
@@ -44,24 +44,15 @@ impl RailItem {
         }
     }
 
-    /// The decorative icon before the label; without one a collapsed rail shows the label's
-    /// initials (RC-NAVIGATION-RAIL-2.4).
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// A count after the label, capped as `99+`; zero and below show nothing
-    /// (RC-NAVIGATION-RAIL-2.3).
-    pub fn count(mut self, count: i64) -> Self {
-        self.count = Some(count);
-        self
-    }
-
-    /// Marks the link as the current page (RC-NAVIGATION-RAIL-3.1).
-    pub fn current(mut self, current: bool) -> Self {
-        self.current = current;
-        self
+    setters! {
+        /// The decorative icon before the label; without one a collapsed rail shows the label's
+        /// initials (RC-NAVIGATION-RAIL-2.4).
+        icon(icon: Glyph) = Some(icon);
+        /// A count after the label, capped as `99+`; zero and below show nothing
+        /// (RC-NAVIGATION-RAIL-2.3).
+        count(count: i64) = Some(count);
+        /// Marks the link as the current page (RC-NAVIGATION-RAIL-3.1).
+        current(current: bool) = current;
     }
 }
 
@@ -394,16 +385,11 @@ impl<'a> NavigationRail<'a> {
         self
     }
 
-    /// Content after the collapse button, hidden while collapsed (RC-NAVIGATION-RAIL-1.1).
-    pub fn header(mut self, header: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.header = Some(Box::new(header));
-        self
-    }
-
-    /// The footer below the body; it is told whether the rail is collapsed.
-    pub fn footer(mut self, footer: impl FnOnce(&mut Ui, bool) + 'a) -> Self {
-        self.footer = Some(Box::new(footer));
-        self
+    setters! {
+        /// Content after the collapse button, hidden while collapsed (RC-NAVIGATION-RAIL-1.1).
+        header(header: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(header));
+        /// The footer below the body; it is told whether the rail is collapsed.
+        footer(footer: impl FnOnce(&mut Ui, bool) + 'a) = Some(Box::new(footer));
     }
 
     /// Shows the rail at the start of `ui`, taking its full height, and returns what happened.

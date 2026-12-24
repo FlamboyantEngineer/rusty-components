@@ -4,7 +4,7 @@
 use egui::{Id, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
-use crate::common::reveal::RevealingScroll as _;
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::{
     Button, DropdownMenu, Glyph, Menu, MenuEntry, Variant,
     common::rove,
@@ -45,54 +45,29 @@ impl RowAction {
         }
     }
 
-    /// Its glyph; without one the button shows its label as text (RC-ACTION-ROW-1.2).
-    #[must_use]
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// A tooltip other than the label (RC-ACTION-ROW-1.4). A disabled action with one stays
-    /// focusable so the tooltip explaining it can be read.
-    #[must_use]
-    pub fn tooltip(mut self, tooltip: impl Into<String>) -> Self {
-        self.tooltip = Some(tooltip.into());
-        self
-    }
-
-    /// Makes it a toggle, pressed while `selected` (RC-ACTION-ROW-1.2).
-    #[must_use]
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = Some(selected);
-        self
-    }
-
-    /// Whether it can be pressed (RC-ACTION-ROW-1.5).
-    #[must_use]
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the busy indicator and refuses presses (RC-ACTION-ROW-1.5).
-    #[must_use]
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// A menu the action opens instead of pressing (RC-ACTION-ROW-1.6).
-    #[must_use]
-    pub fn items(mut self, items: Vec<MenuEntry>) -> Self {
-        self.items = items;
-        self
-    }
-
-    /// Actions with a higher priority stay longest when the row collapses (RC-ACTION-ROW-2.5).
-    #[must_use]
-    pub fn priority(mut self, priority: i32) -> Self {
-        self.priority = priority;
-        self
+    setters! {
+        /// Its glyph; without one the button shows its label as text (RC-ACTION-ROW-1.2).
+        #[must_use]
+        glyph(glyph: Glyph) = Some(glyph);
+        /// A tooltip other than the label (RC-ACTION-ROW-1.4). A disabled action with one stays
+        /// focusable so the tooltip explaining it can be read.
+        #[must_use]
+        tooltip(tooltip: impl Into<String>) = Some(tooltip.into());
+        /// Makes it a toggle, pressed while `selected` (RC-ACTION-ROW-1.2).
+        #[must_use]
+        selected(selected: bool) = Some(selected);
+        /// Whether it can be pressed (RC-ACTION-ROW-1.5).
+        #[must_use]
+        enabled(enabled: bool) = enabled;
+        /// Shows the busy indicator and refuses presses (RC-ACTION-ROW-1.5).
+        #[must_use]
+        pending(pending: bool) = pending;
+        /// A menu the action opens instead of pressing (RC-ACTION-ROW-1.6).
+        #[must_use]
+        items(items: Vec<MenuEntry>) = items;
+        /// Actions with a higher priority stay longest when the row collapses (RC-ACTION-ROW-2.5).
+        #[must_use]
+        priority(priority: i32) = priority;
     }
 
     /// The action's id.
@@ -165,29 +140,16 @@ impl ActionRow {
         }
     }
 
-    /// Sizes every action button (RC-ACTION-ROW-2.2).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Makes the actions one toolbar named `label`: one tab stop, the arrow keys moving between
-    /// actions (RC-ACTION-ROW-2.4).
-    pub fn toolbar(mut self, label: impl Into<String>) -> Self {
-        self.toolbar = Some(label.into());
-        self
-    }
-
-    /// What the row does when its actions do not fit.
-    pub fn overflow(mut self, overflow: ActionOverflow) -> Self {
-        self.overflow = overflow;
-        self
-    }
-
-    /// Scrolls lead content wider than its room sideways (`leadOverflow="scroll"`).
-    pub fn lead_scroll(mut self, scroll: bool) -> Self {
-        self.lead_scroll = scroll;
-        self
+    setters! {
+        /// Sizes every action button (RC-ACTION-ROW-2.2).
+        size(size: Size) = size;
+        /// Makes the actions one toolbar named `label`: one tab stop, the arrow keys moving between
+        /// actions (RC-ACTION-ROW-2.4).
+        toolbar(label: impl Into<String>) = Some(label.into());
+        /// What the row does when its actions do not fit.
+        overflow(overflow: ActionOverflow) = overflow;
+        /// Scrolls lead content wider than its room sideways (`leadOverflow="scroll"`).
+        lead_scroll(scroll: bool) = scroll;
     }
 
     /// Draws the actions alone.

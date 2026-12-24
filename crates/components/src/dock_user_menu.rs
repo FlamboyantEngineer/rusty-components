@@ -9,7 +9,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::{focus_visible, galley, paint_focus_halo, paint_focus_inset};
+use crate::common::{focus_visible, galley, paint_focus_halo, paint_focus_inset, setters};
 use crate::fit::one_line_job;
 use crate::glyph::Glyph;
 use crate::menu::{
@@ -115,47 +115,22 @@ impl<'a> DockUserMenu<'a> {
         }
     }
 
-    /// A short line after the name, such as the person's role, in small capitals.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// The avatar's picture; without one it draws the initials.
-    pub fn image(mut self, image: impl Into<ImageSource<'static>>) -> Self {
-        self.image = Some(image.into());
-        self
-    }
-
-    /// Initials instead of the ones derived from the name.
-    pub fn initials(mut self, initials: impl Into<String>) -> Self {
-        self.initials = Some(initials.into());
-        self
-    }
-
-    /// The key of the avatar's color slot instead of the name.
-    pub fn color_key(mut self, key: impl Into<String>) -> Self {
-        self.color_key = Some(key.into());
-        self
-    }
-
-    /// A short text on the avatar's bottom end corner while expanded, such as a location mark.
-    pub fn badge(mut self, badge: impl Into<String>) -> Self {
-        self.badge = Some(badge.into());
-        self
-    }
-
-    /// The button's accessible name; by default its name and description, and in the rail
-    /// `Account menu for <name>`.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The menu's accessible name ("Account actions" by default).
-    pub fn menu_label(mut self, label: impl Into<String>) -> Self {
-        self.menu_label = Some(label.into());
-        self
+    setters! {
+        /// A short line after the name, such as the person's role, in small capitals.
+        description(description: impl Into<String>) = Some(description.into());
+        /// The avatar's picture; without one it draws the initials.
+        image(image: impl Into<ImageSource<'static>>) = Some(image.into());
+        /// Initials instead of the ones derived from the name.
+        initials(initials: impl Into<String>) = Some(initials.into());
+        /// The key of the avatar's color slot instead of the name.
+        color_key(key: impl Into<String>) = Some(key.into());
+        /// A short text on the avatar's bottom end corner while expanded, such as a location mark.
+        badge(badge: impl Into<String>) = Some(badge.into());
+        /// The button's accessible name; by default its name and description, and in the rail
+        /// `Account menu for <name>`.
+        label(label: impl Into<String>) = Some(label.into());
+        /// The menu's accessible name ("Account actions" by default).
+        menu_label(label: impl Into<String>) = Some(label.into());
     }
 
     /// Whether the menu of the panel `panel` is open.
@@ -481,16 +456,11 @@ impl<'m> DockUserAppearance<'m> {
         }
     }
 
-    /// The row's label instead of "Theme"; it names the three items' group.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Refuses every mode when false.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// The row's label instead of "Theme"; it names the three items' group.
+        label(label: impl Into<String>) = label.into();
+        /// Refuses every mode when false.
+        enabled(enabled: bool) = enabled;
     }
 }
 

@@ -11,8 +11,8 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
-use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::{Group, focus_clicked};
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::fit::Arrows;
 use crate::{
     DropPosition, Glyph,
@@ -161,77 +161,36 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         self
     }
 
-    /// Names the tab list for assistive technology (`TabsList`'s `aria-label`, RC-TABS-1.11).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Small (30 px), medium (36 px) or large (42 px) tabs.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A glyph before each tab's label, by position (`.ui-tabs__icon`, RC-TABS-1.3).
-    pub fn icons(mut self, icons: Vec<Option<Glyph>>) -> Self {
-        self.icons = icons;
-        self
-    }
-
-    /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
-    pub fn descriptions(mut self, descriptions: Vec<Option<String>>) -> Self {
-        self.descriptions = descriptions;
-        self
-    }
-
-    /// A count after each tab's label, by position, in a subtle badge; zero shows nothing
-    /// (`count`, RC-TABS-1.7).
-    pub fn counts(mut self, counts: Vec<u32>) -> Self {
-        self.counts = counts;
-        self
-    }
-
-    /// Counts above `max` show as `<max>+`; 99 by default (`countMax`, RC-TABS-1.7).
-    pub fn count_max(mut self, max: u32) -> Self {
-        self.count_max = max;
-        self
-    }
-
-    /// Disabled tabs, by position: dimmed, refused by presses and skipped by the arrow keys
-    /// (`isDisabled`, RC-TABS-1.8).
-    pub fn disabled(mut self, disabled: Vec<bool>) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Tabs drag to a new place and move with Alt+Left and Alt+Right, reported as
-    /// [`TabsResponse::moved`] (`reorder`, RC-TABS-2). Off by default.
-    pub fn reorder(mut self, reorder: bool) -> Self {
-        self.reorder = reorder;
-        self
-    }
-
-    /// Each tab draws a close mark, closes with Delete or Backspace, and has a menu with Close,
-    /// Close others and Close all, reported as [`TabsResponse::removal`] (`onRemoveTabs`,
-    /// RC-TABS-3). Off by default.
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = closable;
-        self
-    }
-
-    /// Tabs that never close, by position (`isPinned`, RC-TABS-3.4): no close mark, and no
-    /// close request names them.
-    pub fn pinned(mut self, pinned: Vec<bool>) -> Self {
-        self.pinned = pinned;
-        self
-    }
-
-    /// Adds the caller's entries to each tab's menu, after the standard ones; gives every tab a
-    /// menu even without [`Tabs::closable`] (`getMenuItems`, RC-TABS-3.3).
-    pub fn menu(mut self, menu: impl FnMut(&mut Menu<'_>, &T) + 'a) -> Self {
-        self.menu = Some(Box::new(menu));
-        self
+    setters! {
+        /// Names the tab list for assistive technology (`TabsList`'s `aria-label`, RC-TABS-1.11).
+        label(label: impl Into<String>) = label.into();
+        /// Small (30 px), medium (36 px) or large (42 px) tabs.
+        size(size: Size) = size;
+        /// A glyph before each tab's label, by position (`.ui-tabs__icon`, RC-TABS-1.3).
+        icons(icons: Vec<Option<Glyph>>) = icons;
+        /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
+        descriptions(descriptions: Vec<Option<String>>) = descriptions;
+        /// A count after each tab's label, by position, in a subtle badge; zero shows nothing
+        /// (`count`, RC-TABS-1.7).
+        counts(counts: Vec<u32>) = counts;
+        /// Counts above `max` show as `<max>+`; 99 by default (`countMax`, RC-TABS-1.7).
+        count_max(max: u32) = max;
+        /// Disabled tabs, by position: dimmed, refused by presses and skipped by the arrow keys
+        /// (`isDisabled`, RC-TABS-1.8).
+        disabled(disabled: Vec<bool>) = disabled;
+        /// Tabs drag to a new place and move with Alt+Left and Alt+Right, reported as
+        /// [`TabsResponse::moved`] (`reorder`, RC-TABS-2). Off by default.
+        reorder(reorder: bool) = reorder;
+        /// Each tab draws a close mark, closes with Delete or Backspace, and has a menu with Close,
+        /// Close others and Close all, reported as [`TabsResponse::removal`] (`onRemoveTabs`,
+        /// RC-TABS-3). Off by default.
+        closable(closable: bool) = closable;
+        /// Tabs that never close, by position (`isPinned`, RC-TABS-3.4): no close mark, and no
+        /// close request names them.
+        pinned(pinned: Vec<bool>) = pinned;
+        /// Adds the caller's entries to each tab's menu, after the standard ones; gives every tab a
+        /// menu even without [`Tabs::closable`] (`getMenuItems`, RC-TABS-3.3).
+        menu(menu: impl FnMut(&mut Menu<'_>, &T) + 'a) = Some(Box::new(menu));
     }
 
     /// Shows the tabs and reports what the reader asked of them.

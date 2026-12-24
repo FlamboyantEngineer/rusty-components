@@ -11,8 +11,8 @@ use egui::{
 };
 use rusty_theme::Theme;
 
-use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_halo};
+use crate::common::{reveal::RevealingScroll as _, setters};
 
 /// The axes a region scrolls on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -190,22 +190,13 @@ impl ScrollRegion {
         }
     }
 
-    /// The axes it scrolls on.
-    pub fn axis(mut self, axis: ScrollAxis) -> Self {
-        self.axis = axis;
-        self
-    }
-
-    /// Native or overlay scrollbars.
-    pub fn scrollbar(mut self, mode: ScrollbarMode) -> Self {
-        self.scrollbar = mode;
-        self
-    }
-
-    /// When overlay scrollbars show.
-    pub fn scrollbar_visibility(mut self, visibility: ScrollbarVisibility) -> Self {
-        self.visibility = visibility;
-        self
+    setters! {
+        /// The axes it scrolls on.
+        axis(axis: ScrollAxis) = axis;
+        /// Native or overlay scrollbars.
+        scrollbar(mode: ScrollbarMode) = mode;
+        /// When overlay scrollbars show.
+        scrollbar_visibility(visibility: ScrollbarVisibility) => visibility = visibility;
     }
 
     /// How long scrolling lasts after the last scroll, in seconds; 0.6 by default.
@@ -214,17 +205,12 @@ impl ScrollRegion {
         self
     }
 
-    /// Starts at the bottom and stays there while the reader is there, as a log does
-    /// (RC-SCROLL-REGION-4.4).
-    pub fn stick_to_bottom(mut self, stick: bool) -> Self {
-        self.stick_to_bottom = stick;
-        self
-    }
-
-    /// Fades the edges the content reaches past, up to 8 pixels deep (RC-SCROLL-REGION-4.6).
-    pub fn edge_fades(mut self, fades: bool) -> Self {
-        self.edge_fades = fades;
-        self
+    setters! {
+        /// Starts at the bottom and stays there while the reader is there, as a log does
+        /// (RC-SCROLL-REGION-4.4).
+        stick_to_bottom(stick: bool) = stick;
+        /// Fades the edges the content reaches past, up to 8 pixels deep (RC-SCROLL-REGION-4.6).
+        edge_fades(fades: bool) = fades;
     }
 
     /// The tallest the viewport gets.

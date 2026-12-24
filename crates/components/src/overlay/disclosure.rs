@@ -1,6 +1,9 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
-use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use egui::{
     Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role,
     vec2,
@@ -70,29 +73,16 @@ impl<'a> Disclosure<'a> {
         }
     }
 
-    /// Starts expanded (`defaultExpanded`), when uncontrolled.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Controls the state (`isExpanded`): the trigger toggles `expanded` (RC-DISCLOSURE-1.3).
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// Where the indicator sits (RC-DISCLOSURE-1.4).
-    pub fn indicator_position(mut self, position: IndicatorPosition) -> Self {
-        self.indicator = position;
-        self
-    }
-
-    /// Disables the trigger: it neither toggles nor takes focus; the panel keeps its state
-    /// (RC-DISCLOSURE-1.6).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Starts expanded (`defaultExpanded`), when uncontrolled.
+        default_expanded(expanded: bool) = expanded;
+        /// Controls the state (`isExpanded`): the trigger toggles `expanded` (RC-DISCLOSURE-1.3).
+        expanded(expanded: &'a mut bool) = Some(expanded);
+        /// Where the indicator sits (RC-DISCLOSURE-1.4).
+        indicator_position(position: IndicatorPosition) => indicator = position;
+        /// Disables the trigger: it neither toggles nor takes focus; the panel keeps its state
+        /// (RC-DISCLOSURE-1.6).
+        enabled(enabled: bool) = enabled;
     }
 
     /// The heading level, 1 to 6 (3 by default), published to assistive technology.
@@ -380,16 +370,11 @@ impl<'a> Accordion<'a> {
         }
     }
 
-    /// Lets several disclosures stay open (`allowsMultipleExpanded`).
-    pub fn allows_multiple_expanded(mut self, multiple: bool) -> Self {
-        self.multiple = multiple;
-        self
-    }
-
-    /// Disables every disclosure in the group (RC-DISCLOSURE-3.3).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Lets several disclosures stay open (`allowsMultipleExpanded`).
+        allows_multiple_expanded(multiple: bool) => multiple = multiple;
+        /// Disables every disclosure in the group (RC-DISCLOSURE-3.3).
+        enabled(enabled: bool) = enabled;
     }
 
     /// The keys open at first (`defaultExpandedKeys`); one at a time, only the first opens.

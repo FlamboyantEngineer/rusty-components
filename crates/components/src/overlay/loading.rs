@@ -1,6 +1,9 @@
 //! Loading card, loading overlay and loading region (`specs/LOADING-OVERLAY.md`).
 
-use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use egui::{
     Align2, Area, Id, Margin, Order, Rect, Response, Sense, Stroke, Ui, UiBuilder,
     accesskit::{Live, Role},
@@ -66,22 +69,13 @@ impl LoadingCard {
         self
     }
 
-    /// Names the bar (`progress['aria-label']`); the card's label by default.
-    pub fn progress_label(mut self, label: impl Into<String>) -> Self {
-        self.progress_label = Some(label.into());
-        self
-    }
-
-    /// A description under the bar.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// What it is doing now, in the footer, cut to one line with the full text in a tooltip.
-    pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
-        self
+    setters! {
+        /// Names the bar (`progress['aria-label']`); the card's label by default.
+        progress_label(label: impl Into<String>) = Some(label.into());
+        /// A description under the bar.
+        description(description: impl Into<String>) = Some(description.into());
+        /// What it is doing now, in the footer, cut to one line with the full text in a tooltip.
+        hint(hint: impl Into<String>) = Some(hint.into());
     }
 
     /// `current` of `total` phases, in the footer; shown only when `current` is between 1 and
@@ -281,35 +275,18 @@ impl LoadingRegion {
         }
     }
 
-    /// Whether the work it depends on runs (`isLoading`).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// Milliseconds loading must last before the region blocks; shorter loading never shows
-    /// the overlay (RC-LOADING-3.2).
-    pub fn delay(mut self, delay: u64) -> Self {
-        self.delay = delay;
-        self
-    }
-
-    /// The status card the overlay shows.
-    pub fn card(mut self, card: LoadingCard) -> Self {
-        self.card = card;
-        self
-    }
-
-    /// The overlay's presentation.
-    pub fn presentation(mut self, presentation: LoadingPresentation) -> Self {
-        self.presentation = presentation;
-        self
-    }
-
-    /// Covers the whole window above every modal instead of the region (RC-LOADING-2.3).
-    pub fn fullscreen(mut self, fullscreen: bool) -> Self {
-        self.fullscreen = fullscreen;
-        self
+    setters! {
+        /// Whether the work it depends on runs (`isLoading`).
+        loading(loading: bool) = loading;
+        /// Milliseconds loading must last before the region blocks; shorter loading never shows
+        /// the overlay (RC-LOADING-3.2).
+        delay(delay: u64) = delay;
+        /// The status card the overlay shows.
+        card(card: LoadingCard) = card;
+        /// The overlay's presentation.
+        presentation(presentation: LoadingPresentation) = presentation;
+        /// Covers the whole window above every modal instead of the region (RC-LOADING-2.3).
+        fullscreen(fullscreen: bool) = fullscreen;
     }
 
     /// Draws `content`, blocked while loading. Returns the content's result and whether the region

@@ -17,7 +17,7 @@ use crate::{
     common::{
         access, focus_visible, galley,
         layer::{interact_pos, painter_over},
-        memory, paint_focus_inset,
+        memory, paint_focus_inset, setters,
     },
     layout::finite_area,
     menu::MenuItem,
@@ -130,30 +130,17 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
         }
     }
 
-    /// Names the views' tab lists; with several views each name adds the view's place
-    /// (`aria-label`, RC-SPLIT-TABS-1.3).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Every view's tab size (`size`, RC-SPLIT-TABS-2.5).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Tabs close by their close mark, Delete and their menu, reported in
-    /// [`SplitTabsResponse::removed`] (`onRemove`, RC-SPLIT-TABS-2.4). Off by default.
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = closable;
-        self
-    }
-
-    /// Shown in a view without tabs (`emptyState`, RC-SPLIT-TABS-2.4).
-    pub fn empty(mut self, text: impl Into<WidgetText>) -> Self {
-        self.empty = Some(text.into());
-        self
+    setters! {
+        /// Names the views' tab lists; with several views each name adds the view's place
+        /// (`aria-label`, RC-SPLIT-TABS-1.3).
+        label(label: impl Into<String>) = Some(label.into());
+        /// Every view's tab size (`size`, RC-SPLIT-TABS-2.5).
+        size(size: Size) = size;
+        /// Tabs close by their close mark, Delete and their menu, reported in
+        /// [`SplitTabsResponse::removed`] (`onRemove`, RC-SPLIT-TABS-2.4). Off by default.
+        closable(closable: bool) = closable;
+        /// Shown in a view without tabs (`emptyState`, RC-SPLIT-TABS-2.4).
+        empty(text: impl Into<WidgetText>) = Some(text.into());
     }
 
     /// Draws the views in the available space: each tab labelled by `tab_label`, the selected
