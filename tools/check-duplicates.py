@@ -4,6 +4,7 @@ every feature, and fails on one that ALLOWED does not name. Also fails on an ent
 longer needed, so that the list only shrinks. The labs' own duplicates (winit's) are not counted:
 applications do not ship them. Reads Cargo.lock, compiles nothing."""
 from collections import defaultdict
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -32,6 +33,8 @@ def main():
     tree = subprocess.run(
         ["cargo", "tree", "--locked", "-p", "rusty-components", "--all-features", "--target", "all",
          "--edges", "normal,build", "--prefix", "none", "--format", "{p}"],
+        # Even a metadata query can write target/.rustc_info.json beside the reference checkout.
+        env={**os.environ, "CARGO_CACHE_RUSTC_INFO": "0"},
         cwd=Path(__file__).resolve().parents[1], check=True, stdout=subprocess.PIPE, text=True).stdout
     versions = defaultdict(set)
     for line in tree.splitlines():

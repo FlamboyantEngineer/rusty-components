@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One cold Cargo invocation or one bounded sequence of dependent steps."""
 import contextlib
+from collections import Counter
 import functools
 import hashlib
 import json
@@ -13,6 +14,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import uuid
@@ -72,18 +74,38 @@ def report_size(size, label):
               "or use --clean when finished", file=sys.stderr, flush=True)
 
 
+def account(totals, path, root, size):
+    """Count logical bytes once per root. Diagnostic categories may overlap."""
+    totals[root.name] += size
+    parts = path.relative_to(root).parts
+    for key in ("incremental", "examples", "web", "release", "wasm32-unknown-unknown"):
+        if key in parts:
+            totals[key] += size
+    if path.suffix.lower() in {".pdb", ".dwp", ".dwo", ".debug"} or any(
+            part.endswith(".dSYM") for part in parts):
+        totals["symbols"] += size
+
+
+def describe(totals):
+    if totals:
+        print("Logical bytes by root and category (overlap possible): " +
+              ", ".join(f"{name}={totals[name]:,}" for name in sorted(totals)), flush=True)
+
+
 def working_size():
     """Sample between stages only. Never evict a build's active dependencies."""
-    size = 0
-    todo = [OUT, WORK]
-    while todo:
-        path = todo.pop()
-        info = inspect(path)
-        if info and stat.S_ISDIR(info.st_mode):
-            todo.extend(path.iterdir())
-        elif info:
-            size += info.st_size
-    return size
+    totals = Counter()
+    for root in (OUT, WORK):
+        todo = [root]
+        while todo:
+            path = todo.pop()
+            info = inspect(path)
+            if info and stat.S_ISDIR(info.st_mode):
+                todo.extend(path.iterdir())
+            elif info:
+                account(totals, path, root, info.st_size)
+    describe(totals)
+    return totals[OUT.name] + totals[WORK.name]
 
 
 def inspect(path):
@@ -141,10 +163,15 @@ def preflight():
     require((ROOT / "Cargo.toml").is_file(), "missing workspace Cargo.toml")
 
 
-def publish(path, data, scratch):
+def publish(path, data):
     """Create `path` with all of `data` or not at all, even when the disk fills up."""
-    scratch.write_bytes(data)
+    # A pre-existing name could alias a file outside this checkout. Only ever
+    # write through the handle we just created, even after a hard interruption.
+    scratch = STATE / f"marker-{uuid.uuid4().hex}"
+    stream = scratch.open("xb")
     try:
+        with stream:
+            stream.write(data)
         os.link(scratch, path)
     finally:
         scratch.unlink()
@@ -184,7 +211,7 @@ def exclusive():
             require(ours() or not marker.stat().st_size, busy)
             marker.unlink()
         try:
-            publish(marker, owner, STATE / f"active-{identity}")
+            publish(marker, owner)
         except FileExistsError as error:
             raise Unsafe(busy) from error
         try:
@@ -241,6 +268,28 @@ def native_lock(path):
         raise Unsafe(f"busy Cargo output {path}. Stop the owning build, IDE task or lab and retry: {error}") from error
 
 
+def cargo_profile(path):
+    """A release or debug directory in the mixed-use legacy tree needs its own Cargo lock."""
+    info = inspect(path)
+    if not info or not stat.S_ISDIR(info.st_mode):
+        return False
+    children = list(path.iterdir())
+    if not any(child.name in NATIVE_LOCKS and inspect(child) and child.is_file() for child in children):
+        return False
+    for child in children:
+        inspect(child)
+        if child.is_dir():
+            if child.name not in {"deps", "build", "incremental", "examples", ".fingerprint", "native"}:
+                return False
+        elif child.name not in NATIVE_LOCKS and child.suffix.lower() not in {
+                ".rlib", ".rmeta", ".d", ".exe", ".dll", ".lib", ".exp",
+                ".pdb", ".a", ".so", ".dylib", ".wasm"}:
+            # A native Unix executable has a matching dependency file.
+            if child.suffix or not child.with_suffix(".d").is_file():
+                return False
+    return True
+
+
 def legacy_outputs():
     """What Cargo itself wrote under `target/` at the root, which only `--clean` removes."""
     tag = LEGACY / "CACHEDIR.TAG"
@@ -251,13 +300,41 @@ def legacy_outputs():
     if not inspect(tag) or not tag.read_bytes().startswith(CARGO_TAG):
         print(f"Leaving {LEGACY} alone: it has no Cargo cache tag", flush=True)
         return []
-    # The installed helper and the reference checkout stay. The tag goes last, so an interrupted
-    # cleanup still recognizes the rest.
-    kept = {"ui-components-glyph-reference", "wasm-bindgen.exe"}
-    return sorted((p for p in LEGACY.iterdir() if p.name not in kept), key=lambda p: p == tag)
+    # The installed helper, reference checkout and unrelated files can all
+    # coexist with Cargo's tag. A tag alone does not claim those siblings.
+    generated = []
+    metadata = []
+    ambiguous = False
+    profiles = {"debug", "release", "web"}
+    for path in LEGACY.iterdir():
+        if path == tag or path.name in {"ui-components-glyph-reference", "wasm-bindgen.exe"}:
+            continue
+        info = inspect(path)
+        if info and stat.S_ISDIR(info.st_mode):
+            if path.name in profiles and cargo_profile(path):
+                generated.append(path)
+                continue
+            if TRIPLE.fullmatch(path.name) and path.name in built_in_targets():
+                children = list(path.iterdir())
+                if children and all(child.name in profiles and cargo_profile(child) for child in children):
+                    generated.append(path)
+                    continue
+            if re.fullmatch(r"flycheck\d+", path.name) and all(
+                    child.name in {"stdout", "stderr"} and inspect(child) and child.is_file()
+                    for child in path.iterdir()):
+                generated.append(path)
+                continue
+        elif path.name == ".rustc_info.json":
+            metadata.append(path)
+            continue
+        ambiguous = True
+        print(f"Keeping unrecognized legacy output: {path}", flush=True)
+    # Keep ownership metadata with skipped units. Otherwise detach the tag last
+    # so an interrupted cleanup still recognizes the rest.
+    return generated if ambiguous else [*generated, *metadata, tag]
 
 
-def scan(base, stack, lock_dirs):
+def scan(base, stack, lock_dirs, totals=None):
     """The size of a tree this checkout may delete, whatever its files are called. Refuses
     redirects, mounts and files in use, and holds Cargo's locks, before anything moves."""
     total = 0
@@ -268,6 +345,8 @@ def scan(base, stack, lock_dirs):
         info = inspect(current)
         require(info is not None, f"output changed during scan: {current}")
         require(info.st_dev == device, f"mounted output: {current}")
+        require(current.name.lower() != ".git" and current.suffix.lower() not in {".patch", ".diff"},
+                f"possible work or review evidence in build output: {current}")
         if stat.S_ISDIR(info.st_mode):
             # Scan profile lock files first so ordinary Cargo activity is
             # detected before traversing any large incremental directory.
@@ -293,6 +372,8 @@ def scan(base, stack, lock_dirs):
             except OSError as error:
                 raise Unsafe(f"busy artifact {current}: {error}") from error
         total += info.st_size
+        if totals is not None:
+            account(totals, current, base, info.st_size)
     return total
 
 
@@ -372,24 +453,27 @@ def clean(preview=False, legacy=False):
         total = pending_size(held)
         old = legacy_outputs() if legacy else []
         sources = [p for p in (OUT, WORK, *old) if inspect(p)]
+        totals = Counter()
         for source in sources:
-            total += scan(source, held, lock_dirs)
+            total += scan(source, held, lock_dirs, totals if source in (OUT, WORK) else None)
         print(f"{'Would clean' if preview else 'Cleaning'} {OUT} and {WORK}", flush=True)
         if old:
             print(f"{'--clean would also remove' if preview else 'Removing'} Cargo's output in {LEGACY}",
                   flush=True)
+        describe(totals)
         report_size(total, "Disposable output")
-        if not preview:
+        staged = bool(sources or inspect(TRASH))
+        if not preview and staged:
             # Only mark the private staging root we created. Never add a
             # cache tag to the original directory.
             TRASH.mkdir(exist_ok=True)
             if not inspect(TRASH / "CACHEDIR.TAG"):
-                publish(TRASH / "CACHEDIR.TAG", TAG, STATE / "pending-tag")
+                publish(TRASH / "CACHEDIR.TAG", TAG)
             storage = TRASH / f"old-{uuid.uuid4().hex}"
             storage.mkdir()
             for number, source in enumerate(sources):
                 detach(source, storage / str(number), lock_dirs)
-    if not preview:
+    if not preview and staged:
         # Pending is isolated. Native locks were held until the old outputs were detached.
         # Clean the complete staging root, without filtering profiles, packages or triples.
         verify_paths(TRASH, pending_work)
@@ -400,6 +484,7 @@ def clean(preview=False, legacy=False):
             if inspect(path):
                 require(path.is_dir() and not any(path.iterdir()), f"cleanup incomplete: {path}")
                 path.rmdir()
+    if not preview:
         verify_paths(OUT, WORK)
         print(f"Volume free-space change during cleanup: {shutil.disk_usage(ROOT).free - before:+,} bytes",
               flush=True)
@@ -463,6 +548,40 @@ def stage(args, **kwargs):
     report_size(working_size(), "Active output")
 
 
+WEB_FILES = ("rusty_labs.js", "rusty_labs_bg.wasm", "index.html")
+
+
+def check_web_files(dest):
+    safe_chain(dest)
+    reject_mounts(dest)
+    for name in WEB_FILES:
+        output = dest / name
+        info = inspect(output)
+        require(not info or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
+                f"unsafe web destination: {output}")
+
+
+@contextlib.contextmanager
+def web_bundle(base, dest):
+    """Finish all packaging tools in private storage before replacing any published file."""
+    safe_chain(base)
+    check_web_files(dest)
+    with tempfile.TemporaryDirectory(dir=base, prefix="bundle-") as scratch:
+        bundle = Path(scratch)
+        yield bundle
+        check_web_files(bundle)
+        require({p.name for p in bundle.iterdir()} == set(WEB_FILES),
+                f"expected the three web bundle files in {bundle}")
+        check_web_files(dest)
+        dest.mkdir(parents=True, exist_ok=True)
+        with contextlib.ExitStack() as held:
+            for name in WEB_FILES:
+                if inspect(dest / name):
+                    scan(dest / name, held, set())
+            for name in WEB_FILES:
+                (bundle / name).replace(dest / name)
+
+
 def web(args, proof=False):
     require(set(args) <= {"--debug", "--wasm-opt"}, f"unsupported web arguments: {args}")
     triple = "wasm32-unknown-unknown"
@@ -475,8 +594,9 @@ def web(args, proof=False):
     require(current == f"wasm-bindgen {version}", f"expected wasm-bindgen {version}, found {current}")
     if "--wasm-opt" in args:
         require(shutil.which("wasm-opt"), "--wasm-opt needs binaryen's wasm-opt on PATH")
-    dest = OUT / triple / profile / "bundle" if proof else ROOT / "dist" / "web"
-    safe_chain(dest)
+    base = OUT / triple / profile
+    dest = base / "bundle" if proof else ROOT / "dist" / "web"
+    check_web_files(dest)
     # A panic location in a dependency carries its full path, the builder's home directory in it.
     # Fetching first makes sure that the registries' folders are there to name.
     stage(["fetch", "--locked", "--manifest-path", ROOT / "Cargo.toml", "--target", triple], cwd=ROOT)
@@ -485,23 +605,19 @@ def web(args, proof=False):
            "--profile", profile, "--target", triple, "--crate-type", "cdylib"], cwd=ROOT,
           rustflags=[f"--remap-path-prefix={index}=/c" for index in sorted(sources.glob("*"))])
     capacity(1)
-    dest.mkdir(parents=True, exist_ok=True)
-    for name in ("rusty_labs.js", "rusty_labs_bg.wasm", "index.html"):
-        output = dest / name
-        safe_chain(output)
-        info = inspect(output)
-        require(not info or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
-                f"unsafe web destination: {output}")
     strip = [] if "--debug" in args else ["--remove-name-section", "--remove-producers-section"]
-    subprocess.run([bindgen, "--target", "web", "--no-typescript", "--out-dir", dest, "--out-name",
-                    "rusty_labs", *strip, OUT / triple / profile / "rusty_labs.wasm"], check=True)
-    shutil.copyfile(ROOT / "labs/web/index.html", dest / "index.html")
+    with web_bundle(base, dest) as bundle:
+        subprocess.run([bindgen, "--target", "web", "--no-typescript", "--out-dir", bundle,
+                        "--out-name", "rusty_labs", *strip, base / "rusty_labs.wasm"], check=True)
+        check_web_files(bundle)
+        shutil.copyfile(ROOT / "labs/web/index.html", bundle / "index.html")
+        wasm = bundle / "rusty_labs_bg.wasm"
+        if "--wasm-opt" in args:
+            subprocess.run(["wasm-opt", "-Oz", "--enable-bulk-memory",
+                            "--enable-nontrapping-float-to-int", "--enable-sign-ext",
+                            "--enable-mutable-globals", "--enable-reference-types",
+                            "--enable-multivalue", wasm, "-o", wasm], check=True)
     wasm = dest / "rusty_labs_bg.wasm"
-    if "--wasm-opt" in args:
-        subprocess.run(["wasm-opt", "-Oz", "--enable-bulk-memory",
-                        "--enable-nontrapping-float-to-int", "--enable-sign-ext",
-                        "--enable-mutable-globals", "--enable-reference-types",
-                        "--enable-multivalue", wasm, "-o", wasm], check=True)
     print(f"{wasm}: {wasm.stat().st_size:,} bytes", flush=True)
 
 
@@ -554,7 +670,7 @@ def batch(name):
 
 def main(args):
     if args in (["-h"], ["--help"]) or not args:
-        print("Usage: python tools/clean-build.py --preview | --clean | smoke | web [--debug] [--wasm-opt] | "
+        print("Usage: python tools/clean-build.py --preview | --clean | smoke [--repeat] | web [--debug] [--wasm-opt] | "
               "verify [--reduced] [--web] | lint | "
               "<build|check|clippy|test|bench|doc|run|rustc|rustdoc> [Cargo args...]")
         return 0 if args else 2
@@ -573,8 +689,12 @@ def main(args):
     stages = batch(args[0])
     if stages:
         options = set(args[1:])
-        require(not options or (args[0] == "verify" and options <= {"--web", "--reduced"}),
+        require(not options or (args[0] == "verify" and options <= {"--web", "--reduced"})
+                or (args[0] == "smoke" and options == {"--repeat"}),
                 "unknown verification option")
+        if "--repeat" in options:
+            # An identical warm check under the same lease, with no extra cleanup.
+            stages.insert(2, stages[1])
         if "--reduced" in options:
             stages = stages[1:]
         if "--web" in options:
