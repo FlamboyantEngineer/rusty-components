@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme};
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, DropdownMenu, Glyph, Menu, MenuEntry, Variant,
-    fit::{Widths, hold_arrows, kept_items, step_pressed, step_target},
+    fit::{Arrows, Widths, hold_arrows, kept_items, step_pressed, step_target},
     menu_entries::show_entries,
     overflow_list::{CollapseFrom, measure, more_entry, more_menu},
 };
@@ -530,7 +530,12 @@ impl ActionRow {
 /// `count`: gives the button to focus.
 fn toolbar_step(ui: &Ui, response: &Response, position: usize, count: usize) -> Option<usize> {
     hold_arrows(ui, response);
-    step_target(step_pressed(ui, false, false)?, position, count, |_| true)
+    step_target(
+        step_pressed(ui, Arrows::Horizontal, false)?,
+        position,
+        count,
+        |_| true,
+    )
 }
 
 /// The actions drawn as buttons, and whether a more button holds the rest.

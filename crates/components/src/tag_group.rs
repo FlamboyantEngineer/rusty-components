@@ -9,10 +9,11 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::rove::Group;
 use crate::{
     Glyph, SelectionMode, Tone,
     common::{focus_visible, paint_focus_halo},
-    fit::one_line,
+    fit::{Arrows, Step, one_line, step_pressed},
     strings,
 };
 
@@ -575,33 +576,17 @@ impl TagsLayout<'_, '_> {
             return;
         }
         let count = self.tags.len();
-        let (next, previous, home, end) = ui.input(|input| {
-            (
-                input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown),
-                input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp),
-                input.key_pressed(Key::Home),
-                input.key_pressed(Key::End),
-            )
-        });
         let usable = |at: usize| self.usable(at);
-        if next {
-            let after = (index + 1..count).find(|at| usable(*at));
-            match after {
-                Some(at) => *move_to = Some(at),
-                None if !self.wrap_ends => out.leave_end = true,
-                None => *move_to = (0..index).find(|at| usable(*at)),
-            }
-        } else if previous {
-            *move_to = (0..index).rev().find(|at| usable(*at)).or_else(|| {
-                (index + 1..count)
-                    .rev()
-                    .find(|at| usable(*at))
-                    .filter(|_| self.wrap_ends)
-            });
-        } else if home {
-            *move_to = (0..count).find(|at| usable(*at));
-        } else if end {
-            *move_to = (0..count).rev().find(|at| usable(*at));
+        let keys = Group {
+            arrows: Arrows::Both,
+            wraps: self.wrap_ends,
+            ends: true,
+        };
+        let target = keys.target(ui, self.tag_id(index), index, count, usable);
+        if target.is_some() {
+            *move_to = target;
+        } else if step_pressed(ui, Arrows::Both, false) == Some(Step::Next) {
+            out.leave_end = !self.wrap_ends;
         }
         if self.editable
             && ui.input_mut(|input| {

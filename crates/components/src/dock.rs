@@ -3,15 +3,17 @@
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
-    Align, Context, CornerRadius, EventFilter, Id, Key, Layout, Rect, Role, ScrollArea, Sense,
-    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
+    Align, Context, CornerRadius, Id, Layout, Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder,
+    Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight, radius};
 
 use crate::button::{Button, Variant};
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::rove::Group;
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
+use crate::fit::Arrows;
 use crate::glyph::Glyph;
 use crate::layout::{bound, finite_area, length_or};
 use crate::overlay::Edge;
@@ -806,37 +808,12 @@ impl<'a> DockPanel<'a> {
             if response.has_focus()
                 && let Some(position) = enabled.iter().position(|&i| i == index)
             {
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        id,
-                        EventFilter {
-                            horizontal_arrows: !vertical,
-                            vertical_arrows: vertical,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
-                let (back, forward) = if vertical {
-                    (Key::ArrowUp, Key::ArrowDown)
-                } else {
-                    (Key::ArrowLeft, Key::ArrowRight)
-                };
-                let target = ui.input(|input| {
-                    if input.key_pressed(forward) {
-                        enabled.get(position + 1).copied()
-                    } else if input.key_pressed(back) {
-                        position
-                            .checked_sub(1)
-                            .and_then(|p| enabled.get(p).copied())
-                    } else if input.key_pressed(Key::Home) {
-                        enabled.first().copied()
-                    } else if input.key_pressed(Key::End) {
-                        enabled.last().copied()
-                    } else {
-                        None
-                    }
-                });
-                if let Some(pane) = target.and_then(|target| self.panes.get(target)) {
+                let keys = Group::line(Arrows::upright(vertical));
+                let target = keys.target(ui, id, position, enabled.len(), |_| true);
+                if let Some(pane) = target
+                    .and_then(|target| enabled.get(target))
+                    .and_then(|&target| self.panes.get(target))
+                {
                     focus = Some(ui.scope_id().with(("launcher", &pane.id)));
                 }
             }

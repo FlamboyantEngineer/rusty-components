@@ -1,11 +1,12 @@
 //! Checkbox, radio, switch and segmented choice: picking among values (`specs/CHOICE.md`).
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Key, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::rove::Group;
 use crate::{
     Glyph,
     common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
@@ -759,18 +760,7 @@ fn segmented_core(
         }
         if response.has_focus() && pick.is_none() {
             // The segments take the arrow keys, which egui would otherwise use to move focus.
-            crate::fit::hold_arrows(ui, &response);
-            let step = ui.input(|input| {
-                if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
-                    Some(1)
-                } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) {
-                    Some(count - 1)
-                } else {
-                    None
-                }
-            });
-            if let Some(step) = step {
-                let next = (index + step) % count;
+            if let Some(next) = Group::RADIOS.target(ui, id, index, count, |_| true) {
                 pick = Some(next);
                 moved = Some(next);
             }

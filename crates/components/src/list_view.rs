@@ -24,7 +24,7 @@ use crate::{
         drop_spot::{drop_at, next_spot, spot_allowed},
         focus_is_free, focus_visible, paint_focus_inset, touch,
     },
-    fit::{Step, hold_arrows, nearest_remaining_by, one_line, step_pressed_with_modifiers},
+    fit::{Arrows, Step, hold_arrows, nearest_remaining_by, one_line, step_pressed_with_modifiers},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
 
@@ -1006,7 +1006,7 @@ impl ListView {
             pass.focused = Some(item.key.to_string());
             pass.focused_id = Some(row_id);
             hold_arrows(ui, &response);
-            if let Some(step) = step_pressed_with_modifiers(ui, true, false) {
+            if let Some(step) = step_pressed_with_modifiers(ui, Arrows::Vertical, false) {
                 pass.step = Some((index, step));
             }
             let (enter, space, right, [down, up]) = ui.input(|input| {

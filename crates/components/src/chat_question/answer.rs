@@ -2,12 +2,12 @@
 //! preview of an option (RC-CHAT-QUESTION-1).
 
 use egui::{
-    EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2,
-    accesskit::Role, pos2, vec2,
+    Frame, Id, Margin, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
+use crate::common::rove::Group;
 use crate::{
     Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
     common::{
@@ -435,27 +435,7 @@ fn rows(
             if response.has_focus() {
                 focused = option.map(|option| option.id.clone());
                 if single {
-                    ui.memory_mut(|memory| {
-                        memory.set_focus_lock_filter(
-                            row_id,
-                            EventFilter {
-                                horizontal_arrows: true,
-                                vertical_arrows: true,
-                                ..EventFilter::default()
-                            },
-                        );
-                    });
-                    let moved = ui.input(|input| {
-                        if input.key_pressed(Key::ArrowDown) || input.key_pressed(Key::ArrowRight) {
-                            Some((index + 1) % count)
-                        } else if input.key_pressed(Key::ArrowUp)
-                            || input.key_pressed(Key::ArrowLeft)
-                        {
-                            Some((index + count - 1) % count)
-                        } else {
-                            None
-                        }
-                    });
+                    let moved = Group::RADIOS.target(ui, row_id, index, count, |_| true);
                     if let Some(next) = moved {
                         picked = Some((next, true));
                     }

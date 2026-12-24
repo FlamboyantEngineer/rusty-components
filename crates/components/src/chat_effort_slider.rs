@@ -2,8 +2,8 @@
 //! (`effortDisplay="slider"`, RC-CHAT-MODEL-PICKER-5.3).
 
 use egui::{
-    Color32, CursorIcon, EventFilter, Key, Mesh, Painter, Pos2, Rect, Response, Role, Sense,
-    Stroke, Ui, WidgetInfo, pos2, text::LayoutJob, vec2,
+    Color32, CursorIcon, Mesh, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo,
+    pos2, text::LayoutJob, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -13,6 +13,7 @@ use crate::{
         access::{Adjustable, accesskit_node, info_labeled},
         focus_visible, galley, paint_focus_halo,
     },
+    fit::{Arrows, Step, hold_arrows_of, step_pressed},
     motion, strings,
 };
 
@@ -247,7 +248,7 @@ impl EffortSlider<'_> {
     fn pointer_step(&self, ui: &Ui, response: &Response, run: Rect, last: usize) -> Option<usize> {
         let x = crate::common::drag::held(response)?.x;
         response.request_focus();
-        ui.memory_mut(|memory| memory.set_focus_lock_filter(self.id, arrows()));
+        hold_arrows_of(ui, self.id);
         if last == 0 || run.width() <= 0.0 {
             return Some(0);
         }
@@ -259,26 +260,13 @@ impl EffortSlider<'_> {
 
     /// Arrow keys move a step, Home and End go to the ends.
     fn key_step(&self, ui: &Ui, response: &Response, last: usize) -> Option<usize> {
-        ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, arrows()));
+        hold_arrows_of(ui, response.id);
         let rtl = ui.layout().prefer_right_to_left();
-        ui.input_mut(|input| {
-            let none = egui::Modifiers::NONE;
-            let (back, forward) = if rtl {
-                (Key::ArrowRight, Key::ArrowLeft)
-            } else {
-                (Key::ArrowLeft, Key::ArrowRight)
-            };
-            if input.consume_key(none, back) || input.consume_key(none, Key::ArrowDown) {
-                Some(self.index.saturating_sub(1))
-            } else if input.consume_key(none, forward) || input.consume_key(none, Key::ArrowUp) {
-                Some((self.index + 1).min(last))
-            } else if input.consume_key(none, Key::Home) {
-                Some(0)
-            } else if input.consume_key(none, Key::End) {
-                Some(last)
-            } else {
-                None
-            }
+        Some(match step_pressed(ui, Arrows::Rising, rtl)? {
+            Step::Next => (self.index + 1).min(last),
+            Step::Previous => self.index.saturating_sub(1),
+            Step::First => 0,
+            Step::Last => last,
         })
     }
 
@@ -298,15 +286,6 @@ impl EffortSlider<'_> {
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_value(name.clone());
         });
-    }
-}
-
-/// The keys a focused slider keeps from focus movement.
-fn arrows() -> EventFilter {
-    EventFilter {
-        horizontal_arrows: true,
-        vertical_arrows: true,
-        ..EventFilter::default()
     }
 }
 

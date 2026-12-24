@@ -3,10 +3,12 @@
 //! `Rating`).
 
 use egui::{
-    CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, Widget, WidgetInfo, accesskit, pos2, vec2,
+    CursorIcon, Id, Rect, Response, Role, Sense, Ui, Widget, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::rove::Group;
+use crate::fit::Arrows;
 use crate::{
     Glyph,
     choice::paint_focus_outline,
@@ -328,25 +330,13 @@ impl RatingLook {
                 if focus_visible(&response) {
                     focus_rect = Some(item);
                 }
-                crate::fit::hold_arrows_of(ui, radio_id(index));
-                let direction = ui.input(|input| {
-                    if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowUp) {
-                        Some(1)
-                    } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowDown)
-                    {
-                        Some(-1)
-                    } else {
-                        None
-                    }
-                });
-                if let Some(direction) = direction {
-                    let count = ratings.len();
-                    move_to = Some(if direction > 0 {
-                        (index + 1).min(count - 1)
-                    } else {
-                        index.saturating_sub(1)
-                    });
-                }
+                let keys = Group {
+                    arrows: Arrows::Rising,
+                    wraps: false,
+                    ends: false,
+                };
+                let target = keys.target(ui, radio_id(index), index, ratings.len(), |_| true);
+                move_to = target.or(move_to);
             }
             if state.enabled && !state.locked {
                 let _ = response.on_hover_cursor(CursorIcon::PointingHand);

@@ -9,10 +9,67 @@
 
 use egui::{Context, EventFilter, FocusDirection, Id, Key, LayerId, Modifiers, Ui};
 
+use crate::fit::{Arrows, Step, hold_arrows_along, step_pressed, step_target};
+
 use super::{
     memory,
     reveal::{self, Turn, focus_by_key},
 };
+
+/// How the keys move focus along a group that is one Tab stop and draws its items itself: tabs,
+/// radios, launchers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Group {
+    pub(crate) arrows: Arrows,
+    /// Whether the arrows go round at the ends.
+    pub(crate) wraps: bool,
+    /// Whether Home and End go to the first and the last item.
+    pub(crate) ends: bool,
+}
+
+impl Group {
+    /// A group of radios: every arrow, round and round.
+    pub(crate) const RADIOS: Self = Self {
+        arrows: Arrows::Both,
+        wraps: true,
+        ends: false,
+    };
+
+    /// A line of items that stops at its ends, which Home and End reach.
+    pub(crate) fn line(arrows: Arrows) -> Self {
+        Self {
+            arrows,
+            wraps: false,
+            ends: true,
+        }
+    }
+
+    /// Keeps the group's arrows with its item `focused`, at `from` of `count`, and says which
+    /// item the key of this pass moves to, passing over those `usable` refuses: `focused` itself
+    /// where it is the only one.
+    pub(crate) fn target(
+        self,
+        ui: &Ui,
+        focused: Id,
+        from: usize,
+        count: usize,
+        usable: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        hold_arrows_along(ui, focused, self.arrows);
+        let step = step_pressed(ui, self.arrows, false)?;
+        let round = match step {
+            Step::Next => Step::First,
+            Step::Previous => Step::Last,
+            Step::First | Step::Last if !self.ends => return None,
+            Step::First | Step::Last => step,
+        };
+        step_target(step, from, count, &usable).or_else(|| {
+            self.wraps
+                .then(|| step_target(round, from, count, &usable))
+                .flatten()
+        })
+    }
+}
 
 /// How the keys move along a bar.
 #[derive(Clone, Copy, Debug, Default)]

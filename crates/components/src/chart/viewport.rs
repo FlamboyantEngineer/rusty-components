@@ -3,9 +3,7 @@
 
 use crate::common::layer::{in_layer, pointer_over};
 use crate::common::{access, drag, drag_dropped};
-use egui::{
-    CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo,
-};
+use egui::{CornerRadius, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo};
 use rusty_theme::Theme;
 
 use super::frame::Tick;
@@ -543,15 +541,7 @@ pub(crate) fn viewport(
         state.menu_at = Some(axis_now(state).invert(pos.x));
     }
     if response.has_focus() {
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                response.id,
-                EventFilter {
-                    horizontal_arrows: true,
-                    ..EventFilter::default()
-                },
-            );
-        });
+        crate::fit::hold_arrows_along(ui, response.id, crate::fit::Arrows::Horizontal);
         let centre = shown_at(state, f32::midpoint(x_range.0, x_range.1));
         let pressed = |key| ui.input(|input| input.key_pressed(key) && !input.modifiers.any());
         if pressed(Key::ArrowLeft) {

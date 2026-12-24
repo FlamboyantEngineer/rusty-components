@@ -155,13 +155,26 @@ pub(crate) fn hold_arrows(ui: &Ui, response: &Response) {
 
 /// [`hold_arrows`] for the focused widget `id`, where the caller has no `Response`.
 pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
-    crate::common::rove::keep_arrows(ui.ctx(), id);
+    hold_arrows_along(ui, id, Arrows::Both);
+}
+
+/// [`hold_arrows_of`] for the arrows of one axis only. A bar the widget stands in keeps Left and
+/// Right where the widget has no use for them.
+pub(crate) fn hold_arrows_along(ui: &Ui, id: Id, arrows: Arrows) {
+    let (horizontal_arrows, vertical_arrows) = match arrows {
+        Arrows::Horizontal => (true, false),
+        Arrows::Vertical => (false, true),
+        Arrows::Both | Arrows::Rising => (true, true),
+    };
+    if horizontal_arrows {
+        crate::common::rove::keep_arrows(ui.ctx(), id);
+    }
     ui.memory_mut(|memory| {
         memory.set_focus_lock_filter(
             id,
             EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
+                horizontal_arrows,
+                vertical_arrows,
                 ..EventFilter::default()
             },
         );
@@ -267,32 +280,61 @@ pub(crate) enum Step {
     Last,
 }
 
-/// Reads the move pressed this frame, with no modifier held: `vertical` groups move with Up and
-/// Down, horizontal ones with Left and Right, mirrored right to left (`rtl`).
-pub(crate) fn step_pressed(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
+/// The arrow keys that move along a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arrows {
+    /// Right goes on, Left back.
+    Horizontal,
+    /// Down goes on, Up back.
+    Vertical,
+    /// Right and Down go on, as in a group of radios.
+    Both,
+    /// Right and Up go on, as on a scale.
+    Rising,
+}
+
+impl Arrows {
+    /// The arrows of a group that stands upright, or lies in a row.
+    pub(crate) fn upright(vertical: bool) -> Self {
+        if vertical {
+            Self::Vertical
+        } else {
+            Self::Horizontal
+        }
+    }
+}
+
+/// Reads the move pressed this frame, with no modifier held (RC-FOCUS-1.8): Left and Right are
+/// mirrored right to left (`rtl`).
+pub(crate) fn step_pressed(ui: &Ui, arrows: Arrows, rtl: bool) -> Option<Step> {
     if ui.input(|input| input.modifiers.any()) {
         return None;
     }
-    step_pressed_with_modifiers(ui, vertical, rtl)
+    step_pressed_with_modifiers(ui, arrows, rtl)
 }
 
 /// [`step_pressed`] for a list whose selection reads Shift and Ctrl or Cmd with the move; Alt
 /// still belongs to others.
-pub(crate) fn step_pressed_with_modifiers(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
+pub(crate) fn step_pressed_with_modifiers(ui: &Ui, arrows: Arrows, rtl: bool) -> Option<Step> {
     ui.input(|input| {
         if input.modifiers.alt {
             return None;
         }
-        let (forward, back) = if vertical {
-            (Key::ArrowDown, Key::ArrowUp)
-        } else if rtl {
-            (Key::ArrowLeft, Key::ArrowRight)
+        let along = if rtl {
+            [Key::ArrowLeft, Key::ArrowRight]
         } else {
-            (Key::ArrowRight, Key::ArrowLeft)
+            [Key::ArrowRight, Key::ArrowLeft]
         };
-        if input.key_pressed(forward) {
+        let down = [Key::ArrowDown, Key::ArrowUp];
+        let pairs = match arrows {
+            Arrows::Horizontal => [along; 2],
+            Arrows::Vertical => [down; 2],
+            Arrows::Both => [along, down],
+            Arrows::Rising => [along, [Key::ArrowUp, Key::ArrowDown]],
+        };
+        if pairs.iter().any(|&[forward, _]| input.key_pressed(forward)) {
             Some(Step::Next)
-        } else if input.key_pressed(back) {
+        } else if pairs.iter().any(|&[_, back]| input.key_pressed(back)) {
             Some(Step::Previous)
         } else if input.key_pressed(Key::Home) {
             Some(Step::First)

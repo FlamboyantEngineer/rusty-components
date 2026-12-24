@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Glyph, Tone,
     common::{focus_visible, paint_focus_inset},
-    fit::{Step, hold_arrows, nearest_remaining, one_line, step_pressed, step_target},
+    fit::{Arrows, Step, hold_arrows, nearest_remaining, one_line, step_pressed, step_target},
 };
 
 /// A row's chrome (`data-variant`, RC-LIST-ROW-2.10).
@@ -724,7 +724,7 @@ impl ListUi<'_> {
         }
         if response.has_focus() {
             hold_arrows(self.ui, &response);
-            if let Some(step) = step_pressed(self.ui, true, false) {
+            if let Some(step) = step_pressed(self.ui, Arrows::Vertical, false) {
                 self.step = Some((index, step));
             }
             self.focused = Some(row.key.clone());

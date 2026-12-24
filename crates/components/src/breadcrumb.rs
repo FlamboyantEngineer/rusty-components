@@ -10,7 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, DropdownMenu, Glyph, MenuEntry, Variant,
     common::{focus_visible, paint_focus_halo},
-    fit::{TOLERANCE, hold_arrows, kept_items, one_line, step_pressed, step_target},
+    fit::{Arrows, TOLERANCE, hold_arrows, kept_items, one_line, step_pressed, step_target},
     menu_entries::show_entries,
     overflow_list::{CollapseFrom, more_menu},
     tooltip::tooltip,
@@ -301,7 +301,7 @@ impl Breadcrumb {
                         if response.has_focus() {
                             hold_arrows(ui, &response);
                             let rtl = false;
-                            if let Some(step) = step_pressed(ui, false, rtl) {
+                            if let Some(step) = step_pressed(ui, Arrows::Horizontal, rtl) {
                                 focus_to = step_target(step, index, count, focusable);
                             }
                         }

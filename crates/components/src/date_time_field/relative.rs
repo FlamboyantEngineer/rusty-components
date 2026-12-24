@@ -14,6 +14,7 @@ use super::{
     clock_date,
     value::{date_bound, parse},
 };
+use crate::fit::{Arrows, hold_arrows_along};
 use crate::{
     Date, FieldReport, Glyph, Issue, PickerOption, Placement, PlacementAlign, Relation, Validation,
     Validity,
@@ -643,15 +644,7 @@ impl<'a> RelativeDateField<'a> {
         });
         if trigger.has_focus() {
             // The arrow keys belong to the trigger, not to egui's directional focus moves.
-            ui.memory_mut(|m| {
-                m.set_focus_lock_filter(
-                    trigger_id,
-                    egui::EventFilter {
-                        vertical_arrows: true,
-                        ..egui::EventFilter::default()
-                    },
-                );
-            });
+            hold_arrows_along(ui, trigger_id, Arrows::Vertical);
         }
         if trigger.clicked() && editable {
             let open = !memory.open;

@@ -6,15 +6,17 @@ use std::fmt;
 use std::ops::Range;
 
 use egui::{
-    Align, EventFilter, FontId, Galley, Id, IdSalt, Key, Layout, Modifiers, Painter, Popup, Rect,
-    Response, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
-    accesskit, pos2, vec2,
+    Align, FontId, Galley, Id, IdSalt, Key, Layout, Modifiers, Painter, Popup, Rect, Response,
+    RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::rove::Group;
+use crate::fit::Arrows;
 use crate::{
     Button, FindBar, FindOption, Glyph, Variant,
     common::{focus_visible, galley, live_region, paint_focus_inset},
@@ -911,32 +913,9 @@ impl ResultList<'_> {
                 ui.memory_mut(|memory| memory.request_focus(row_id));
             }
             if response.has_focus() {
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        row_id,
-                        EventFilter {
-                            vertical_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
-                let (down, up, home, end) = ui.input(|input| {
-                    (
-                        input.key_pressed(Key::ArrowDown),
-                        input.key_pressed(Key::ArrowUp),
-                        input.key_pressed(Key::Home),
-                        input.key_pressed(Key::End),
-                    )
-                });
-                if down && index + 1 < page.end {
-                    move_to = Some(index + 1);
-                } else if up && index > page.start {
-                    move_to = Some(index - 1);
-                } else if home {
-                    move_to = Some(page.start);
-                } else if end {
-                    move_to = Some(page.end - 1);
-                }
+                let keys = Group::line(Arrows::Vertical);
+                let target = keys.target(ui, row_id, index - page.start, page.len(), |_| true);
+                move_to = target.map(|place| page.start + place).or(move_to);
             }
             if is_current && scroll_current {
                 ui.scroll_to_rect(rect, None);

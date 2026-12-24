@@ -1,12 +1,14 @@
 //! The collapsible side navigation of an application (`specs/NAVIGATION-RAIL.md`).
 
 use egui::{
-    CornerRadius, EventFilter, FontSelection, Id, Key, Rect, Response, Role, Sense, Stroke,
-    TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
+    CornerRadius, FontSelection, Id, Rect, Response, Role, Sense, Stroke, TextWrapMode, Ui,
+    UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::rove::Group;
+use crate::fit::Arrows;
 use crate::layout::{bound, finite_area, length_or};
 use crate::{
     Badge, Button, Glyph, Orientation, ResizeHandle, Variant,
@@ -576,28 +578,9 @@ fn arrow_keys(ui: &Ui, order: &[Id]) {
     else {
         return;
     };
-    ui.memory_mut(|m| {
-        m.set_focus_lock_filter(
-            focused,
-            EventFilter {
-                vertical_arrows: true,
-                ..EventFilter::default()
-            },
-        );
-    });
-    let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
-    let target = if pressed(Key::ArrowDown) {
-        order.get(place + 1)
-    } else if pressed(Key::ArrowUp) {
-        place.checked_sub(1).and_then(|place| order.get(place))
-    } else if pressed(Key::Home) {
-        order.first()
-    } else if pressed(Key::End) {
-        order.last()
-    } else {
-        None
-    };
-    if let Some(target) = target {
-        ui.memory_mut(|m| m.request_focus(*target));
+    let keys = Group::line(Arrows::Vertical);
+    let target = keys.target(ui, focused, place, order.len(), |_| true);
+    if let Some(&target) = target.and_then(|target| order.get(target)) {
+        ui.memory_mut(|m| m.request_focus(target));
     }
 }
