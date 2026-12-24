@@ -960,3 +960,115 @@ fn chart_drawing_adds_no_nodes() {
     assert!(donut.query_by_label("120").is_none());
     assert_eq!(donut.get_all_by_role(Role::Image).count(), 3);
 }
+
+/// The names of a chart's values, and of its picture.
+fn value_names(chart: impl FnMut(&mut egui::Ui)) -> Vec<String> {
+    let harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(chart);
+    harness
+        .query_all_by_role(Role::Image)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+// RC-CHART-4.2: values that differ read differently, in names, the summary and the table.
+#[test]
+fn values_keep_the_digits_that_tell_them_apart() {
+    let line = |values: &'static [f64]| {
+        value_names(move |ui| {
+            let points = values.iter().enumerate().map(|(x, y)| (x as f64, *y));
+            let _ = LineChart::new("line", "Line")
+                .series(LineSeries::new("a", "Alpha", points))
+                .show(ui);
+        })
+    };
+    assert_eq!(
+        line(&[0.0012, 0.0014]),
+        ["Alpha, 0: 0.0012", "Alpha, 1: 0.0014"]
+    );
+    assert_eq!(line(&[0.0015]), ["Alpha, 0: 0.0015"]);
+    assert_eq!(
+        line(&[1.0001, 1.0002]),
+        ["Alpha, 0: 1.0001", "Alpha, 1: 1.0002"]
+    );
+    assert_eq!(
+        line(&[1.5, 1000.25]),
+        ["Alpha, 0: 1.5", "Alpha, 1: 1,000.25"]
+    );
+
+    let bars = value_names(|ui| {
+        let _ = BarChart::new("bars", "Bars")
+            .categories(["Q1", "Q2"])
+            .series(BarSeries::new("a", "Alpha", [1000.0001, 1000.0002]))
+            .show(ui);
+    });
+    assert_eq!(bars, ["Alpha, Q1: 1,000.0001", "Alpha, Q2: 1,000.0002"]);
+
+    let dots = value_names(|ui| {
+        let points = [
+            ScatterPoint::new(0.0012, 5.0),
+            ScatterPoint::new(0.0014, 6.0),
+        ];
+        let _ = ScatterChart::new("dots", "Dots")
+            .series(ScatterSeries::new("a", "Alpha", points))
+            .show(ui);
+    });
+    assert_eq!(dots, ["Alpha: x 0.0012, y 5", "Alpha: x 0.0014, y 6"]);
+}
+
+// RC-CHART-13.2: a sparkline's summary keeps the digits its values differ in.
+#[test]
+fn a_sparkline_summary_keeps_the_digits_that_differ() {
+    let summary = Sparkline::new([1.0001, 1.0003, 1.0002]).summary();
+    assert_eq!(summary, "Low 1.0001, high 1.0003, last 1.0002");
+}
+
+// RC-CHART-4.3, RC-FOCUS-1.3: a press leaves the page where it is; an arrow key brings the value
+// it moves to into view.
+#[test]
+fn only_the_keyboard_scrolls_to_a_value() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 260.0))
+        .build_ui_state(
+            |ui, offset: &mut f32| {
+                *offset = egui::ScrollArea::vertical()
+                    .show(ui, |ui| {
+                        ui.add_space(120.0);
+                        let _ = BarChart::new("bars", "Bars")
+                            .categories(["Q1", "Q2"])
+                            .series(BarSeries::new("a", "Alpha", [50.0, 48.0]))
+                            .show(ui);
+                        ui.add_space(400.0);
+                    })
+                    .state
+                    .clamped_offset()
+                    .y;
+            },
+            0.0,
+        );
+    harness.run_steps(4);
+    let bar = harness.get_by_label("Alpha, Q1: 50").rect();
+    assert!(bar.top() < 250.0 && bar.bottom() > 270.0, "{bar:?}");
+    let at = egui::pos2(bar.center().x, bar.top() + 4.0);
+    harness.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(20);
+    }
+    assert!(
+        harness.state().abs() < 0.5,
+        "a press scrolls: {}",
+        harness.state()
+    );
+    assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q1: 50"));
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(60);
+    assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q2: 48"));
+    assert!(*harness.state() > 1.0, "the arrow brings it into view");
+}

@@ -29,6 +29,7 @@ pub use insert::{ComposerInsertion, ComposerInsertions, InsertOutcome};
 pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
+use crate::common::dashed_rect;
 use crate::completion::set_caret;
 use crate::{
     Announcer, Submission,
@@ -1551,8 +1552,8 @@ impl<'a> MessageComposer<'a> {
                 corner,
                 theme.tint(theme.focus(), theme.tokens.tint_subtle),
             ));
-            shapes.extend(Shape::dashed_line(
-                &rect_outline(root.shrink(0.5)),
+            shapes.extend(dashed_rect(
+                root.shrink(0.5),
                 Stroke::new(1.0, theme.focus()),
                 4.0,
                 3.0,
@@ -1904,17 +1905,6 @@ fn banner_row(ui: &mut Ui, theme: &Theme, banner: Slot<'_>) {
                 banner(ui);
             });
         });
-}
-
-/// The closed outline of `rect`, for a dashed border.
-fn rect_outline(rect: Rect) -> Vec<egui::Pos2> {
-    vec![
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
-    ]
 }
 
 /// The pills of a message as `token_text` draws them: their whole text shown.

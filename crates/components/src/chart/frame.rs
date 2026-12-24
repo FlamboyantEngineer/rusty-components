@@ -10,8 +10,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use super::scale::{Linear, tick_count};
 use super::{Options, Reference, XValue};
-use crate::common::{focus_visible, galley, paint_focus_halo};
+use crate::common::{dashed_line, focus_visible, galley, paint_focus_halo};
 use crate::{Glyph, ProseColumn, ProseRow, ProseTable};
 
 /// Where a drawn value sits along its series (an x, a category, a day), and how many values before
@@ -124,7 +125,7 @@ pub(crate) struct Parts<'a> {
     pub summary: String,
     pub empty: bool,
     pub legend: Option<Vec<LegendItem>>,
-    pub table: &'a dyn Fn(&Memory) -> Table,
+    pub table: &'a dyn Fn() -> Table,
 }
 
 /// Draws the frame around `body`, which draws the values and returns the active one.
@@ -163,7 +164,7 @@ pub(crate) fn show(
             );
         }
         if memory.table {
-            table(ui, label, &(parts.table)(&memory));
+            table(ui, label, &(parts.table)());
         } else {
             // The legend stays over an empty drawing, so a hidden series can be shown again.
             if let Some(items) = &parts.legend {
@@ -290,6 +291,24 @@ fn empty(ui: &mut Ui, theme: &Theme) {
         .galley(rect.center() - text.size() / 2.0, text, theme.muted());
 }
 
+/// Items of `sizes` in rows that wrap at `width`, 12 apart and 4 between rows
+/// (`.ui-chart-legend { gap: 4px 12px }`): where each goes, and the height they take.
+pub(crate) fn wrap_items(sizes: &[Vec2], width: f32) -> (Vec<Rect>, f32) {
+    let mut places = Vec::with_capacity(sizes.len());
+    let (mut x, mut y, mut row_height) = (0.0f32, 0.0f32, 0.0f32);
+    for size in sizes {
+        if x > 0.0 && x + size.x > width {
+            x = 0.0;
+            y += row_height + 4.0;
+            row_height = 0.0;
+        }
+        places.push(Rect::from_min_size(pos2(x, y), *size));
+        x += size.x + 12.0;
+        row_height = row_height.max(size.y);
+    }
+    (places, y + row_height)
+}
+
 /// The series toggles: one tab stop, arrows between items, one series always shown
 /// (RC-CHART-2).
 fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme: &Theme) {
@@ -313,19 +332,8 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
         })
         .collect();
     let width = ui.available_width();
-    let mut places = Vec::with_capacity(sizes.len());
-    let (mut x, mut y, mut row_height) = (0.0f32, 0.0f32, 0.0f32);
-    for size in &sizes {
-        if x > 0.0 && x + size.x > width {
-            x = 0.0;
-            y += row_height + 4.0;
-            row_height = 0.0;
-        }
-        places.push(Rect::from_min_size(pos2(x, y), *size));
-        x += size.x + 12.0;
-        row_height = row_height.max(size.y);
-    }
-    let (bar, group) = ui.allocate_exact_size(vec2(width, y + row_height), Sense::hover());
+    let (places, height) = wrap_items(&sizes, width);
+    let (bar, group) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let group_id = id.with("legend");
     access::widget_info(&group, &|| {
         WidgetInfo::labeled(Role::Toolbar, true, "Legend")
@@ -534,34 +542,29 @@ pub(crate) fn widest_label(ui: &Ui, labels: impl IntoIterator<Item = String>) ->
         .ceil()
 }
 
+/// The value axis up the left side of a chart `height` tall, over `extent` unless the host fixed
+/// its ends: a tick about every 40, and its labels 12 off the plot, which leaves the `margins` of
+/// the other sides (top, right, bottom). Returns the scale, the chart's whole
+/// area and its plot (RC-CHART-4.6).
+pub(crate) fn value_axis(
+    ui: &mut Ui,
+    extent: (f64, f64),
+    fixed: (Option<f64>, Option<f64>),
+    height: f32,
+    (top, right, bottom): (f32, f32, f32),
+) -> (Linear, Rect, Rect) {
+    let length = height - top - bottom;
+    let scale = Linear::bounded(extent, fixed, (length, 0.0), tick_count(length, 40.0));
+    let left = widest_label(ui, scale.ticks().into_iter().map(|t| scale.label(t))) + 12.0;
+    let (rect, plot) = plot_rect(ui, height, (top, right, bottom, left));
+    let range = (plot.max.y, plot.min.y);
+    (Linear { range, ..scale }, rect, plot)
+}
+
 /// Draws an upright or level line dashed by `(dash, gap)` from its first end, over what the
-/// painter's clip shows of it only: the start moves by whole periods, so the dashes stay in place.
-pub(crate) fn dashed(
-    painter: &Painter,
-    [from, to]: [Pos2; 2],
-    stroke: Stroke,
-    (dash, gap): (f32, f32),
-) {
-    let clip = painter.clip_rect().expand(stroke.width);
-    let line = to - from;
-    let length = line.x.abs().max(line.y.abs());
-    if length <= 0.0 || !clip.intersects(Rect::from_two_pos(from, to)) {
-        return;
-    }
-    let direction = line / length;
-    // How far along the line each side of the clip lies.
-    let (near, far) = if line.x == 0.0 {
-        let (top, bottom) = (clip.min.y - from.y, clip.max.y - from.y);
-        (top * direction.y, bottom * direction.y)
-    } else {
-        let (left, right) = (clip.min.x - from.x, clip.max.x - from.x);
-        (left * direction.x, right * direction.x)
-    };
-    let period = dash + gap;
-    let start = (near.min(far).max(0.0) / period).floor() * period;
-    let end = near.max(far).min(length);
-    let ends = [from + direction * start, from + direction * end];
-    painter.extend(Shape::dashed_line(&ends, stroke, dash, gap));
+/// painter's clip shows of it only.
+pub(crate) fn dashed(painter: &Painter, ends: [Pos2; 2], stroke: Stroke, (dash, gap): (f32, f32)) {
+    painter.extend(dashed_line(painter.clip_rect(), &ends, stroke, dash, gap));
 }
 
 /// Where an axis runs.

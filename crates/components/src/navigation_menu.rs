@@ -11,9 +11,9 @@ use crate::{
     Glyph,
     common::{
         focus_visible, galley,
-        layer::on_screen,
+        layer::{in_layer, on_screen},
         paint_focus_halo,
-        press::{in_layer, pressed_on, pressed_within},
+        press::{pressed_on, pressed_within},
     },
     overlay::{stack_touch, take_escape, within},
 };

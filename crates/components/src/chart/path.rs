@@ -26,32 +26,91 @@ pub(super) fn decimate<T: Copy, C: PartialEq>(
     column: impl Fn(&T) -> C,
     key: impl Fn(&T) -> f64,
 ) -> Vec<T> {
-    let mut kept = Vec::new();
-    for group in items.chunk_by(|a, b| column(a) == column(b)) {
-        let by_key = |a: &(usize, &T), b: &(usize, &T)| key(a.1).total_cmp(&key(b.1));
-        let lowest = group
-            .iter()
-            .enumerate()
-            .min_by(by_key)
-            .map_or(0, |(at, _)| at);
-        let highest = group
-            .iter()
-            .enumerate()
-            .max_by(by_key)
-            .map_or(0, |(at, _)| at);
-        let mut chosen = [0, lowest, highest, group.len().saturating_sub(1)];
-        chosen.sort_unstable();
+    let mut thinned = Thinned::new();
+    for item in items {
+        thinned.push(*item, column(item), key(item));
+    }
+    thinned.finish()
+}
+
+/// A run being thinned as [`decimate`] says, one point after the other.
+pub(super) struct Thinned<T, C> {
+    kept: Vec<T>,
+    column: Option<(C, Ends<T>)>,
+    pushed: usize,
+}
+
+/// What a pixel column keeps so far, each with its place in the run.
+struct Ends<T> {
+    first: (usize, T),
+    lowest: (usize, T, f64),
+    highest: (usize, T, f64),
+    last: (usize, T),
+}
+
+impl<T: Copy, C: PartialEq> Thinned<T, C> {
+    pub(super) fn new() -> Self {
+        Self {
+            kept: Vec::new(),
+            column: None,
+            pushed: 0,
+        }
+    }
+
+    /// How many points the run has.
+    pub(super) fn len(&self) -> usize {
+        self.pushed
+    }
+
+    pub(super) fn push(&mut self, item: T, column: C, key: f64) {
+        let at = self.pushed;
+        self.pushed += 1;
+        if let Some((_, ends)) = self.column.as_mut().filter(|(held, _)| *held == column) {
+            if key.total_cmp(&ends.lowest.2).is_lt() {
+                ends.lowest = (at, item, key);
+            }
+            if key.total_cmp(&ends.highest.2).is_ge() {
+                ends.highest = (at, item, key);
+            }
+            ends.last = (at, item);
+            return;
+        }
+        self.keep_column();
+        let ends = Ends {
+            first: (at, item),
+            lowest: (at, item, key),
+            highest: (at, item, key),
+            last: (at, item),
+        };
+        self.column = Some((column, ends));
+    }
+
+    fn keep_column(&mut self) {
+        let Some((_, ends)) = self.column.take() else {
+            return;
+        };
+        let (lowest, highest) = (ends.lowest, ends.highest);
+        let mut chosen = [
+            ends.first,
+            (lowest.0, lowest.1),
+            (highest.0, highest.1),
+            ends.last,
+        ];
+        chosen.sort_unstable_by_key(|(at, _)| *at);
         let mut previous = None;
-        for at in chosen {
-            if previous != Some(at)
-                && let Some(&item) = group.get(at)
-            {
-                kept.push(item);
+        for (at, item) in chosen {
+            if previous != Some(at) {
+                self.kept.push(item);
             }
             previous = Some(at);
         }
     }
-    kept
+
+    /// The points to draw.
+    pub(super) fn finish(mut self) -> Vec<T> {
+        self.keep_column();
+        self.kept
+    }
 }
 
 /// A filled strip through `edges`, each a pair of points across it, broken where an edge is

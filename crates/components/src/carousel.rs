@@ -269,7 +269,7 @@ impl<'a> Carousel<'a> {
         let width = ui.available_width().min(max_width);
         let outer = Rect::from_min_size(ui.cursor().min, vec2(width, 0.0));
         let carousel_rect_last = state.rect.unwrap_or(outer);
-        let hovering = ui.rect_contains_pointer(carousel_rect_last)
+        let hovering = crate::common::layer::pointer_over(ui, carousel_rect_last)
             && ui.input(|input| input.pointer.is_moving() || input.pointer.has_pointer());
         let focus_inside = ui.memory(egui::Memory::focused).is_some_and(|focused| {
             Some(focused) != state.rotation
@@ -636,7 +636,8 @@ impl CarouselState {
         }
         let travel = self.swipe.take().unwrap_or(0.0);
         let threshold = (viewport.width() / 5.0).min(48.0);
-        (travel.abs() >= threshold.max(10.0)).then_some(travel < 0.0)
+        let far = travel.abs() >= threshold.max(10.0);
+        (far && crate::common::drag_dropped(response)).then_some(travel < 0.0)
     }
 }
 

@@ -205,6 +205,11 @@ struct Watched {
     acted: Option<f64>,
     /// The widget [`focus_by_key`] moved focus to, until focus or a press goes elsewhere.
     keyed: Option<Id>,
+    /// Whether a key was the reader's last input, rather than a press.
+    by_key: bool,
+    /// The widget that took focus while a key was the last input, until focus or a press goes
+    /// elsewhere: the browser's own rule for `:focus-visible` (RC-FOCUS-1.1).
+    ringed: Option<Id>,
     /// Focus that left its layer's last (or first) control by Tab in this pass.
     turned: Option<(LayerId, Turn)>,
 }
@@ -241,9 +246,11 @@ pub(crate) fn focus_by_key(ctx: &Context, id: Id) {
     change(ctx, |watched| watched.keyed = Some(id));
 }
 
-/// Whether [`focus_by_key`] moved focus to the widget that has it.
+/// Whether a key moved focus to the widget that has it, however the widget asked for it.
 pub(super) fn keyed(response: &Response) -> bool {
-    response.has_focus() && keyed_to(&response.ctx, Some(response.id))
+    response.has_focus()
+        && memory::load::<Watched>(&response.ctx, watched_id(&response.ctx))
+            .is_some_and(|watched| [watched.keyed, watched.ringed].contains(&Some(response.id)))
 }
 
 /// Whether [`focus_by_key`] moved focus to `focused`, the widget that has it.
@@ -304,6 +311,18 @@ fn acted_lately(ctx: &Context, acted: Option<f64>) -> bool {
     acted.is_some_and(|acted| ctx.input(|input| input.time) - acted <= ACTED_FOR)
 }
 
+/// Whether the reader's last input of this pass is a key rather than a press; none without either.
+#[expect(clippy::wildcard_enum_match_arm, reason = "egui adds input events")]
+fn by_key(ctx: &Context) -> Option<bool> {
+    ctx.input(|input| {
+        input.events.iter().rev().find_map(|event| match event {
+            Event::Key { pressed: true, .. } => Some(true),
+            Event::PointerButton { .. } | Event::Touch { .. } => Some(false),
+            _ => None,
+        })
+    })
+}
+
 /// The first (or last) control of `layer` that takes focus.
 fn end_of(ctx: &Context, layer: LayerId, turn: Turn) -> Option<Id> {
     ctx.viewport(|viewport| {
@@ -328,6 +347,14 @@ impl egui::Plugin for Watcher {
         "rusty-components focus watcher"
     }
 
+    // Before the widgets, which take the keys they use out of the input.
+    fn on_begin_pass(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx();
+        if let Some(by_key) = by_key(ctx) {
+            change(ctx, |watched| watched.by_key = by_key);
+        }
+    }
+
     fn on_end_pass(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx();
         let key = watched_id(ctx);
@@ -348,11 +375,22 @@ impl egui::Plugin for Watcher {
         } else {
             focused.is_some_and(|id| appeared(ctx, id)) && !acted_lately(ctx, acted)
         };
+        let stays = |id: &Id| focused == Some(*id) && !pressed;
+        let ringed = if focused != before.focused && before.by_key {
+            focused
+        } else {
+            before.ringed.filter(stays)
+        };
+        if ringed != before.ringed {
+            ctx.request_repaint();
+        }
         let now = Watched {
             focused,
             itself,
             acted,
-            keyed: before.keyed.filter(|id| focused == Some(*id) && !pressed),
+            keyed: before.keyed.filter(stays),
+            by_key: before.by_key,
+            ringed,
             turned: None,
         };
         memory::store(ctx, key, now);

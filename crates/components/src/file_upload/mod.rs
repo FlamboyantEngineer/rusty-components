@@ -5,8 +5,6 @@
 mod list;
 mod rules;
 
-use std::hash::{Hash, Hasher};
-
 use egui::{
     Align, Color32, CornerRadius, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2, vec2,
@@ -371,7 +369,7 @@ impl<'a> FileUpload<'a> {
     }
 
     /// Names the upload's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl Hash + std::fmt::Debug) -> Self {
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         self.id_salt = Some(IdSalt::new(id_salt));
         self
     }
@@ -405,7 +403,7 @@ impl<'a> FileUpload<'a> {
             memory.drag = None;
         }
         // A new list is the owner's answer: the files handed on count again from it.
-        let key = list_key(self.files);
+        let key = egui::util::hash(self.files.iter().map(|file| &file.id).collect::<Vec<_>>());
         if key != memory.list_key {
             memory.list_key = key;
             memory.handed = 0;
@@ -435,7 +433,6 @@ impl<'a> FileUpload<'a> {
                     })
                 };
                 if let Some(command) = &command {
-                    memory.command = Some(command.id);
                     outcome.browse = command.clicked();
                 }
                 // The chooser's files and the drop go through the same checks.
@@ -464,7 +461,7 @@ impl<'a> FileUpload<'a> {
                 }
                 // The last file went: nothing is left to take the focus but the command.
                 if self.files.is_empty() && memory.removing.take().is_some() {
-                    memory.focus_command();
+                    memory.focus_command = true;
                 }
                 let list = (!self.files.is_empty()).then(|| {
                     list::show(
@@ -487,18 +484,15 @@ impl<'a> FileUpload<'a> {
                         announcer,
                     )
                 });
-                if let Some(list) = &list {
-                    outcome.removed.clone_from(&list.removed);
-                    outcome.moved.clone_from(&list.moved);
-                }
                 announcer.show(ui);
-                (command, list.map(|list| list.response), outcome)
+                (command, list, outcome)
             },
         );
         let (command, list, outcome) = inner.inner;
-        // Focus leaves a removed row for the next file's remove button, else the previous one's,
-        // else the command (RC-FILE-UPLOAD-3.4).
-        if memory.focus_command.take().is_some()
+        let (list, removed, moved) = list.map_or((None, None, None), |list| {
+            (Some(list.response), list.removed, list.moved)
+        });
+        if std::mem::take(&mut memory.focus_command)
             && let Some(command) = &command
         {
             command.request_focus();
@@ -520,8 +514,8 @@ impl<'a> FileUpload<'a> {
             selected: outcome.selected,
             rejected: outcome.rejected,
             read_failure: outcome.failure,
-            removed: outcome.removed,
-            moved: outcome.moved,
+            removed,
+            moved,
             full,
             focus_within,
         }
@@ -699,7 +693,7 @@ impl<'a> FileUpload<'a> {
         );
         let rect = shown.response.rect;
         ui.data_mut(|data| data.insert_temp(zone_id, rect));
-        let hovered_zone = enabled && ui.rect_contains_pointer(rect);
+        let hovered_zone = enabled && crate::common::layer::pointer_over(ui, rect);
         let border = if !drop_target && hovered_zone && self.error.is_none() && !self.invalid {
             theme.accent()
         } else {
@@ -860,10 +854,8 @@ pub(crate) struct Memory {
     handed: usize,
     /// The refusal or read-failure message the last offer left.
     message: Option<String>,
-    /// The command's id, for focus after a removal.
-    command: Option<Id>,
     /// Focus the command this frame.
-    focus_command: Option<bool>,
+    pub focus_command: bool,
     /// The file being dragged by its handle.
     pub drag: Option<String>,
     /// The file whose drag ended this frame.
@@ -874,21 +866,6 @@ pub(crate) struct Memory {
     pub focus_remove: Option<String>,
 }
 
-impl Memory {
-    pub fn focus_command(&mut self) {
-        self.focus_command = Some(true);
-    }
-}
-
-fn list_key(files: &[FileUploadItem]) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for file in files {
-        file.id.hash(&mut hasher);
-    }
-    files.len().hash(&mut hasher);
-    hasher.finish()
-}
-
 #[derive(Default)]
 struct Outcome {
     browse: bool,
@@ -897,8 +874,6 @@ struct Outcome {
     failure: Option<String>,
     selected: Vec<OfferedFile>,
     rejected: Vec<FileRejection>,
-    removed: Option<String>,
-    moved: Option<FileUploadMove>,
 }
 
 /// The fill a changed row takes: the tone tinted subtly into the canvas.

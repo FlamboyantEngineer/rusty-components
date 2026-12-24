@@ -13,6 +13,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{Key2, Memory, Place, ValueRef};
 use crate::common::focus_visible;
+use crate::common::layer::{in_layer, pointer_over};
 
 /// Where a drawn value takes the pointer.
 #[derive(Clone, Copy, Debug)]
@@ -279,7 +280,6 @@ pub(crate) fn interact(
         .and_then(|key| marks.iter().position(|mark| &mark.key == key))
         .unwrap_or(0);
     let id_at = |at: usize| marks.get(at).map(|mark| value_id(chart, &mark.key));
-    let mut moved = false;
     if let Some(current_id) = id_at(current)
         && ui.memory(|m| m.has_focus(current_id))
     {
@@ -298,13 +298,13 @@ pub(crate) fn interact(
             && let Some(next_id) = id_at(next)
         {
             current = next;
-            moved = true;
             ui.memory_mut(|m| m.request_focus(next_id));
         }
     }
-    let hovered = if ui.rect_contains_pointer(area) {
+    let hovered = if pointer_over(ui, area) {
         ui.ctx()
             .pointer_hover_pos()
+            .map(|pos| in_layer(ui.ctx(), ui.layer_id(), pos))
             .and_then(|pos| marks.iter().rposition(|mark| mark.hit.contains(pos)))
     } else {
         None
@@ -331,10 +331,6 @@ pub(crate) fn interact(
         });
         if index == current && response.has_focus() {
             focused = Some((index, focus_visible(&response)));
-            // As a browser does, whatever the value scrolls in brings it into view.
-            if moved || response.gained_focus() {
-                response.scroll_to_me(None);
-            }
         }
     }
     let active = hovered.or(focused.map(|(index, _)| index));

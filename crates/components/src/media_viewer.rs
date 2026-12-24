@@ -151,6 +151,19 @@ struct ViewerMemory {
     open_passes: u32,
 }
 
+impl ViewerMemory {
+    /// Shows the item `key` afresh: unturned, at `zoom` and from its start (RC-MEDIA-VIEWER-2.3).
+    fn start(&mut self, ctx: &Context, view_id: Id, key: &str, zoom: f64) {
+        zoom_view::forget(ctx, view_id);
+        *self = Self {
+            shown: Some(key.to_owned()),
+            zoom,
+            open_passes: self.open_passes,
+            ..Self::default()
+        };
+    }
+}
+
 /// A lightbox for a set of images and files (RC-MEDIA-VIEWER-1).
 #[must_use = "show it with `.show(ctx, &mut open)`"]
 pub struct MediaViewer<'a> {
@@ -263,14 +276,10 @@ impl<'a> MediaViewer<'a> {
             let _ = Dialog::new(self.id).show(ctx, open, |_, _| ());
             return out;
         }
-        // RC-MEDIA-VIEWER-2.3: another item shows afresh.
+        // One stage for every item, so the focus it holds stays with it when another item shows.
+        let view_id = self.id.with("view");
         if memory.shown.as_deref() != Some(item.id.as_str()) {
-            zoom_view::forget(ctx, self.id.with("view"));
-            memory.shown = Some(item.id.clone());
-            memory.turns = 0;
-            memory.zoom = self.default_zoom;
-            memory.natural = None;
-            memory.reported = None;
+            memory.start(ctx, view_id, &item.id, self.default_zoom);
         }
         memory.open_passes += 1;
         let controlled_zoom = self.zoom.as_deref().copied().map(zoom_or_fit);
@@ -291,8 +300,6 @@ impl<'a> MediaViewer<'a> {
         // The image's status is known only once the stage drew it: use last frame's for the header.
         let ready_id = self.id.with("ready");
         let ready = item.is_image() && ctx.data(|d| d.get_temp::<bool>(ready_id)).unwrap_or(false);
-        // One stage for every item, so the focus it holds stays with it when another item shows.
-        let view_id = self.id.with("view");
         let viewport = zoom_view::viewport_id(view_id);
         let count = items.len();
 
@@ -518,15 +525,10 @@ impl<'a> MediaViewer<'a> {
             if let Some(selected) = self.selected {
                 selected.clone_from(&moved.id);
             }
-            memory.shown = Some(moved.id.clone());
-            zoom_view::forget(ctx, view_id);
-            memory.turns = 0;
-            memory.natural = None;
-            memory.reported = None;
+            memory.start(ctx, view_id, &moved.id, self.default_zoom);
             if controlled_zoom.is_some_and(|held| (held - self.default_zoom).abs() > f64::EPSILON) {
                 out.zoom_requested = Some(self.default_zoom);
             }
-            memory.zoom = self.default_zoom;
         }
         ctx.data_mut(|d| d.insert_temp(memory_id, memory));
         out
@@ -695,25 +697,9 @@ fn image_stage(
 fn failure(ui: &mut Ui, view_id: Id, item: &MediaItem, label: &str, height: f32, theme: &Theme) {
     let rect = viewport_frame(ui, view_id, label, height, theme);
     let message = strings::image_load_failed(&item.name);
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(egui::Align::Center)),
-    );
-    let content_height = 24.0 + 8.0 + 20.0 + 12.0 + 32.0;
-    child.add_space(((rect.height() - content_height) / 2.0).max(0.0));
-    child.spacing_mut().item_spacing.y = 8.0;
-    let (glyph_rect, _) = child.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-    file_glyph(item.media_type.as_deref().unwrap_or("image/")).paint(
-        child.painter(),
-        glyph_rect,
-        theme.muted(),
-    );
-    let text = child.label(
-        egui::RichText::new(&message)
-            .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
-            .color(theme.muted()),
-    );
+    let glyph = file_glyph(item.media_type.as_deref().unwrap_or("image/"));
+    // Retry and the room above it: 12 + 32.
+    let (mut child, text) = notice(ui, rect, glyph, &message, theme, 44.0);
     live_region(&child, text.id, AkRole::Alert, Live::Assertive);
     access::accesskit_node(child.ctx(), text.id, &mut |node| {
         node.set_label(message.clone());
@@ -749,25 +735,37 @@ fn file_stage(
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     let drew = render.is_some_and(|render| render(&mut child, item));
     if !drew {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Center)),
-        );
-        child.add_space(((rect.height() - 24.0 - 8.0 - 20.0) / 2.0).max(0.0));
-        child.spacing_mut().item_spacing.y = 8.0;
-        let (glyph_rect, _) = child.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-        file_glyph(item.media_type.as_deref().unwrap_or_default()).paint(
-            child.painter(),
-            glyph_rect,
-            theme.muted(),
-        );
-        child.label(
-            egui::RichText::new(strings::PREVIEW_UNAVAILABLE)
-                .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
-                .color(theme.muted()),
-        );
+        let glyph = file_glyph(item.media_type.as_deref().unwrap_or_default());
+        notice(ui, rect, glyph, strings::PREVIEW_UNAVAILABLE, &theme, 0.0);
     }
+}
+
+/// A glyph over a muted `text`, centred in `rect` with room for `extra` below them. More goes
+/// into the returned `Ui`.
+fn notice(
+    ui: &mut Ui,
+    rect: Rect,
+    glyph: Glyph,
+    text: &str,
+    theme: &Theme,
+    extra: f32,
+) -> (Ui, Response) {
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Center)),
+    );
+    let content_height = 24.0 + 8.0 + 20.0 + extra;
+    child.add_space(((rect.height() - content_height) / 2.0).max(0.0));
+    child.spacing_mut().item_spacing.y = 8.0;
+    let (glyph_rect, _) = child.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+    glyph.paint(child.painter(), glyph_rect, theme.muted());
+    let text = child.label(
+        egui::RichText::new(text)
+            .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
+            .color(theme.muted()),
+    );
+    (child, text)
 }
 
 /// The viewport without a zoomable canvas: a focusable group on the canvas color.

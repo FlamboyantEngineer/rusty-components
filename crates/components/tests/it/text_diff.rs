@@ -308,3 +308,52 @@ fn the_largest_context_shows_every_line() {
         );
     }
 }
+
+// RC-TEXT-DIFF-1.6: Tab reaches the next fold also when it is out of view, scrolls to it, and goes
+// back to the one above.
+#[test]
+fn tab_reaches_the_folds_out_of_view() {
+    let old = numbered(0..400);
+    let new = old
+        .replace("line 100\n", "line one hundred\n")
+        .replace("line 300\n", "line three hundred\n");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 500.0))
+        .build_ui(move |ui| {
+            let _ = TextDiff::new(&old, &new)
+                .context(20)
+                .max_height(300.0)
+                .show(ui);
+            ui.add(egui::Button::new("after"));
+        });
+    harness.run();
+    let step = |harness: &mut Harness<'_>, modifiers| {
+        harness.key_press_modifiers(modifiers, Key::Tab);
+        harness.run_steps(60);
+        let node = harness.get_by(|node| node.is_focused() && node.label().is_some());
+        let inside = node.rect().bottom() <= 345.0 && node.rect().top() >= 0.0;
+        (node.accesskit_node().label().unwrap_or_default(), inside)
+    };
+    let folds = [
+        "Show 80 more lines",
+        "Show 159 more lines",
+        "Show 79 more lines",
+    ];
+    let mut seen = Vec::new();
+    while seen.last().is_none_or(|last| last != "after") && seen.len() < 12 {
+        let (label, inside) = step(&mut harness, egui::Modifiers::NONE);
+        assert!(inside || label == "after", "{label} is out of view");
+        seen.push(label);
+    }
+    let reached: Vec<&String> = seen
+        .iter()
+        .filter(|label| label.starts_with("Show"))
+        .collect();
+    assert_eq!(reached, folds, "{seen:?}");
+    for fold in folds.iter().rev() {
+        assert_eq!(
+            step(&mut harness, egui::Modifiers::SHIFT),
+            ((*fold).to_owned(), true)
+        );
+    }
+}

@@ -165,18 +165,15 @@ pub(crate) fn group_left_on_press(ui: &Ui, focused: bool, own: Rect) -> bool {
 
 /// Whether the pointer was pressed outside `own`, a field on `layer`, and not on a floating layer
 /// over it.
-fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bool {
-    // A zoomed scene draws on a layer of its own, which egui finds as the one it is part of.
-    let scene_of = ctx.memory(|memory| memory.areas().parent_layer(layer));
+fn pressed_elsewhere(ctx: &egui::Context, own_layer: egui::LayerId, own: Rect) -> bool {
     press::pressed_at(ctx).is_some_and(|pos| {
-        if let Some(other) = ctx.layer_id_at(pos)
-            && other != layer
-            && scene_of != Some(other)
+        match ctx
+            .layer_id_at(pos)
+            .filter(|_| !layer::on_top(ctx, own_layer, pos))
         {
-            return other.order < egui::Order::Foreground;
+            Some(other) => other.order < egui::Order::Foreground,
+            None => !own.contains(layer::in_layer(ctx, own_layer, pos)),
         }
-        // `own` is laid out in the layer, before the scene's zoom.
-        !own.contains(press::in_layer(ctx, layer, pos))
     })
 }
 
@@ -302,10 +299,26 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
+/// The closed outline of `rect`, for a dashed border.
+pub(crate) fn rect_outline(rect: Rect) -> [egui::Pos2; 5] {
+    [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ]
+}
+
+/// The outline of `rect` dashed all the way round from its top left corner.
+pub(crate) fn dashed_rect(rect: Rect, stroke: Stroke, dash: f32, gap: f32) -> Vec<egui::Shape> {
+    egui::Shape::dashed_line(&rect_outline(rect), stroke, dash, gap)
+}
+
 /// A dashed line along `path`, whose segments run level or upright. A segment that reaches far out
 /// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
 /// axis would otherwise make millions of dashes.
-#[cfg(feature = "data-views")]
+#[cfg(any(feature = "data-views", feature = "charts"))]
 pub(crate) fn dashed_line(
     clip: Rect,
     path: &[egui::Pos2],
@@ -315,6 +328,12 @@ pub(crate) fn dashed_line(
 ) -> Vec<egui::Shape> {
     // Longer than any line that shows whole.
     const LONG: f32 = 10_000.0;
+    if !clip
+        .expand(stroke.width)
+        .intersects(Rect::from_points(path))
+    {
+        return Vec::new();
+    }
     let length: f32 = path
         .array_windows()
         .map(|&[from, to]| from.distance(to))
@@ -777,7 +796,7 @@ pub(crate) fn hold_strip_wheel<R>(
     axis: usize,
 ) {
     let overflows = strip.content_size[axis] > strip.inner_rect.size()[axis] + 0.5;
-    if overflows && ui.rect_contains_pointer(strip.inner_rect) {
+    if overflows && layer::pointer_over(ui, strip.inner_rect) {
         ui.input_mut(|input| {
             if !(input.modifiers.ctrl || input.modifiers.command) {
                 input.smooth_scroll_delta = egui::Vec2::ZERO;

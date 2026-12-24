@@ -116,8 +116,7 @@ impl PdfDocument {
             return PdfPageTextRead::Failed;
         }
         if inner.text_requested.insert(page) {
-            let lifetime = inner.lifetime;
-            inner.engine.read_text(lifetime, page);
+            inner.engine.read_text(page);
         }
         PdfPageTextRead::Pending
     }

@@ -289,6 +289,8 @@ impl Wakes {
     #[track_caller]
     fn next(&self, what: &str) {
         let left = || Duration::from_secs(30).saturating_sub(self.1.elapsed());
+        // A request that is already waiting is received however late it is.
+        assert!(!left().is_zero(), "{what}");
         let delay = self.0.recv_timeout(left());
         assert!(delay.is_ok(), "{what}");
         if let Ok(delay) = delay
@@ -1469,4 +1471,125 @@ fn rc_pdf_viewer_6_1_the_controls_are_one_tab_stop() {
     harness.key_press(Key::Tab);
     harness.run();
     assert!(!inside(&harness), "Tab leaves the controls");
+}
+
+/// Steps `harness` for each repaint asked for at once, until none comes for a while; fails when
+/// they never end.
+#[track_caller]
+fn assert_comes_to_rest(harness: &mut Harness<'static, Host>, what: &str) {
+    let wakes = Wakes::of(harness);
+    harness.step();
+    let mut frames = 0;
+    while let Ok(delay) = wakes.0.recv_timeout(Duration::from_millis(400)) {
+        if delay.is_zero() {
+            harness.step();
+            frames += 1;
+        }
+        assert!(frames < 400, "{what}: still drawing after {frames} frames");
+    }
+}
+
+// RC-PDF-VIEWER-10.2: a thumbnail that fails to draw stays blank paper: it is not asked for again
+// every frame, and Retry on its page tries both.
+#[test]
+fn rc_pdf_viewer_10_2_a_thumbnail_that_fails_is_not_drawn_again_and_again() {
+    let mut host = Host::new(Some(failing_page_pdf()));
+    host.default_sidebar_open = true;
+    let mut harness = open_with_room(host);
+    assert!(harness.state().sidebar_open);
+    harness.get_by_role_and_label(Role::ListBoxOption, "Page 1");
+    assert_comes_to_rest(&mut harness, "a failed thumbnail");
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    wait(&mut harness, |host| host.page_errors.len() == 2);
+    assert_comes_to_rest(&mut harness, "a failed thumbnail tried again");
+}
+
+// RC-PDF-VIEWER-5.10: a find held for a document that is locked or does not open waits without
+// drawing, and one over many pages finishes on what the worker answers alone.
+#[test]
+fn rc_pdf_viewer_5_10_a_find_that_cannot_run_lets_the_viewer_rest() {
+    let searched = |source: Arc<[u8]>, query: &str| {
+        let mut host = Host::new(Some(source));
+        host.controls_search = true;
+        query.clone_into(&mut host.query);
+        harness(host, vec2(800.0, 600.0))
+    };
+    let mut locked = searched(Arc::from(LOCKED), "harvest");
+    wait(&mut locked, |host| host.status == PdfStatus::Locked);
+    assert_comes_to_rest(&mut locked, "a locked document");
+    assert_eq!(locked.state().search.status, PdfSearchStatus::Loading);
+
+    let broken: Arc<[u8]> = Arc::from(&b"%PDF-1.4\nnot a document"[..]);
+    let mut failed = searched(broken, "harvest");
+    wait(&mut failed, |host| {
+        matches!(host.status, PdfStatus::Failed(_))
+    });
+    assert_comes_to_rest(&mut failed, "a document that failed");
+    assert_eq!(failed.state().search.status, PdfSearchStatus::Error);
+
+    let mut long = searched(long_pdf(60), "Page");
+    wait(&mut long, |host| host.search.total == 60);
+    assert_eq!(long.state().search.status, PdfSearchStatus::Ready);
+    assert_comes_to_rest(&mut long, "a finished find");
+}
+
+// RC-PDF-VIEWER-9.2: a quarter turn swaps a thumbnail's width and height with its page's.
+#[test]
+fn rc_pdf_viewer_9_2_thumbnails_take_the_shape_of_the_turned_page() {
+    let mut host = Host::new(Some(long_pdf(12)));
+    host.default_sidebar_open = true;
+    host.default_page = 8;
+    host.controls_page = false;
+    let mut harness = open_with_room(host);
+    harness.run_steps(3);
+    let option = |harness: &Harness<'static, Host>| {
+        let node = harness.get_by_role_and_label(Role::ListBoxOption, "Page 9");
+        node.rect()
+    };
+    let upright = option(&harness);
+    choose_command(&mut harness, "Rotate clockwise");
+    wait(&mut harness, |host| host.rotation == 90 && !host.drawing);
+    harness.run_steps(3);
+    let turned = option(&harness);
+    assert!((turned.width() - upright.width()).abs() < 0.5);
+    // Besides the paper an option has the same 6 px around it and its number under it.
+    let paper = upright.width() - 12.0;
+    let around = upright.height() - paper * 595.0 / 420.0;
+    let height = around + paper * 420.0 / 595.0;
+    assert!(
+        (turned.height() - height).abs() < 1.0,
+        "{turned:?} {upright:?}"
+    );
+    // The reader's page is still in the list's view.
+    let list = harness.get_by_role_and_label(Role::ListBox, "Pages").rect();
+    assert!(
+        list.expand(0.5).contains_rect(turned),
+        "{turned:?} in {list:?}"
+    );
+}
+
+// RC-FOCUS-3.1, RC-PDF-VIEWER-11.3: only the primary button selects text; another keeps the
+// selection its menu is for.
+#[test]
+fn rc_pdf_viewer_11_3_only_the_primary_button_selects() {
+    let mut harness = open(Host::new(Some(report())));
+    let at = on_first_page(&mut harness);
+    let (from, to) = (at(pos2(49.0, 69.0)), at(pos2(380.0, 69.0)));
+    drag(&mut harness, from, to);
+    let selected = harness.state().selection.clone();
+    assert!(selected.is_some(), "the primary button selects");
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        harness.event(Event::PointerMoved(from));
+        harness.run_steps(1);
+        pointer(&harness, from, button, true);
+        harness.run_steps(1);
+        for step in 1..=3 {
+            harness.event(Event::PointerMoved(from + vec2(4.0, 0.0) * step as f32));
+            harness.run_steps(1);
+        }
+        pointer(&harness, from + vec2(12.0, 0.0), button, false);
+        harness.run_steps(2);
+        assert_eq!(harness.state().selection, selected, "{button:?}");
+        assert_eq!(copied(&mut harness), selected.clone().map(|kept| kept.text));
+    }
 }

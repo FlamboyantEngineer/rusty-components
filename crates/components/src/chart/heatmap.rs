@@ -6,16 +6,17 @@ use std::collections::BTreeMap;
 use std::hash::Hash;
 
 use egui::{
-    Color32, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{finite_end, fraction};
-use super::{Options, finite_length, format, frame_options};
+use super::{Options, Spread, format, frame_options};
 use crate::Date;
-use crate::common::galley;
+use crate::common::{dashed_rect, galley};
+use crate::layout::length_or;
 
 /// A day's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,7 +159,7 @@ impl CalendarHeatmap {
 
     /// The widest a day's square may be, 14 by default; it shrinks to fit, down to 8.
     pub fn cell_size(mut self, size: f32) -> Self {
-        self.cell_size = finite_length(size, self.cell_size);
+        self.cell_size = length_or(size, self.cell_size);
         self
     }
 
@@ -202,12 +203,23 @@ impl CalendarHeatmap {
         }
     }
 
-    fn day_text(state: DayState) -> String {
+    fn day_text(state: DayState, span: f64) -> String {
         match state {
-            DayState::Value(value) => format::number(value),
+            DayState::Value(value) => format::number_in(value, span),
             DayState::Missing => "Not recorded".to_owned(),
             DayState::Absent => "No data".to_owned(),
         }
+    }
+
+    /// How far apart the recorded values are.
+    fn span(&self) -> f64 {
+        Spread::of(
+            self.days
+                .values()
+                .copied()
+                .filter(|value| value.is_finite()),
+        )
+        .span()
     }
 
     /// Draws the heatmap.
@@ -215,46 +227,46 @@ impl CalendarHeatmap {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let range = self.range();
-        let values: Vec<f64> = range
-            .map(|(first, last)| {
+        let values = range.map_or(Spread::EMPTY, |(first, last)| {
+            Spread::of(
                 self.days
                     .range(first..=last)
                     .map(|(_, value)| *value)
-                    .filter(|value| value.is_finite())
-                    .collect()
-            })
-            .unwrap_or_default();
+                    .filter(|value| value.is_finite()),
+            )
+        });
+        let span = self.span();
         let summary = match range {
-            Some((first, last)) if !values.is_empty() => {
+            Some((first, last)) if values.count > 0 => {
                 let days = last.days() - first.days() + 1;
-                let low = values.iter().copied().fold(f64::INFINITY, f64::min);
-                let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 format!(
                     "{days} {}, {} {}, from {} to {}",
                     if days == 1 { "day" } else { "days" },
-                    values.len(),
-                    if values.len() == 1 { "value" } else { "values" },
-                    format::number(low),
-                    format::number(high)
+                    values.count,
+                    if values.count == 1 { "value" } else { "values" },
+                    format::number_in(values.low, span),
+                    format::number_in(values.high, span)
                 )
             }
             _ => "No data".to_owned(),
         };
-        let table = |_: &frame::Memory| Table {
+        let table = || Table {
             columns: vec!["Date".to_owned(), "Value".to_owned()],
             rows: self
                 .asked()
                 .map(|(first, last)| {
                     self.days
                         .range(first..=last)
-                        .map(|(date, _)| vec![date.medium(), Self::day_text(self.state(*date))])
+                        .map(|(date, _)| {
+                            vec![date.medium(), Self::day_text(self.state(*date), span)]
+                        })
                         .collect()
                 })
                 .unwrap_or_default(),
         };
         let parts = Parts {
             summary,
-            empty: values.is_empty(),
+            empty: values.count == 0,
             legend: None,
             table: &table,
         };
@@ -267,7 +279,7 @@ impl CalendarHeatmap {
             &parts,
             |ui, memory| {
                 let (first, last) = range?;
-                self.draw(ui, id, memory, first, last, &values)
+                self.draw(ui, id, memory, first, last, values)
             },
         )
     }
@@ -279,14 +291,11 @@ impl CalendarHeatmap {
         memory: &mut frame::Memory,
         first: Date,
         last: Date,
-        values: &[f64],
+        values: Spread,
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let low = finite_end(self.min_value)
-            .unwrap_or_else(|| values.iter().copied().fold(0.0, f64::min));
-        let high = finite_end(self.max_value)
-            .unwrap_or_else(|| values.iter().copied().fold(f64::NEG_INFINITY, f64::max))
-            .max(low);
+        let low = finite_end(self.min_value).unwrap_or(values.low.min(0.0));
+        let high = finite_end(self.max_value).unwrap_or(values.high).max(low);
         let levels = Levels {
             low,
             high,
@@ -298,7 +307,7 @@ impl CalendarHeatmap {
             let days = last.days() - first.days() + 1;
             let missing = given.clone().any(|(_, value)| !value.is_finite());
             let absent = i64::try_from(given.count()).is_ok_and(|given| given < days);
-            Self::scale(ui, &levels, (missing, absent), &theme);
+            self.scale(ui, &levels, (missing, absent), &theme);
         }
         let first_week = first.add_days(-i64::from(
             (first.weekday() + 7 - self.first_day_of_week) % 7,
@@ -408,9 +417,10 @@ impl CalendarHeatmap {
                 );
             }
         }
+        let span = self.span();
         let describe = |at: usize, mark: &Mark| {
             let date = first.add_days(i64::try_from(mark.index).unwrap_or_default());
-            let text = Self::day_text(*states.get(at)?);
+            let text = Self::day_text(*states.get(at)?, span);
             let name = format!("{}: {text}", date.medium());
             let tip = Tip {
                 title: Some(date.medium()),
@@ -435,18 +445,21 @@ impl CalendarHeatmap {
             } else {
                 Stroke::new(1.0, theme.border())
             };
+            // As the SVG cell draws it: square corners and the stroke on its edge.
+            let (square, border) = ((square, CornerRadius::ZERO), (border, StrokeKind::Middle));
             paint_square(painter, square, mark.color, border, *day, &theme);
         }
         marks::active_ref(&marks, state)
     }
 
     /// The scale naming each level, then missing and absent days when any draw (RC-CHART-11.2).
-    fn scale(ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
+    fn scale(&self, ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
         let heat = theme.tokens.category_0.color();
+        let span = self.span();
         let mut items: Vec<(Color32, DayState, String)> = vec![(
             theme.canvas(),
             DayState::Value(0.0),
-            format!("{} or less", format::number(levels.low)),
+            format!("{} or less", format::number_in(levels.low, span)),
         )];
         let named = if levels.high > levels.low {
             levels.count
@@ -455,11 +468,11 @@ impl CalendarHeatmap {
         };
         for level in 1..=named {
             let fill = Theme::mix(theme.canvas(), heat, level as f32 / levels.count as f32);
-            let from = format::number(levels.bound(level - 1));
+            let from = format::number_in(levels.bound(level - 1), span);
             let label = if level == levels.count {
                 format!("{from} or more")
             } else {
-                format!("{from} to {}", format::number(levels.bound(level)))
+                format!("{from} to {}", format::number_in(levels.bound(level), span))
             };
             items.push((fill, DayState::Value(0.0), label));
         }
@@ -478,18 +491,12 @@ impl CalendarHeatmap {
             .map(|(_, _, label)| galley(ui, label, font.clone()))
             .collect();
         let width = ui.available_width();
-        let mut places = Vec::with_capacity(texts.len());
-        let (mut x, mut y) = (0.0_f32, 0.0_f32);
-        for text in &texts {
-            let size = vec2(14.0 + 4.0 + text.size().x, line);
-            if x > 0.0 && x + size.x > width {
-                x = 0.0;
-                y += line + 4.0;
-            }
-            places.push(Rect::from_min_size(pos2(x, y), size));
-            x += size.x + 12.0;
-        }
-        let (bar, response) = ui.allocate_exact_size(vec2(width, y + line), Sense::hover());
+        let sizes: Vec<Vec2> = texts
+            .iter()
+            .map(|text| vec2(14.0 + 4.0 + text.size().x, line))
+            .collect();
+        let (places, height) = frame::wrap_items(&sizes, width);
+        let (bar, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::List, true, "Scale")
         });
@@ -499,7 +506,10 @@ impl CalendarHeatmap {
             access::widget_info(&item, &|| WidgetInfo::labeled(Role::ListItem, true, &label));
             let square =
                 Rect::from_min_size(pos2(rect.min.x, rect.center().y - 7.0), Vec2::splat(14.0));
-            paint_swatch(ui.painter(), square, fill, state, theme);
+            // A 1px border inside small corners.
+            let corner = rusty_theme::radius(theme.tokens.radius_xs);
+            let border = (Stroke::new(1.0, theme.border()), StrokeKind::Inside);
+            paint_square(ui.painter(), (square, corner), fill, border, state, theme);
             ui.painter().galley(
                 pos2(square.max.x + 4.0, rect.center().y - text.size().y / 2.0),
                 text,
@@ -509,76 +519,32 @@ impl CalendarHeatmap {
     }
 }
 
-/// A scale swatch: a box with a 1px border inside it and small corners, dashed when missing,
-/// faded when absent.
-fn paint_swatch(
-    painter: &egui::Painter,
-    square: Rect,
-    fill: Color32,
-    state: DayState,
-    theme: &Theme,
-) {
-    let corner = rusty_theme::radius(theme.tokens.radius_xs);
-    let border = Stroke::new(1.0, theme.border());
-    match state {
-        DayState::Missing => {
-            painter.rect_filled(square, corner, fill);
-            dashed_outline(painter, square.shrink(0.5), border);
-        }
-        DayState::Absent => {
-            painter.rect(
-                square,
-                corner,
-                theme.disabled(fill),
-                Stroke::new(1.0, theme.disabled(border.color)),
-                StrokeKind::Inside,
-            );
-        }
-        DayState::Value(_) => {
-            painter.rect(square, corner, fill, border, StrokeKind::Inside);
-        }
-    }
-}
-
-/// A rectangle's outline dashed 2 2, as `stroke-dasharray: 2 2` draws it.
-fn dashed_outline(painter: &egui::Painter, edge: Rect, border: Stroke) {
-    let outline = [
-        edge.left_top(),
-        edge.right_top(),
-        edge.right_bottom(),
-        edge.left_bottom(),
-        edge.left_top(),
-    ];
-    painter.extend(Shape::dashed_line(&outline, border, 2.0, 2.0));
-}
-
-/// A day's square as the SVG cell draws it: square corners and a 1px stroke on its edge,
-/// dashed when missing, the whole cell faded when absent.
+/// A day's square or its swatch in the scale, dashed when missing and faded when absent.
 fn paint_square(
     painter: &egui::Painter,
-    square: Rect,
+    (square, corner): (Rect, CornerRadius),
     fill: Color32,
-    border: Stroke,
+    (border, kind): (Stroke, StrokeKind),
     state: DayState,
     theme: &Theme,
 ) {
-    let corner = egui::CornerRadius::ZERO;
     match state {
         DayState::Missing => {
             painter.rect_filled(square, corner, fill);
-            dashed_outline(painter, square, border);
+            // `stroke-dasharray: 2 2` along the middle of the border.
+            let inset = match kind {
+                StrokeKind::Inside => border.width / 2.0,
+                StrokeKind::Middle => 0.0,
+                StrokeKind::Outside => -border.width / 2.0,
+            };
+            painter.extend(dashed_rect(square.shrink(inset), border, 2.0, 2.0));
         }
         DayState::Absent => {
-            painter.rect(
-                square,
-                corner,
-                theme.disabled(fill),
-                Stroke::new(border.width, theme.disabled(border.color)),
-                StrokeKind::Middle,
-            );
+            let border = Stroke::new(border.width, theme.disabled(border.color));
+            painter.rect(square, corner, theme.disabled(fill), border, kind);
         }
         DayState::Value(_) => {
-            painter.rect(square, corner, fill, border, StrokeKind::Middle);
+            painter.rect(square, corner, fill, border, kind);
         }
     }
 }

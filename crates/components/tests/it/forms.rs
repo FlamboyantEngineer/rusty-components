@@ -510,3 +510,53 @@ fn search_pane_escape_keeps_or_closes() {
     harness.run();
     assert_eq!(harness.state().closes, 1);
 }
+
+// RC-FOCUS-1.3, RC-SEARCH-PANE-3.2: the row a key moves to stays in the list's view, and the list
+// never flashes back to its top on the way.
+#[test]
+fn search_pane_keeps_the_row_with_focus_in_view() {
+    let results: Vec<SearchResult> = (0..150)
+        .map(|at| SearchResult::new(format!("r{at}"), format!("bed {at}"), 0..3))
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 600.0))
+        .build_ui(move |ui| {
+            let mut query = "bed".to_owned();
+            let _ = SearchPane::new(&mut query, &results, &mut None)
+                .max_height(300.0)
+                .show(ui);
+        });
+    harness.run();
+    let row = |harness: &Harness<'_>, at: usize| {
+        let name = format!("bed {at}");
+        let node = harness.get_by_role_and_label(Role::ListBoxOption, &name);
+        (node.rect(), node.is_focused())
+    };
+    let top = row(&harness, 0).0.top();
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "bed 0")
+        .focus();
+    harness.run();
+    let mut last = top;
+    for at in 1..=12 {
+        harness.key_press(Key::ArrowDown);
+        for _ in 0..40 {
+            harness.step();
+            let first = row(&harness, 0).0.top();
+            assert!(first <= last + 0.5, "row {at}: the list went back up");
+            last = first;
+        }
+        let (rect, focused) = row(&harness, at);
+        assert!(focused, "row {at} has focus");
+        let view = top - 0.5..=top + 300.5;
+        assert!(
+            view.contains(&rect.top()) && view.contains(&rect.bottom()),
+            "row {at} is out of view, at {rect:?}"
+        );
+    }
+    harness.key_press(Key::End);
+    harness.run_steps(60);
+    let (rect, focused) = row(&harness, 149);
+    assert!(focused, "the last row has focus");
+    assert!(rect.bottom() <= top + 300.5, "{rect:?}");
+}

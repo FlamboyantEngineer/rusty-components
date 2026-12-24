@@ -9,12 +9,13 @@
 
 use egui::{Context, Id, Key, PointerButton, Pos2, Response, Vec2, response::Flags};
 
-use super::memory;
+use super::{layer::in_layer, memory};
 
 /// The press or drag the primary button holds.
 #[derive(Clone, Copy)]
 struct Held {
     id: Id,
+    /// On the screen, so that a canvas that zooms or moves meanwhile keeps it.
     origin: Pos2,
     /// The passes it began and ended in: a second look in the same pass gets the same answer.
     began: u64,
@@ -118,26 +119,30 @@ pub(crate) fn begin(response: &Response) {
     let ctx = &response.ctx;
     let held = Held {
         id: response.id,
-        origin: buttons(ctx).origin.unwrap_or(response.rect.center()),
+        origin: buttons(ctx).origin.unwrap_or_else(|| {
+            let center = response.rect.center();
+            ctx.layer_transform_to_global(response.layer_id)
+                .map_or(center, |transform| transform * center)
+        }),
         began: ctx.cumulative_pass_nr(),
         ended: None,
     };
     memory::store(ctx, drag_slot(), Some(held));
 }
 
-/// Where the drag of `response` began, on the screen.
+/// Where the drag of `response` began, in its layer.
 pub(crate) fn origin(response: &Response) -> Option<Pos2> {
     memory::load::<Option<Held>>(&response.ctx, drag_slot())
         .flatten()
         .filter(|held| held.id == response.id)
-        .map(|held| held.origin)
+        .map(|held| in_layer(&response.ctx, response.layer_id, held.origin))
 }
 
-/// How far the pointer is from where the drag of `response` began, or `None` while it is outside
-/// the window, where nothing tells its place: what is dragged then stays where it is.
+/// How far the pointer is from where the drag of `response` began, in its layer, or `None` while it
+/// is outside the window, where nothing tells its place: what is dragged then stays where it is.
 pub(crate) fn travel(response: &Response) -> Option<Vec2> {
     let now = response.ctx.input(|input| input.pointer.interact_pos())?;
-    Some(now - origin(response)?)
+    Some(in_layer(&response.ctx, response.layer_id, now) - origin(response)?)
 }
 
 /// Whether the primary button still drags the widget `id`, up to the pass that lets go of it.
@@ -185,9 +190,6 @@ fn place(response: &mut Response, pointer: Option<Pos2>) {
     if response.interact_pointer_pos().is_none()
         && let Some(pointer) = pointer
     {
-        response.interact_pointer_pos_or_nan = response
-            .ctx
-            .layer_transform_from_global(response.layer_id)
-            .map_or(pointer, |transform| transform * pointer);
+        response.interact_pointer_pos_or_nan = in_layer(&response.ctx, response.layer_id, pointer);
     }
 }

@@ -9,7 +9,10 @@ use rusty_theme::{Size, Theme};
 use super::engine::BlockId;
 use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
-use crate::common::{drag, layer::painter_over};
+use crate::common::{
+    drag,
+    layer::{in_layer, painter_over, pointer_over},
+};
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
 
@@ -192,7 +195,10 @@ fn target(
     if memory.drag.is_some() || memory.menu_open {
         return memory.block;
     }
-    let pointer = ui.ctx().pointer_hover_pos();
+    let pointer = ui
+        .ctx()
+        .pointer_hover_pos()
+        .map(|at| in_layer(ui.ctx(), ui.layer_id(), at));
     if let (Some(at), Some(rect)) = (pointer, memory.rect)
         && rect.contains(at)
         && memory.block.is_some()
@@ -200,7 +206,7 @@ fn target(
         return memory.block;
     }
     if let Some(at) = pointer
-        && ui.rect_contains_pointer(surface)
+        && pointer_over(ui, surface)
         && let Some(nearest) = nearest(blocks, at)
     {
         return Some(nearest);

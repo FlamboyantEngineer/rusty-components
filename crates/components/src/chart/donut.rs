@@ -8,9 +8,10 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
-use super::{Options, finite_length, format, frame_options, series_color};
+use super::{Options, Spread, format, frame_options, series, series_color};
 use crate::Tone;
 use crate::common::galley;
+use crate::layout::length_or;
 use crate::segmented_bar::segment_shares;
 
 /// One segment of a donut: a slice when its value is finite and positive.
@@ -22,6 +23,8 @@ pub struct DonutSegment {
     tone: Option<Tone>,
     value: f64,
 }
+
+series!(DonutSegment);
 
 impl DonutSegment {
     /// A segment named `label`, keyed by `id`.
@@ -83,7 +86,7 @@ impl DonutChart {
     /// The drawing's diameter, 160 by default; one that is not finite or is below zero leaves it as
     /// it was.
     pub fn diameter(mut self, diameter: f32) -> Self {
-        self.diameter = finite_length(diameter, self.diameter);
+        self.diameter = length_or(diameter, self.diameter);
         self
     }
 
@@ -107,6 +110,8 @@ impl DonutChart {
             .filter(|(_, segment)| !memory.is_hidden(&segment.id) && segment.amount() > 0.0)
             .collect();
         let (total, shares) = shares(shown.iter().map(|(_, segment)| *segment));
+        let amounts = self.segments.iter().map(DonutSegment::amount);
+        let span = Spread::of(amounts).span();
         let summary = shown
             .iter()
             .zip(&shares)
@@ -114,22 +119,14 @@ impl DonutChart {
             .map_or_else(String::new, |((_, largest), share)| {
                 format!(
                     "Total {}, largest {} at {}",
-                    format::number(total),
+                    format::number_in(total, span),
                     largest.label,
                     format::percent(*share)
                 )
             });
-        let legend = self.options.legend(
-            &theme,
-            true,
-            false,
-            &mut self
-                .segments
-                .iter()
-                .map(|segment| (segment.id.as_str(), segment.label.as_str(), segment.tone)),
-        );
+        let legend = self.options.legend(&theme, true, false, &self.segments);
         let (_, listed) = self::shares(self.segments.iter());
-        let table = |_: &frame::Memory| Table {
+        let table = || Table {
             columns: vec![
                 self.category_label.clone(),
                 "Value".to_owned(),
@@ -142,7 +139,7 @@ impl DonutChart {
                 .map(|(segment, share)| {
                     vec![
                         segment.label.clone(),
-                        format::number(segment.amount()),
+                        format::number_in(segment.amount(), span),
                         format::percent(*share),
                     ]
                 })
@@ -191,7 +188,7 @@ impl DonutChart {
                 let describe = |at: usize, _: &Mark| {
                     let (_, segment) = shown.get(at)?;
                     let share = shares.get(at)?;
-                    let value = format::number(segment.amount());
+                    let value = format::number_in(segment.amount(), span);
                     let percent = format::percent(*share);
                     let name = format!("{}: {value}, {percent}", segment.label);
                     let tip = Tip {
@@ -231,7 +228,7 @@ impl DonutChart {
                 }
                 let text = galley(
                     ui,
-                    format!("{} total", format::number(total)),
+                    format!("{} total", format::number_in(total, span)),
                     theme.font(theme.tokens.font_size_md, Weight::Strong),
                 );
                 let at = Align2::CENTER_CENTER.anchor_size(centre, text.size());

@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsSplit};
 
-use crate::common::{layer::painter_over, press::in_layer};
+use crate::common::layer::{in_layer, painter_over};
 use crate::{
     DropPosition, Orientation, Pane, SplitView, Tabs,
     common::galley,

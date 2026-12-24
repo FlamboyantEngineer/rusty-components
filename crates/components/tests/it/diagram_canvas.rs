@@ -1149,3 +1149,51 @@ fn a_drag_let_go_unseen_changes_no_diagram() {
         (center(harness, Role::Button, "Tank"), pos2(500.0, 400.0))
     });
 }
+
+// RC-DIAGRAM-CANVAS-6.1: nodes and edges out of view draw nothing and still have their names.
+#[test]
+fn nodes_and_edges_out_of_view_draw_nothing() {
+    let shapes = |count: usize, away: f32| {
+        let mut nodes: Vec<DiagramNode> = (0..count)
+            .map(|at| {
+                let label = format!("Node {at}");
+                DiagramNode::new(at.to_string(), label, away, 60.0 * at as f32)
+            })
+            .collect();
+        let mut edges: Vec<DiagramEdge> = (1..count)
+            .map(|at| {
+                let from = (at - 1).to_string();
+                DiagramEdge::new(format!("edge {at}"), from, at.to_string()).label("next")
+            })
+            .collect();
+        let mut selection = BTreeSet::new();
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 500.0))
+            .build_ui(move |ui| {
+                let _ = DiagramCanvas::new("Plan", &mut nodes, &mut edges)
+                    .selection(&mut selection)
+                    .default_viewport(DiagramViewport::default())
+                    // The map shows every node.
+                    .minimap(false)
+                    .show(ui);
+            });
+        harness.run();
+        assert_eq!(
+            harness
+                .query_all_by_role(Role::Group)
+                .filter(|node| {
+                    node.accesskit_node()
+                        .label()
+                        .is_some_and(|label| label.starts_with("Node "))
+                })
+                .count(),
+            count
+        );
+        let shapes = harness.output().shapes.iter();
+        shapes
+            .filter(|clipped| !matches!(clipped.shape, egui::Shape::Noop))
+            .count()
+    };
+    assert_eq!(shapes(40, 5000.0), shapes(2, 5000.0), "out of view");
+    assert!(shapes(5, 20.0) >= shapes(2, 20.0) + 6, "in view");
+}

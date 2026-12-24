@@ -14,6 +14,56 @@ pub fn number(value: f64) -> String {
     fixed(value, 3, true)
 }
 
+/// The power of ten of `value`'s first digit, 0 for zero.
+#[cfg(feature = "charts")]
+fn order(value: f64) -> i32 {
+    if value == 0.0 {
+        0
+    } else {
+        value.abs().log10().floor() as i32
+    }
+}
+
+/// Writes `value`, one of a chart's values whose highest and lowest are `span` apart: with three
+/// decimals, with as many as a value below one needs to show three figures, or with as many as the
+/// values need to differ (`1.0001` beside `1.0002`), up to 15 digits in all (RC-CHART-4.2;
+/// `getValueFormat` in ui-components).
+#[cfg(feature = "charts")]
+pub fn number_in(value: f64, span: f64) -> String {
+    let figures = |number: f64| {
+        if number != 0.0 && number.abs() < 1.0 {
+            2_i32.saturating_sub(order(number))
+        } else {
+            0
+        }
+    };
+    let decimals = figures(value)
+        .max(figures(span))
+        .min(14_i32.saturating_sub(order(value)))
+        .clamp(3, 20);
+    fixed(value, decimals.unsigned_abs() as usize, true)
+}
+
+/// Writes a reading, a coordinate or a difference in full: up to 12 digits, enough to tell acquired
+/// samples apart and too few to show rounding noise, with a power of ten below a millionth and from
+/// 1e15 (RC-CHART-15.2; `getReadingFormat` in ui-components).
+#[cfg(feature = "charts")]
+pub fn reading(value: f64) -> String {
+    let magnitude = value.abs();
+    if value == 0.0 || !value.is_finite() {
+        return fixed(value, 0, true);
+    }
+    let rounded = format!("{value:.11e}");
+    if !(1e-6..1e15).contains(&magnitude) {
+        let (digits, power) = rounded.split_once('e').unwrap_or((&rounded, "0"));
+        let digits = digits.trim_end_matches('0').trim_end_matches('.');
+        return format!("{digits}E{power}");
+    }
+    let decimals = 11_i32.saturating_sub(order(value)).clamp(0, 20);
+    let rounded = rounded.parse().unwrap_or(value);
+    fixed(rounded, decimals.unsigned_abs() as usize, true)
+}
+
 /// Writes `value` with `decimals` decimals, all kept: an axis label for a step with that many.
 #[cfg(feature = "charts")]
 pub fn number_with(value: f64, decimals: usize) -> String {
@@ -150,6 +200,38 @@ mod tests {
         assert_eq!(number(-0.0004), "-0.0004");
         assert_eq!(number(0.000_012_54), "0.0000125");
         assert_eq!(number(-1_000_000.125), "-1,000,000.125");
+    }
+
+    // RC-CHART-4.2: values read with the digits that tell them apart.
+    #[cfg(feature = "charts")]
+    #[test]
+    fn chart_values_keep_the_digits_that_differ() {
+        assert_eq!(number_in(0.0012, 0.0002), "0.0012");
+        assert_eq!(number_in(0.0014, 0.0002), "0.0014");
+        assert_eq!(number_in(0.0015, 0.0), "0.0015");
+        assert_eq!(number_in(1.0001, 0.0001), "1.0001");
+        assert_eq!(number_in(1000.0002, 0.0001), "1,000.0002");
+        assert_eq!(number_in(1_234.567_89, 500.0), "1,234.568");
+        assert_eq!(number_in(0.1 + 0.2, 0.0), "0.3");
+        assert_eq!(number_in(-0.0, 1.0), "0");
+        assert_eq!(number_in(1e18, 1e-9), "1,000,000,000,000,000,000");
+        assert_eq!(number_in(f64::INFINITY, f64::NAN), "∞");
+    }
+
+    // RC-CHART-15.2: a reading keeps twelve digits, and a power of ten where it is tiny or huge.
+    #[cfg(feature = "charts")]
+    #[test]
+    fn readings_keep_twelve_digits() {
+        assert_eq!(reading(1.0001), "1.0001");
+        assert_eq!(reading(-1_234.567_890_123_4), "-1,234.56789012");
+        assert_eq!(reading(0.1 + 0.2), "0.3");
+        assert_eq!(reading(0.0), "0");
+        assert_eq!(reading(-0.0), "0");
+        assert_eq!(reading(2.5e-7), "2.5E-7");
+        assert_eq!(reading(-3e15), "-3E15");
+        assert_eq!(reading(0.000_001), "0.000001");
+        assert_eq!(reading(123_456_789_012_345.0), "123,456,789,012,000");
+        assert_eq!(reading(f64::NEG_INFINITY), "-∞");
     }
 
     // RC-CHART-4.2: half values round away from zero by their decimal digits, as

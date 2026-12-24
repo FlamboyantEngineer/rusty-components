@@ -753,3 +753,90 @@ fn a_list_after_the_focused_control_does_not_move_the_page() {
         );
     }
 }
+
+/// The focus rings on screen.
+fn rings<S>(harness: &Harness<'_, S>) -> Vec<Rect> {
+    let color = Theme::of_ctx(&harness.ctx).focus();
+    let shapes = &harness.output().shapes;
+    shapes
+        .iter()
+        .filter_map(|shape| {
+            if let egui::Shape::Rect(rect) = &shape.shape
+                && rect.stroke.color == color
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Checks that Tab, then each of `keys`, leaves one ring, at the control with focus, and that a
+/// press on that control takes it away.
+fn assert_rings_follow(name: &str, keys: &[Key], show: impl FnMut(&mut egui::Ui) + 'static) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(show);
+    harness.run();
+    assert_eq!(rings(&harness), [], "{name} before a key");
+    let mut last = Rect::NOTHING;
+    for key in [Key::Tab].iter().chain(keys) {
+        harness.key_press(*key);
+        harness.run();
+        let ring = rings(&harness);
+        assert_eq!(ring.len(), 1, "{name} after {key:?}: {ring:?}");
+        assert_ne!(ring[0], last, "{name} after {key:?}: the ring moves");
+        last = ring[0];
+        let (_, rect) = focused(&harness).expect("a control with focus");
+        assert!(ring[0].intersects(rect), "{name}: {ring:?} at {rect:?}");
+    }
+    harness.hover_at(last.center());
+    harness.drag_at(last.center());
+    harness.run();
+    harness.drop_at(last.center());
+    harness.run();
+    assert_eq!(rings(&harness), [], "{name} after a press");
+}
+
+// RC-FOCUS-1.1: a key that moves focus within a group shows the ring where it goes, a press none.
+#[test]
+fn the_ring_follows_the_arrows_in_every_group() {
+    use rusty_components::{
+        CardGrid, CardGridItem, ListView, ListViewEntry, ListViewItem, RatingField, SelectionMode,
+        Tabs,
+    };
+    let right = [Key::ArrowRight, Key::ArrowRight, Key::ArrowLeft];
+    let down = [Key::ArrowDown, Key::ArrowDown, Key::ArrowUp];
+    let mut tab = 0;
+    assert_rings_follow("tabs", &right, move |ui| {
+        ui.add(Tabs::new(&mut tab, [(0, "One"), (1, "Two"), (2, "Three")]));
+    });
+    let mut side = 0;
+    assert_rings_follow("segmented choice", &right, move |ui| {
+        let options = [(0, "One"), (1, "Two"), (2, "Three")];
+        ui.add(SegmentedChoice::new(&mut side, options));
+    });
+    let mut rating = Some(1.0);
+    assert_rings_follow("rating", &right, move |ui| {
+        let _ = RatingField::new("Rating", &mut rating).show(ui);
+    });
+    let mut chosen = std::collections::BTreeSet::new();
+    let rows = ["a", "b", "c"].map(|key| ListViewEntry::from(ListViewItem::new(key, key)));
+    assert_rings_follow("list", &down, move |ui| {
+        let _ = ListView::new("list")
+            .label("Rows")
+            .show(ui, &rows, &mut chosen, |_, _| {});
+    });
+    let mut chosen = std::collections::BTreeSet::new();
+    let cards = ["a", "b", "c"].map(|key| CardGridItem::new(key, key));
+    assert_rings_follow("cards", &right, move |ui| {
+        let _ = CardGrid::new("cards")
+            .label("Cards")
+            .selection_mode(SelectionMode::Multiple)
+            .min_item_width(150.0)
+            .show(ui, &cards, &mut chosen, |ui, _, _| {
+                ui.label("bed");
+            });
+    });
+}

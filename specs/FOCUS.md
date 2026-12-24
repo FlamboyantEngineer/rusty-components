@@ -44,8 +44,8 @@
 
 - **3.1** Only the primary button drags: tabs, list and table rows, columns, cards, steps, files,
   tiles, bars and events, separators, carousels, sliders, a color's area, a diagram's background,
-  nodes, ports, palette and minimap, a chart's view, axes and cursors, a document's text and
-  blocks, toasts and drawers swiped away, the code editor's grip and code moved sideways. Another
+  nodes, ports, palette and minimap, a chart's view, axes and cursors, a zoomed image, a
+  document's text and blocks, toasts and drawers swiped away, the code editor's grip and code moved sideways. Another
   button starts no drag and sets no value, so its press opens the context menu wherever it is let
   go.
 - **3.2** Another button pressed or let go during a drag neither moves the drag's start nor ends

@@ -416,10 +416,6 @@ impl TagsLayout<'_, '_> {
                     .filter(|index| self.usable(*index))
             })
             .or_else(|| (0..count).find(|index| self.usable(*index)));
-        // Focus the keys moved keeps its ring, as the browser's `:focus-visible` does after a key;
-        // egui marks focus moved by `request_focus` as no keyboard move.
-        let keyed_id = self.id.with("keyed");
-        let mut keyed: bool = ui.data(|data| data.get_temp(keyed_id)).unwrap_or(false);
         let mut out = TagsOutcome::default();
         let mut move_to = None;
         let mut remove_at: Option<Vec<usize>> = None;
@@ -437,7 +433,7 @@ impl TagsLayout<'_, '_> {
             let is_selected = selection.contains(&tag.key);
             let shows_remove = self.shows_remove(index);
             let text = tag.text.clone();
-            let ring = response.has_focus() && (keyed || focus_visible(&response));
+            let ring = response.has_focus() && focus_visible(&response);
             let describe = shows_remove && ring;
             let selectable = self.selection_mode != SelectionMode::None;
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Row, usable, &text));
@@ -460,9 +456,6 @@ impl TagsLayout<'_, '_> {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
             }
             let editing_this = self.is_edited(index);
-            if response.is_pointer_button_down_on() {
-                keyed = false;
-            }
             if usable && !editing_this && response.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
                 if selectable && self.selection_mode.toggle(selection, &tag.key) {
@@ -543,10 +536,6 @@ impl TagsLayout<'_, '_> {
                 }
             }
         }
-        if move_to.is_some() {
-            keyed = true;
-        }
-        ui.data_mut(|data| data.insert_temp(keyed_id, keyed));
         if let Some(indices) = remove_at {
             out.removed = indices
                 .iter()

@@ -324,14 +324,14 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
         .ok_or_else(|| format!("page {} could not be drawn", key.page + 1))?;
     let size = [usize::from(pixmap.width()), usize::from(pixmap.height())];
     let image = ColorImage::from_rgba_premultiplied(size, pixmap.data_as_u8_slice());
-    Ok(turn_image(&image, key.turns))
+    Ok(turn_image(image, key.turns))
 }
 
 /// The bitmap turned clockwise by `turns` quarter turns (RC-PDF-VIEWER-9.2).
-fn turn_image(image: &ColorImage, turns: Turns) -> ColorImage {
+fn turn_image(image: ColorImage, turns: Turns) -> ColorImage {
     let [width, height] = image.resolution();
     if turns.0.is_multiple_of(4) {
-        return image.clone();
+        return image;
     }
     let size = if turns.0 % 2 == 1 {
         [height, width]
@@ -630,26 +630,26 @@ impl Engine {
     }
 
     /// Asks for a drawing of a page.
-    pub(crate) fn render(&mut self, lifetime: u64, key: RenderKey) {
+    pub(crate) fn render(&mut self, key: RenderKey) {
         lock(&self.wanted).keys.insert(key);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = lifetime;
-            self.submit(Work::Render(key));
-        }
+        self.submit(Work::Render(key));
         #[cfg(target_arch = "wasm32")]
-        self.queue.push_back(Job::Render { lifetime, key });
+        {
+            let lifetime = lock(&self.wanted).lifetime;
+            self.queue.push_back(Job::Render { lifetime, key });
+        }
     }
 
     /// Asks for a page's text.
-    pub(crate) fn read_text(&mut self, lifetime: u64, page: usize) {
+    pub(crate) fn read_text(&mut self, page: usize) {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = lifetime;
-            self.submit(Work::Text(page));
-        }
+        self.submit(Work::Text(page));
         #[cfg(target_arch = "wasm32")]
-        self.queue.push_back(Job::Text { lifetime, page });
+        {
+            let lifetime = lock(&self.wanted).lifetime;
+            self.queue.push_back(Job::Text { lifetime, page });
+        }
     }
 
     /// Keeps only these drawings wanted: the others are skipped if not yet started.
@@ -825,8 +825,8 @@ mod tests {
         };
         engine.open(&ctx, 1, form_bomb(8), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
-        engine.render(1, key(0));
-        engine.render(1, key(1));
+        engine.render(key(0));
+        engine.render(key(1));
         let drawn = |engine: &mut Engine| {
             answered(engine, &ctx, |done| match done {
                 Done::Rendered { key, result, .. } => Some((key.page, result.is_ok())),
@@ -846,7 +846,7 @@ mod tests {
         engine.open(&ctx, 1, form_bomb(8), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
         let (start, wakes) = (Instant::now(), Wakes::of(&ctx));
-        engine.render(1, key(0));
+        engine.render(key(0));
         let on_the_page = |engine: &Engine| {
             engine.thread.as_ref().is_some_and(|thread| {
                 matches!(lock(&thread.status).current, Some((_, Work::Render(_))))

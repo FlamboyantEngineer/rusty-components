@@ -5,6 +5,7 @@ use egui::{
     Ui, accesskit::Action, response::Flags,
 };
 
+use super::layer::in_layer;
 use crate::safe_url::runs_script;
 
 /// `response` without the clicks of a held key: egui turns every Enter and Space event of the
@@ -76,12 +77,6 @@ pub(crate) fn pressed_at(ctx: &Context) -> Option<Pos2> {
         let pressed = input.pointer.any_pressed();
         input.pointer.interact_pos().filter(|_| pressed)
     })
-}
-
-/// The place `pos` of the screen has in `layer`, whose content a zoomed scene scales.
-pub(crate) fn in_layer(ctx: &Context, layer: LayerId, pos: Pos2) -> Pos2 {
-    ctx.layer_transform_from_global(layer)
-        .map_or(pos, |transform| transform * pos)
 }
 
 /// Whether the press of this pass landed on one of the `parts` of a control on `layer`; `None`

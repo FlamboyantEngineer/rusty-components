@@ -424,7 +424,7 @@ impl<'a> Card<'a> {
         let has_action = self.has_action();
         let card_press =
             has_action.then(|| ui.interact(memory.rect, id.with("press"), Sense::CLICK));
-        let hovered = ui.rect_contains_pointer(memory.rect);
+        let hovered = crate::common::layer::pointer_over(ui, memory.rect);
         let interior = self.interior();
         let (inset, footer_inset) = self.insets();
         let radius = if self.flush { 0.0 } else { tokens.radius_lg };
@@ -900,7 +900,7 @@ impl<'a> Card<'a> {
             if title.clicked() {
                 result.activated = true;
             }
-            let card_hovered = ui.rect_contains_pointer(memory.rect);
+            let card_hovered = crate::common::layer::pointer_over(ui, memory.rect);
             ui.painter().galley(title_rect.min, galley, title_color);
             if has_action && card_hovered {
                 // .ui-card:has(.ui-card__action):hover .ui-card__action { text-decoration: underline }

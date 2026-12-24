@@ -88,14 +88,14 @@ adds at once).
   only ids that exist; the held selection is not rewritten. Selected nodes are filled with the
   accent tint over the canvas and are described "Selected.".
 - **4.2** In `Multiple`, a Shift drag on the background draws a marquee (`--ref-accent` outline
-  over a `--ref-selected` fill) and selects the nodes it touches on release.
+  over a `--ref-selected` fill) and selects the nodes it touches on release; Escape gives it up.
 - **4.3** With `editing(true)`, dragging a node moves it (with the selection when it is
   selected), snapping to multiples of `grid_size` (10 by default, also for one that is not finite;
   0 turns snapping off): the
   dragged node snaps and the others move by the same amount, so they keep their distances. The
   moved nodes preview their place while dragged and are written on release, which announces
-  "<label> moved" or "<n> nodes moved"; a drag that ends where it began moves nothing. Leaving edit mode, the outline, or the dragged node
-  leaving the nodes gives the move up.
+  "<label> moved" or "<n> nodes moved"; a drag that ends where it began moves nothing. Escape, leaving
+  edit mode, the outline, or the dragged node leaving the nodes gives the move up.
 - **4.4** In edit mode an arrow key on a focused node moves it (with the selection holding it)
   one grid step, five with Shift, snapped as in 4.3, and announces the move.
 - **4.5** In edit mode Delete or Backspace on a focused node removes it, or the whole selection
@@ -108,7 +108,7 @@ adds at once).
 - **5.1** In edit mode dragging from a port draws a preview edge to the pointer; releasing over
   a port or a node reports `connected` (`DiagramConnection { source, source_port, target,
   target_port }`) and announces "Connected <source> to <target>"; releasing elsewhere, or back on
-  the port it started from, gives it up and announces "Connection cancelled".
+  the port it started from, or Escape gives it up and announces "Connection cancelled".
 - **5.2** Pressing a port starts a connection and announces it; Enter on a focused node, or
   pressing another port, ends it there; pressing the same port again, Escape (from a node or port
   that held focus, which egui takes away before the pass), or a press on the background gives it
@@ -118,7 +118,7 @@ adds at once).
   label, optional glyph), disabled outside edit mode. Pressing one reports `node_add` with the
   middle of the view; dragging it, its label under the pointer, onto the viewport (which shows a
   `--ref-accent` drop outline)
-  reports the drop point, both in diagram points snapped to the grid.
+  reports the drop point, both in diagram points snapped to the grid. Escape gives the drag up.
 
 ## RC-DIAGRAM-CANVAS-6 Accessibility
 
