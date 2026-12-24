@@ -1,17 +1,15 @@
 //! Action row: actions described as data, drawn as icon buttons with tooltips after optional
 //! lead content, collapsing into a "more" menu when they do not fit (`specs/ACTION-ROW.md`).
 
-use std::collections::HashMap;
-
 use egui::{Id, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, DropdownMenu, Glyph, Menu, MenuEntry, Variant,
-    fit::{Arrows, Widths, hold_arrows, kept_items, step_pressed, step_target},
+    common::rove,
     menu_entries::show_entries,
-    overflow_list::{CollapseFrom, measure, more_entry, more_menu},
+    overflow_list::{OverflowList, more_entry, more_menu},
 };
 
 /// Lead content drawn before the actions.
@@ -218,7 +216,7 @@ impl ActionRow {
 
     /// Names the buttons in `rect` a toolbar, when the row is one.
     fn name_toolbar(&self, ui: &Ui, rect: Rect, id: Id) {
-        let Some(label) = &self.toolbar else {
+        let Some(label) = self.toolbar.as_ref().filter(|_| rect.is_finite()) else {
             return;
         };
         let toolbar = ui.interact(rect, id.with("toolbar"), Sense::hover());
@@ -297,314 +295,187 @@ impl ActionRow {
         // .ui-action-row { gap: 8px } .ui-action-row__actions { gap: 2px } (4px at lg)
         let row_gap = 8.0;
         let gap = if size == Size::Lg { 4.0 } else { 2.0 };
-        let keys: Vec<Id> = actions.iter().map(|action| id.with(&action.id)).collect();
-        let mut widths = Widths::load(ui.ctx(), id);
-        measure_new(ui, &mut widths, size, actions, &keys);
-        let sizes: Vec<f32> = keys
-            .iter()
-            .map(|k| widths.get(*k).unwrap_or(height))
-            .collect();
-        let all: f32 = sizes.iter().sum::<f32>() + gap * sizes.len().saturating_sub(1) as f32;
-        let lead_key = id.with("lead");
-        let known_lead = widths.get(lead_key);
-        let has_lead = lead.is_some();
-        let lead_limit = self.lead_limit(available, all, row_gap);
-        let lead_room = if has_lead {
-            self.lead_room(known_lead, lead_limit)
-        } else {
-            0.0
-        };
-        // Whether a width changed that this frame was laid out by.
-        let mut changed = false;
-        let actions_room = (available - lead_room - if has_lead { row_gap } else { 0.0 }).max(0.0);
-        let visible: Vec<usize> = if self.overflow == ActionOverflow::Menu {
-            let priorities: Vec<i32> = actions.iter().map(|a| a.priority).collect();
-            kept_items(
-                &sizes,
-                &priorities,
-                actions_room,
-                gap,
-                height,
-                CollapseFrom::End,
-                0,
-            )
-        } else {
-            (0..actions.len()).collect()
-        };
-        let hidden: Vec<usize> = (0..actions.len())
-            .filter(|i| !visible.contains(i))
-            .collect();
+        let priorities: Vec<i32> = actions.iter().map(|action| action.priority).collect();
+        let list = OverflowList::against_end(id.with("actions"), height)
+            .priorities(priorities)
+            .gap(gap)
+            .min_visible(match self.overflow {
+                ActionOverflow::Menu => 0,
+                ActionOverflow::None => actions.len(),
+            });
+        let key = |action: &RowAction| action.id.clone();
 
-        // Roving focus for a toolbar: one tab stop, the last action focused.
-        let stop_id = id.with("stop");
-        let mut stop: Option<String> = ui
-            .data(|data| data.get_temp::<Option<String>>(stop_id))
-            .flatten();
-        let drawn_ids: Vec<&str> = visible
-            .iter()
-            .filter_map(|&i| actions.get(i))
-            .map(|action| action.id.as_str())
-            .collect();
-        if stop.as_deref().is_none_or(|s| !drawn_ids.contains(&s)) {
-            stop = drawn_ids.first().map(|s| (*s).to_owned());
+        let row_rect = Rect::from_min_size(ui.cursor().min, vec2(available, height));
+        let response = ui.allocate_rect(row_rect, Sense::hover());
+        let mut actions_rect = row_rect;
+        if let Some(lead) = lead {
+            let all = list.natural_width(ui, actions, key, &mut |ui, action, _| {
+                ui.add(action.button(size));
+            });
+            let lead_key = id.with("lead");
+            let known: Option<f32> = ui.data(|data| data.get_temp(lead_key));
+            let limit = self.lead_limit(available, all, row_gap);
+            let room = self.lead_room(known, limit);
+            let lead_rect = Rect::from_min_size(row_rect.min, vec2(room, height));
+            let natural = self.show_lead(ui, lead_key, (lead_rect, limit), &theme, lead);
+            let laid = known.unwrap_or(0.0);
+            crate::common::keep_size(ui, lead_key, laid, natural, "an action row measured");
+            actions_rect.min.x = (row_rect.min.x + room + row_gap).min(row_rect.max.x);
         }
-        let buttons_id = id.with("buttons");
-        let mut button_ids: HashMap<String, Id> = ui
-            .data(|data| data.get_temp(buttons_id))
-            .unwrap_or_default();
-        let focused_id = id.with("focused");
-        // The actions' order last frame, to place one that is gone (RC-ACTION-ROW-1.7).
-        let order_id = id.with("order");
-        let previous_order: Vec<String> =
-            ui.data(|data| data.get_temp(order_id)).unwrap_or_default();
-        let was_focused: Option<String> = ui
-            .data(|data| data.get_temp::<Option<String>>(focused_id))
-            .flatten();
+        let mut strip = ui.new_child(
+            UiBuilder::new()
+                .id_salt(id.with("strip"))
+                .max_rect(actions_rect),
+        );
+        let bar = self
+            .toolbar
+            .is_some()
+            .then(|| rove::begin(&strip, id, rove::Rove::default()));
 
         let mut pressed = None;
         let mut chosen = None;
-        let mut focus_now: Option<String> = None;
-        let mut step_to: Option<usize> = None;
-        let start = ui.cursor().min;
-        let row_rect = Rect::from_min_size(start, vec2(available, height));
-        let response = ui.allocate_rect(row_rect, Sense::hover());
-        if let Some(lead) = lead {
-            let lead_rect = Rect::from_min_size(start, vec2(lead_room, height));
-            let natural = self.show_lead(ui, lead_key, (lead_rect, lead_limit), &theme, lead);
-            changed |= widths.record(lead_key, natural);
-        }
-        let actions_width: f32 = visible.iter().filter_map(|&i| sizes.get(i)).sum::<f32>()
-            + gap * visible.len().saturating_sub(1) as f32
-            + if hidden.is_empty() { 0.0 } else { gap + height };
-        let actions_rect = Rect::from_min_size(
-            egui::pos2(start.x + available - actions_width, start.y),
-            vec2(actions_width, height),
-        );
-        let mut strip = ui.new_child(
-            UiBuilder::new()
-                .id_salt(id.with("actions"))
-                .max_rect(actions_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        strip.spacing_mut().item_spacing.x = gap;
-        let toolbar = self.toolbar.is_some();
-        for (position, &index) in visible.iter().enumerate() {
-            let (Some(action), Some(&key)) = (actions.get(index), keys.get(index)) else {
-                continue;
-            };
-            let is_stop = !toolbar || stop.as_deref() == Some(action.id.as_str());
-            let button = action.button(size).tab_stop(is_stop);
-            let response = strip
-                .push_id(key, |ui| {
-                    if action.items.is_empty() {
-                        (ui.add(button), None)
-                    } else if action.enabled && !action.pending {
-                        let (response, inner) = DropdownMenu::from_button(button)
-                            .size(if size == Size::Xs { Size::Sm } else { size })
-                            .show(ui, |menu| show_entries(menu, &action.items));
-                        (response, inner.flatten())
-                    } else {
-                        (ui.add(button), None)
-                    }
-                })
-                .inner;
-            let (response, item) = response;
-            if let Some(item) = item {
-                chosen = Some((action.id.clone(), item));
-            }
-            changed |= widths.record(key, response.rect.width());
-            button_ids.insert(action.id.clone(), response.id);
-            if action.items.is_empty() && response.clicked() {
-                pressed = Some(action.id.clone());
-            }
-            if action.selected.is_some() {
-                let on = action.selected == Some(true);
-                crate::common::access::widget_info(&response, &|| {
-                    let mut info = WidgetInfo::labeled(Role::Button, action.enabled, &action.label);
-                    info.selected = Some(on);
-                    info
-                });
-            }
-            if response.has_focus() {
-                focus_now = Some(action.id.clone());
-                if toolbar {
-                    let count = visible.len() + usize::from(!hidden.is_empty());
-                    step_to = toolbar_step(&strip, &response, position, count).or(step_to);
+        let mut buttons = Buttons {
+            ids: Vec::new(),
+            area: Rect::NOTHING,
+        };
+        let mut picked = None;
+        let mut more = None;
+        let shown = list.show(
+            &mut strip,
+            actions,
+            key,
+            |ui, action, _| {
+                let (response, item) = show_action(ui, action, size);
+                if ui.is_sizing_pass() {
+                    return;
                 }
-            }
-        }
-        let more_id = id.with("more");
-        if !hidden.is_empty() {
-            let is_stop = !toolbar || stop.as_deref() == Some("\u{0}more");
-            let (response, inner) = strip
-                .push_id(more_id, |ui| {
-                    more_menu(ui, (size, true, is_stop), hidden.len(), |menu| {
-                        hidden_entries(menu, actions, &hidden)
-                    })
-                })
-                .inner;
-            match inner.flatten() {
-                Some((action, None)) => pressed = Some(action),
-                Some((action, Some(item))) => chosen = Some((action, item)),
-                None => {}
-            }
-            button_ids.insert("\u{0}more".to_owned(), response.id);
-            if response.has_focus() {
-                focus_now = Some("\u{0}more".to_owned());
-                if toolbar {
-                    let count = visible.len() + 1;
-                    step_to = toolbar_step(&strip, &response, visible.len(), count).or(step_to);
+                if let Some(item) = item {
+                    chosen = Some((action.id.clone(), item));
+                } else if action.items.is_empty() && response.clicked() {
+                    pressed = Some(action.id.clone());
                 }
-            }
+                buttons.add(id.with(&action.id), &response);
+            },
+            |ui, hidden| {
+                let look = (size, true, true);
+                let (response, inner) =
+                    more_menu(ui, look, hidden.len(), |menu| hidden_entries(menu, hidden));
+                picked = inner.flatten();
+                more = Some(response);
+            },
+        );
+        match picked {
+            Some((action, None)) => pressed = Some(action),
+            Some((action, Some(item))) => chosen = Some((action, item)),
+            None => {}
         }
-        // Arrow keys in a toolbar move focus between its buttons and the more button.
-        if let Some(target) = step_to {
-            let key = visible
-                .get(target)
-                .and_then(|&index| actions.get(index))
-                .map_or_else(|| "\u{0}more".to_owned(), |action| action.id.clone());
-            if let Some(&button) = button_ids.get(&key) {
-                ui.memory_mut(|memory| memory.request_focus(button));
-            }
-            stop = Some(key);
-        } else if let Some(focused) = &focus_now {
-            stop = Some(focused.clone());
+        let more_key = id.with("more-button");
+        if let Some(more) = more {
+            buttons.add(more_key, &more);
         }
-        // Focus on an action that left the buttons moves to the next one still there, else the
-        // more button, else the previous one (RC-ACTION-ROW-1.7).
-        if focus_now.is_none()
-            && let Some(lost) = &was_focused
-            // egui keeps focus on a button that went away until the next frame.
-            && ui
-                .memory(egui::Memory::focused)
-                .is_none_or(|focused| button_ids.get(lost) == Some(&focused))
-            && !drawn_ids.contains(&lost.as_str())
-        {
-            let shown = Shown {
-                actions,
-                visible: &visible,
-                more: !hidden.is_empty(),
-            };
-            if let Some(key) = shown.after_lost(lost, &previous_order)
-                && let Some(&button) = button_ids.get(&key)
-            {
-                ui.memory_mut(|memory| memory.request_focus(button));
-                focus_now = Some(key);
-            }
+        buttons.keep_focus(ui, id, more_key);
+        if let Some(bar) = bar {
+            bar.end(ui);
         }
-        let mut known = keys;
-        known.push(lead_key);
-        widths.retain(&known);
-        widths.store(ui.ctx(), id);
-        if changed {
-            let first = has_lead && known_lead.is_none();
-            crate::common::lay_out_again(ui.ctx(), first, "an action row measured");
-        }
-        ui.data_mut(|data| {
-            data.insert_temp(stop_id, stop);
-            data.insert_temp(buttons_id, button_ids);
-            data.insert_temp(focused_id, focus_now);
-            data.insert_temp(
-                order_id,
-                actions
-                    .iter()
-                    .map(|action| action.id.clone())
-                    .collect::<Vec<_>>(),
-            );
-        });
-        self.name_toolbar(ui, strip.min_rect(), id);
+        self.name_toolbar(ui, buttons.area, id);
         ActionRowResponse {
             response,
             pressed,
             chosen,
-            hidden: hidden
+            hidden: shown
+                .hidden
                 .iter()
-                .filter_map(|&i| actions.get(i))
+                .filter_map(|&index| actions.get(index))
                 .map(|action| action.id.clone())
                 .collect(),
         }
     }
 }
 
-/// Moves focus between a toolbar's buttons by the arrow keys, from the button at `position` of
-/// `count`: gives the button to focus.
-fn toolbar_step(ui: &Ui, response: &Response, position: usize, count: usize) -> Option<usize> {
-    hold_arrows(ui, response);
-    step_target(
-        step_pressed(ui, Arrows::Horizontal, false)?,
-        position,
-        count,
-        |_| true,
-    )
-}
-
-/// The actions drawn as buttons, and whether a more button holds the rest.
-struct Shown<'s> {
-    actions: &'s [RowAction],
-    visible: &'s [usize],
-    more: bool,
-}
-
-impl Shown<'_> {
-    /// Where focus goes from the action `lost` when it left the buttons: the next one still there,
-    /// else the more button, else the previous one (RC-ACTION-ROW-1.7).
-    fn after_lost(&self, lost: &str, previous: &[String]) -> Option<String> {
-        if lost == "\u{0}more" {
-            return None;
-        }
-        let drawn = |id: &String| {
-            self.visible
-                .iter()
-                .any(|&index| self.actions.get(index).is_some_and(|a| &a.id == id))
-        };
-        let (next, previous) = if let Some(old) = self.actions.iter().position(|a| a.id == lost) {
-            // Still listed, in the more menu now.
-            let at = |index: Option<&usize>| {
-                index.and_then(|&index| self.actions.get(index).map(|action| action.id.clone()))
-            };
-            (
-                at(self.visible.iter().find(|&&index| index > old)),
-                at(self.visible.iter().rev().find(|&&index| index < old)),
-            )
-        } else {
-            // Gone from the list: its neighbours in last frame's order.
-            let old = previous.iter().position(|id| id == lost)?;
-            let after = previous.get(old + 1..).unwrap_or_default();
-            let before = previous.get(..old).unwrap_or_default();
-            (
-                after.iter().find(|id| drawn(id)).cloned(),
-                before.iter().rev().find(|id| drawn(id)).cloned(),
-            )
-        };
-        match (next, self.more, previous) {
-            (Some(id), _, _) | (None, false, Some(id)) => Some(id),
-            (None, true, _) => Some("\u{0}more".to_owned()),
-            (None, false, None) => None,
-        }
+/// Draws the button of `action`, or of its menu, and says which item of the menu was chosen.
+fn show_action(ui: &mut Ui, action: &RowAction, size: Size) -> (Response, Option<String>) {
+    let button = action.button(size);
+    let (response, item) = if action.items.is_empty() || !action.enabled || action.pending {
+        (ui.add(button), None)
+    } else {
+        let (response, item) = DropdownMenu::from_button(button)
+            .size(if size == Size::Xs { Size::Sm } else { size })
+            .show(ui, |menu| show_entries(menu, &action.items));
+        (response, item.flatten())
+    };
+    if action.selected.is_some() {
+        let on = action.selected == Some(true);
+        crate::common::access::widget_info(&response, &|| {
+            let mut info = WidgetInfo::labeled(Role::Button, action.enabled, &action.label);
+            info.selected = Some(on);
+            info
+        });
     }
+    (response, item)
 }
 
-/// Measures the actions whose widths are not known yet.
-fn measure_new(ui: &mut Ui, widths: &mut Widths, size: Size, actions: &[RowAction], keys: &[Id]) {
-    for (action, &key) in actions.iter().zip(keys) {
-        if widths.get(key).is_none() {
-            let button = action.button(size);
-            let width = measure(ui, key, |ui| {
-                ui.add(button);
-            });
-            widths.record(key, width);
+/// The buttons a row drew, in order: those of its actions and the more button, each with the key
+/// it keeps from pass to pass. egui's own ids change with the buttons before one.
+struct Buttons {
+    ids: Vec<(Id, Id)>,
+    area: Rect,
+}
+
+/// The button of a row that had the focus, and the keys of the buttons around it.
+#[derive(Clone, Default, PartialEq)]
+struct Around {
+    held: Option<Id>,
+    /// The button itself, then those after it.
+    after: Vec<Id>,
+    /// Those before it, from the nearest on.
+    before: Vec<Id>,
+}
+
+impl Buttons {
+    fn add(&mut self, key: Id, button: &Response) {
+        self.ids.push((key, button.id));
+        self.area = self.area.union(button.rect);
+    }
+
+    /// Hands on the focus of an action that left the buttons: to the next one still there, else
+    /// the more button, else the previous one (RC-ACTION-ROW-1.7).
+    fn keep_focus(&self, ui: &Ui, id: Id, more: Id) {
+        let Some(focused) = ui.memory(egui::Memory::focused) else {
+            return;
+        };
+        let around_id = id.with("around-focus");
+        let at = self.ids.iter().position(|&(_, button)| button == focused);
+        let at = at.or_else(|| {
+            let around: Around = crate::common::memory::load(ui.ctx(), around_id)?;
+            let place = |key: &Id| self.ids.iter().position(|(drawn, _)| drawn == key);
+            let heir = || {
+                let after = around.after.iter().find_map(place);
+                after
+                    .or_else(|| place(&more))
+                    .or_else(|| around.before.iter().find_map(place))
+            };
+            (around.held == Some(focused)).then(heir).flatten()
+        });
+        let Some((at, &(_, button))) = at.and_then(|at| Some((at, self.ids.get(at)?))) else {
+            return;
+        };
+        if button != focused {
+            ui.memory_mut(|memory| memory.request_focus(button));
         }
+        let key = |&(key, _): &(Id, Id)| key;
+        let around = Around {
+            held: Some(button),
+            after: self.ids.iter().skip(at).map(key).collect(),
+            before: self.ids.iter().take(at).rev().map(key).collect(),
+        };
+        crate::common::memory::store_if_changed(ui.ctx(), around_id, around);
     }
 }
 
 /// The menu entries of the `hidden` actions: the one chosen, with the item of its own menu.
-fn hidden_entries(
-    menu: &mut Menu<'_>,
-    actions: &[RowAction],
-    hidden: &[usize],
-) -> Option<(String, Option<String>)> {
+fn hidden_entries(menu: &mut Menu<'_>, hidden: &[&RowAction]) -> Option<(String, Option<String>)> {
     let mut result = None;
-    for action in hidden.iter().filter_map(|&index| actions.get(index)) {
+    for action in hidden {
         let usable = action.enabled && !action.pending;
         let has_menu = !action.items.is_empty();
         let selected = action.selected.filter(|_| !has_menu);

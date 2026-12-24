@@ -1138,3 +1138,63 @@ fn a_long_trace_step_keeps_its_chevron_and_says_it_is_expanded() {
         trigger.click();
     }
 }
+
+// RC-ACTION-ROW-2.4: Tab enters a toolbar with a menu once and leaves it once; Left and Right reach
+// the more button, and Home and End move nothing.
+#[test]
+fn an_action_toolbar_is_one_tab_stop_without_home_and_end() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(110.0, 100.0))
+        .build_ui(|ui| {
+            let _ = ActionRow::new("row")
+                .toolbar("Formatting")
+                .overflow(ActionOverflow::Menu)
+                .show(ui, &actions());
+            ui.add(rusty_components::Button::new("After"));
+        });
+    harness.run();
+    let places = [
+        (Key::Tab, "Bold"),
+        (Key::End, "Bold"),
+        (Key::ArrowRight, "Italic"),
+        (Key::Home, "Italic"),
+        (Key::ArrowRight, "3 more items"),
+        (Key::ArrowRight, "3 more items"),
+        (Key::Tab, "After"),
+    ];
+    for (key, place) in places {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some(place), "{key:?}");
+    }
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    harness.run();
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("3 more items"),
+        "Shift+Tab comes back to where the focus was"
+    );
+}
+
+// RC-ACTION-ROW-1.7: an action that goes to the more menu while it has the focus hands it to the
+// more button when no action stands after it.
+#[test]
+fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 100.0))
+        .build_ui_state(
+            |ui, width: &mut f32| {
+                ui.set_max_width(*width);
+                let _ = ActionRow::new("row")
+                    .overflow(ActionOverflow::Menu)
+                    .show(ui, &actions());
+            },
+            400.0,
+        );
+    harness.run();
+    harness.get_by_label("Arrange").focus();
+    harness.run();
+    *harness.state_mut() = 100.0;
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
+}
