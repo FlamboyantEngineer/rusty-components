@@ -436,21 +436,22 @@ fn quiet_zones_have_a_limit() {
     }
 }
 
-/// The dark bars a barcode paints, left to right.
+/// The dark bars a barcode paints, left to right: the squares of its one mesh.
 fn painted_bars<S>(harness: &Harness<'_, S>) -> Vec<egui::Rect> {
     let mut bars: Vec<egui::Rect> = harness
         .output()
         .shapes
         .iter()
         .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.stroke.width == 0.0
-                && rect.rect.width() < 20.0
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
+            let egui::Shape::Mesh(mesh) = &clipped.shape else {
+                return None;
+            };
+            Some(mesh.vertices.chunks(4))
+        })
+        .flatten()
+        .map(|square| {
+            let corners: Vec<egui::Pos2> = square.iter().map(|vertex| vertex.pos).collect();
+            egui::Rect::from_points(&corners)
         })
         .collect();
     bars.sort_by(|a, b| a.left().total_cmp(&b.left()));
