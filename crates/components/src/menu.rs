@@ -1442,6 +1442,7 @@ pub(crate) fn pointer_context_menu<R>(
 }
 
 /// Names a menu for assistive technology; called while its rows are drawn.
+#[cfg(feature = "conversation")]
 pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
     let ui = menu.ui();
     // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
@@ -1492,6 +1493,7 @@ pub(crate) fn keyed_context_menu<R>(
 /// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once, so `content`
 /// (and the entries it builds) runs only while a menu is shown. Returns what `content` returned
 /// while a menu is open.
+#[cfg(any(feature = "data-views", feature = "conversation"))]
 pub(crate) fn context_menu_keyed<R>(
     response: &Response,
     focused: bool,
@@ -1501,8 +1503,9 @@ pub(crate) fn context_menu_keyed<R>(
     context_menu_opened(response, open_keys, content)
 }
 
-/// [`context_menu_keyed`] for a widget that reads the keys itself: `open_keys` opens the menu
-/// below it.
+/// The context menu of `response` for a widget that reads the keys itself: by the pointer, or below
+/// it when `open_keys` opens it this pass. While neither menu is open and nothing opens one it
+/// returns at once (RC-MENU-4).
 pub(crate) fn context_menu_opened<R>(
     response: &Response,
     open_keys: bool,

@@ -4,7 +4,7 @@
 /// Writes `value` with thousands separators and at most three decimals, trailing zeros dropped,
 /// as `Intl.NumberFormat` does by default (`1,234.5`); a value too small for three decimals keeps
 /// three significant digits (`0.0000125`).
-#[cfg(any(feature = "charts", feature = "data-views"))]
+#[cfg(feature = "data-views")]
 pub fn number(value: f64) -> String {
     let magnitude = value.abs();
     if magnitude > 0.0 && magnitude < 0.001 && magnitude.is_finite() {
@@ -192,7 +192,7 @@ mod tests {
     #[cfg(any(feature = "charts", feature = "data-views"))]
     use super::*;
 
-    #[cfg(any(feature = "charts", feature = "data-views"))]
+    #[cfg(feature = "data-views")]
     #[test]
     fn numbers_group_and_trim() {
         assert_eq!(number(1234.5), "1,234.5");
@@ -236,7 +236,7 @@ mod tests {
 
     // RC-CHART-4.2: half values round away from zero by their decimal digits, as
     // `Intl.NumberFormat` rounds them.
-    #[cfg(any(feature = "charts", feature = "data-views"))]
+    #[cfg(feature = "data-views")]
     #[test]
     fn halves_round_away_from_zero() {
         assert_eq!(number(1.0005), "1.001");
