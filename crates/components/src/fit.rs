@@ -171,10 +171,7 @@ pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
 /// Asks for the on-screen keyboard and the input method at `rect`, for a focused control that reads
 /// typing itself: a phone opens its keyboard only while a control asks.
 pub(crate) fn ask_for_keyboard(ui: &Ui, rect: Rect, purpose: IMEPurpose) {
-    let rect = ui
-        .ctx()
-        .layer_transform_to_global(ui.layer_id())
-        .map_or(rect, |to_global| to_global * rect);
+    let rect = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
     ui.output_mut(|output| {
         output.ime = Some(egui::output::IMEOutput {
             purpose,

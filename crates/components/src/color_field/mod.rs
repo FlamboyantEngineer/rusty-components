@@ -441,7 +441,8 @@ impl<'a> ColorField<'a> {
         if memory.open {
             self.follow_value(&mut memory, readable);
             let below = Placement::BOTTOM.align(PlacementAlign::Start);
-            let mut float = field_popup(&theme, frame_rect, below);
+            let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), frame_rect);
+            let mut float = field_popup(&theme, anchor, below);
             // `.ui-color-field__popover { padding: 12px }`.
             float.frame = float.frame.inner_margin(egui::Margin::same(12));
             let mut panel = picker::Panel {

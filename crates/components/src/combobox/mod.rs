@@ -890,7 +890,7 @@ impl Combobox<'_> {
         if popup_open {
             let listed = list::List {
                 id: id.with("list"),
-                anchor: frame_rect,
+                anchor: crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), frame_rect),
                 rows: &rows,
                 size: self.size,
                 selected: &ids,

@@ -2,18 +2,20 @@
 //! other content (`specs/NAVIGATION-MENU.md`).
 
 use egui::{
-    Align, Area, CursorIcon, Id, Layout, Order, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    Align, Area, CursorIcon, Id, LayerId, Layout, Order, Rect, Response, Role, Sense, Stroke, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph,
     common::{
-        focus_visible, galley, paint_focus_halo,
+        focus_visible, galley,
+        layer::on_screen,
+        paint_focus_halo,
         press::{in_layer, pressed_on, pressed_within},
     },
-    overlay::{stack_touch, take_escape},
+    overlay::{stack_touch, take_escape, within},
 };
 
 /// How long a mouse rests on an item before its panel opens, in seconds (`openDelay`).
@@ -214,29 +216,23 @@ impl NavigationMenu {
             }
         }
         // Focus moving to an element outside the menu closes the open panel.
-        let focus_inside = ui.memory(egui::Memory::focused).is_some_and(|focused| {
-            ui.ctx().read_response(focused).is_some_and(|response| {
-                list_rect.contains_rect(response.rect)
-                    || state
-                        .panel_rect
-                        .is_some_and(|rect| rect.intersects(response.rect))
-            })
+        let focused = ui.memory(egui::Memory::focused);
+        let holder = focused.and_then(|focused| ui.ctx().read_response(focused));
+        let panel = shown.map(|key| LayerId::new(Order::Foreground, panel_id(id, &key)));
+        let in_panel = holder
+            .as_ref()
+            .zip(panel)
+            .is_some_and(|(holder, panel)| within(ui.ctx(), holder.layer_id, panel));
+        let in_list = holder.is_some_and(|holder| {
+            holder.layer_id == ui.layer_id() && list_rect.contains_rect(holder.rect)
         });
-        let focus_elsewhere = ui.memory(egui::Memory::focused).is_some() && !focus_inside;
+        let focus_inside = in_panel || in_list;
+        let focus_elsewhere = focused.is_some() && !focus_inside;
         if state.focus_inside && focus_elsewhere {
             state.open = None;
         }
-        if focus_inside && state.open.is_some() && state.panel_rect.is_some() {
-            let in_panel = ui.memory(egui::Memory::focused).is_some_and(|focused| {
-                ui.ctx().read_response(focused).is_some_and(|response| {
-                    state
-                        .panel_rect
-                        .is_some_and(|rect| rect.intersects(response.rect))
-                })
-            });
-            if in_panel {
-                state.pinned = true;
-            }
+        if in_panel {
+            state.pinned = true;
         }
         state.focus_inside = focus_inside;
         if state.open.is_none() {
@@ -277,6 +273,11 @@ pub struct NavigationMenuUi<'u> {
     followed: Option<String>,
     items: Vec<String>,
     trigger_ids: Vec<(String, Id)>,
+}
+
+/// The area of the item `key`'s panel in the menu `id`.
+fn panel_id(id: Id, key: &str) -> Id {
+    id.with(("panel", key))
 }
 
 /// The padded, rounded box of a trigger or top-level link: min-height 32px, padding 4px 10px.
@@ -514,8 +515,13 @@ impl NavigationMenuUi<'_> {
         let theme = Theme::of(self.ui);
         let tokens = theme.tokens;
         // .ui-navigation-menu__panel { top: calc(100% + 8px); max-width: min(560px, 100%); padding: 16px }
-        let pos = pos2(self.origin.x, trigger.max.y + 8.0);
-        let max_width = self.width.min(560.0);
+        let across = Rect::from_x_y_ranges(
+            self.origin.x..=self.origin.x + self.width,
+            trigger.y_range(),
+        );
+        let across = on_screen(self.ui.ctx(), self.ui.layer_id(), across);
+        let pos = pos2(across.min.x, across.max.y + 8.0);
+        let max_width = across.width().min(560.0);
         let mut followed = None;
         // The panel box eases its width and height to the open panel's over `--ref-duration`
         // (`.ui-navigation-menu__viewport { transition: width, height }`, RC-NAVIGATION-MENU-1.5):
@@ -523,7 +529,7 @@ impl NavigationMenuUi<'_> {
         let size_id = self.id.with(("panel-size", key));
         let measured: Option<Vec2> = self.ui.data(|data| data.get_temp(size_id));
         let ctx = self.ui.ctx().clone();
-        let area = Area::new(self.id.with(("panel", key)))
+        let area = Area::new(panel_id(self.id, key))
             .order(Order::Foreground)
             .fixed_pos(pos)
             .show(&ctx, |ui| {

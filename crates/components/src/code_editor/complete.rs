@@ -523,6 +523,7 @@ impl CodeEditor<'_> {
             .pos_from_cursor(CCursor::new(byte_to_char(self.value, open.caret)))
             .translate(galley_pos.to_vec2());
         let anchor = Rect::from_min_max(caret.min, caret.max + egui::vec2(1.0, 0.0));
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor);
         let items: Vec<&Completion> = open.options.iter().collect();
         let list_id = id.with("completions");
         let shown = CompletionList::new(list_id, anchor, &items)

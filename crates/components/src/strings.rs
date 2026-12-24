@@ -18,26 +18,18 @@ pub const LABEL_COLON: &str = ":";
 
 /// `tooShort`: a text shorter than its minimum length.
 pub fn too_short(min_length: usize) -> String {
-    if min_length == 1 {
-        "Use at least 1 character.".to_owned()
-    } else {
-        format!(
-            "Use at least {min_length} characters.",
-            min_length = grouped(min_length)
-        )
-    }
+    format!(
+        "Use at least {}.",
+        counted(min_length, "character", "characters")
+    )
 }
 
 /// `tooLong`: a text longer than its maximum length.
 pub fn too_long(max_length: usize) -> String {
-    if max_length == 1 {
-        "Use 1 character or fewer.".to_owned()
-    } else {
-        format!(
-            "Use {max_length} characters or fewer.",
-            max_length = grouped(max_length)
-        )
-    }
+    format!(
+        "Use {} or fewer.",
+        counted(max_length, "character", "characters")
+    )
 }
 
 /// `restoreValue`: names the button that puts a field's committed value back.
@@ -150,11 +142,7 @@ pub const PATTERN_MISMATCH: &str = "Enter a value in the expected format.";
 
 /// `characterPosition`: names one cell of a pin input.
 pub fn character_position(position: usize, length: usize) -> String {
-    format!(
-        "Character {position} of {length}",
-        position = grouped(position),
-        length = grouped(length)
-    )
+    format!("Character {} of {}", grouped(position), grouped(length))
 }
 
 /// `maskIncomplete`: a masked value with empty slots.
@@ -209,25 +197,13 @@ pub const GRID_SIZE_PICKER: &str = "Table size";
 
 /// `gridSize`: a grid size picker's readout, such as `3 × 4`.
 pub fn grid_size(rows: usize, columns: usize) -> String {
-    format!(
-        "{rows} × {columns}",
-        rows = grouped(rows),
-        columns = grouped(columns)
-    )
+    format!("{} × {}", grouped(rows), grouped(columns))
 }
 
 /// `gridSizeCell`: names a grid size picker's cell, such as `3 rows by 4 columns`.
 pub fn grid_size_cell(rows: usize, columns: usize) -> String {
-    let rows = if rows == 1 {
-        "1 row".to_owned()
-    } else {
-        format!("{rows} rows", rows = grouped(rows))
-    };
-    let columns = if columns == 1 {
-        "1 column".to_owned()
-    } else {
-        format!("{columns} columns", columns = grouped(columns))
-    };
+    let rows = counted(rows, "row", "rows");
+    let columns = counted(columns, "column", "columns");
     format!("{rows} by {columns}")
 }
 
@@ -239,7 +215,7 @@ pub const SELECT_PLACEHOLDER: &str = "Select an option";
 
 /// `selectedCount`: a multiple select field's summary, such as `2 selected`.
 pub fn selected_count(count: usize) -> String {
-    format!("{count} selected", count = grouped(count))
+    format!("{} selected", grouped(count))
 }
 
 /// `clearValue`: names a field's clear button.
@@ -287,14 +263,7 @@ pub fn duplicate_value(value: &str) -> String {
 
 /// `tooManyValues`: a tag past the field's most values.
 pub fn too_many_values(max_values: usize) -> String {
-    if max_values == 1 {
-        "Add up to 1 value.".to_owned()
-    } else {
-        format!(
-            "Add up to {max_values} values.",
-            max_values = grouped(max_values)
-        )
-    }
+    format!("Add up to {}.", counted(max_values, "value", "values"))
 }
 
 /// `find`: names a find bar's box and landmark.
@@ -305,20 +274,12 @@ pub const SEARCHING: &str = "Searching…";
 
 /// `stepOfTotal`: the current match of the total.
 pub fn step_of_total(current: usize, total: usize) -> String {
-    format!(
-        "{current} of {total}",
-        current = grouped(current),
-        total = grouped(total)
-    )
+    format!("{} of {}", grouped(current), grouped(total))
 }
 
 /// `matchTotal`: how many matches there are.
 pub fn match_total(total: usize) -> String {
-    if total == 1 {
-        "1 match".to_owned()
-    } else {
-        format!("{total} matches", total = grouped(total))
-    }
+    counted(total, "match", "matches")
 }
 
 /// `previousMatch`.
@@ -362,20 +323,15 @@ pub const NOT_REPLACEABLE: &str = "Can’t be replaced";
 
 /// `showEarlierResults`.
 pub fn show_earlier_results(count: usize) -> String {
-    if count == 1 {
-        "Show 1 earlier result".to_owned()
-    } else {
-        format!("Show {count} earlier results", count = grouped(count))
-    }
+    format!(
+        "Show {}",
+        counted(count, "earlier result", "earlier results")
+    )
 }
 
 /// `showLaterResults`.
 pub fn show_later_results(count: usize) -> String {
-    if count == 1 {
-        "Show 1 more result".to_owned()
-    } else {
-        format!("Show {count} more results", count = grouped(count))
-    }
+    format!("Show {}", counted(count, "more result", "more results"))
 }
 
 /// `problems`: a problem list's heading.
@@ -383,21 +339,14 @@ pub const PROBLEMS: &str = "Problems";
 
 /// `problemCount`: how many errors and warnings a problem list holds.
 pub fn problem_count(errors: usize, warnings: usize) -> String {
-    let count = |n: usize, one: &str, many: &str| {
-        if n == 1 {
-            format!("1 {one}")
-        } else {
-            format!("{n} {many}", n = grouped(n))
-        }
-    };
     match (errors, warnings) {
         (0, 0) => "No problems".to_owned(),
-        (0, warnings) => count(warnings, "warning", "warnings"),
-        (errors, 0) => count(errors, "error", "errors"),
+        (0, warnings) => counted(warnings, "warning", "warnings"),
+        (errors, 0) => counted(errors, "error", "errors"),
         (errors, warnings) => format!(
             "{}, {}",
-            count(errors, "error", "errors"),
-            count(warnings, "warning", "warnings")
+            counted(errors, "error", "errors"),
+            counted(warnings, "warning", "warnings")
         ),
     }
 }
@@ -435,11 +384,7 @@ pub const QUESTION_ANSWER_TO_CONTINUE: &str = "Answer this question to continue.
 /// `questionProgress`: "Question {position} of {count}".
 #[must_use]
 pub fn question_progress(position: usize, count: usize) -> String {
-    format!(
-        "Question {position} of {count}",
-        position = grouped(position),
-        count = grouped(count)
-    )
+    format!("Question {} of {}", grouped(position), grouped(count))
 }
 
 /// `today`: the quick action that picks today.
@@ -515,16 +460,16 @@ pub fn form_layout_remove(node: &str) -> String {
 /// `formLayoutMoved`: announces a move.
 pub fn form_layout_moved(node: &str, container: &str, position: usize) -> String {
     format!(
-        "{node} moved to {container}, position {position}",
-        position = grouped(position)
+        "{node} moved to {container}, position {}",
+        grouped(position)
     )
 }
 
 /// `formLayoutAdded`: announces an insert.
 pub fn form_layout_added(node: &str, container: &str, position: usize) -> String {
     format!(
-        "{node} added to {container}, position {position}",
-        position = grouped(position)
+        "{node} added to {container}, position {}",
+        grouped(position)
     )
 }
 
@@ -539,14 +484,7 @@ pub const REANNOUNCE_MARK: &str = "\u{200b}";
 
 /// `tooManyDates`: a multi date field holds more dates than it may.
 pub fn too_many_dates(max_values: usize) -> String {
-    if max_values == 1 {
-        "Choose up to 1 date.".to_owned()
-    } else {
-        format!(
-            "Choose up to {max_values} dates.",
-            max_values = grouped(max_values)
-        )
-    }
+    format!("Choose up to {}.", counted(max_values, "date", "dates"))
 }
 
 /// `timeZoneUnknown`: a time zone field's value is no zone the database knows.
@@ -739,7 +677,7 @@ pub const CONDITION_GROUP: &str = "Group";
 /// `conditionRule`: names a rule by its position, "Rule 2".
 #[must_use]
 pub fn condition_rule(position: usize) -> String {
-    format!("Rule {position}", position = grouped(position))
+    format!("Rule {}", grouped(position))
 }
 
 /// `conditionCombinator`: names a group's all-or-any choice.
@@ -795,11 +733,7 @@ pub const MOVE_TO_NEXT_VIEW: &str = "Move to next view";
 
 /// `viewOfViews`: names one of several views' tab lists, from the views' label.
 pub fn view_of_views(label: &str, index: usize, count: usize) -> String {
-    format!(
-        "{label}, view {index} of {count}",
-        index = grouped(index),
-        count = grouped(count)
-    )
+    format!("{label}, view {} of {}", grouped(index), grouped(count))
 }
 
 /// `duplicate`: copies an entry after itself.
@@ -836,7 +770,7 @@ pub fn file_count_limit(count: usize) -> String {
     if count == 1 {
         "One file".to_owned()
     } else {
-        format!("Up to {count} files", count = grouped(count))
+        format!("Up to {} files", grouped(count))
     }
 }
 
@@ -865,7 +799,7 @@ pub fn rejected_files(reason: &str, count: usize) -> String {
     if count == 1 {
         format!("1 file {one}")
     } else {
-        format!("{count} files {other}", count = grouped(count))
+        format!("{} files {other}", grouped(count))
     }
 }
 
@@ -894,9 +828,9 @@ pub fn move_file(name: &str) -> String {
 /// `fileMoved`: announces a listed file's move.
 pub fn file_moved(name: &str, position: usize, count: usize) -> String {
     format!(
-        "{name} moved to position {position} of {count}",
-        position = grouped(position),
-        count = grouped(count)
+        "{name} moved to position {} of {}",
+        grouped(position),
+        grouped(count)
     )
 }
 
@@ -923,7 +857,7 @@ pub fn signature_strokes(count: usize) -> String {
     match count {
         0 => "Drawing area, empty".to_owned(),
         1 => "Drawing area, 1 stroke".to_owned(),
-        count => format!("Drawing area, {count} strokes", count = grouped(count)),
+        count => format!("Drawing area, {} strokes", grouped(count)),
     }
 }
 
@@ -1080,6 +1014,13 @@ pub(crate) fn grouped(count: impl std::fmt::Display) -> String {
     crate::format::group_thousands(&count.to_string())
 }
 
+/// A count with what it counts, as the messages' `plural` writes it: "1 match", "1,200 matches".
+fn counted(count: impl std::fmt::Display, one: &str, many: &str) -> String {
+    let count = grouped(count);
+    let noun = if count == "1" { one } else { many };
+    format!("{count} {noun}")
+}
+
 /// `attachmentList`: names a list of attachments.
 pub const ATTACHMENT_LIST: &str = "Attachments";
 
@@ -1140,7 +1081,7 @@ pub fn next_range(unit: &str) -> String {
 
 /// `moreEvents`: a crowded day's button.
 pub fn more_events(count: usize) -> String {
-    format!("+{count} more", count = grouped(count))
+    format!("+{} more", grouped(count))
 }
 
 /// `calendarEvent`: an event's name, its title and when it happens.
@@ -1198,27 +1139,19 @@ pub const NO_CARDS: &str = "No cards";
 /// `cardCount`: a count of cards, read with its limit: `3 cards`, `3 cards, limit 5` or `6 cards,
 /// over the limit of 5`.
 pub fn card_count(count: usize, limit: Option<usize>) -> String {
-    let cards = if count == 1 {
-        "1 card".to_owned()
-    } else {
-        format!("{count} cards", count = grouped(count))
-    };
+    let cards = counted(count, "card", "cards");
     match limit {
         Some(limit) if count > limit => {
-            format!("{cards}, over the limit of {limit}", limit = grouped(limit))
+            format!("{cards}, over the limit of {}", grouped(limit))
         }
-        Some(limit) => format!("{cards}, limit {limit}", limit = grouped(limit)),
+        Some(limit) => format!("{cards}, limit {}", grouped(limit)),
         None => cards,
     }
 }
 
 /// `cardCountOfLimit`: a count shown against its limit, `3/5`.
 pub fn card_count_of_limit(count: usize, limit: usize) -> String {
-    format!(
-        "{count}/{limit}",
-        count = grouped(count),
-        limit = grouped(limit)
-    )
+    format!("{}/{}", grouped(count), grouped(limit))
 }
 
 /// `moveColumn`: names a board column's drag handle.
@@ -1247,13 +1180,7 @@ pub fn media_stage(name: &str) -> String {
 
 /// `textDiffSummary`: a text diff's counts of added and removed lines.
 pub fn text_diff_summary(added: usize, removed: usize) -> String {
-    let lines = |count: usize| {
-        if count == 1 {
-            "1 line".to_owned()
-        } else {
-            format!("{count} lines", count = grouped(count))
-        }
-    };
+    let lines = |count: usize| counted(count, "line", "lines");
     format!("{} added, {} removed", lines(added), lines(removed))
 }
 
@@ -1282,11 +1209,7 @@ pub fn text_diff_line(
 
 /// `textDiffShowLines`: the button that shows folded unchanged lines.
 pub fn text_diff_show_lines(count: usize) -> String {
-    if count == 1 {
-        "Show 1 more line".to_owned()
-    } else {
-        format!("Show {count} more lines", count = grouped(count))
-    }
+    format!("Show {}", counted(count, "more line", "more lines"))
 }
 
 /// `textDiffPreviousChange`: names the button that moves to the previous change.
@@ -1317,24 +1240,16 @@ pub fn resize_tile(tile: &str) -> String {
 /// `tileMoved`: where a moved dashboard tile now starts, counting columns and rows from 1.
 pub fn tile_moved(tile: &str, column: u32, row: u32) -> String {
     format!(
-        "{tile} moved to column {column}, row {row}",
-        column = grouped(column),
-        row = grouped(row)
+        "{tile} moved to column {}, row {}",
+        grouped(column),
+        grouped(row)
     )
 }
 
 /// `tileResized`: the columns and rows a resized dashboard tile now spans.
 pub fn tile_resized(tile: &str, columns: u32, rows: u32) -> String {
-    let columns = if columns == 1 {
-        "1 column".to_owned()
-    } else {
-        format!("{columns} columns", columns = grouped(columns))
-    };
-    let rows = if rows == 1 {
-        "1 row".to_owned()
-    } else {
-        format!("{rows} rows", rows = grouped(rows))
-    };
+    let columns = counted(columns, "column", "columns");
+    let rows = counted(rows, "row", "rows");
     format!("{tile} resized to {columns} by {rows}")
 }
 
@@ -1367,7 +1282,7 @@ pub fn relation_count(count: usize) -> String {
     match count {
         0 => "No relations".to_owned(),
         1 => "1 relation".to_owned(),
-        _ => format!("{count} relations", count = grouped(count)),
+        _ => format!("{} relations", grouped(count)),
     }
 }
 
@@ -1410,7 +1325,7 @@ pub const TREE_NO_DIFFERENCES: &str = "No differences";
 /// `treeAddedCount`, `treeRemovedCount`, `treeChangedCount`, `treeMovedCount`: one count of the
 /// summary, by its kind (`added`, `removed`, `changed`, `moved`).
 pub fn tree_change_count(kind: &str, count: usize) -> String {
-    format!("{count} {kind}", count = grouped(count))
+    format!("{} {kind}", grouped(count))
 }
 
 /// `treeAddedRow`, `treeRemovedRow`, `treeChangedRow`, `treeMovedAwayRow`, `treeMovedHereRow`:
@@ -1466,31 +1381,24 @@ pub fn merge_view_conflict_count(unresolved: usize, total: usize) -> String {
     match (unresolved, total) {
         (_, 0) => "No conflicts".to_owned(),
         (0, 1) => "Conflict resolved".to_owned(),
-        (0, total) => format!("All {total} conflicts resolved", total = grouped(total)),
-        (unresolved, 1) => format!(
-            "{unresolved} of 1 conflict unresolved",
-            unresolved = grouped(unresolved)
-        ),
+        (0, total) => format!("All {} conflicts resolved", grouped(total)),
+        (unresolved, 1) => format!("{} of 1 conflict unresolved", grouped(unresolved)),
         (unresolved, total) => format!(
-            "{unresolved} of {total} conflicts unresolved",
-            unresolved = grouped(unresolved),
-            total = grouped(total)
+            "{} of {} conflicts unresolved",
+            grouped(unresolved),
+            grouped(total)
         ),
     }
 }
 
 /// `mergeViewConflict`: titles a conflict by its position.
 pub fn merge_view_conflict(index: usize, total: usize) -> String {
-    format!(
-        "Conflict {index} of {total}",
-        index = grouped(index),
-        total = grouped(total)
-    )
+    format!("Conflict {} of {}", grouped(index), grouped(total))
 }
 
 /// `mergeViewConflictResult`: names a conflict's editor.
 pub fn merge_view_conflict_result(index: usize) -> String {
-    format!("Result of conflict {index}", index = grouped(index))
+    format!("Result of conflict {}", grouped(index))
 }
 
 /// `mergeViewUnresolved`: a conflict not resolved yet.
@@ -1516,9 +1424,9 @@ pub const MERGE_VIEW_NEXT_CONFLICT: &str = "Next conflict";
 /// `mergeViewLine`: a merge line's change (`changed`, `conflict` or other) and number.
 pub fn merge_view_line(change: &str, number: usize) -> String {
     match change {
-        "changed" => format!("Changed, line {number}", number = grouped(number)),
-        "conflict" => format!("Conflict, line {number}", number = grouped(number)),
-        _ => format!("Line {number}", number = grouped(number)),
+        "changed" => format!("Changed, line {}", grouped(number)),
+        "conflict" => format!("Conflict, line {}", grouped(number)),
+        _ => format!("Line {}", grouped(number)),
     }
 }
 
@@ -1549,7 +1457,7 @@ pub fn redline_summary(added: usize, removed: usize, changed: usize, moved: usiz
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
-    .map(|(count, kind)| format!("{count} {kind}", count = grouped(count)))
+    .map(|(count, kind)| format!("{} {kind}", grouped(count)))
     .collect();
     if parts.is_empty() {
         "No differences".to_owned()
@@ -1600,11 +1508,7 @@ pub const SUGGESTIONS: &str = "Suggestions";
 
 /// `mentionGroupCount`: how many members a group a mention names holds.
 pub fn mention_group_count(count: u64) -> String {
-    if count == 1 {
-        "1 member".to_owned()
-    } else {
-        format!("{count} members", count = grouped(count))
-    }
+    counted(count, "member", "members")
 }
 
 /// `removedFromMessage`: announces a pill removed from a composer.
@@ -1637,11 +1541,7 @@ pub const EDITED: &str = "Edited";
 
 /// `showMoreReplies`: reveals a long thread's hidden replies.
 pub fn show_more_replies(count: usize) -> String {
-    if count == 1 {
-        "Show 1 more reply".to_owned()
-    } else {
-        format!("Show {count} more replies", count = grouped(count))
-    }
+    format!("Show {}", counted(count, "more reply", "more replies"))
 }
 
 /// `itemList` with the `and` type: "A, B, and C", as `Intl.ListFormat` joins a conjunction.
@@ -1667,11 +1567,7 @@ pub const SCROLL_FORWARD: &str = "Scroll forward";
 
 /// `moreItems`: names the menu of the tools that do not fit in a row.
 pub fn more_items(count: usize) -> String {
-    if count == 1 {
-        "1 more item".to_owned()
-    } else {
-        format!("{} more items", grouped(count))
-    }
+    counted(count, "more item", "more items")
 }
 /// A message composer's text box.
 pub const MESSAGE: &str = "Message";
@@ -1757,27 +1653,22 @@ pub fn new_message_announcement(author: Option<&str>, text: &str) -> String {
 /// `newMessageCount`: counts new messages, on the jump button and in announcements.
 #[must_use]
 pub fn new_message_count(count: usize) -> String {
-    if count == 1 {
-        "1 new message".to_owned()
-    } else {
-        format!("{count} new messages", count = grouped(count))
-    }
+    counted(count, "new message", "new messages")
 }
 
 /// `unreadMessageCount`: counts the unread messages in the unread bar.
 #[must_use]
 pub fn unread_message_count(count: usize) -> String {
-    format!("{count} unread", count = grouped(count))
+    format!("{} unread", grouped(count))
 }
 
 /// `olderMessagesLoaded`: announces how many older messages were added above.
 #[must_use]
 pub fn older_messages_loaded(count: usize) -> String {
-    if count == 1 {
-        "1 older message loaded".to_owned()
-    } else {
-        format!("{count} older messages loaded", count = grouped(count))
-    }
+    format!(
+        "{} loaded",
+        counted(count, "older message", "older messages")
+    )
 }
 
 /// `chatReasoningStreaming`: labels reasoning while it streams in.
@@ -1824,43 +1715,27 @@ pub const CHAT_MOVE_DOWN: &str = "Move down";
 
 /// `chatQueuedMessages`: counts the messages waiting for the running reply to end.
 pub fn chat_queued_messages(count: usize) -> String {
-    if count == 1 {
-        "1 queued message".to_owned()
-    } else {
-        format!("{count} queued messages", count = grouped(count))
-    }
+    counted(count, "queued message", "queued messages")
 }
 
 /// `chatSteerQueued`: names the Steer button of the queued message at `position` (from 1).
 pub fn chat_steer_queued(position: usize) -> String {
-    format!(
-        "Steer with queued message {position}",
-        position = grouped(position)
-    )
+    format!("Steer with queued message {}", grouped(position))
 }
 
 /// `chatEditQueued`: names the Edit item of the queued message at `position` (from 1).
 pub fn chat_edit_queued(position: usize) -> String {
-    format!(
-        "Edit queued message {position}",
-        position = grouped(position)
-    )
+    format!("Edit queued message {}", grouped(position))
 }
 
 /// `chatRemoveQueued`: names the Remove button of the queued message at `position` (from 1).
 pub fn chat_remove_queued(position: usize) -> String {
-    format!(
-        "Remove queued message {position}",
-        position = grouped(position)
-    )
+    format!("Remove queued message {}", grouped(position))
 }
 
 /// `chatQueueActions`: names the menu button of the queued message at `position` (from 1).
 pub fn chat_queue_actions(position: usize) -> String {
-    format!(
-        "Actions for queued message {position}",
-        position = grouped(position)
-    )
+    format!("Actions for queued message {}", grouped(position))
 }
 
 /// `chatProgress`: what the chat waits for.
@@ -1961,11 +1836,7 @@ pub fn chat_steps_undone(count: usize) -> String {
 /// `chatPlanProgress`: how many of a plan's steps are done.
 #[must_use]
 pub fn chat_plan_progress(done: usize, total: usize) -> String {
-    format!(
-        "{done} of {total} done",
-        done = grouped(done),
-        total = grouped(total)
-    )
+    format!("{} of {} done", grouped(done), grouped(total))
 }
 
 /// `chatPlanStepStatus`: the status words of a plan step. `status` is `pending`, `in-progress`,
@@ -2059,13 +1930,13 @@ pub fn tool_call_decision(decision: &str, reason: Option<&str>) -> String {
 /// `chatSourcesLabel`: the sources disclosure's label (`Sources (3)`).
 #[must_use]
 pub fn chat_sources_label(count: usize) -> String {
-    format!("Sources ({count})", count = grouped(count))
+    format!("Sources ({})", grouped(count))
 }
 
 /// `chatCitationLabel`: names a citation marker (`Source 1: Lisbon weather`).
 #[must_use]
 pub fn chat_citation_label(index: usize, title: &str) -> String {
-    format!("Source {index}: {title}", index = grouped(index))
+    format!("Source {}: {title}", grouped(index))
 }
 
 /// `questionOther`: names the option for the reader's own answer.
@@ -2101,17 +1972,13 @@ pub const DISMISS: &str = "Dismiss";
 /// `questionStep`: labels a question's tab when it has no header ("Question 2").
 #[must_use]
 pub fn question_step(position: usize) -> String {
-    format!("Question {position}", position = grouped(position))
+    format!("Question {}", grouped(position))
 }
 
 /// `questionCounter`: the visible position among the questions ("2/3").
 #[must_use]
 pub fn question_counter(position: usize, count: usize) -> String {
-    format!(
-        "{position}/{count}",
-        position = grouped(position),
-        count = grouped(count)
-    )
+    format!("{}/{}", grouped(position), grouped(count))
 }
 
 /// `questionPreview`: names an option's preview.
@@ -2126,7 +1993,7 @@ pub fn question_asked(question: &str, count: usize) -> String {
     if count == 1 {
         format!("Question: {question}")
     } else {
-        format!("{count} questions: {question}", count = grouped(count))
+        format!("{} questions: {question}", grouped(count))
     }
 }
 
@@ -2205,11 +2072,7 @@ pub const CONVERSATION_MUTED: &str = "Muted";
 /// `unreadMessages`: reads a conversation's unread count.
 #[must_use]
 pub fn unread_messages(count: u32) -> String {
-    if count == 1 {
-        "1 unread message".to_owned()
-    } else {
-        format!("{count} unread messages", count = grouped(count))
-    }
+    counted(count, "unread message", "unread messages")
 }
 
 /// What a conversation row says about its conversation, in reading order
@@ -2270,11 +2133,7 @@ pub const ANNOTATIONS: &str = "Annotations";
 /// `annotationMarker`: names an annotation's marker in a margin of icons, by its place and the
 /// count.
 pub fn annotation_marker(index: usize, total: usize) -> String {
-    format!(
-        "Annotation {index} of {total}",
-        index = grouped(index),
-        total = grouped(total)
-    )
+    format!("Annotation {} of {}", grouped(index), grouped(total))
 }
 
 /// `diagram`: names a diagram canvas.
@@ -2330,7 +2189,7 @@ pub fn diagram_moved(count: usize, label: &str) -> String {
     if count == 1 {
         format!("{label} moved")
     } else {
-        format!("{count} nodes moved", count = grouped(count))
+        format!("{} nodes moved", grouped(count))
     }
 }
 
@@ -2351,11 +2210,7 @@ pub const DIAGRAM_CONNECT_CANCELLED: &str = "Connection cancelled";
 
 /// `diagramRemoved`: how many nodes and edges a removal took out.
 pub fn diagram_removed(count: usize) -> String {
-    if count == 1 {
-        "1 item removed".to_owned()
-    } else {
-        format!("{count} items removed", count = grouped(count))
-    }
+    format!("{} removed", counted(count, "item", "items"))
 }
 
 /// `diagramRemoveConnection`: names the outline button that removes an edge.
@@ -2383,11 +2238,7 @@ pub const STATE_MACHINE_EMPTY: &str = "No states";
 
 /// `itemCount`: how many items a count stands for.
 pub fn item_count(count: u32) -> String {
-    if count == 1 {
-        "1 item".to_owned()
-    } else {
-        format!("{count} items", count = grouped(count))
-    }
+    counted(count, "item", "items")
 }
 
 /// `format`: names a code field's Format button.
@@ -2399,9 +2250,9 @@ pub const INVALID_JSON: &str = "Enter valid JSON.";
 /// `invalidJsonAt`: text that does not parse as JSON, at a line and column.
 pub fn invalid_json_at(line: usize, column: usize) -> String {
     format!(
-        "Enter valid JSON: check line {line}, column {column}.",
-        line = grouped(line),
-        column = grouped(column)
+        "Enter valid JSON: check line {}, column {}.",
+        grouped(line),
+        grouped(column)
     )
 }
 
@@ -2430,28 +2281,20 @@ pub fn json_unknown_property(name: &str) -> String {
 
 /// `jsonTooFewItems`: an array shorter than its schema allows.
 pub fn json_too_few_items(count: usize) -> String {
-    if count == 1 {
-        "Use at least 1 item.".to_owned()
-    } else {
-        format!("Use at least {count} items.", count = grouped(count))
-    }
+    format!("Use at least {}.", counted(count, "item", "items"))
 }
 
 /// `jsonTooManyItems`: an array longer than its schema allows.
 pub fn json_too_many_items(count: usize) -> String {
-    if count == 1 {
-        "Use 1 item or fewer.".to_owned()
-    } else {
-        format!("Use {count} items or fewer.", count = grouped(count))
-    }
+    format!("Use {} or fewer.", counted(count, "item", "items"))
 }
 
 /// `jsonProblemAt`: the field's message for a schema problem, at a line and column.
 pub fn json_problem_at(line: usize, column: usize, message: &str) -> String {
     format!(
-        "Line {line}, column {column}: {message}",
-        line = grouped(line),
-        column = grouped(column)
+        "Line {}, column {}: {message}",
+        grouped(line),
+        grouped(column)
     )
 }
 
@@ -2595,8 +2438,8 @@ pub fn images_refused(count: usize) -> String {
         "1 file is not an image this comment can take.".to_owned()
     } else {
         format!(
-            "{count} files are not images this comment can take.",
-            count = grouped(count)
+            "{} files are not images this comment can take.",
+            grouped(count)
         )
     }
 }

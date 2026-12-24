@@ -22,7 +22,8 @@
 ## RC-POPOVER-2 Dismissal
 
 - **2.1** Escape (unless disabled), a press outside, the close button and the content's `Close`
-  close it; focus returns to the trigger (RC-OVERLAY-3.3).
+  close it; focus returns to the trigger (RC-OVERLAY-3.3). An Escape it refuses leaves keyboard
+  focus where it was.
 - **2.2** A modal popover (the default) traps focus and blocks presses beneath it; the press that
   closes it outside goes no further.
 - **2.3** A non-modal popover leaves the page usable: no trap, presses outside go through, and it
@@ -36,5 +37,6 @@
 
 ## RC-POPOVER-3 Naming
 
-- **3.1** The title is the dialog's name; without one, `label` names it.
+- **3.1** The title is a level 2 heading and the dialog's name; without one, `label` names it.
+  Headings in the content start at level 3.
 - **3.2** The close button is an icon button named "Close".

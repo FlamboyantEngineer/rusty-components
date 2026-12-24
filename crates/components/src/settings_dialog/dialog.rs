@@ -4,6 +4,7 @@ use egui::{Context, Id, Response, Ui};
 
 use super::model::{SettingsItem, SettingsSection};
 use super::view::{PageFn, SettingsPage, SettingsView, SettingsViewState};
+use crate::overlay::take_escape;
 use crate::{
     BodyLayout, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction, DialogActionKind, DialogSize,
     Tone, strings,
@@ -167,7 +168,10 @@ impl<'a> SettingsDialog<'a> {
             .size(self.size)
             .body_layout(BodyLayout::Column)
             .fill_body(height)
-            .outside_dismiss_disabled(dirty);
+            .outside_dismiss_disabled(dirty)
+            .escape_dismiss_disabled(dirty)
+            .cancel_closes(!dirty);
+        let dialog_id = dialog.id();
         dialog = if save {
             dialog.primary_action(DialogAction::new(strings::SAVE).enabled(dirty))
         } else {
@@ -199,9 +203,12 @@ impl<'a> SettingsDialog<'a> {
             }
             state.open = false;
         }
-        if shown.closed.is_some() && dirty && !result.saved {
-            // Ask before dropping a changed draft; the dialog stays (RC-SETTINGS-DIALOG-4.2).
-            state.open = true;
+        // Ask before dropping a changed draft; the dialog stays (RC-SETTINGS-DIALOG-4.2).
+        if dirty
+            && !result.saved
+            && !state.asking
+            && (shown.action == Some(DialogActionKind::Cancel) || take_escape(ctx, dialog_id))
+        {
             state.asking = true;
         }
         if state.asking {

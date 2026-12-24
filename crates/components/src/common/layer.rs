@@ -1,6 +1,15 @@
-//! Painting above everything else of a layer, in its own coordinates.
+//! Places in a layer and on the screen: the same in an ordinary window, apart in a layer with a
+//! transform, such as a zoomed `egui::Scene`. And painting above everything else of a layer, in
+//! its own coordinates.
 
-use egui::{Id, LayerId, Order, Painter, Ui};
+use egui::{Context, Id, LayerId, Order, Painter, Rect, Ui};
+
+/// Where `rect`, in the coordinates of `layer`, shows on the screen: for what opens on a layer of
+/// its own against it.
+pub(crate) fn on_screen(ctx: &Context, layer: LayerId, rect: Rect) -> Rect {
+    ctx.layer_transform_to_global(layer)
+        .map_or(rect, |to_global| to_global * rect)
+}
 
 /// A painter on a layer of `order` above the one `ui` draws on, with the same coordinates: where
 /// `ui` stands in a zoomed scene, what it paints is placed and scaled as `ui` paints it.
@@ -20,7 +29,7 @@ pub(crate) fn painter_over(ui: &Ui, order: Order, id: Id) -> Painter {
 mod tests {
     use super::*;
     use crate::common::press::in_layer;
-    use egui::{Color32, Context, Pos2, RawInput, Rect, Shape, pos2, vec2};
+    use egui::{Color32, Pos2, RawInput, Shape, pos2, vec2};
 
     /// RC-SPLIT-TABS-2.1, RC-DIAGRAM-CANVAS-5.3: what is painted over a zoomed scene lands where the
     /// scene paints the same place, and the pointer is read there.

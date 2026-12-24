@@ -1,17 +1,16 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
-use crate::common::access::{accesskit_node, info_labeled, widget_info};
+use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::{live_region, muted_text};
+use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
-    Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2,
+    Sense, Stroke, Ui, UiBuilder, accesskit::Live, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use super::{
-    CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, muted_text, stack_touch,
-    take_escape,
-};
+use super::{CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, settle, stack_touch};
 use crate::{Button, Glyph, Tone, Variant};
 
 /// A dialog's width (`data-size`).
@@ -198,6 +197,7 @@ pub struct Dialog<'a> {
     icon: Option<Glyph>,
     icon_set: bool,
     fill: Option<f32>,
+    cancel_closes: bool,
 }
 
 impl<'a> Dialog<'a> {
@@ -229,7 +229,20 @@ impl<'a> Dialog<'a> {
             icon: None,
             icon_set: false,
             fill: None,
+            cancel_closes: true,
         }
+    }
+
+    /// The dialog's place among the open overlays, for [`take_escape`](super::take_escape).
+    pub(crate) fn id(&self) -> Id {
+        self.id
+    }
+
+    /// Whether Cancel closes it (it does by default) or only reports its press, for a caller that
+    /// asks first.
+    pub(crate) fn cancel_closes(mut self, closes: bool) -> Self {
+        self.cancel_closes = closes;
+        self
     }
 
     /// Makes the panel `height` pixels tall (less where the viewport is shorter) and hands the
@@ -391,7 +404,9 @@ impl<'a> Dialog<'a> {
         let mut content = Some(content);
         let mut inner = None;
         let shown = self.show_dyn(ctx, open, &mut |ui, control| {
-            inner = content.take().map(|content| content(ui, control));
+            inner = content
+                .take()
+                .map(|content| with_section_level(ui, 2, |ui| content(ui, control)));
         });
         DialogResponse {
             action: shown.action,
@@ -457,6 +472,7 @@ impl<'a> Dialog<'a> {
         let dismiss = self.dismissible();
         let escape_dismiss = self.escape_dismiss;
         let outside_dismiss = self.outside_dismiss;
+        let cancel_closes = self.cancel_closes;
         let size = self.size;
         let edge = self.side;
         let non_modal = self.non_modal;
@@ -464,7 +480,8 @@ impl<'a> Dialog<'a> {
         let draw = |ui: &mut Ui, control: &mut DialogControl, parts: &mut Parts| {
             ui.set_opacity(opacity);
             let panel = panel_rect(ui.ctx(), id, screen, size, edge, non_modal);
-            ui.interact(panel, id.with("panel"), Sense::CLICK | Sense::DRAG);
+            let filled = drawn_part(ui.ctx(), id, panel);
+            ui.interact(filled, id.with("panel"), Sense::CLICK | Sense::DRAG);
             let mut child = ui.new_child(
                 UiBuilder::new()
                     .id_salt(id.with("panel-ui"))
@@ -513,21 +530,19 @@ impl<'a> Dialog<'a> {
         if control.run_primary && primary_ready && parts.action.is_none() {
             parts.action = Some(DialogActionKind::Primary);
         }
-        let mut closed = None;
-        if control.close {
-            closed = Some(CloseReason::Content);
-        } else if parts.action == Some(DialogActionKind::Cancel) || parts.close_clicked {
-            closed = Some(CloseReason::CloseButton);
-        } else if dismiss && escape_dismiss && take_escape(ctx, id) {
-            closed = Some(CloseReason::Escape);
-        } else if dismiss && outside_dismiss && outside {
-            closed = Some(CloseReason::Outside);
-        }
+        let cancelled =
+            parts.action == Some(DialogActionKind::Cancel) && cancel_closes || parts.close_clicked;
+        let closed = settle(
+            ctx,
+            id,
+            &focus,
+            open,
+            [control.close, cancelled],
+            dismiss && escape_dismiss,
+            (dismiss && outside_dismiss && outside).then_some(CloseReason::Outside),
+        );
         if closed.is_some() {
-            *open = false;
-            focus.close(ctx);
             ctx.data_mut(|data| data.remove_temp::<(u64, InitialFocus)>(opened_id));
-            ctx.request_repaint();
         }
         DialogResponse {
             action: parts.action,
@@ -564,8 +579,7 @@ impl<'a> Dialog<'a> {
             Theme::mix(theme.border(), self.tone.fill(&theme), tokens.tint_border)
         };
         let shadow = rusty_theme::shadow(&theme);
-        let height = remembered_height(ui.ctx(), self.id).unwrap_or(panel.height());
-        let drawn = Rect::from_min_size(panel.min, vec2(panel.width(), height.min(panel.height())));
+        let drawn = drawn_part(ui.ctx(), self.id, panel);
         ui.painter().add(shadow.as_shape(drawn, corner));
         ui.painter().rect(
             drawn,
@@ -680,12 +694,7 @@ impl<'a> Dialog<'a> {
         let icon = if self.icon_set {
             self.icon
         } else {
-            match self.tone {
-                Tone::Info => Some(Glyph::InformationCircle),
-                Tone::Success => Some(Glyph::CheckCircle),
-                Tone::Warning => Some(Glyph::WarningTriangle),
-                Tone::Neutral | Tone::Danger => None,
-            }
+            self.tone.glyph().filter(|_| self.tone != Tone::Danger)
         };
         let tone = self.tone;
         let title = self.title.clone();
@@ -718,18 +727,7 @@ impl<'a> Dialog<'a> {
                                 };
                                 icon.paint(ui.painter(), rect, color);
                             }
-                            let response = ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(title)
-                                        .font(theme.font(tokens.font_size_lg, Weight::Strong))
-                                        .color(theme.text()),
-                                )
-                                .wrap(),
-                            );
-                            let title = title.clone();
-                            widget_info(&response, &|| {
-                                egui::WidgetInfo::labeled(Role::Heading, true, &title)
-                            });
+                            ui.add(Heading::new(title, 2));
                         });
                     }
                     if let Some(description) = &description {
@@ -741,14 +739,7 @@ impl<'a> Dialog<'a> {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if close_button {
-                    parts.close_clicked = ui
-                        .add(
-                            Button::icon(Glyph::XMark, strings::CLOSE)
-                                .variant(Variant::Ghost)
-                                .size(Size::Sm)
-                                .enabled(dismiss),
-                        )
-                        .clicked();
+                    parts.close_clicked = super::close_button(ui, dismiss);
                 }
                 if let Some(actions) = actions {
                     actions(ui);
@@ -775,20 +766,23 @@ impl<'a> Dialog<'a> {
             CancelSlot::Default => self.primary.is_some() || self.secondary.is_some(),
             CancelSlot::Hidden => false,
         };
-        shown && self.dismiss
+        shown && self.dismissible()
     }
 
     /// Whether the reader may dismiss it now: not refused, and no action pending.
     fn dismissible(&self) -> bool {
-        let pending = |action: &Option<DialogAction>| action.as_ref().is_some_and(|a| a.pending);
-        self.dismiss && !pending(&self.primary) && !pending(&self.secondary)
+        self.dismiss && !self.pending()
     }
 
-    /// Whether the primary action shows and can run.
+    /// Whether one of its actions is running.
+    fn pending(&self) -> bool {
+        let pending = |action: &Option<DialogAction>| action.as_ref().is_some_and(|a| a.pending);
+        pending(&self.primary) || pending(&self.secondary)
+    }
+
+    /// Whether the primary action shows and can run: neither action is running.
     fn primary_ready(&self) -> bool {
-        self.primary
-            .as_ref()
-            .is_some_and(|action| action.enabled && !action.pending)
+        !self.pending() && self.primary.as_ref().is_some_and(|action| action.enabled)
     }
 
     fn has_footer(&self) -> bool {
@@ -843,26 +837,19 @@ impl<'a> Dialog<'a> {
                         } else {
                             theme.muted()
                         };
-                        let response = ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(text)
-                                    .font(theme.font(tokens.font_size_md, Weight::Regular))
-                                    .color(color),
-                            )
-                            .wrap(),
+                        let response = crate::common::text(
+                            ui,
+                            text,
+                            theme.font(tokens.font_size_md, Weight::Regular),
+                            color,
                         );
-                        let live = if *alert {
-                            egui::accesskit::Live::Assertive
+                        let (role, live) = if *alert {
+                            (Role::Alert, Live::Assertive)
                         } else {
-                            egui::accesskit::Live::Polite
+                            (Role::Status, Live::Polite)
                         };
-                        let role = if *alert { Role::Alert } else { Role::Status };
-                        let text = text.clone();
-                        info_labeled(&response, role, true, &text);
-                        accesskit_node(ui.ctx(), response.id, &mut |node| {
-                            node.set_live(live);
-                            node.set_live_atomic();
-                        });
+                        info_labeled(&response, role, true, text);
+                        live_region(ui, response.id, role, live);
                     }
                     // The actions sit at the end but take focus in reading order (Cancel,
                     // secondary, primary), so they are laid out from the start after a space as
@@ -956,7 +943,9 @@ fn action_button(
 }
 
 /// The panel's rectangle: centred within 16 px of the screen at its size's width (RC-DIALOG-1.4),
-/// flush against an edge as a sheet, or at the end corner when non-modal.
+/// flush against an edge as a sheet, or at the end corner when non-modal. Placed for the height it
+/// drew at last pass, it reaches down as far as the content may grow, past the screen for a panel
+/// that stands on its bottom ([`drawn_part`] is what it fills).
 fn panel_rect(
     ctx: &Context,
     id: Id,
@@ -970,16 +959,10 @@ fn panel_rect(
         let width = size.width().min(screen.width());
         return match edge.physical() {
             Edge::Left => Rect::from_min_size(screen.min, vec2(width, screen.height())),
-            Edge::Top => Rect::from_min_size(
-                screen.min,
-                vec2(screen.width(), height.unwrap_or(screen.height() / 2.0)),
-            ),
+            Edge::Top => screen,
             Edge::Bottom => {
                 let h = height.unwrap_or(screen.height() / 2.0).min(screen.height());
-                Rect::from_min_size(
-                    pos2(screen.left(), screen.bottom() - h),
-                    vec2(screen.width(), h),
-                )
+                Rect::from_min_size(pos2(screen.left(), screen.bottom() - h), screen.size())
             }
             Edge::Start | Edge::End | Edge::Right => Rect::from_min_size(
                 pos2(screen.right() - width, screen.top()),
@@ -992,10 +975,11 @@ fn panel_rect(
     if non_modal {
         // `.ui-dialog[data-non-modal]`: 360 px at the end corner.
         let width = 360.0_f32.min(room.width());
-        let h = height.unwrap_or(200.0).min(room.height());
+        let max_height = 800.0_f32.min(room.height());
+        let h = height.unwrap_or(200.0).min(max_height);
         return Rect::from_min_size(
             pos2(room.right() - width, room.bottom() - h),
-            vec2(width, h),
+            vec2(width, max_height),
         );
     }
     let width = size.width().min(room.width());
@@ -1015,6 +999,12 @@ fn panel_rect(
         pos2(rect.left(), rect.top()),
         pos2(rect.right(), rect.top() + max_height.max(h)).min(room.max),
     )
+}
+
+/// The part of `panel` that the dialog `id` filled in the last pass.
+fn drawn_part(ctx: &Context, id: Id, panel: Rect) -> Rect {
+    let height = remembered_height(ctx, id).unwrap_or(panel.height());
+    Rect::from_min_size(panel.min, vec2(panel.width(), height.min(panel.height())))
 }
 
 fn remembered_height(ctx: &Context, id: Id) -> Option<f32> {
@@ -1189,14 +1179,7 @@ impl<'a> ConfirmDialog<'a> {
         let response = dialog.show(ctx, open, |ui, _| {
             if let Some(message) = &message {
                 let theme = Theme::of(ui);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(message)
-                            .font(theme.font(theme.tokens.font_size, Weight::Regular))
-                            .color(theme.muted()),
-                    )
-                    .wrap(),
-                );
+                muted_text(ui, message, theme.tokens.font_size);
             }
             if let Some(extra) = extra {
                 extra(ui);

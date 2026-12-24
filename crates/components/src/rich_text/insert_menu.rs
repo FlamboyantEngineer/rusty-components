@@ -281,6 +281,7 @@ fn show_list(
     let list_id = content.with("insert-menu-list");
     // `.ui-insert-menu__caret { width: 0 }` at the slash.
     let anchor = Rect::from_min_size(slash.min, vec2(1.0, slash.height()));
+    let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor);
     let shown = CompletionList::new(list_id, anchor, &refs)
         .label(label)
         .scroll_to_active(keys.step != 0)

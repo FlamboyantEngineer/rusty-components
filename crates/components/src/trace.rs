@@ -2,10 +2,11 @@
 
 use egui::{
     Align, Color32, Id, Layout, Margin, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2,
-    WidgetInfo, vec2,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::{accesskit_node, info_labeled};
 use crate::{
     AnimatedGlyph, Glyph, Spinner, common::focus_visible, common::paint_focus_halo, fit::one_line,
 };
@@ -344,9 +345,7 @@ impl TraceUi<'_> {
         let size = line.paint(ui, ui.cursor().min, max, false);
         let (_, response) = ui.allocate_exact_size(size, Sense::hover());
         let name = line.into_name();
-        crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::labeled(Role::Label, true, &name)
-        });
+        info_labeled(&response, Role::Label, true, &name);
         response
     }
 
@@ -387,21 +386,16 @@ impl TraceUi<'_> {
         let indicator = tokens.icon_size_sm;
         let origin = ui.cursor().min - vec2(pad.x, 0.0);
         let id = ui.next_auto_id().with("trace-trigger");
-        // Lay out once to size the trigger, then paint with its hover state.
-        let probe = {
-            let measure = ui.new_child(UiBuilder::new().invisible().sizing_pass());
-            line.paint(
-                &measure,
-                origin + pad,
-                ui.available_width() - indicator - 12.0,
-                false,
-            )
-        };
+        // Lay out once to size the trigger, then paint with its hover state, both times with room
+        // for the indicator.
+        let width = ui.available_width() - indicator - 12.0;
+        let measure = ui.new_child(UiBuilder::new().invisible().sizing_pass());
+        let probe = line.paint(&measure, origin + pad, width, false);
         let size = probe + vec2(4.0 + indicator, 0.0) + pad * 2.0;
         let rect = Rect::from_min_size(origin, size);
         let trigger = crate::common::press::button(ui, rect, id);
         let hot = trigger.hovered();
-        let painted = line.paint(ui, origin + pad, ui.available_width(), hot);
+        let painted = line.paint(ui, origin + pad, width, hot);
         let indicator_rect = Rect::from_center_size(
             egui::pos2(
                 origin.x + pad.x + painted.x + 4.0 + indicator / 2.0,
@@ -435,11 +429,8 @@ impl TraceUi<'_> {
         }
         let open = *expanded;
         let name = line.into_name();
-        crate::common::access::widget_info(&trigger, &|| {
-            let mut info = WidgetInfo::labeled(Role::Button, true, &name);
-            info.selected = Some(open);
-            info
-        });
+        info_labeled(&trigger, Role::Button, true, &name);
+        accesskit_node(ui.ctx(), trigger.id, &mut |node| node.set_expanded(open));
         let trigger = trigger.on_hover_cursor(egui::CursorIcon::PointingHand);
         let inner = open.then(|| details(ui, id.with("content"), content));
         TraceCollapsibleResponse {

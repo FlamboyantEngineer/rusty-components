@@ -145,10 +145,11 @@ impl UnsavedChangesGuard {
     pub fn register(&self, ctx: &Context, key: impl Into<String>, editor: UnsavedEditor) {
         let key = key.into();
         let pass = ctx.cumulative_pass_nr();
-        let mut state = self.state(ctx);
-        state.editors.retain(|(seen, _, _)| *seen != key);
-        state.editors.push((key, editor, pass));
-        self.store(ctx, state);
+        ctx.data_mut(|data| {
+            let editors = &mut data.get_temp_mut_or_default::<State>(self.id).editors;
+            editors.retain(|(seen, _, at)| *seen != key && *at + 1 >= pass);
+            editors.push((key, editor, pass));
+        });
     }
 
     fn dirty(&self, ctx: &Context) -> Vec<(String, UnsavedEditor)> {
@@ -252,10 +253,10 @@ impl UnsavedChangesGuard {
             return Some(LeaveDecision::Leave);
         }
         let can_save = question.covered.iter().all(|(_, editor)| editor.can_save);
-        let labels: Vec<&str> = question
+        let labels: Vec<String> = question
             .covered
             .iter()
-            .filter_map(|(_, editor)| editor.label.as_deref())
+            .filter_map(|(_, editor)| editor.label.clone())
             .collect();
         let message = self.message.clone().unwrap_or_else(|| {
             if can_save {
@@ -264,7 +265,6 @@ impl UnsavedChangesGuard {
                 "Do you want to discard your changes and leave?".to_owned()
             }
         });
-        let list = labels.join("\n");
         let mut open = true;
         let mut dialog = ConfirmDialog::new(self.id.with("dialog"), self.title.clone())
             .message(message)
@@ -278,10 +278,10 @@ impl UnsavedChangesGuard {
         } else {
             dialog.confirm_label(strings::DISCARD).tone(Tone::Danger)
         };
-        if !list.is_empty() {
+        if !labels.is_empty() {
             dialog = dialog.content(move |ui| {
                 let theme = Theme::of(ui);
-                for label in list.lines() {
+                for label in &labels {
                     ui.label(
                         egui::RichText::new(format!("• {label}"))
                             .font(theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular))
@@ -321,5 +321,29 @@ impl UnsavedChangesGuard {
         };
         self.store(ctx, state);
         decision
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-UNSAVED-1.1: an editor that stops registering leaves the guard's memory too, so a page
+    // that keys its editors by ever new rows keeps only those it draws.
+    #[test]
+    fn the_guard_forgets_editors_that_stopped_registering() {
+        let ctx = Context::default();
+        let guard = UnsavedChangesGuard::new("guard");
+        for row in 0..50 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                guard.register(ui.ctx(), "page", UnsavedEditor::new(false, "Page"));
+                let key = format!("row {row}");
+                guard.register(ui.ctx(), key, UnsavedEditor::new(true, "Row"));
+            });
+            output.textures_delta.clear();
+        }
+        let kept = guard.state(&ctx).editors.len();
+        assert!(kept <= 3, "it keeps {kept} editors");
+        assert!(guard.is_dirty(&ctx));
     }
 }

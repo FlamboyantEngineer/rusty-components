@@ -8,7 +8,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **1.1** A floating panel sits on its preferred side of its anchor, aligned to its centre, start
   or end, `offset` px away. When it does not fit there and flipping is on, it takes the opposite
   side if it fits there or that side has more room; it is then shifted to stay 12 px inside the
-  screen, while its anchor shows. Its size comes from the previous pass,
+  screen, while its anchor shows. In a zoomed layer (an `egui::Scene`) it is placed against its
+  anchor where that shows on the screen, itself at 100 %. Its size comes from the previous pass,
   and it is invisible on the first pass that does not know it yet. Its corner falls on a whole
   pixel, so at a fractional scale it keeps its place and size from one pass to the next.
 - **1.2** An arrow is a 45° square of the panel's fill and border on the edge facing the anchor,
@@ -50,7 +51,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **3.3** Closing, by the reader or by the host, returns focus to the widget that opened it (the one
   the pointer clicked, or the one that had focus), when focus was inside the overlay or nowhere;
   focus the reader moved elsewhere stays there. Closing a dialog opened from a dialog returns focus
-  into the one beneath.
+  into the one beneath. An opener that cannot take it, because what the reader did disabled or
+  removed it, hands it to the next control after it in its layer, else to the nearest before it.
 - **3.4** For assistive technology the overlay is one node with its role and name that holds
   everything in it, marked modal when it blocks the page; the page beneath a modal overlay is then
   hidden, but for the messages of live regions.

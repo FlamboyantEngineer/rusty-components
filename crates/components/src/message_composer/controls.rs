@@ -363,7 +363,11 @@ impl ComposerControls<'_> {
         }
         let popup = Popup::menu(&response)
             .id(popup_id)
-            .anchor(self.root)
+            .anchor(crate::common::layer::on_screen(
+                ui.ctx(),
+                ui.layer_id(),
+                self.root,
+            ))
             .align(RectAlign::TOP_START)
             .align_alternatives(&[RectAlign::BOTTOM_START]);
         let own = self.own_sections;

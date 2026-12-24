@@ -14,8 +14,11 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Glyph, Spinner, Tone, Variant,
-    common::{drag, focus_visible},
+    common::{drag, drag_dropped, focus_visible},
 };
+
+/// The most toasts a queue keeps that would pass by themselves.
+const MAX_PASSING: usize = 20;
 
 /// A toast's key in its queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -84,12 +87,9 @@ impl ToastContent {
     }
 
     fn glyph(&self) -> Glyph {
-        self.icon.unwrap_or(match self.tone {
-            Tone::Success => Glyph::CheckCircle,
-            Tone::Warning => Glyph::WarningTriangle,
-            Tone::Danger => Glyph::ExclamationCircle,
-            Tone::Info | Tone::Neutral => Glyph::InformationCircle,
-        })
+        self.icon
+            .or(self.tone.glyph())
+            .unwrap_or(Glyph::InformationCircle)
     }
 
     fn is_urgent(&self) -> bool {
@@ -138,6 +138,16 @@ struct Entry {
     silent: bool,
 }
 
+impl Entry {
+    /// Whether it is open and would close by itself without anything to press first.
+    fn passes(&self) -> bool {
+        self.closing.is_none()
+            && self.remaining.is_some()
+            && self.content.action.is_none()
+            && !self.content.pending
+    }
+}
+
 #[derive(Debug)]
 struct State {
     next: u64,
@@ -146,6 +156,24 @@ struct State {
     default_timeout: u64,
     last_time: Option<f64>,
     closed: Vec<ToastKey>,
+}
+
+impl State {
+    /// Takes out the oldest passing toasts beyond [`MAX_PASSING`] and reports them closed, so what
+    /// happened while the window rested does not play back for minutes (RC-TOAST-1.7).
+    fn drop_oldest(&mut self) {
+        let passing = self.entries.iter().filter(|entry| entry.passes()).count();
+        let mut beyond = passing.saturating_sub(MAX_PASSING);
+        let closed = &mut self.closed;
+        self.entries.retain(|entry| {
+            let drop = beyond > 0 && entry.passes();
+            if drop {
+                beyond -= 1;
+                closed.push(entry.key);
+            }
+            !drop
+        });
+    }
 }
 
 /// A queue of toasts that the host adds to whenever its logic decides, and a [`ToastRegion`] or
@@ -220,6 +248,7 @@ impl ToastQueue {
             closing: None,
             silent: false,
         });
+        state.drop_oldest();
         key
     }
 
@@ -510,9 +539,10 @@ impl<'q> ToastRegion<'q> {
                     focus_inside |= drawn.1;
                     new_heights.push((*key, drawn.0.height()));
                     bounds = bounds.union(drawn.0);
-                } else if index < 3 {
-                    // Piled behind the newest: 10 px higher and 5% narrower per step.
-                    let step = index as f32;
+                } else {
+                    // Piled behind the newest: 10 px higher and 5% narrower per step, those past
+                    // the second out of sight behind it.
+                    let step = index.min(2) as f32;
                     let front = keys.first().map_or(0.0, |&first| height_of(first));
                     let narrow = width * (1.0 - 0.05 * step);
                     let rect = Rect::from_min_size(
@@ -522,9 +552,12 @@ impl<'q> ToastRegion<'q> {
                         ),
                         vec2(narrow, front),
                     );
-                    paint_card(ui, rect, &content, &theme, ui.layer_id(), 1.0 - 0.25 * step);
-                    bounds = bounds.union(rect);
-                    new_heights.push((*key, height));
+                    if index < 3 {
+                        paint_card(ui, rect, &content, &theme, ui.layer_id(), 1.0 - 0.25 * step);
+                        bounds = bounds.union(rect);
+                        new_heights.push((*key, height));
+                    }
+                    announce(ui, self.id.with(key.0), rect, &content);
                 }
             }
         });
@@ -618,8 +651,9 @@ fn draw_toast(
             ui.data_mut(|data| data.insert_temp(drag_id, moved));
         }
         if card.drag_stopped() {
-            // Released 50 px or more toward the end: dismissed (RC-TOAST-4.2).
-            if travel >= 50.0 {
+            // Released 50 px or more toward the end: dismissed (RC-TOAST-4.2). Escape gives the
+            // swipe up (RC-FOCUS-3.2).
+            if travel >= 50.0 && drag_dropped(&card) {
                 queue.close(key);
                 response.dismissed.push(key);
             } else {
@@ -750,26 +784,7 @@ fn draw_toast(
                             tone_color(content, &theme),
                         );
                     }
-                    // The content is an atomic live region: polite for info and success, assertive for
-                    // warning and danger (RC-TOAST-2.2).
-                    let live = ui.interact(text, id.with("content"), Sense::hover());
-                    let (role, politeness) = if content.is_urgent() {
-                        (Role::Alert, Live::Assertive)
-                    } else {
-                        (Role::Status, Live::Polite)
-                    };
-                    let name = match &content.description {
-                        Some(description) => format!("{} {description}", content.title),
-                        None => content.title.clone(),
-                    };
-                    info_labeled(&live, role, true, &name);
-                    accesskit_node(ui.ctx(), live.id, &mut |node| {
-                        node.set_live(politeness);
-                        node.set_live_atomic();
-                        if content.pending {
-                            node.set_busy();
-                        }
-                    });
+                    announce(ui, id, text, content);
                     let bottom = (inner.top() + row).max(text.bottom());
                     ui.advance_cursor_after_rect(Rect::from_min_max(
                         inner.min,
@@ -785,27 +800,38 @@ fn draw_toast(
     (drawn.rect, focused)
 }
 
+/// The toast `id`'s content at `rect` as an atomic live region: polite for info and success,
+/// assertive for warning and danger (RC-TOAST-2.2).
+fn announce(ui: &Ui, id: Id, rect: Rect, content: &ToastContent) {
+    let live = ui.interact(rect, id.with("content"), Sense::hover());
+    let (role, politeness) = if content.is_urgent() {
+        (Role::Alert, Live::Assertive)
+    } else {
+        (Role::Status, Live::Polite)
+    };
+    let name = match &content.description {
+        Some(description) => format!("{} {description}", content.title),
+        None => content.title.clone(),
+    };
+    info_labeled(&live, role, true, &name);
+    crate::common::live_region(ui, live.id, role, politeness);
+    if content.pending {
+        accesskit_node(ui.ctx(), live.id, &mut egui::accesskit::Node::set_busy);
+    }
+}
+
 /// The title and, under it, the description.
 fn text_lines(ui: &mut Ui, content: &ToastContent, theme: &Theme) {
     let tokens = theme.tokens;
     ui.spacing_mut().item_spacing.y = 2.0;
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(&content.title)
-                .font(theme.font(tokens.font_size, Weight::Strong))
-                .color(theme.text()),
-        )
-        .wrap(),
+    crate::common::text(
+        ui,
+        &content.title,
+        theme.font(tokens.font_size, Weight::Strong),
+        theme.text(),
     );
     if let Some(description) = &content.description {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(description)
-                    .font(theme.font(tokens.font_size_md, Weight::Regular))
-                    .color(theme.muted()),
-            )
-            .wrap(),
-        );
+        crate::common::muted_text(ui, description, tokens.font_size_md);
     }
 }
 

@@ -2,13 +2,13 @@
 
 use crate::common::access::accesskit_node;
 use crate::common::press::{pressed_at, pressed_on};
-use crate::strings;
+use crate::heading::with_section_level;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
 use super::{
-    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, panel_frame,
-    stack_touch, take_escape, title_row,
+    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, over,
+    panel_frame, settle, stack_touch, title_row, within,
 };
 
 /// `POPOVER_OFFSET`: the gap between the trigger and the panel.
@@ -166,13 +166,14 @@ impl Popover {
         let kept = ctx.data(|data| data.get_temp::<(bool, u64)>(state));
         // A trigger that went away with its page took its popover along (RC-POPOVER-1.8).
         let mut open = kept.is_some_and(|(open, seen)| open && seen + 1 >= pass);
-        let response = self.show_open(&ctx, &mut open, Some(trigger), trigger.rect, content);
+        let anchor = crate::common::layer::on_screen(&ctx, trigger.layer_id, trigger.rect);
+        let response = self.show_open(&ctx, &mut open, Some(trigger), anchor, content);
         ctx.data_mut(|data| data.insert_temp(state, (open, pass)));
         response
     }
 
-    /// Shows the popover while `open`, against `anchor` (a controlled popover with a custom
-    /// anchor, RC-POPOVER-1.2); `trigger`, when given, toggles it.
+    /// Shows the popover while `open`, against `anchor`, a rectangle of the screen (a controlled
+    /// popover with a custom anchor, RC-POPOVER-1.2); `trigger`, when given, toggles it.
     pub fn show_open<R>(
         self,
         ctx: &Context,
@@ -184,7 +185,9 @@ impl Popover {
         let mut content = Some(content);
         let mut inner = None;
         let shown = self.show_open_dyn(ctx, open, trigger, anchor, &mut |ui, close| {
-            inner = content.take().map(|content| content(ui, close));
+            inner = content
+                .take()
+                .map(|content| with_section_level(ui, 2, |ui| content(ui, close)));
         });
         PopoverResponse {
             open: shown.open,
@@ -311,8 +314,7 @@ impl Popover {
                             ui,
                             title.as_deref().unwrap_or(""),
                             theme.tokens.font_size,
-                            close_button.then_some((strings::CLOSE, true)),
-                            None,
+                            close_button,
                         );
                     });
             }
@@ -357,29 +359,20 @@ impl Popover {
             );
             (side, layer_response.response.layer_id, outside)
         };
-        let mut reason = None;
-        if close.is_requested() {
-            reason = Some(CloseReason::Content);
-        } else if close_clicked {
-            reason = Some(CloseReason::CloseButton);
-        } else if self.escape_dismiss && take_escape(ctx, id) {
-            reason = Some(CloseReason::Escape);
-        } else if outside {
-            reason = Some(CloseReason::Outside);
-        } else if self.non_modal && !opened {
+        let mut left = outside.then_some(CloseReason::Outside);
+        if self.non_modal && !opened {
             // Until focus has moved in it is still where it was before the opening.
             if focus.moved(ctx) && focus_left(ctx, layer, trigger)
                 || trigger.is_some_and(super::out_of_sight)
             {
-                reason = Some(CloseReason::Trigger);
+                left = Some(CloseReason::Trigger);
             } else if pressed_outside(ctx, layer, trigger) {
-                reason = Some(CloseReason::Outside);
+                left = Some(CloseReason::Outside);
             }
         }
+        let asked = [close.is_requested(), close_clicked];
+        let reason = settle(ctx, id, &focus, open, asked, self.escape_dismiss, left);
         if let Some(reason) = reason {
-            *open = false;
-            focus.close(ctx);
-            ctx.request_repaint();
             return PopoverResponse {
                 open: false,
                 closed: Some(reason),
@@ -424,13 +417,6 @@ fn pressed_outside(ctx: &Context, layer: egui::LayerId, trigger: Option<&Respons
         .is_none_or(|at| at != layer && !over(ctx, at, layer))
 }
 
-/// Whether `upper` lies above `lower` on the screen.
-fn over(ctx: &Context, upper: egui::LayerId, lower: egui::LayerId) -> bool {
-    let order: Vec<egui::LayerId> = ctx.memory(|memory| memory.layer_ids().collect());
-    let place = |layer| order.iter().position(|id| *id == layer);
-    place(upper) > place(lower)
-}
-
 /// Whether keyboard focus is on a widget outside the popover's layer and its trigger.
 fn focus_left(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
     let Some(focused) = ctx.memory(egui::Memory::focused) else {
@@ -439,10 +425,6 @@ fn focus_left(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -
     if trigger.is_some_and(|trigger| trigger.id == focused) {
         return false;
     }
-    // A list opened inside may hold focus on its own layer above; a dialog that took it is outside.
-    ctx.read_response(focused).is_some_and(|response| {
-        let at = response.layer_id;
-        at != layer
-            && (!over(ctx, at, layer) || ctx.memory(egui::Memory::top_modal_layer) == Some(at))
-    })
+    ctx.read_response(focused)
+        .is_some_and(|response| !within(ctx, response.layer_id, layer))
 }

@@ -3111,13 +3111,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let mut value = self.state.filters.get(&column_id).cloned();
         let now = self.table.now;
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
         let shown = Popover::new(self.id.with(("filter", &column_id)))
             .title(title)
             .placement(Placement::BOTTOM.align(PlacementAlign::Start))
-            .show_open(ui.ctx(), &mut open, Some(&response), rect, |ui, _close| {
-                ui.set_min_width(FIELD_WIDTH);
-                filter_fields(ui, &header, &kind, &options, now, &mut value)
-            });
+            .show_open(
+                ui.ctx(),
+                &mut open,
+                Some(&response),
+                anchor,
+                |ui, _close| {
+                    ui.set_min_width(FIELD_WIDTH);
+                    filter_fields(ui, &header, &kind, &options, now, &mut value)
+                },
+            );
         if shown.inner == Some(true) {
             match value {
                 Some(value) => {

@@ -958,8 +958,12 @@ impl<'u> Menu<'u> {
                 // 8 px clear of the window edge. Only the far side's 4 px padding and
                 // border add to the rows: the near side's sits beside the trigger row.
                 let window = ui.ctx().content_rect();
-                let span = (window.bottom() - response.rect.top())
-                    .max(response.rect.bottom() - window.top());
+                let row = crate::common::layer::on_screen(
+                    &response.ctx,
+                    response.layer_id,
+                    response.rect,
+                );
+                let span = (window.bottom() - row.top()).max(row.bottom() - window.top());
                 let room = (span - 8.0 - 5.0).max(ui.spacing().interact_size.y);
                 // The popup's first pass is capped at egui's default area height (400).
                 ui.set_max_height(room);

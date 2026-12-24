@@ -2202,3 +2202,46 @@ fn control_enter_in_a_dialog_leaves_the_focused_control_alone() {
         );
     }
 }
+
+// RC-TOAST-4.2, RC-FOCUS-3.2: Escape gives a toast's swipe up, however far it went; let go, the
+// same swipe dismisses the toast.
+#[test]
+fn escape_gives_up_a_toasts_swipe() {
+    for (escape, dismissed) in [(false, 1), (true, 0)] {
+        let queue = ToastQueue::new();
+        queue.add(
+            ToastContent::new("Saved"),
+            ToastOptions::default().timeout(0),
+        );
+        let mut harness = harness(0, move |ui, count: &mut usize| {
+            *count += ToastRegion::new(&queue).show(ui.ctx()).dismissed.len();
+        });
+        harness.run_steps(PASSES);
+        let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+        // The card's start padding, left of its glyph: no button or selectable text there.
+        let from = Pos2::new(harness.ctx.content_rect().right() - 412.0, title.center().y);
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let to = from + vec2(80.0, 0.0);
+        for event in [
+            Event::PointerMoved(from),
+            press(from, true),
+            Event::PointerMoved(from + vec2(20.0, 0.0)),
+            Event::PointerMoved(to),
+        ] {
+            harness.event(event);
+            harness.run_steps(2);
+        }
+        if escape {
+            harness.key_press(Key::Escape);
+            harness.run_steps(2);
+        }
+        harness.event(press(to, false));
+        harness.run_steps(PASSES);
+        assert_eq!(*harness.state(), dismissed, "escape: {escape}");
+    }
+}

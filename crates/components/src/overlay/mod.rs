@@ -339,6 +339,14 @@ struct Stack {
     next: u64,
 }
 
+impl Stack {
+    /// Whether `id` is the newest open overlay.
+    fn is_top(&self, id: Id) -> bool {
+        let newest = self.entries.iter().max_by_key(|(_, order, _)| *order);
+        newest.is_some_and(|(top, _, _)| *top == id)
+    }
+}
+
 fn stack_id() -> Id {
     Id::unique("rusty-components/overlay-stack")
 }
@@ -355,11 +363,7 @@ pub(crate) fn stack_touch(ctx: &Context, id: Id) -> bool {
             stack.next += 1;
             stack.entries.push((id, stack.next, pass));
         }
-        stack
-            .entries
-            .iter()
-            .max_by_key(|(_, order, _)| *order)
-            .is_some_and(|(top, _, _)| *top == id)
+        stack.is_top(id)
     })
 }
 
@@ -367,16 +371,8 @@ pub(crate) fn stack_touch(ctx: &Context, id: Id) -> bool {
 /// no menu or select of egui is open in it, and no widget drawn before took the key
 /// (RC-OVERLAY-2.1).
 pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
-    let top = ctx.data(|data| {
-        data.get_temp::<Stack>(stack_id()).is_some_and(|stack| {
-            stack
-                .entries
-                .iter()
-                .max_by_key(|(_, order, _)| *order)
-                .is_some_and(|(top, _, _)| *top == id)
-        })
-    });
-    top && !egui::Popup::is_any_open(ctx)
+    is_newest(ctx, id)
+        && !egui::Popup::is_any_open(ctx)
         && !ctx.input(|input| {
             input
                 .events
@@ -386,16 +382,60 @@ pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
         && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
 }
 
+/// Whether `id` is the newest open overlay.
+fn is_newest(ctx: &Context, id: Id) -> bool {
+    ctx.data(|data| {
+        data.get_temp::<Stack>(stack_id())
+            .is_some_and(|stack| stack.is_top(id))
+    })
+}
+
+/// Closes the overlay `id` at the end of its pass for the first reason that holds: its content
+/// asked, its close button was pressed, Escape where `escape` allows it, or `left`. One that stays
+/// open keeps its focus through an Escape it refused.
+pub(crate) fn settle(
+    ctx: &Context,
+    id: Id,
+    focus: &Focus,
+    open: &mut bool,
+    [content, button]: [bool; 2],
+    escape: bool,
+    left: Option<CloseReason>,
+) -> Option<CloseReason> {
+    let reason = if content {
+        Some(CloseReason::Content)
+    } else if button {
+        Some(CloseReason::CloseButton)
+    } else if escape && take_escape(ctx, id) {
+        Some(CloseReason::Escape)
+    } else {
+        left
+    };
+    if reason.is_some() {
+        *open = false;
+        focus.close(ctx);
+        ctx.request_repaint();
+    } else if is_newest(ctx, id) {
+        focus.keep_through_escape(ctx);
+    }
+    reason
+}
+
 /// What an overlay remembers about focus between opening and closing.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct FocusState {
     /// What had focus before the opening.
     before: Option<Id>,
     opener: Option<Id>,
+    /// The controls around the opener, should it go away meanwhile.
+    neighbours: Vec<Id>,
     by_pointer: bool,
     stage: u8,
     /// The layer the overlay draws on, once it did.
     layer: Option<LayerId>,
+    /// The widget of that layer that had focus as this pass began, or that an Escape of this pass
+    /// took it from.
+    inside: Option<Id>,
     /// The last pass the overlay showed in.
     seen: u64,
 }
@@ -449,6 +489,15 @@ impl Focus {
         let state = ctx.data(|data| data.get_temp::<FocusState>(self.id));
         if let Some(mut state) = state.filter(|state| state.seen + 1 >= pass) {
             state.seen = pass;
+            state.inside = match ctx.memory(egui::Memory::focused) {
+                Some(focused) => Some(focused).filter(|focused| {
+                    ctx.read_response(*focused)
+                        .is_some_and(|response| Some(response.layer_id) == state.layer)
+                }),
+                // egui took focus from its widget before the pass began.
+                None if ctx.input(|input| input.key_pressed(Key::Escape)) => state.inside,
+                None => None,
+            };
             ctx.data_mut(|data| data.insert_temp(self.id, state));
             return false;
         }
@@ -458,17 +507,35 @@ impl Focus {
             || ctx.input(|input| {
                 input.pointer.any_click() || input.pointer.any_pressed() || input.pointer.any_down()
             });
+        let opener = clicked.or(before).filter(|_| returns);
         let state = FocusState {
             before,
-            opener: clicked.or(before).filter(|_| returns),
+            opener,
+            neighbours: opener.map_or_else(Vec::new, |opener| keeper::neighbours(ctx, opener)),
             by_pointer,
             stage: 0,
             layer: None,
+            inside: None,
             seen: pass,
         };
         ctx.data_mut(|data| data.insert_temp(self.id, state));
         keeper::opened(ctx, self.id);
         true
+    }
+
+    /// Gives focus back to the overlay's widget that an Escape nobody took dropped it from: egui
+    /// lets go of focus on every Escape, where a browser leaves it.
+    fn keep_through_escape(&self, ctx: &Context) {
+        let unused = ctx.input(|input| input.key_pressed(Key::Escape))
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.memory(|memory| memory.focused().is_none());
+        if unused
+            && let Some(inside) = ctx
+                .data(|data| data.get_temp::<FocusState>(self.id))
+                .and_then(|state| state.inside)
+        {
+            ctx.memory_mut(|memory| memory.request_focus(inside));
+        }
     }
 
     /// The overlay's own focus stop, which holds focus while the overlay opens.
@@ -573,7 +640,7 @@ impl Focus {
             (Some(_), None) => false,
         };
         if inside && let Some(opener) = state.opener {
-            keeper::give_back(ctx, opener);
+            keeper::give_back_near(ctx, opener, state.neighbours);
         }
     }
 }
@@ -693,6 +760,8 @@ pub(crate) fn remember_size(ctx: &Context, id: Id, size: Vec2) {
 
 /// A floating panel's options: what it is placed against and how it draws.
 pub(crate) struct Float {
+    /// The anchor on the screen: a widget's rectangle goes through
+    /// [`on_screen`](crate::common::layer::on_screen) first.
     pub anchor: Option<Rect>,
     pub placement: Placement,
     pub offset: f32,
@@ -975,6 +1044,19 @@ pub(crate) fn focus_moved_out(ctx: &Context, layers: &[Id], own: &[Id], by_tab: 
         && focused.is_some_and(|focused| !own.contains(&focused))
 }
 
+/// Whether `upper` lies above `lower` on the screen.
+fn over(ctx: &Context, upper: LayerId, lower: LayerId) -> bool {
+    let order: Vec<LayerId> = ctx.memory(|memory| memory.layer_ids().collect());
+    let place = |layer| order.iter().position(|id| *id == layer);
+    place(upper) > place(lower)
+}
+
+/// Whether the focus of a widget on `at` is within the panel on `layer`: a list opened inside may
+/// hold it on its own layer above; a dialog that took it is outside.
+pub(crate) fn within(ctx: &Context, at: LayerId, layer: LayerId) -> bool {
+    at == layer || over(ctx, at, layer) && ctx.memory(egui::Memory::top_modal_layer) != Some(at)
+}
+
 /// Whether `trigger` is drawn wholly outside what its Ui shows, such as scrolled away.
 pub(crate) fn out_of_sight(trigger: &Response) -> bool {
     trigger.rect.is_positive() && !trigger.interact_rect.is_positive()
@@ -1013,63 +1095,38 @@ pub(crate) fn left_popup(
     abandoned(trigger, layers, own)
 }
 
+/// The close button of a panel's header; returns whether it was clicked.
+pub(crate) fn close_button(ui: &mut Ui, enabled: bool) -> bool {
+    ui.add(
+        crate::Button::icon(crate::Glyph::XMark, crate::strings::CLOSE)
+            .variant(crate::Variant::Ghost)
+            .size(rusty_theme::Size::Sm)
+            .enabled(enabled),
+    )
+    .clicked()
+}
+
 /// Paints the panel's title row: strong text at `font_size`, an optional close button at the end.
 /// Returns whether the close button was clicked.
-pub(crate) fn title_row(
-    ui: &mut Ui,
-    title: &str,
-    font_size: f32,
-    close: Option<(&str, bool)>,
-    actions: Option<&mut dyn FnMut(&mut Ui)>,
-) -> bool {
+pub(crate) fn title_row(ui: &mut Ui, title: &str, font_size: f32, close: bool) -> bool {
     let theme = Theme::of(ui);
     let mut clicked = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let font = theme.font(font_size, rusty_theme::Weight::Strong);
-        let label =
-            egui::Label::new(egui::RichText::new(title).font(font).color(theme.text())).wrap();
-        let reserve = if close.is_some() { 32.0 } else { 0.0 };
+        let reserve = if close { 32.0 } else { 0.0 };
         ui.allocate_ui_with_layout(
             vec2((ui.available_width() - reserve).max(40.0), 0.0),
             egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
             |ui| {
-                let response = ui.add(label);
-                widget_info(&response, &|| {
-                    WidgetInfo::labeled(Role::Heading, true, title)
-                });
+                ui.add(crate::heading::Heading::new(title, 2).font(font));
             },
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some((name, enabled)) = close {
-                clicked = ui
-                    .add(
-                        crate::Button::icon(crate::Glyph::XMark, name)
-                            .variant(crate::Variant::Ghost)
-                            .size(rusty_theme::Size::Sm)
-                            .enabled(enabled),
-                    )
-                    .clicked();
-            }
-            if let Some(actions) = actions {
-                actions(ui);
-            }
+            clicked = close && close_button(ui, true);
         });
     });
     clicked
-}
-
-/// The text of a part, muted.
-pub(crate) fn muted_text(ui: &mut Ui, text: &str, size: f32) -> Response {
-    let theme = Theme::of(ui);
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(text)
-                .font(theme.font(size, rusty_theme::Weight::Regular))
-                .color(theme.muted()),
-        )
-        .wrap(),
-    )
 }
 
 /// How far an opening overlay is through its fade in, 0 to 1 over `--ref-duration-fast`, easing

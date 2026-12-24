@@ -1702,14 +1702,7 @@ impl<'a> Chat<'a> {
         if let Some(disclaimer) = &self.disclaimer {
             let font = theme.font(tokens.font_size_xs, Weight::Regular);
             column.vertical_centered(|ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(disclaimer)
-                            .font(font)
-                            .color(theme.muted()),
-                    )
-                    .wrap(),
-                );
+                crate::common::text(ui, disclaimer, font, theme.muted());
             });
         }
         let bottom = column.min_rect().max.y - top;

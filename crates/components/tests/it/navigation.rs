@@ -1061,3 +1061,80 @@ fn drag_handles_stay_out_of_the_tab_order() {
         );
     }
 }
+
+// RC-NAVIGATION-MENU-2.3, 2.4: a field of the page that lies under the open panel is not in the
+// panel: with focus there the panel still closes once the pointer left, while focus in the panel
+// keeps it.
+#[test]
+fn a_page_field_under_the_panel_is_not_inside_it() {
+    for (focused, stays) in [("Under", false), ("Planting", true)] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 400.0))
+            .build_ui_state(
+                |ui, text: &mut String| {
+                    let _ = NavigationMenu::new("Main").show(ui, |nav| {
+                        nav.item("guides", "Guides", |panel| {
+                            panel.link(NavigationLink::new("Planting"));
+                        });
+                    });
+                    ui.add_space(12.0);
+                    ui.add(rusty_components::Input::new(text).label("Under"));
+                },
+                String::new(),
+            );
+        harness.run();
+        if !stays {
+            harness.get_by_label(focused).focus();
+            harness.run();
+        }
+        let trigger = harness.get_by_label("Guides").rect().center();
+        harness.hover_at(trigger);
+        harness.run_steps(20);
+        let panel = harness.get_by_label("Planting").rect();
+        if stays {
+            harness.get_by_label(focused).focus();
+            harness.run_steps(4);
+        } else {
+            let under = harness.get_by_label("Under").rect();
+            assert!(under.intersects(panel.expand(16.0)), "the panel covers it");
+        }
+        harness.hover_at(egui::pos2(590.0, 390.0));
+        harness.run_steps(120);
+        assert_eq!(
+            harness.query_by_label("Planting").is_some(),
+            stays,
+            "with focus on {focused}"
+        );
+    }
+}
+
+// RC-TRACE-2.1: a step's long title wraps clear of its chevron, which stays inside the trace, and
+// its trigger says whether it is expanded.
+#[test]
+fn a_long_trace_step_keeps_its_chevron_and_says_it_is_expanded() {
+    let title = "Read the notes of every garden in the valley before planting the beds";
+    let mut harness = Harness::builder()
+        .with_size(vec2(300.0, 300.0))
+        .build_ui(move |ui| {
+            Trace::new().show(ui, |trace| {
+                trace.collapsible(TraceLine::new(title), |ui| ui.label("Notes"));
+            });
+        });
+    for expanded in [false, true] {
+        harness.run();
+        let trigger = harness.get_by_role_and_label(Role::Button, title);
+        let node = trigger.accesskit_node();
+        assert_eq!(node.data().is_expanded(), Some(expanded));
+        assert_eq!(node.toggled(), None);
+        let rect = trigger.rect();
+        assert!(rect.right() <= 292.0, "{rect}");
+        // The chevron is the only glyph: the lines drawn outside the text.
+        for clipped in &harness.output().shapes {
+            let bounds = clipped.shape.visual_bounding_rect();
+            if bounds.is_positive() && bounds.width() < 290.0 {
+                assert!(bounds.right() <= rect.right() + 1.0, "{bounds} past {rect}");
+            }
+        }
+        trigger.click();
+    }
+}

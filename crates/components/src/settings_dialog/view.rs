@@ -14,7 +14,8 @@ use super::model::{
     prune_sections, search_settings, section_path,
 };
 use crate::common::access::accesskit_node;
-use crate::common::{live_region, row_with_trail};
+use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
+use crate::heading::Heading;
 use crate::text_match::match_job;
 use crate::{
     Button, EmptyState, Glyph, SearchField, Size, TextMatchQuery, Tree, TreeNode, TreeState,
@@ -38,6 +39,13 @@ pub enum SettingsPane {
     Page,
 }
 
+/// Whether focus a widget is given shows its ring: a press moves it without one (RC-FOCUS-1.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FocusRing {
+    Shown,
+    Hidden,
+}
+
 /// What a settings view keeps between frames: the owner holds it, so it can open a section,
 /// set the query or persist the tree's expansion.
 #[derive(Clone, Debug, Default)]
@@ -50,9 +58,16 @@ pub struct SettingsViewState {
     pub tree: TreeState,
     /// Which part a narrow view shows.
     pub pane: SettingsPane,
-    started: bool,
+    /// The page last drawn and whether a search stood in its place: another one starts at its top.
+    shown: Option<(Option<String>, bool)>,
+    /// The branches seen so far: each opens once, when it first comes.
+    branches: BTreeSet<String>,
+    /// The page whose branches were opened last.
+    revealed: Option<String>,
     focus_current: bool,
     focus_search: bool,
+    /// The page's heading takes the focus next, with its ring or without.
+    focus_title: Option<FocusRing>,
 }
 
 impl SettingsViewState {
@@ -63,15 +78,35 @@ impl SettingsViewState {
         let Some(page) = path.last().and_then(|section| section.page_section()) else {
             return;
         };
-        let page_path = section_path(sections, &page.id);
-        for branch in page_path
-            .get(..page_path.len().saturating_sub(1))
-            .unwrap_or_default()
-        {
-            self.tree.expanded.insert(branch.id.clone());
-        }
+        self.reveal(sections, &page.id);
         self.current = Some(page.id.clone());
         self.pane = SettingsPane::Page;
+    }
+
+    /// Expands the branches above section `id`.
+    fn reveal(&mut self, sections: &[SettingsSection], id: &str) {
+        let path = section_path(sections, id);
+        let above = path.iter().take(path.len().saturating_sub(1));
+        self.tree
+            .expanded
+            .extend(above.map(|branch| branch.id.clone()));
+    }
+
+    /// Expands the branches that came since the last pass, and those above `page` when another one
+    /// is current, by the reader or the host (RC-SETTINGS-DIALOG-1.2).
+    fn expand_new(&mut self, sections: &[SettingsSection], page: Option<&str>) {
+        for id in branch_ids(sections) {
+            if !self.branches.contains(&id) {
+                self.tree.expanded.insert(id.clone());
+                self.branches.insert(id);
+            }
+        }
+        if self.revealed.as_deref() != page {
+            self.revealed = page.map(str::to_owned);
+            if let Some(page) = page {
+                self.reveal(sections, page);
+            }
+        }
     }
 
     /// Returns a narrow view to the tree and focuses the current section's row.
@@ -358,11 +393,6 @@ impl<'a> SettingsView<'a> {
             .label
             .clone()
             .unwrap_or_else(|| strings::SETTINGS.to_owned());
-        if !state.started {
-            // Branches start expanded (RC-SETTINGS-DIALOG-1.2).
-            state.started = true;
-            state.tree.expanded.extend(branch_ids(self.sections));
-        }
         let before = state.current.clone();
         let page = state
             .current
@@ -370,6 +400,7 @@ impl<'a> SettingsView<'a> {
             .and_then(|current| section_path(self.sections, current).last().copied())
             .and_then(SettingsSection::page_section)
             .or_else(|| first_page_section(self.sections));
+        state.expand_new(self.sections, page.map(|page| page.id.as_str()));
         let searching = !state.query.trim().is_empty();
         let search = search_settings(self.sections, &state.query);
         let width = ui.available_width();
@@ -486,40 +517,48 @@ impl<'a> SettingsView<'a> {
             let top = if wide { rect.top() } else { part_top };
             let page_rect = Rect::from_min_max(pos2(left + 1.0, top), rect.max);
             let mut page_ui = view.new_child(UiBuilder::new().id_salt("page").max_rect(page_rect));
-            ScrollArea::vertical()
+            let mut scroll = ScrollArea::vertical()
                 .id_salt(
                     id.with("page-scroll")
                         .with(page.map(|page| page.id.as_str())),
                 )
-                .auto_shrink([false, false])
-                .show(&mut page_ui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: 20,
-                            right: 20,
-                            top: 4,
-                            bottom: 20,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            if searching {
-                                results(ui, &search, &mut rows, self.empty_text.as_deref(), state);
-                            } else if let Some(page) = page {
-                                if page_header(ui, page, !wide) {
-                                    state.back();
-                                }
-                                match page_fn.filter(|_| page.custom_page) {
-                                    Some(draw) => draw(&mut SettingsPage {
-                                        ui,
-                                        section: page,
-                                        rows: &mut rows,
-                                    }),
-                                    None => rows.page(ui, page),
-                                }
+                .auto_shrink([false, false]);
+            // Another page, or a search that starts or ends, shows from its top
+            // (RC-SETTINGS-DIALOG-1.2).
+            let shown = (page.map(|page| page.id.clone()), searching);
+            let focus_title = std::mem::take(&mut state.focus_title);
+            if focus_title.is_some() || state.shown.as_ref() != Some(&shown) {
+                scroll = scroll.vertical_scroll_offset(0.0);
+                state.shown = Some(shown);
+            }
+            scroll.show(&mut page_ui, |ui| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: 20,
+                        right: 20,
+                        top: 4,
+                        bottom: 20,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if searching {
+                            results(ui, &search, &mut rows, self.empty_text.as_deref(), state);
+                        } else if let Some(page) = page {
+                            if page_header(ui, page, !wide, focus_title) {
+                                state.back();
                             }
-                        });
-                });
+                            match page_fn.filter(|_| page.custom_page) {
+                                Some(draw) => draw(&mut SettingsPage {
+                                    ui,
+                                    section: page,
+                                    rows: &mut rows,
+                                }),
+                                None => rows.page(ui, page),
+                            }
+                        }
+                    });
+            });
         }
         let changed = rows.changed.take();
         if let Some(key) = opened {
@@ -527,6 +566,14 @@ impl<'a> SettingsView<'a> {
                 state.query.clear();
             }
             state.open(self.sections, &key);
+            // The page takes the place of the tree and of its focused row (RC-SETTINGS-DIALOG-5.1).
+            state.focus_title = (!wide && state.pane == SettingsPane::Page).then(|| {
+                if ui.input(|input| input.pointer.any_click()) {
+                    FocusRing::Hidden
+                } else {
+                    FocusRing::Shown
+                }
+            });
         }
         let response = ui.allocate_rect(rect, Sense::hover());
         SettingsViewResponse {
@@ -556,8 +603,14 @@ fn tree_nodes(sections: &[SettingsSection]) -> Vec<TreeNode> {
 }
 
 /// The page header: Back in a narrow view, the title and the description
-/// (`.ui-settings-view__page-header`, RC-SETTINGS-DIALOG-1.3, 5.1). Reports a press of Back.
-fn page_header(ui: &mut Ui, section: &SettingsSection, narrow: bool) -> bool {
+/// (`.ui-settings-view__page-header`, RC-SETTINGS-DIALOG-1.3, 5.1). `focus` gives the title the
+/// keyboard. Reports a press of Back.
+fn page_header(
+    ui: &mut Ui,
+    section: &SettingsSection,
+    narrow: bool,
+    focus: Option<FocusRing>,
+) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mut back = false;
@@ -574,27 +627,22 @@ fn page_header(ui: &mut Ui, section: &SettingsSection, narrow: bool) -> bool {
                 )
                 .clicked();
         }
-        let title = ui.add(
-            Label::new(
-                egui::RichText::new(&section.label)
-                    .font(theme.font(tokens.font_size_lg, Weight::Strong))
-                    .color(theme.text()),
-            )
-            .wrap(),
-        );
-        crate::common::access::widget_info(&title, &|| {
-            egui::WidgetInfo::labeled(egui::Role::Heading, true, &section.label)
-        });
-        accesskit_node(ui.ctx(), title.id, &mut |node| node.set_level(2));
+        let title = ui.add(Heading::new(&section.label, 2).keeps_focus());
+        // `tabindex={-1}`: a focus stop only while it has the focus it was given.
+        match focus {
+            Some(FocusRing::Shown) => focus_by_key(ui.ctx(), title.id),
+            Some(FocusRing::Hidden) => title.request_focus(),
+            None => {}
+        }
+        if focus.is_some() || title.has_focus() {
+            let title = title.interact(Sense::FOCUSABLE);
+            if focus_visible(&title) {
+                let corner = rusty_theme::radius(tokens.radius_sm);
+                paint_focus_halo(ui.painter(), title.rect, corner, &theme);
+            }
+        }
         if let Some(description) = &section.description {
-            ui.add(
-                Label::new(
-                    egui::RichText::new(description)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(theme.muted()),
-                )
-                .wrap(),
-            );
+            crate::common::muted_text(ui, description, tokens.font_size_sm);
         }
     });
     ui.add_space(8.0);

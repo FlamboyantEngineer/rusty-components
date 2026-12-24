@@ -208,6 +208,8 @@ impl<'a> DockUserMenu<'a> {
             .clone()
             .unwrap_or_else(|| strings::USER_ACTIONS.to_owned());
         ctx.data_mut(|data| data.remove::<bool>(keep_open_id()));
+        let on_screen = |rect| crate::common::layer::on_screen(&ctx, ui.layer_id(), rect);
+        let root = on_screen(root);
         if compact && !placement.can_expand {
             show_floating(ui, &response, popup_id, root, menu_label, self.content);
         } else {
@@ -217,7 +219,7 @@ impl<'a> DockUserMenu<'a> {
                 ui,
                 &response,
                 popup_id,
-                (root, placement.panel),
+                (root, on_screen(placement.panel)),
                 opening,
                 menu_label,
                 self.content,

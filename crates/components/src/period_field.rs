@@ -416,7 +416,8 @@ impl<'a> PeriodField<'a> {
         // The grid's popover.
         if memory.open {
             let below = Placement::BOTTOM.align(PlacementAlign::Start);
-            let float = field_popup(&theme, trigger_rect, below);
+            let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), trigger_rect);
+            let float = field_popup(&theme, anchor, below);
             let mut picked = None;
             let mut moved = None;
             let page_before = memory.page;

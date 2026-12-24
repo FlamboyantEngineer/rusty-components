@@ -32,9 +32,12 @@ impl Menu {
         chat: &Chat<'_>,
     ) -> Option<String> {
         let screen = trigger.ctx.content_rect().shrink(12.0); // RC-OVERLAY-1.1
+        let on_screen =
+            |rect| crate::common::layer::on_screen(&trigger.ctx, trigger.layer_id, rect);
+        let chat_rect = on_screen(chat_rect);
+        let mut anchor = on_screen(trigger.rect);
         // Align with the header's end. The compact history panel is at most 24rem wide.
         let width = chat_rect.width().min(384.0).min(screen.width());
-        let mut anchor = trigger.rect;
         anchor.max.x = chat_rect.right();
         anchor.min.x = anchor.right() - width;
         // DEFAULT_DROPDOWN_OFFSET and room for the panel's border on both edges.

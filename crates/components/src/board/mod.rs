@@ -1013,13 +1013,11 @@ impl<T> Board<'_, T> {
             let (icon_rect, _) = child.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             icon.paint(child.painter(), icon_rect, theme.muted());
         }
-        child.add(
-            egui::Label::new(
-                egui::RichText::new(&lane.title)
-                    .font(theme.font(tokens.font_size_md, Weight::Strong))
-                    .color(theme.text()),
-            )
-            .truncate(),
+        crate::common::text_cut(
+            &mut child,
+            &lane.title,
+            theme.font(tokens.font_size_md, Weight::Strong),
+            theme.text(),
         );
         count_pill(
             &mut child,

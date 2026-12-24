@@ -275,7 +275,8 @@ pub struct CompletionListResponse {
 }
 
 impl<'a> CompletionList<'a> {
-    /// A list of `items` under `id`, against `anchor` (an editor's caret, or its frame).
+    /// A list of `items` under `id`, against `anchor` on the screen (an editor's caret, or its
+    /// frame).
     pub fn new(id: Id, anchor: Rect, items: &'a [&'a Completion]) -> Self {
         Self {
             id,
@@ -712,14 +713,7 @@ fn note(
         .inner_margin(egui::Margin::symmetric(9, 4))
         .show(ui, |ui| {
             ui.set_max_width(max_width);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(text)
-                        .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                        .color(theme.muted()),
-                )
-                .wrap(),
-            );
+            crate::common::muted_text(ui, text, theme.tokens.font_size_sm);
         });
 }
 

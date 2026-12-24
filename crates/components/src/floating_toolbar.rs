@@ -74,8 +74,8 @@ impl FloatingToolbar {
         self
     }
 
-    /// The box the toolbar floats over, in screen points, such as a selected text range
-    /// (`getTargetRect`). `None` keeps the last box.
+    /// The box the toolbar floats over, in the coordinates of the `ui` it is shown from, such as a
+    /// selected text range (`getTargetRect`). `None` keeps the last box.
     pub fn target(mut self, target: Option<Rect>) -> Self {
         self.target = target;
         self
@@ -122,8 +122,10 @@ impl FloatingToolbar {
             })
             && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         if let Some(target) = self.target {
+            let on_screen = |rect| crate::common::layer::on_screen(&ctx, ui.layer_id(), rect);
+            let target = on_screen(target);
             memory.target = Some(target);
-            let clip = self.clip.unwrap_or_else(|| ui.clip_rect());
+            let clip = on_screen(self.clip.unwrap_or_else(|| ui.clip_rect()));
             let visible = clip.intersect(ctx.content_rect());
             memory.in_view =
                 visible.intersects(target) || target.area() == 0.0 && visible.contains(target.min);

@@ -643,12 +643,14 @@ pub(crate) fn chip_context_menus(
             }
             // A secondary click on the chip's label link or icons opens the menu too, at the
             // pointer, as `Popup::context_menu` does for the area alone.
-            let pointer = ui
-                .input(|input| input.pointer.interact_pos())
-                .map(|at| crate::common::press::in_layer(ui.ctx(), ui.layer_id(), at))
-                .filter(|at| rect.contains(*at));
-            let secondary =
-                pointer.is_some() && ui.input(|input| input.pointer.secondary_clicked());
+            let place = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
+            let secondary = ui.input(|input| {
+                input.pointer.secondary_clicked()
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|at| place.contains(at))
+            });
             // A click is a press released without a drag: dragging across the text opens nothing.
             let open = if secondary || (menu.link.is_some() && area.clicked()) {
                 Some(egui::containers::SetOpenCommand::Bool(true))
@@ -660,12 +662,15 @@ pub(crate) fn chip_context_menus(
             // At the pointer, as a context menu opens; below the row when a key opened it.
             let at_key = area.id.with("menu-at");
             if matches!(open, Some(egui::containers::SetOpenCommand::Bool(true))) {
-                let at = pointer.unwrap_or(rect.left_bottom());
+                let pointer = ui.input(|input| input.pointer.interact_pos());
+                let at = pointer
+                    .filter(|at| place.contains(*at))
+                    .unwrap_or(place.left_bottom());
                 ui.data_mut(|data| data.insert_temp(at_key, at));
             }
             let at = ui
                 .data(|data| data.get_temp::<Pos2>(at_key))
-                .unwrap_or(rect.left_bottom());
+                .unwrap_or(place.left_bottom());
             let popup = egui::Popup::menu(&area).at_position(at).open_memory(open);
             if let Some(inner) = crate::menu::show_menu_closing(
                 ui,

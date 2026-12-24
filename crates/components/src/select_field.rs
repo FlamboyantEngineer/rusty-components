@@ -511,7 +511,7 @@ impl SelectField<'_> {
             }
             let list = list::List {
                 id: id.with("list"),
-                anchor,
+                anchor: crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor),
                 rows: &rows,
                 size: self.options.size,
                 selected: &selected,

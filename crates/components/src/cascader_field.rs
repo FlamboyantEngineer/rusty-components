@@ -618,6 +618,7 @@ impl<'a> CascaderField<'a> {
             }
         }
         let below = Placement::BOTTOM.align(PlacementAlign::Start);
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor);
         let mut float = field_popup(&theme, anchor, below);
         float.max_width = ui.ctx().content_rect().width() - 16.0;
         let mut chosen = None;

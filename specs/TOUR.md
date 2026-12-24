@@ -5,8 +5,8 @@
 - **1.1** A step has a title, its content, a target (a widget by id, a rectangle or nothing) and
   a preferred placement.
 - **1.2** Each step is a small dialog, 300 px wide and padded 12 px, against its target with an
-  arrow; a step without a target is centred on the screen. The title is a heading beside the
-  position ("2 of 4").
+  arrow; a step without a target is centred on the screen. The title is a level 2 heading beside
+  the position ("2 of 4").
 - **1.3** A spotlight dims the screen except the target, ringed 4 px in the accent ink; without
   a target the whole screen dims.
 - **1.4** Moving to a step with another target glides the spotlight there over `--ref-duration`

@@ -22,7 +22,9 @@ pub(crate) mod touch;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;
-pub(crate) use self::reveal::{focus_in_place, focused_in_place, reveal_focus, reveal_focus_at};
+pub(crate) use self::reveal::{
+    focus_by_key, focus_in_place, focused_in_place, reveal_focus, reveal_focus_at,
+};
 use std::sync::Arc;
 
 use egui::{
@@ -692,6 +694,23 @@ pub(crate) fn column<R>(
     ui.advance_cursor_after_rect(used);
     let response = ui.interact(used, child.unique_id(), egui::Sense::hover());
     egui::InnerResponse { inner, response }
+}
+
+/// Adds `text` in `font` and `color`, wrapped to the width.
+pub(crate) fn text(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).wrap())
+}
+
+/// [`text`] cut to one line at the width.
+pub(crate) fn text_cut(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).truncate())
+}
+
+/// [`text`] at `size` in the muted color.
+pub(crate) fn muted_text(ui: &mut Ui, text: &str, size: f32) -> Response {
+    let theme = Theme::of(ui);
+    let font = theme.font(size, rusty_theme::Weight::Regular);
+    self::text(ui, text, font, theme.muted())
 }
 
 /// [`galley`], wrapped to `room` where the layout of `ui` wraps text (a column or a wrapping

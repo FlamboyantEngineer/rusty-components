@@ -372,13 +372,11 @@ impl<'a> Attachment<'a> {
                                 |ui| {
                                     ui.set_min_width(text_width);
                                     ui.spacing_mut().item_spacing.y = 0.0;
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(&data.name)
-                                                .font(name_font.clone())
-                                                .color(theme.text()),
-                                        )
-                                        .truncate(),
+                                    crate::common::text_cut(
+                                        ui,
+                                        &data.name,
+                                        name_font.clone(),
+                                        theme.text(),
                                     );
                                     if let Some(size) = data.size {
                                         ui.label(
@@ -1091,13 +1089,11 @@ impl AttachmentParts {
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&self.title)
-                                        .font(theme.font(font_size, Weight::Medium))
-                                        .color(theme.text()),
-                                )
-                                .truncate(),
+                            crate::common::text_cut(
+                                ui,
+                                &self.title,
+                                theme.font(font_size, Weight::Medium),
+                                theme.text(),
                             );
                             if let Some(description) = &self.description {
                                 ui.add(
