@@ -7,6 +7,7 @@ use std::ops::Range;
 use egui::{Id, Ui, text_edit::TextEditState};
 
 use super::indent::Edit;
+use crate::common::letters::is_mark;
 
 /// The pairs an opener starts.
 fn partner(opener: char) -> Option<char> {
@@ -61,15 +62,6 @@ fn after_word(source: &str, at: usize) -> bool {
         c = before.next();
     }
     c.is_some_and(|c| c.is_alphabetic() || c.is_numeric() || c == '_' || c == '$')
-}
-
-/// Whether `c` is a combining mark.
-fn is_mark(c: char) -> bool {
-    use unicode_general_category::GeneralCategory as G;
-    matches!(
-        unicode_general_category::get_general_category(c),
-        G::NonspacingMark | G::SpacingMark | G::EnclosingMark
-    )
 }
 
 /// An opener or quote typed (RC-CODE-EDITOR-6.4): over a selection it wraps it; at a caret before

@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     ExpandToggle,
     common::{focus_visible, paint_focus_inset},
-    feedback::{EmptyState, EmptyVariant},
+    feedback::EmptyState,
 };
 
 /// ui-components' outline pauses half a second (RC-OUTLINE-5.1).
@@ -389,7 +389,7 @@ impl<'a> Outline<'a> {
         let drawn = crate::common::column(ui, outer.width(), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
             if headings.is_empty() {
-                self.show_empty(ui);
+                EmptyState::show_small(ui, self.loading, self.empty.as_deref());
                 return (None, None);
             }
             self.show_entries(ui, id, &mut state, current.as_deref(), &theme)
@@ -421,19 +421,6 @@ impl<'a> Outline<'a> {
             followed,
             current_change,
             expanded_change,
-        }
-    }
-
-    fn show_empty(&self, ui: &mut Ui) {
-        if self.loading {
-            EmptyState::new("Loading")
-                .variant(EmptyVariant::Loading)
-                .size(Size::Sm)
-                .show(ui, |_| {});
-        } else if let Some(empty) = &self.empty {
-            EmptyState::new(empty.as_str())
-                .size(Size::Sm)
-                .show(ui, |_| {});
         }
     }
 

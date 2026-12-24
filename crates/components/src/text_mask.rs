@@ -5,9 +5,8 @@
 
 use std::ops::Range;
 
-use unicode_general_category::{GeneralCategory, get_general_category};
-
 use crate::ascii_digits::to_ascii_digit;
+use crate::common::letters::is_letter;
 
 /// What one slot of a mask takes: a test of one character and an optional rewrite, such as to
 /// upper case.
@@ -41,17 +40,6 @@ impl MaskToken {
         self.transform
             .map_or(character, |transform| transform(character))
     }
-}
-
-fn is_letter(character: char) -> bool {
-    matches!(
-        get_general_category(character),
-        GeneralCategory::UppercaseLetter
-            | GeneralCategory::LowercaseLetter
-            | GeneralCategory::TitlecaseLetter
-            | GeneralCategory::ModifierLetter
-            | GeneralCategory::OtherLetter
-    )
 }
 
 fn upper(character: char) -> char {
@@ -287,23 +275,12 @@ impl TextMask {
                 index = index.checked_sub(1)?;
             }
         }
-        let removed = characters.get(index)?.to_string();
-        let before: String = characters.get(..index).unwrap_or_default().iter().collect();
-        let after: String = characters
-            .get(index + 1..)
-            .unwrap_or_default()
-            .iter()
-            .collect();
-        let edit = MaskEdit {
-            before: &before,
-            removed: &removed,
-            inserted: "",
-            after: &after,
-        };
-        if self.drops_kept(&edit) {
-            return Some((self.unmask(text), caret));
+        if index >= characters.len() {
+            return None;
         }
-        let raw = self.unmask(&format!("{before}{after}"));
+        let Some((raw, before)) = self.without(&characters, index) else {
+            return Some((self.unmask(text), caret));
+        };
         if forward {
             let length = self.format(&raw).chars().count();
             Some((raw, caret.min(length)))
@@ -311,6 +288,22 @@ impl TextMask {
             let caret = self.format(&self.unmask(&before)).chars().count();
             Some((raw, caret))
         }
+    }
+
+    /// The raw value without the character at `index`, and the text before that; `None` where there
+    /// is none, or where removing it would drop one the edit did not touch.
+    fn without(&self, characters: &[char], index: usize) -> Option<(String, String)> {
+        let removed = characters.get(index)?.to_string();
+        let before: String = characters.get(..index)?.iter().collect();
+        let after: String = characters.get(index + 1..)?.iter().collect();
+        let edit = MaskEdit {
+            before: &before,
+            removed: &removed,
+            inserted: "",
+            after: &after,
+        };
+        let raw = || self.unmask(&format!("{before}{after}"));
+        (!self.drops_kept(&edit)).then(raw).map(|raw| (raw, before))
     }
 
     /// The raw value and caret (in characters) after Backspace (`forward` false) or Delete removed
@@ -322,27 +315,9 @@ impl TextMask {
         } else {
             caret.checked_sub(1)
         };
-        let Some((index, removed)) =
-            index.and_then(|index| Some((index, characters.get(index)?.to_string())))
-        else {
+        let Some((raw, before)) = index.and_then(|index| self.without(&characters, index)) else {
             return (self.unmask(text), caret);
         };
-        let before: String = characters.get(..index).unwrap_or_default().iter().collect();
-        let after: String = characters
-            .get(index + 1..)
-            .unwrap_or_default()
-            .iter()
-            .collect();
-        let edit = MaskEdit {
-            before: &before,
-            removed: &removed,
-            inserted: "",
-            after: &after,
-        };
-        if self.drops_kept(&edit) {
-            return (self.unmask(text), caret);
-        }
-        let raw = self.unmask(&format!("{before}{after}"));
         let caret = self.caret_after(&raw, self.count(&before));
         (raw, caret)
     }

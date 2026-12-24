@@ -501,30 +501,11 @@ impl<'q> ToastRegion<'q> {
                     continue;
                 };
                 let height = height_of(*key);
-                if expanded {
-                    // Spread: newest at the bottom, 8 px apart.
-                    let rect =
-                        Rect::from_min_size(pos2(right - width, y - height), vec2(width, height));
+                if expanded || index == 0 {
+                    // Spread: newest at the bottom, 8 px apart. A pile shows only the newest whole.
+                    let corner = pos2(right - width, y - height);
+                    let rect = Rect::from_min_size(corner, vec2(width, height));
                     y -= height + 8.0;
-                    let drawn = draw_toast(
-                        ui,
-                        self.id,
-                        self.queue,
-                        *key,
-                        &content,
-                        closing,
-                        rect,
-                        true,
-                        &mut response,
-                    );
-                    focus_inside |= drawn.1;
-                    new_heights.push((*key, drawn.0.height()));
-                    bounds = bounds.union(drawn.0);
-                } else if index == 0 {
-                    let rect = Rect::from_min_size(
-                        pos2(right - width, bottom - height),
-                        vec2(width, height),
-                    );
                     let drawn = draw_toast(
                         ui,
                         self.id,

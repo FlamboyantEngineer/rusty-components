@@ -292,16 +292,7 @@ fn slot<'v>(top: &'v mut Vec<Grouped>, path: &[usize]) -> &'v mut Vec<Grouped> {
 /// A built-in aggregate of a group's values: `Count` counts the values that are not empty;
 /// `Sum`, `Min` and `Max` take the finite numbers, and give nothing without any (RC-TABLE-13.3).
 pub(super) fn aggregate_values<T>(values: &[CellValue], aggregate: &Aggregate<'_, T>) -> String {
-    let numbers = || {
-        values.iter().filter_map(|value| match value {
-            CellValue::Number(number) if number.is_finite() => Some(*number),
-            CellValue::Empty
-            | CellValue::Text(_)
-            | CellValue::Number(_)
-            | CellValue::Bool(_)
-            | CellValue::Date(_) => None,
-        })
-    };
+    let numbers = || values.iter().filter_map(CellValue::finite);
     let result = match aggregate {
         Aggregate::Count => Some(values.iter().filter(|value| !value.is_empty()).count() as f64),
         Aggregate::Sum => numbers().reduce(|sum, number| sum + number),

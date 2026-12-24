@@ -715,6 +715,18 @@ pub struct EmptyState {
 }
 
 impl EmptyState {
+    /// The small notice of a list without items: that it loads, or `empty`, its text for no items.
+    pub(crate) fn show_small(ui: &mut Ui, loading: bool, empty: Option<&str>) {
+        let notice = if loading {
+            Self::new("Loading").variant(EmptyVariant::Loading)
+        } else if let Some(empty) = empty {
+            Self::new(empty)
+        } else {
+            return;
+        };
+        notice.size(Size::Sm).show(ui, |_| {});
+    }
+
     /// A notice titled `title`; an empty title draws no heading.
     pub fn new(title: impl Into<String>) -> Self {
         Self {

@@ -26,7 +26,7 @@ use crate::{
         paint_focus_inset, press,
         selection::{Range, Select, Selecting, between, clear},
     },
-    feedback::{EmptyState, EmptyVariant, InlineError},
+    feedback::{EmptyState, InlineError},
     menu::{
         context_menu_shortcut, keyed_context_menu, keyed_context_menu_id, pointer_context_menu,
     },
@@ -923,16 +923,7 @@ impl<'a> Tree<'a> {
     fn empty_or_loading(&self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.add_space(6.0); // .ui-tree__empty padding-inline: 6px
-            if self.loading {
-                EmptyState::new("Loading")
-                    .variant(EmptyVariant::Loading)
-                    .size(Size::Sm)
-                    .show(ui, |_| {});
-            } else if let Some(empty) = &self.empty {
-                EmptyState::new(empty.as_str())
-                    .size(Size::Sm)
-                    .show(ui, |_| {});
-            }
+            EmptyState::show_small(ui, self.loading, self.empty.as_deref());
         });
     }
 
@@ -970,10 +961,7 @@ impl<'a> Tree<'a> {
                 pass.response.load.push((id.clone(), LoadReason::Retry));
             }
         } else {
-            EmptyState::new("Loading")
-                .variant(EmptyVariant::Loading)
-                .size(Size::Sm)
-                .show(&mut child, |_| {});
+            EmptyState::show_small(&mut child, true, None);
             if !self.pending.contains(id) && pass.memory.requested.insert(id.clone()) {
                 pass.response.load.push((id.clone(), LoadReason::Initial));
             }

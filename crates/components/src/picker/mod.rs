@@ -437,11 +437,7 @@ pub(crate) fn option_row(
         .tree
         .map_or(0.0, |tree| tree.depth as f32 * 20.0 + 20.0);
     // A person's identity: `.ui-user-identity { gap: 8px }`, the avatar a size below the row's.
-    let avatar_size = match look.size {
-        Size::Xs | Size::Sm => Size::Xs,
-        Size::Md => Size::Sm,
-        Size::Lg => Size::Md,
-    };
+    let avatar_size = crate::field_value::smaller(look.size);
     let person_side = crate::people::avatar_side(avatar_size);
     let lead = option.icon.map_or(0.0, |_| icon + 8.0)
         + option.avatar.as_ref().map_or(0.0, |_| person_side + 8.0)

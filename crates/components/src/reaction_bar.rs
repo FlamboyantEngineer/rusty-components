@@ -8,8 +8,8 @@ use crate::common::memory;
 use crate::{
     Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
-    format::group_thousands,
     install_color_emoji,
+    strings::grouped,
     tooltip::tooltip,
 };
 
@@ -108,7 +108,7 @@ pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
         .take(max_names)
         .map(String::as_str)
         .collect();
-    let head = format!("{} {}", reaction.emoji, group_thousands(&count.to_string()));
+    let head = format!("{} {}", reaction.emoji, grouped(count));
     if names.is_empty() {
         return head;
     }
@@ -116,11 +116,7 @@ pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
     let by = match others {
         0 => crate::strings::item_list_and(&names),
         1 => format!("{} and 1 other", names.join(", ")),
-        _ => format!(
-            "{} and {} others",
-            names.join(", "),
-            group_thousands(&others.to_string())
-        ),
+        _ => format!("{} and {} others", names.join(", "), grouped(others)),
     };
     format!("{head}, reacted by {by}")
 }
@@ -138,11 +134,7 @@ pub fn reaction_summary(reactions: &[Reaction], max_names: usize) -> String {
         .filter(|reaction| reaction.reacted)
         .map(|reaction| reaction.emoji.as_str())
         .collect();
-    let mut text = format!(
-        "{} {noun}: {}",
-        group_thousands(&total.to_string()),
-        labels.join(", ")
-    );
+    let mut text = format!("{} {noun}: {}", grouped(total), labels.join(", "));
     if !own.is_empty() {
         text.push_str(". You reacted with ");
         text.push_str(&crate::strings::item_list_and(&own));
@@ -277,7 +269,7 @@ impl<'a> ReactionBar<'a> {
         );
         let count = galley(
             ui,
-            group_thousands(&reaction.total().to_string()),
+            grouped(reaction.total()),
             theme.font(tokens.font_size_sm, Weight::Regular),
         );
         // .ui-reaction-bar__reaction { gap: 4px; min-height: 24px; padding: 1px 8px }
@@ -373,7 +365,7 @@ impl<'a> ReactionBar<'a> {
         let tokens = theme.tokens;
         let total: u64 = shown.iter().map(|r| r.total()).sum();
         let font = theme.font(tokens.font_size_sm, Weight::Regular);
-        let count = galley(ui, group_thousands(&total.to_string()), font.clone());
+        let count = galley(ui, grouped(total), font.clone());
         let stack: Vec<_> = shown
             .iter()
             .take(3)

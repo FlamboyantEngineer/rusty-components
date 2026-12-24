@@ -7,8 +7,8 @@ use std::{
 };
 
 use egui::{
-    Align, Color32, CornerRadius, Frame, Galley, Id, Key, Layout, Modifiers, Pos2, Rect, Response,
-    ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
+    Align, Color32, CornerRadius, FontId, Frame, Galley, Id, Key, Layout, Modifiers, Pos2, Rect,
+    Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
     text::{LayoutJob, TextFormat, TextWrapping},
     vec2,
 };
@@ -1744,7 +1744,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let theme = self.theme;
         let Some(node) = self.node(at) else {
             return;
         };
@@ -1779,13 +1778,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             node.set_level(level);
         });
         // `.ui-table__detail-cell { padding: 12px 16px; background: var(--ref-surface) }`.
-        let painter = ui.painter();
-        painter.rect_filled(rect, self.round(rect), theme.surface());
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        self.paint_surface(ui, rect, rect.bottom() - 0.5);
         // The content stays in view while the grid scrolls sideways.
         let left = rect.left().max(self.origin.x + self.view.min.x);
         let right = rect.right().min(self.origin.x + self.view.max.x);
@@ -1814,10 +1807,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             crate::common::lay_out_again(ui.ctx(), known.is_none(), reason);
         }
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() && self.current != Some(spot) {
             self.next = Some(spot);
@@ -2182,10 +2172,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             node.set_row_index(1);
         });
         if is_current {
-            self.focus_spot(ui, &response, rect, Spot::default().with_row(1));
-            if response.has_focus() {
-                self.keys(ui, Spot::default().with_row(1));
-            }
+            self.hold_spot(ui, &response, rect, Spot::default().with_row(1));
         } else if response.clicked() {
             self.next = Some(Spot::default().with_row(1));
         }
@@ -2439,10 +2426,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 );
             }
             if is_current {
-                self.focus_spot(ui, &response, cell_rect, spot);
-                if response.has_focus() {
-                    self.keys(ui, spot);
-                }
+                self.hold_spot(ui, &response, cell_rect, spot);
             }
             if response.clicked() || response.double_clicked() {
                 let via = if response.has_focus() {
@@ -2473,10 +2457,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 lane: None,
                 part: Part::Cell,
             };
-            self.focus_spot(ui, &row_response, rect, spot);
-            if row_response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &row_response, rect, spot);
             if row_response.clicked() {
                 pressed = Some((spot, false, keyed(ui), false));
             }
@@ -2679,6 +2660,49 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// [`Self::focus_spot`], and the grid's keys while it has focus.
+    fn hold_spot(&mut self, ui: &Ui, response: &Response, rect: Rect, spot: Spot) {
+        self.focus_spot(ui, response, rect, spot);
+        if response.has_focus() {
+            self.keys(ui, spot);
+        }
+    }
+
+    /// Fills `rect` with the surface and draws a border line across it at `line`.
+    fn paint_surface(&self, ui: &Ui, rect: Rect, line: f32) {
+        let theme = self.theme;
+        let painter = ui.painter();
+        painter.rect_filled(rect, self.round(rect), theme.surface());
+        painter.hline(rect.x_range(), line, Stroke::new(1.0, theme.border()));
+    }
+
+    /// A cell of text in the summary row or a group's row, at row and lane `at`.
+    fn summary_cell(
+        &self,
+        ui: &Ui,
+        (id, cell): (Id, Rect),
+        (row, lane): (usize, usize),
+        align: ColumnAlign,
+        text: String,
+        font: &FontId,
+    ) {
+        let color = self.theme.text();
+        let node = ui.interact(cell, id, Sense::hover());
+        node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
+        accesskit_node(ui.ctx(), node.id, &mut |node| {
+            node.set_role(accesskit::Role::Cell);
+            node.set_row_index(row);
+            node.set_column_index(lane);
+        });
+        let inner = cell.shrink2(vec2(PADDING, 0.0));
+        let galley = ui.painter().layout_no_wrap(text, font.clone(), color);
+        let x = align.left(inner, galley.size().x);
+        let y = cell.center().y - galley.size().y / 2.0;
+        ui.painter()
+            .with_clip_rect(inner.intersect(ui.clip_rect()))
+            .galley(pos2(x, y), galley, color);
+    }
+
     /// Whether Escape at `spot` clears the selection: there is one, and nothing else to leave.
     fn escape_clears(&self, spot: Spot) -> bool {
         self.table.selection_mode != SelectionMode::None
@@ -2691,14 +2715,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn header_row(&mut self, ui: &Ui, rect: Rect) {
-        let theme = self.theme;
-        let painter = ui.painter();
-        painter.rect_filled(rect, self.round(rect), theme.surface());
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        self.paint_surface(ui, rect, rect.bottom() - 0.5);
         let groups = self.group_height();
         if groups > 0.0 {
             self.group_row(
@@ -2713,14 +2730,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 vec2(self.lane_width(lane), self.row_height - 1.0),
             );
             if self.lane_pin(lane).is_some() {
-                let painter = ui.painter();
                 let full = cell_rect.with_max_y(cell_rect.max.y + 1.0);
-                painter.rect_filled(full, self.round(full), theme.surface());
-                painter.hline(
-                    full.x_range(),
-                    full.bottom() - 0.5,
-                    Stroke::new(1.0, theme.border()),
-                );
+                self.paint_surface(ui, full, full.bottom() - 0.5);
             }
             self.header_cell(ui, lane, cell_rect);
         }
@@ -2766,16 +2777,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .iter()
                 .sum();
             let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()));
-            let painter = ui.painter();
-            painter.rect_filled(cell, self.round(cell), theme.surface());
-            painter.hline(cell.x_range(), cell.bottom() - 0.5, line);
+            self.paint_surface(ui, cell, cell.bottom() - 0.5);
             // A border between a group and its neighbours.
             let previous = at
                 .checked_sub(1)
                 .and_then(|before| runs.get(before))
                 .map(|run| run.0);
             if previous.is_some() && (group.is_some() || previous.flatten().is_some()) {
-                painter.vline(cell.left() + 0.5, cell.y_range(), line);
+                ui.painter().vline(cell.left() + 0.5, cell.y_range(), line);
             }
             let Some(group) = group else {
                 continue;
@@ -2799,7 +2808,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 width - 2.0 * PADDING,
             );
             let size = galley.size();
-            painter.galley(cell.center() - size / 2.0, galley, theme.muted());
+            ui.painter()
+                .galley(cell.center() - size / 2.0, galley, theme.muted());
         }
     }
 
@@ -2921,10 +2931,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
 
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() {
             let via = if response.has_focus() {
@@ -3073,10 +3080,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             color,
         );
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() {
             if self.current != Some(spot) {

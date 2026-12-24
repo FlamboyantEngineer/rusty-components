@@ -7,6 +7,8 @@ use std::hash::Hash;
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
+use crate::common::letters::{is_letter, is_mark};
+
 /// What a hunk does to the old text: keeps, inserts or deletes its content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DiffKind {
@@ -408,19 +410,13 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> Vec<LineDiffHunk> {
 
 pub(crate) fn is_word_char(character: char) -> bool {
     character == '_'
+        || is_letter(character)
+        || is_mark(character)
         || matches!(
             get_general_category(character),
-            GeneralCategory::UppercaseLetter
-                | GeneralCategory::LowercaseLetter
-                | GeneralCategory::TitlecaseLetter
-                | GeneralCategory::ModifierLetter
-                | GeneralCategory::OtherLetter
-                | GeneralCategory::DecimalNumber
+            GeneralCategory::DecimalNumber
                 | GeneralCategory::LetterNumber
                 | GeneralCategory::OtherNumber
-                | GeneralCategory::NonspacingMark
-                | GeneralCategory::SpacingMark
-                | GeneralCategory::EnclosingMark
         )
 }
 

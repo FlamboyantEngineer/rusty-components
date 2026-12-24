@@ -12,7 +12,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::memory;
 use crate::common::{Tone, galley};
-use crate::progress::cubic_bezier;
+use crate::motion::cubic_bezier;
 
 /// One part of the whole.
 #[derive(Clone, Debug, PartialEq)]

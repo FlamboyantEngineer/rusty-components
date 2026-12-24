@@ -448,16 +448,7 @@ impl Pivoting<'_> {
 
 /// A summary of the finite numbers among values.
 fn aggregate_values(values: &[&CellValue], aggregate: &PivotAggregate) -> Option<f64> {
-    let numbers = || {
-        values.iter().filter_map(|value| match value {
-            CellValue::Number(number) if number.is_finite() => Some(*number),
-            CellValue::Empty
-            | CellValue::Text(_)
-            | CellValue::Number(_)
-            | CellValue::Bool(_)
-            | CellValue::Date(_) => None,
-        })
-    };
+    let numbers = || values.iter().filter_map(|value| value.finite());
     match aggregate {
         PivotAggregate::Custom(function) => {
             let values: Vec<CellValue> = values.iter().map(|&value| value.clone()).collect();

@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use egui::{Align, Layout, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
+use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::{Size, Weight};
 
 use super::{PADDING, Part, Run, Spot};
@@ -113,13 +113,7 @@ impl<T> Run<'_, '_, T> {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(index);
         });
-        let painter = ui.painter();
-        painter.rect_filled(rect, self.round(rect), theme.surface());
-        painter.hline(
-            rect.x_range(),
-            rect.top() + 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        self.paint_surface(ui, rect, rect.top() + 0.5);
         let font = theme.font(self.table.size.font_size(theme.tokens), Weight::Strong);
         let rows = std::mem::take(&mut self.footer_rows);
         // With the owner's revision the texts hold as long as the kept order does.
@@ -142,13 +136,7 @@ impl<T> Run<'_, '_, T> {
             );
             if self.lane_pin(lane).is_some() {
                 // `.ui-table__footer-cell[data-pinned] { background-color: var(--ref-surface) }`.
-                let painter = ui.painter();
-                painter.rect_filled(cell, self.round(cell), theme.surface());
-                painter.hline(
-                    cell.x_range(),
-                    cell.top() + 0.5,
-                    Stroke::new(1.0, theme.border()),
-                );
+                self.paint_surface(ui, cell, cell.top() + 0.5);
             }
             let text = if kept.is_some() {
                 texts
@@ -158,30 +146,13 @@ impl<T> Run<'_, '_, T> {
             } else {
                 footer(&rows)
             };
-            let node = ui.interact(cell, id.with(lane), Sense::hover());
-            node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
-            accesskit_node(ui.ctx(), node.id, &mut |node| {
-                node.set_role(accesskit::Role::Cell);
-                node.set_row_index(index);
-                node.set_column_index(lane);
-            });
-            let inner = cell.shrink2(vec2(PADDING, 0.0));
-            let galley = ui
-                .painter()
-                .layout_no_wrap(text, font.clone(), theme.text());
-            let x = column.align.left(inner, galley.size().x);
-            let y = cell.center().y - galley.size().y / 2.0;
-            ui.painter()
-                .with_clip_rect(inner.intersect(ui.clip_rect()))
-                .galley(pos2(x, y), galley, theme.text());
+            let at = (index, lane);
+            self.summary_cell(ui, (id.with(lane), cell), at, column.align, text, &font);
         }
         self.footer_rows = rows;
         self.memory.footers = kept.map(|order| (order, texts));
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() && !is_current {
             self.next = Some(spot);

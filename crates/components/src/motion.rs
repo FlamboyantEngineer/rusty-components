@@ -34,8 +34,8 @@ impl Ease {
     }
 }
 
-/// The y of a CSS cubic Bézier timing curve at x, found by bisection (the curve is monotonic in x).
-fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
+/// The y of a CSS `cubic-bezier(x1, y1, x2, y2)` timing curve at x, found by bisection (the curve is monotonic in x).
+pub(crate) fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
     let along = |a: f32, b: f32, s: f32| {
         let u = 1.0 - s;
         3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s

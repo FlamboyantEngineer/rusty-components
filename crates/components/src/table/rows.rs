@@ -56,6 +56,14 @@ impl CellValue {
             Self::Bool(_) | Self::Date(_) => false,
         }
     }
+
+    /// The number it holds, when that is finite.
+    pub(crate) fn finite(&self) -> Option<f64> {
+        match self {
+            Self::Number(number) => Some(*number).filter(|number| number.is_finite()),
+            Self::Empty | Self::Text(_) | Self::Bool(_) | Self::Date(_) => None,
+        }
+    }
 }
 
 /// A number as JavaScript's `String(number)` writes it, for the usual values: negative zero as

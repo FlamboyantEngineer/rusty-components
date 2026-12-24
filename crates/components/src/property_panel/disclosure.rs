@@ -34,15 +34,20 @@ pub struct PropertyDisclosureResponse<R> {
     pub changed: bool,
 }
 
-impl PropertyDisclosureResponse<()> {
-    /// The same response carrying what the content returned.
-    fn with_inner<R>(self, inner: R) -> PropertyDisclosureResponse<R> {
-        PropertyDisclosureResponse {
-            inner,
-            trigger: self.trigger,
-            expanded: self.expanded,
-            changed: self.changed,
-        }
+/// Runs `draw`, the body of a section or a card, where it can lay itself out from its top left, with
+/// `content` compiled out of it.
+fn shell<R>(
+    ui: &mut Ui,
+    content: impl FnOnce(&mut Ui) -> R,
+    draw: impl FnOnce(&mut Ui, &mut dyn FnMut(&mut Ui)) -> PropertyDisclosureResponse<()>,
+) -> PropertyDisclosureResponse<R> {
+    let mut content = DynOnce::new(content);
+    let drawn = crate::common::upright(ui, |ui| draw(ui, &mut |ui| content.call(ui)));
+    PropertyDisclosureResponse {
+        inner: content.into_inner(),
+        trigger: drawn.trigger,
+        expanded: drawn.expanded,
+        changed: drawn.changed,
     }
 }
 
@@ -358,22 +363,11 @@ impl<'a> PropertySection<'a> {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyDisclosureResponse<R> {
-        let mut content = DynOnce::new(content);
-        let response = self.show_dyn(ui, &mut |ui| content.call(ui));
-        response.with_inner(content.into_inner())
+        shell(ui, content, |ui, content| self.show_dyn(ui, content))
     }
 
-    /// The body of [`Self::show`], compiled once.
+    /// The body of [`Self::show`], compiled once, in a layout that runs down from the top left.
     fn show_dyn(
-        self,
-        ui: &mut Ui,
-        content: &mut dyn FnMut(&mut Ui),
-    ) -> PropertyDisclosureResponse<()> {
-        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
-    }
-
-    /// [`Self::show_dyn`] in a layout that runs down from the top left.
-    fn show_dyn_upright(
         self,
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),
@@ -571,22 +565,11 @@ impl<'a> PropertyCard<'a> {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyDisclosureResponse<R> {
-        let mut content = DynOnce::new(content);
-        let response = self.show_dyn(ui, &mut |ui| content.call(ui));
-        response.with_inner(content.into_inner())
+        shell(ui, content, |ui, content| self.show_dyn(ui, content))
     }
 
-    /// The body of [`Self::show`], compiled once.
+    /// The body of [`Self::show`], compiled once, in a layout that runs down from the top left.
     fn show_dyn(
-        self,
-        ui: &mut Ui,
-        content: &mut dyn FnMut(&mut Ui),
-    ) -> PropertyDisclosureResponse<()> {
-        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
-    }
-
-    /// [`Self::show_dyn`] in a layout that runs down from the top left.
-    fn show_dyn_upright(
         self,
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),

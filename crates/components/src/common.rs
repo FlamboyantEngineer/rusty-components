@@ -17,6 +17,7 @@ pub(crate) mod file_drop;
 pub(crate) mod hidden;
 pub(crate) mod keys;
 pub(crate) mod layer;
+pub(crate) mod letters;
 pub(crate) mod memory;
 pub(crate) mod press;
 pub(crate) mod reorder;
