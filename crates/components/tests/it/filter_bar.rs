@@ -425,6 +425,50 @@ fn the_search_and_the_buttons_share_a_middle() {
     assert!(search.top() - top <= 8.0, "{search:?} from {top}");
 }
 
+// RC-FILTER-BAR-1.3: the bar edits the caller's list in place and reports `changed`; a condition
+// on a field the bar does not list is kept, in its place, while others change.
+#[test]
+fn edits_in_place_and_keeps_unknown_fields() {
+    let mut harness = bar(vec![
+        condition(
+            "owner",
+            FilterOperator::AnyOf,
+            FilterValue::List(vec!["ada".to_owned()]),
+        ),
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text("a".to_owned()),
+        ),
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text("b".to_owned()),
+        ),
+    ]);
+    harness.run();
+    assert_eq!(harness.state().changes, 0, "drawing changes nothing");
+    harness
+        .get_by_role_and_label(Role::Button, "Remove filter Name contains a")
+        .click();
+    harness.run();
+    harness.run();
+    let kept: Vec<(&str, &FilterValue)> = harness
+        .state()
+        .conditions
+        .iter()
+        .map(|condition| (condition.field.as_str(), &condition.value))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ("owner", &FilterValue::List(vec!["ada".to_owned()])),
+            ("name", &FilterValue::Text("b".to_owned())),
+        ]
+    );
+    assert_eq!(harness.state().changes, 1);
+}
+
 // RC-OVERLAY-3.6: a condition's editor left open with its page comes back closed.
 #[test]
 fn an_editor_left_with_its_page_comes_back_closed() {

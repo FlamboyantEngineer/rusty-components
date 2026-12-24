@@ -605,6 +605,148 @@ fn a_repeated_id_is_switched_off_at_once() {
     assert_eq!(harness.state().values, ["apple"]);
 }
 
+/// Every rectangle painted, inside shape lists too: its box, fill, stroke and shadow blur.
+fn all_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::RectShape> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+        if let egui::Shape::Rect(rect) = shape {
+            found.push(rect.clone());
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+// RC-COMBOBOX-2.7: the list floats 4 px below the field at the field's width, in the raised panel
+// with the border and shadow, and scrolls within 320 px.
+#[test]
+fn the_list_floats_under_the_field_in_a_raised_panel() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 800.0))
+        .build_ui_state(
+            |ui, picks: &mut Picks| {
+                let many: Vec<PickerOption> = (0..40)
+                    .map(|index| PickerOption::new(format!("o{index}"), format!("Option {index}")))
+                    .collect();
+                // Away from the window's edge, which the list keeps its distance from.
+                egui::Frame::new().inner_margin(40).show(ui, |ui| {
+                    let response = Combobox::single("many", &mut picks.value)
+                        .label("Fruit")
+                        .default_items(many)
+                        .show(ui);
+                    record(picks, &response);
+                });
+            },
+            Picks::default(),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Show suggestions")
+        .click();
+    harness.run();
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let input = harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .rect();
+    let rects = all_rects(&harness.output().shapes);
+    let field = rects
+        .iter()
+        .filter(|rect| rect.stroke.width > 0.0 && rect.rect.contains_rect(input))
+        .map(|rect| rect.rect)
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .unwrap_or(egui::Rect::NOTHING);
+    let panel = rects
+        .iter()
+        .find(|rect| rect.fill == theme.raised() && rect.rect.top() > field.bottom())
+        .cloned();
+    let Some(panel) = panel else {
+        panic!("a raised panel under {field:?}: {rects:?}");
+    };
+    assert!(
+        (panel.rect.top() - field.bottom() - 4.0).abs() < 0.5,
+        "4 px below the field: {:?} under {field:?}",
+        panel.rect
+    );
+    assert!(
+        (panel.rect.left() - field.left()).abs() < 0.5,
+        "{:?} under {field:?}, input {input:?}",
+        panel.rect
+    );
+    assert!(
+        (panel.rect.width() - field.width()).abs() < 0.5,
+        "the field's width"
+    );
+    assert_eq!(panel.stroke, egui::Stroke::new(1.0, theme.border()));
+    assert!(
+        rects
+            .iter()
+            .any(|rect| rect.blur_width > 0.0 && rect.rect.intersects(panel.rect)),
+        "the panel casts its shadow"
+    );
+    assert!(
+        // The list scrolls inside the panel's 1 px border.
+        (panel.rect.height() - 2.0 - 320.0).abs() < 0.5,
+        "it scrolls within 320 px: {:?}",
+        panel.rect
+    );
+}
+
+// RC-COMBOBOX-3.5: a chip draws its option's icon before its label.
+#[test]
+fn a_chip_draws_its_options_icon_before_its_label() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = Combobox::multiple("weather", &mut picks.values)
+                .label("Weather")
+                .default_items([
+                    PickerOption::new("sun", "Sunny").icon(rusty_components::Glyph::Sun),
+                    PickerOption::new("rain", "Rainy"),
+                ])
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: vec!["sun".to_owned()],
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let chip = harness.get_by_role_and_label(Role::Label, "Sunny").rect();
+    let label = crate::drawing::painted_text(&harness, "Sunny").rect;
+    let before_label: Vec<egui::epaint::ClippedShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            let bounds = clipped.shape.visual_bounding_rect();
+            chip.contains_rect(bounds) && bounds.right() <= label.left() + 0.5
+        })
+        .cloned()
+        .collect();
+    crate::drawing::assert_draws_glyph(
+        &crate::drawing::outline(&before_label, theme.muted()),
+        rusty_components::Glyph::Sun,
+        14.0,
+        theme.muted(),
+        "the chip's icon",
+    );
+    assert!(
+        crate::drawing::painted_texts(&harness)
+            .iter()
+            .all(|text| text.text != "Rainy"),
+        "an option without a chip draws nothing"
+    );
+}
+
 // RC-COMBOBOX-2.6: a list whose options are all disabled is not an empty one: it opens and shows
 // them.
 #[test]
@@ -660,4 +802,219 @@ fn a_read_only_combobox_takes_focus_and_keeps_its_text() {
     assert_eq!(picks.text, "Pear");
     assert_eq!(picks.value.as_deref(), Some("pear"));
     assert!(picks.changes.is_empty() && picks.opens.is_empty() && !picks.open);
+}
+
+/// A combobox whose enabled and read-only state the test sets.
+#[derive(Default)]
+struct Locked {
+    picks: Picks,
+    disabled: bool,
+    read_only: bool,
+}
+
+fn lockable(trigger: rusty_components::MenuTrigger) -> Harness<'static, Locked> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, locked: &mut Locked| {
+            let response = Combobox::single("fruit", &mut locked.picks.value)
+                .label("Fruit")
+                .default_items(fruits())
+                .menu_trigger(trigger)
+                .enabled(!locked.disabled)
+                .read_only(locked.read_only)
+                .show(ui);
+            record(&mut locked.picks, &response);
+        },
+        Locked::default(),
+    );
+    harness.run();
+    harness
+}
+
+/// The smallest stroked frame painted around `inner`.
+fn frame_around<S>(harness: &Harness<'_, S>, inner: egui::Rect) -> egui::Rect {
+    fn walk(shape: &egui::Shape, found: &mut Vec<egui::Rect>) {
+        if let egui::Shape::Rect(rect) = shape
+            && rect.stroke.width > 0.0
+        {
+            found.push(rect.rect);
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut frames = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut frames);
+    }
+    frames
+        .into_iter()
+        .filter(|frame| frame.contains(inner.center()) && frame.width() >= inner.width())
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .unwrap_or(inner)
+}
+
+// RC-COMBOBOX-1.2: `size` sets the frame's height and the type; the default width is 240 px and
+// `width` changes it.
+#[test]
+fn rc_combobox_1_2_size_and_width() {
+    use rusty_components::Size;
+    let frame = |size: Option<Size>, width: Option<f32>| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, picks: &mut Picks| {
+                let mut combobox = Combobox::single("fruit", &mut picks.value)
+                    .label("Fruit")
+                    .default_items(fruits());
+                if let Some(size) = size {
+                    combobox = combobox.size(size);
+                }
+                if let Some(width) = width {
+                    combobox = combobox.width(width);
+                }
+                let response = combobox.show(ui);
+                record(picks, &response);
+            },
+            Picks::default(),
+        );
+        harness.run();
+        let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+        let input = harness
+            .get_by_role_and_label(Role::ComboBox, "Fruit")
+            .rect();
+        (frame_around(&harness, input), tokens)
+    };
+    let (md, tokens) = frame(None, None);
+    assert!((md.width() - 240.0).abs() < 0.5, "{md:?}");
+    assert!(
+        (md.height() - Size::Md.control_height(tokens)).abs() < 0.5,
+        "{md:?}"
+    );
+    let (lg, _) = frame(Some(Size::Lg), Some(300.0));
+    assert!((lg.width() - 300.0).abs() < 0.5, "{lg:?}");
+    assert!(
+        (lg.height() - Size::Lg.control_height(tokens)).abs() < 0.5,
+        "{lg:?}"
+    );
+}
+
+// RC-COMBOBOX-4.3: `highlight_matches` marks the typed terms in the labels.
+#[test]
+fn rc_combobox_4_3_typed_terms_are_marked() {
+    let marks = |highlight: bool| {
+        let mut harness = single(move |combobox| combobox.highlight_matches(highlight));
+        type_into(&mut harness, "ap");
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Text(text) = &clipped.shape
+                    && text.galley.text() == "Apple"
+                {
+                    Some(text.galley.clone())
+                } else {
+                    None
+                }
+            })
+            .flat_map(|galley| {
+                let text = galley.text().to_owned();
+                galley
+                    .job
+                    .sections
+                    .iter()
+                    .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
+                    .map(|section| {
+                        text.get(section.byte_range.start.0..section.byte_range.end.0)
+                            .unwrap_or_default()
+                            .to_owned()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<String>>()
+    };
+    assert_eq!(marks(true), ["Ap"]);
+    assert_eq!(marks(false), Vec::<String>::new());
+}
+
+// RC-COMBOBOX-5.5: `list_header` draws controls above the list, above a rule.
+#[test]
+fn rc_combobox_5_5_the_list_header_sits_above_a_rule() {
+    let mut harness = single(|combobox| {
+        combobox.list_header(|ui| {
+            let _ = ui.add(rusty_components::Button::new("Show all"));
+        })
+    });
+    harness.get_by_label("Show suggestions").click();
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let header = harness
+        .get_by_role_and_label(Role::Button, "Show all")
+        .rect();
+    let first = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Apple")
+        .rect();
+    assert!(header.bottom() < first.top(), "{header:?} {first:?}");
+    let rule = harness.output().shapes.iter().any(|clipped| {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape {
+            stroke.color == theme.border()
+                && points[0].y > header.bottom()
+                && points[0].y < first.top()
+        } else {
+            false
+        }
+    });
+    assert!(rule, "a rule between them");
+}
+
+// RC-COMBOBOX-5.6: a list open when the combobox turns disabled or read-only closes once, for
+// `Lock`.
+#[test]
+fn rc_combobox_5_6_locking_closes_the_list_once() {
+    for read_only in [false, true] {
+        let mut harness = lockable(rusty_components::MenuTrigger::Input);
+        harness.get_by_label("Show suggestions").click();
+        harness.run();
+        assert!(harness.state().picks.open);
+        if read_only {
+            harness.state_mut().read_only = true;
+        } else {
+            harness.state_mut().disabled = true;
+        }
+        harness.run();
+        harness.run();
+        let closes: Vec<ComboboxOpenChangeReason> = harness
+            .state()
+            .picks
+            .opens
+            .iter()
+            .filter(|(open, _)| !open)
+            .map(|(_, reason)| *reason)
+            .collect();
+        assert_eq!(
+            closes,
+            [ComboboxOpenChangeReason::Lock],
+            "read only: {read_only}"
+        );
+        assert!(!harness.state().picks.open);
+    }
+}
+
+// RC-COMBOBOX-6.1: the response says why the list opened or closed: focus, the reader's
+// dismissal, and the other reasons the tests above meet.
+#[test]
+fn rc_combobox_6_1_open_reasons_include_focus_and_dismiss() {
+    let mut harness = lockable(rusty_components::MenuTrigger::Focus);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(
+        harness.state().picks.opens,
+        [
+            (true, ComboboxOpenChangeReason::Focus),
+            (false, ComboboxOpenChangeReason::Dismiss)
+        ]
+    );
 }

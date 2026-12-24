@@ -958,6 +958,128 @@ fn renderers_and_custom_parts() {
     plain.get_by_label("Chart of c1");
 }
 
+fn glyph_harness(parts: Vec<ChatPart>, glyph: bool) -> Harness<'static, ()> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 300.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let mut view = ChatParts::new("m1", &parts);
+            if glyph {
+                view = view.tool_glyph("deploy", rusty_components::Glyph::Sparkles);
+            }
+            let _ = view.show(ui);
+        });
+    harness.run_steps(3);
+    harness
+}
+
+fn standalone(status: ToolCallStatus) -> Vec<ChatPart> {
+    vec![ChatPart::ToolCall(ChatToolCallPart {
+        call: ToolCallData {
+            kind: ChatToolKind::Other,
+            status,
+            ..ToolCallData::new("c1", "deploy")
+        },
+        grouping: ToolGrouping::Standalone,
+        default_expanded: None,
+    })]
+}
+
+// RC-CHAT-PARTS-3.3: `.tool_glyph(name, glyph)` gives the calls of tool `name` that glyph once
+// they succeed.
+#[test]
+fn a_tool_glyph_marks_its_succeeded_calls() {
+    let done = glyph_harness(standalone(ToolCallStatus::Succeeded), true);
+    let label = crate::drawing::painted_texts(&done)
+        .into_iter()
+        .find(|text| text.text.to_lowercase().contains("deploy"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the call's label in {:?}",
+                crate::drawing::painted_texts(&done)
+                    .into_iter()
+                    .map(|t| t.text)
+                    .collect::<Vec<_>>()
+            )
+        });
+    // The mark sits before the label.
+    let before: Vec<egui::epaint::ClippedShape> = done
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| clipped.shape.visual_bounding_rect().right() < label.rect.left())
+        .cloned()
+        .collect();
+    crate::drawing::assert_draws_glyph(
+        &crate::drawing::outline(&before, label.color),
+        rusty_components::Glyph::Sparkles,
+        16.0,
+        label.color,
+        "a succeeded deploy call",
+    );
+    // Without it, the call keeps its own mark; while it runs, the glyph waits.
+    let plain = glyph_harness(standalone(ToolCallStatus::Succeeded), false);
+    let plain_label = crate::drawing::painted_texts(&plain)
+        .into_iter()
+        .find(|text| text.text.to_lowercase().contains("deploy"))
+        .expect("the call's label");
+    let sparkles = crate::drawing::glyph_outline(
+        rusty_components::Glyph::Sparkles,
+        16.0,
+        plain_label.color,
+        0.0,
+    );
+    assert_ne!(
+        crate::drawing::outline(&plain.output().shapes, plain_label.color),
+        sparkles
+    );
+    let running = glyph_harness(standalone(ToolCallStatus::Running), true);
+    let accent = rusty_theme::Theme::of_ctx(&running.ctx)
+        .tokens
+        .accent
+        .color();
+    assert_ne!(
+        crate::drawing::outline(&running.output().shapes, accent),
+        crate::drawing::glyph_outline(rusty_components::Glyph::Sparkles, 16.0, accent, 0.0)
+    );
+}
+
+fn streaming_reasoning() -> Vec<ChatPart> {
+    vec![ChatPart::Reasoning(ChatReasoningPart {
+        id: "r1".to_owned(),
+        text: "Looking at the files.".to_owned(),
+        title: None,
+        status: ReasoningStatus::Streaming,
+        duration_ms: None,
+        format: ReasoningFormat::Plain,
+    })]
+}
+
+// RC-CHAT-PARTS-3.4: a reasoning part renders as `ChatReasoning`, opening on its own while it
+// streams unless `.expands_activity(false)`.
+#[test]
+fn reasoning_opens_while_it_streams_unless_told_not_to() {
+    let shown = |expands: bool| {
+        let parts = streaming_reasoning();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 300.0))
+            .build_ui(move |ui| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let _ = ChatParts::new("m1", &parts)
+                    .streaming(true)
+                    .expands_activity(expands)
+                    .show(ui);
+            });
+        harness.run_steps(3);
+        harness
+            .query_all_by_label_contains("Looking at the files.")
+            .count()
+            > 0
+    };
+    assert!(shown(true), "opens while it streams");
+    assert!(!shown(false), "stays closed");
+}
+
 // RC-CHAT-PARTS-5.2: a group tells only what its calls did: those refused, failed or stopped are
 // counted apart, and a kind that did nothing still leads the line with its glyph.
 #[test]
@@ -1046,4 +1168,75 @@ fn plain_references_and_citations_are_reported() {
         harness.run_steps(3);
         assert_eq!(std::mem::take(harness.state_mut()), [href], "{name}");
     }
+}
+
+// RC-CHAT-SOURCES-2.1: a marker is `[n]` at 0.75 em, medium weight, accent ink, 1 px after the
+// text before it, underlined on hover; a link named "Source n: <title>" opening a safe URL, else a
+// button of that name.
+#[test]
+fn rc_chat_sources_2_1_the_marker() {
+    let sources = [
+        source("Grain storage", Some("https://example.com/grain")),
+        source("Unsafe", Some("javascript:alert(1)")),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 80.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.label("Rye keeps");
+                ui.add(rusty_components::ChatCitation::new(1, &sources[0]));
+                ui.label(" and ");
+                ui.add(rusty_components::ChatCitation::new(2, &sources[1]));
+            });
+        });
+    harness.run_steps(2);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let marker = crate::drawing::painted_text(&harness, "[1]");
+    assert_eq!(marker.color, theme.accent_ink());
+    assert_eq!(
+        marker.format.font_id,
+        theme.font(
+            theme.tokens.font_size_md * 0.75,
+            rusty_theme::Weight::Medium
+        )
+    );
+    let before = crate::drawing::painted_text(&harness, "Rye keeps").rect;
+    assert!(
+        (marker.rect.left() - before.right() - 1.0).abs() < 0.01,
+        "{before:?} {:?}",
+        marker.rect
+    );
+    let underline = |harness: &Harness<'_>| {
+        harness.output().shapes.iter().any(|clipped| {
+            matches!(
+                &clipped.shape,
+                egui::Shape::LineSegment { stroke, .. } if stroke.color == theme.accent_ink()
+            )
+        })
+    };
+    assert!(!underline(&harness), "no underline at rest");
+    let link = harness.get_by_role_and_label(Role::Link, "Source 1: Grain storage");
+    link.hover();
+    harness.run_steps(2);
+    assert!(underline(&harness), "underlined on hover");
+    harness
+        .get_by_role_and_label(Role::Link, "Source 1: Grain storage")
+        .click();
+    harness.step();
+    let opened: Vec<String> = harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            egui::OutputCommand::CopyText(_)
+            | egui::OutputCommand::TextSelectionSettled(_)
+            | egui::OutputCommand::CopyImage(_) => None,
+        })
+        .collect();
+    assert_eq!(opened, ["https://example.com/grain"]);
+    harness.get_by_role_and_label(Role::Button, "Source 2: Unsafe");
 }

@@ -51,6 +51,8 @@ const LABEL_LINE: f32 = 18.0;
 const MINIMAP: Vec2 = vec2(160.0, 100.0);
 /// See [`MINIMAP`].
 const MINIMAP_INSET: f32 = 8.0;
+/// The diagram units the minimap shows around the nodes and the view (`minimapPadding`).
+const MINIMAP_PADDING: f32 = 40.0;
 /// How far inside the viewport a focused node is brought.
 const REVEAL_MARGIN: f32 = 16.0;
 /// Points per arrow-key pan of the view: unused by nodes, kept for the edge flattening.
@@ -1415,8 +1417,10 @@ fn minimap(
         viewport.to_diagram(Pos2::ZERO),
         viewport.to_diagram(view.size().to_pos2()),
     );
-    let Some(bounds) = diagram_bounds(nodes.iter().map(DiagramNode::rect).chain([visible]), 0.0)
-    else {
+    let Some(bounds) = diagram_bounds(
+        nodes.iter().map(DiagramNode::rect).chain([visible]),
+        MINIMAP_PADDING,
+    ) else {
         return;
     };
     let fit = (MINIMAP.x / bounds.width().max(1.0)).min(MINIMAP.y / bounds.height().max(1.0));

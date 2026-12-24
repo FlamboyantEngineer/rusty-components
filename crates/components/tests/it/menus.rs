@@ -809,3 +809,308 @@ fn a_space_in_a_search_picks_nothing() {
     press(&mut menu, Key::Space);
     assert_eq!(menu.state(), &["New window"]);
 }
+
+/// A menu of the given size holding rows to measure.
+fn sized_menu(size: rusty_components::Size) -> impl FnMut(&mut egui::Ui, &mut Vec<&'static str>) {
+    move |ui, chosen| {
+        let _ = DropdownMenu::new("Pick").size(size).show(ui, |menu| {
+            if menu.item("One").clicked() {
+                chosen.push("One");
+            }
+            menu.separator();
+            menu.section("Later");
+            if menu.item("Two").clicked() {
+                chosen.push("Two");
+            }
+        });
+    }
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only rectangles wash rows, and egui adds more"
+)]
+fn washes<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Rect> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == color => Some(rect.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+// RC-MENU-2.1: a row is as tall as a control of the menu's size, with 8 px side padding (6 at sm,
+// 10 at lg), washed with the hover color while hovered and the pressed color while pressed.
+#[test]
+fn rc_menu_2_1_rows_take_the_menus_size_and_wash_under_the_pointer() {
+    use rusty_components::Size;
+    for (size, padding) in [(Size::Sm, 6.0), (Size::Md, 8.0), (Size::Lg, 10.0)] {
+        let mut harness = harness(Vec::new(), sized_menu(size));
+        click(&mut harness, "Pick");
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let one = row(&harness, "One");
+        assert!(
+            (one.height() - size.control_height(theme.tokens)).abs() < 0.5,
+            "{size:?}: {one:?}"
+        );
+        let label = crate::drawing::painted_text(&harness, "One").rect;
+        assert!(
+            (label.left() - one.left() - padding).abs() < 0.5,
+            "{size:?}: {padding} px in: {one:?} {label:?}"
+        );
+        if size == Size::Md {
+            harness.hover_at(one.center());
+            harness.run_steps(PASSES);
+            assert!(
+                washes(&harness, theme.hover())
+                    .iter()
+                    .any(|wash| wash.contains_rect(one.shrink(1.0))),
+                "hovered"
+            );
+            harness.event(egui::Event::PointerButton {
+                pos: one.center(),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            });
+            harness.run_steps(2);
+            assert!(
+                washes(&harness, theme.pressed())
+                    .iter()
+                    .any(|wash| wash.contains_rect(one.shrink(1.0))),
+                "pressed"
+            );
+        }
+    }
+}
+
+// RC-MENU-2.3: section headers are muted, strong and extra small; a separator is a border line
+// with 4 px above and below.
+#[test]
+fn rc_menu_2_3_headers_and_separators() {
+    let mut harness = harness(Vec::new(), sized_menu(rusty_components::Size::Md));
+    click(&mut harness, "Pick");
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let header = crate::drawing::painted_text(&harness, "Later");
+    assert_eq!(header.color, theme.muted());
+    assert_eq!(
+        header.format.font_id,
+        theme.font(theme.tokens.font_size_xs, rusty_theme::Weight::Strong)
+    );
+    let one = row(&harness, "One");
+    let line = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == theme.border()
+                && points[0].y > one.bottom()
+                && points[0].y < header.rect.top()
+            {
+                Some(points[0].y)
+            } else {
+                None
+            }
+        })
+        .expect("a separator between the rows");
+    // `.ui-menu { gap: 1px }` between items, then `.ui-menu-separator { margin: 4px 0 }`, then
+    // the middle of the 1 px line.
+    assert!(
+        (line - one.bottom() - 5.5).abs() < 0.01,
+        "4 px above: {line} {one:?}"
+    );
+}
+
+// RC-MENU-2.4: a checkable row with a glyph keeps both: the check in the lead column, then the
+// glyph, then the label.
+#[test]
+fn rc_menu_2_4_a_checked_row_with_a_glyph_keeps_both() {
+    let mut harness = harness((), |ui, ()| {
+        let _ = DropdownMenu::new("View").show(ui, |menu| {
+            let _ = menu.add(
+                MenuItem::new("Grid")
+                    .glyph(rusty_components::Glyph::Plus)
+                    .checked(true),
+            );
+        });
+    });
+    click(&mut harness, "View");
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let grid = harness
+        .get_by_role_and_label(Role::MenuItemCheckBox, "Grid")
+        .rect();
+    let inside: Vec<egui::epaint::ClippedShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| grid.contains_rect(clipped.shape.visual_bounding_rect()))
+        .cloned()
+        .collect();
+    let check = crate::drawing::outline(&inside, theme.accent_ink());
+    crate::drawing::assert_draws_glyph(
+        &check,
+        rusty_components::Glyph::Check,
+        16.0,
+        theme.accent_ink(),
+        "the check",
+    );
+    let label = crate::drawing::painted_text(&harness, "Grid").rect;
+    // The check's column, then the glyph's, each 16 px and 8 px after.
+    assert!(
+        (label.left() - grid.left() - 8.0 - 48.0).abs() < 0.5,
+        "{grid:?} {label:?}"
+    );
+    let text = crate::drawing::painted_text(&harness, "Grid").color;
+    let glyph = crate::drawing::outline(&inside, text);
+    let left = glyph
+        .iter()
+        .fold(f32::INFINITY, |left, point| left.min(point.x));
+    assert!(!glyph.is_empty() && left.is_finite(), "the glyph draws");
+}
+
+// RC-MENU-2.6: `focusable_when_disabled` keeps a disabled row reachable by keys, its description
+// read, and it still refuses presses.
+#[test]
+fn rc_menu_2_6_a_disabled_row_can_stay_reachable() {
+    let menu = |focusable: bool| {
+        move |ui: &mut egui::Ui, chosen: &mut Vec<&'static str>| {
+            let _ = DropdownMenu::new("Pick").show(ui, |menu| {
+                if menu.item("One").clicked() {
+                    chosen.push("One");
+                }
+                let archive = MenuItem::new("Archive")
+                    .enabled(false)
+                    .focusable_when_disabled(focusable)
+                    .description("Ask an owner to archive");
+                if menu.add(archive).clicked() {
+                    chosen.push("Archive");
+                }
+                if menu.item("Three").clicked() {
+                    chosen.push("Three");
+                }
+            });
+        }
+    };
+    let mut skipping = harness(Vec::new(), menu(false));
+    focus(&mut skipping, "Pick");
+    press(&mut skipping, Key::ArrowDown);
+    press(&mut skipping, Key::ArrowDown);
+    assert_eq!(focused(&skipping).as_deref(), Some("Three"));
+    let mut reachable = harness(Vec::new(), menu(true));
+    focus(&mut reachable, "Pick");
+    press(&mut reachable, Key::ArrowDown);
+    press(&mut reachable, Key::ArrowDown);
+    assert_eq!(focused(&reachable).as_deref(), Some("Archive"));
+    let archive = reachable.get_by_role_and_label(Role::MenuItem, "Archive");
+    assert!(archive.accesskit_node().is_disabled());
+    assert_eq!(
+        archive.accesskit_node().description().as_deref(),
+        Some("Ask an owner to archive")
+    );
+    press(&mut reachable, Key::Enter);
+    click(&mut reachable, "Archive");
+    assert_eq!(reachable.state(), &Vec::<&str>::new(), "refuses presses");
+}
+
+// RC-MENU-3.5: the trigger's chevron turns half a turn while the menu is open, over the fast
+// duration.
+#[test]
+fn rc_menu_3_5_the_chevron_turns_while_open() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(sized_menu(rusty_components::Size::Md), Vec::new());
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    harness.run_steps(PASSES);
+    let chevron = |harness: &Harness<'_, Vec<&'static str>>| {
+        let trigger = harness.get_by_role_and_label(Role::Button, "Pick").rect();
+        let color = crate::drawing::painted_text(harness, "Pick").color;
+        let inside: Vec<egui::epaint::ClippedShape> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| trigger.contains_rect(clipped.shape.visual_bounding_rect()))
+            .cloned()
+            .collect();
+        (crate::drawing::outline(&inside, color), color)
+    };
+    let icon = rusty_components::Size::Md.icon_size(theme.tokens);
+    let (closed, color) = chevron(&harness);
+    crate::drawing::assert_draws_turned_glyph(
+        &closed,
+        (rusty_components::Glyph::ChevronDown, 0.0),
+        icon,
+        color,
+        "closed",
+    );
+    harness.get_by_label("Pick").click();
+    harness.run_steps(3);
+    let (moving, _) = chevron(&harness);
+    let half =
+        crate::drawing::glyph_outline(rusty_components::Glyph::ChevronDown, icon, color, 0.5);
+    assert!(
+        moving != closed && moving != half,
+        "turning over the duration"
+    );
+    harness.run_steps(PASSES);
+    let (open, _) = chevron(&harness);
+    crate::drawing::assert_draws_turned_glyph(
+        &open,
+        (rusty_components::Glyph::ChevronDown, 0.5),
+        icon,
+        color,
+        "open",
+    );
+}
+
+// RC-MENU-5.1: menu titles are small ghost buttons in a row; while one menu is open, hovering
+// another title opens that menu instead.
+#[test]
+fn rc_menu_5_1_hovering_another_title_switches_menus() {
+    let mut harness = harness((), |ui, ()| {
+        Menubar::new().show(ui, |bar| {
+            for (title, row) in [("File", "New"), ("Edit", "Undo")] {
+                bar.menu(title, |menu| {
+                    let _ = menu.item(row);
+                });
+            }
+        });
+    });
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let file = harness.get_by_role_and_label(Role::Button, "File").rect();
+    let edit = harness.get_by_role_and_label(Role::Button, "Edit").rect();
+    assert!(
+        (file.center().y - edit.center().y).abs() < 0.5 && edit.left() > file.right(),
+        "a row"
+    );
+    assert!(
+        (file.height() - rusty_components::Size::Sm.control_height(theme.tokens)).abs() < 0.5,
+        "small: {file:?}"
+    );
+    assert_eq!(
+        washes(&harness, theme.surface())
+            .iter()
+            .filter(|wash| wash.contains_rect(file.shrink(1.0)))
+            .count(),
+        0,
+        "ghost: no fill at rest"
+    );
+    harness.hover_at(edit.center());
+    harness.run_steps(PASSES);
+    assert!(!shown(&harness, "Undo"), "hovering alone opens nothing");
+    click(&mut harness, "File");
+    assert!(shown(&harness, "New"));
+    harness.hover_at(edit.center());
+    harness.run_steps(PASSES);
+    assert!(
+        shown(&harness, "Undo") && !shown(&harness, "New"),
+        "the hovered title's menu opens"
+    );
+}

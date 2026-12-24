@@ -754,6 +754,279 @@ fn body_and_reactions_draw_for_each_comment() {
     harness.get_by_label("Reactions of 2");
 }
 
+/// The smallest filled rectangle painted around `at`.
+fn field_frame<S>(harness: &Harness<'_, S>, at: egui::Pos2) -> egui::Rect {
+    fn walk(shape: &egui::Shape, at: egui::Pos2, found: &mut Vec<egui::Rect>) {
+        if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, at, found);
+            }
+        } else if let egui::Shape::Rect(rect) = shape
+            && rect.fill.a() > 0
+            && rect.rect.contains(at)
+        {
+            found.push(rect.rect);
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, at, &mut found);
+    }
+    found
+        .into_iter()
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .unwrap_or(egui::Rect::NOTHING)
+}
+
+/// A thread of `comments` drawn on its own, `highlighted` tinting one of them.
+fn plain_thread(
+    comments: Vec<ThreadComment>,
+    highlighted: Option<&'static str>,
+    height: f32,
+) -> Harness<'static, Option<&'static str>> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, height))
+        .build_ui_state(
+            move |ui, highlighted: &mut Option<&'static str>| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let _ = CommentThread::new("thread", &comments)
+                        .now(1_765_800_000.0)
+                        .reply(ReplyOptions::default())
+                        .highlighted(*highlighted)
+                        .width(480.0)
+                        .show(ui);
+                });
+            },
+            highlighted,
+        );
+    harness.run_steps(3);
+    harness
+}
+
+fn many_comments() -> Vec<ThreadComment> {
+    (0..12)
+        .map(|n| comment(&n.to_string(), "Ben Okafor", &format!("Step {n} is done.")))
+        .collect()
+}
+
+// RC-COMMENT-THREAD-1.13: `highlighted` tints that comment with the highlight token over the
+// thread's width at the radius, and scrolls it into view when it changes.
+#[test]
+fn a_highlighted_comment_is_tinted_and_scrolled_to() {
+    let mut harness = plain_thread(many_comments(), None, 300.0);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let tints = |harness: &Harness<'_, Option<&'static str>>| {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape
+                    && rect.fill == theme.tokens.highlight.color()
+                {
+                    Some(rect.clone())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tints(&harness).len(), 0);
+    assert!(
+        harness
+            .query_by_label("Step 10 is done.")
+            .is_none_or(|node| node.rect().top() > 300.0)
+    );
+    *harness.state_mut() = Some("10");
+    harness.run_steps(6);
+    let text = crate::drawing::painted_text(&harness, "Step 10 is done.").rect;
+    assert!(
+        text.top() >= 0.0 && text.bottom() <= 300.0,
+        "scrolled into view: {text:?}"
+    );
+    let [tint] = &tints(&harness)[..] else {
+        panic!("one tint: {:?}", tints(&harness));
+    };
+    assert!(tint.rect.contains_rect(text), "{tint:?} {text:?}");
+    assert!(
+        tint.rect.width() >= 480.0 * 0.95,
+        "across the thread: {:?}",
+        tint.rect
+    );
+    assert_eq!(tint.corner_radius, rusty_theme::radius(theme.tokens.radius));
+}
+
+// RC-COMMENT-THREAD-1.18: the composer stands under a 1 px border line, 8 px above it.
+#[test]
+fn the_reply_box_sits_under_a_border() {
+    let harness = plain_thread(
+        vec![comment("1", "Ben Okafor", "Move the bake time?")],
+        None,
+        600.0,
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let reply = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .rect();
+    let line = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+            && *stroke == egui::Stroke::new(1.0, theme.border())
+            && (points[0].y - points[1].y).abs() < 0.01
+            && points[0].y < reply.top()
+        {
+            Some(points[0].y)
+        } else {
+            None
+        }
+    });
+    let line = line.expect("a border line over the reply box");
+    let frame = field_frame(&harness, reply.center());
+    assert!(
+        (frame.top() - line - 8.0).abs() <= 1.0,
+        "8 px between the line and the composer: {line} {frame:?}"
+    );
+}
+
+// RC-COMMENT-THREAD-2.1: a comment shows its author's avatar and name in the strong weight, its
+// relative time, "· Edited" when edited, then its text and reactions.
+#[test]
+fn a_comment_shows_its_author_time_and_edit() {
+    let comments = vec![
+        comment("1", "Ben Okafor", "Move the bake time?").edited(true),
+        ThreadComment::new("2", CommentAuthor::new("Ana Lopez"), "Done."),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ = CommentThread::new("thread", &comments)
+                .now(1_765_800_000.0)
+                .reactions(|ui, comment| {
+                    if comment.id == "1" {
+                        ui.label("Reaction row");
+                    }
+                })
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let name = crate::drawing::painted_text(&harness, "Ben Okafor");
+    assert_eq!(
+        name.format.font_id,
+        theme.font(theme.tokens.font_size_md, rusty_theme::Weight::Strong)
+    );
+    let initials = crate::drawing::painted_text(&harness, "BO").rect;
+    assert!(
+        initials.right() < name.rect.left(),
+        "the avatar before the name"
+    );
+    let time = crate::drawing::painted_text(&harness, "2 hours ago").rect;
+    let edited = crate::drawing::painted_text(&harness, " \u{b7} Edited");
+    assert_eq!(edited.color, theme.muted());
+    assert!(time.top() >= name.rect.bottom() - 0.5 && edited.rect.left() >= time.right() - 0.5);
+    let text = crate::drawing::painted_text(&harness, "Move the bake time?").rect;
+    let reactions = crate::drawing::painted_text(&harness, "Reaction row").rect;
+    assert!(
+        text.top() > time.bottom() && reactions.top() > text.bottom(),
+        "text, then reactions"
+    );
+    // No time, no edit: the name stands alone.
+    assert_eq!(
+        crate::drawing::painted_texts(&harness)
+            .iter()
+            .filter(|text| text.text.contains("Edited"))
+            .count(),
+        1
+    );
+}
+
+// RC-COMMENT-THREAD-3.1: `mentions` lets `@` mention people in the reply box.
+#[test]
+fn the_reply_box_mentions_people() {
+    let comments = vec![comment("1", "Ben Okafor", "Move the bake time?")];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            move |ui, replies: &mut Vec<String>| {
+                let mut search = |query: &str| {
+                    rusty_components::MentionSearch::Ready(
+                        [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
+                            .into_iter()
+                            .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
+                            .collect(),
+                    )
+                };
+                let out = CommentThread::new("thread", &comments)
+                    .reply(ReplyOptions::default())
+                    .mentions(&mut search)
+                    .width(480.0)
+                    .show(ui);
+                replies.extend(out.replied);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .type_text("Ask @an");
+    harness.run();
+    harness.run();
+    assert!(
+        harness.query_by_label_contains("Ana Lopez").is_some(),
+        "the suggestion shows"
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state(), &["Ask @[Ana Lopez](1) ".to_owned()]);
+}
+
+// RC-COMMENT-THREAD-3.5: emoji in comments and in the reply box draw in color.
+#[test]
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
+fn emoji_in_comments_draw_in_color() {
+    let comments = vec![comment("1", "Ben Okafor", "Looks good \u{1F44D}")];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(move |ui| {
+            let _ = CommentThread::new("thread", &comments)
+                .reply(ReplyOptions::default())
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run_steps(3);
+    let colored: Vec<bool> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text().contains('\u{1F44D}')
+            {
+                Some(
+                    text.galley
+                        .rows
+                        .iter()
+                        .flat_map(|row| row.glyphs.iter())
+                        .any(|glyph| glyph.is_color),
+                )
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(colored, [true], "the comment's thumb is a color glyph");
+}
+
 // RC-COMMENT-THREAD-1.5: any count of visible replies is safe, "all of them" included.
 #[test]
 fn every_reply_shows_when_the_limit_is_the_largest() {

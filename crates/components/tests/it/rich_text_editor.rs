@@ -808,6 +808,420 @@ fn a_tools_tooltip_names_the_platforms_keys() {
     }
 }
 
+/// An editor whose toolbar holds the caller's own "Shout" control and whose chrome holds the
+/// selection toolbar and a "Make bold" control of its own.
+fn own_controls(json: Value) -> Harness<'static, Page> {
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut Page| {
+            let _ = RichTextEditor::new("Notes", &mut page.doc)
+                .toolbar(|ui, editor| {
+                    if ui.add(rusty_components::Button::new("Shout")).clicked() {
+                        editor.run(rusty_components::RichTextCommand::InsertText {
+                            text: "!".to_owned(),
+                        });
+                    }
+                })
+                .chrome(|ui, editor| {
+                    SelectionToolbar::new().show(ui, editor);
+                    if ui.add(rusty_components::Button::new("Make bold")).clicked() {
+                        editor.run(rusty_components::RichTextCommand::ToggleMark {
+                            mark: "bold".to_owned(),
+                        });
+                    }
+                })
+                .show(ui);
+        },
+        Page {
+            doc: doc(json),
+            ..Page::default()
+        },
+    );
+    harness.run();
+    harness
+}
+
+// RC-RICH-TEXT-EDITOR-1.5: `toolbar` draws a row above the document, padded 4 by 6 with a border
+// below, and `chrome` draws after the document.
+#[test]
+fn the_toolbar_row_sits_above_and_the_chrome_below() {
+    let harness = own_controls(paragraph("Plant the peas"));
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let shout = harness.get_by_role_and_label(Role::Button, "Shout").rect();
+    let document = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+        .rect();
+    let bold = harness
+        .get_by_role_and_label(Role::Button, "Make bold")
+        .rect();
+    assert!(shout.bottom() < document.top(), "{shout:?} {document:?}");
+    assert!(bold.top() >= document.bottom(), "{bold:?} {document:?}");
+    let rule = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == theme.border()
+                && (points[0].y - points[1].y).abs() < 0.01
+                && points[0].y > shout.bottom()
+                && points[0].y <= document.top()
+            {
+                Some((points[0].y, points[0].x.min(points[1].x)))
+            } else {
+                None
+            }
+        })
+        .expect("a border under the toolbar row");
+    let (rule, left) = rule;
+    assert!(
+        (rule - shout.bottom() - 4.0).abs() < 0.5,
+        "4 px under: {rule} {shout:?}"
+    );
+    assert!(
+        (shout.left() - left - 6.0).abs() < 0.5,
+        "6 px in from the row's start: {shout:?} {left}"
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-5.3: a caller's own controls drive the editor through the controller in
+// `toolbar` or `chrome`, beside the toolbars.
+#[test]
+fn own_controls_drive_the_editor() {
+    let mut harness = own_controls(paragraph("Plant the peas"));
+    focus(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::End);
+    harness.get_by_role_and_label(Role::Button, "Shout").click();
+    harness.run();
+    assert_eq!(
+        content(&harness)[0]["content"],
+        json!([{ "type": "text", "text": "Plant the peas!" }]),
+        "the caller's toolbar control inserts at the caret"
+    );
+    select_all(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Make bold")
+        .click();
+    harness.run();
+    assert_eq!(
+        content(&harness)[0]["content"][0]["marks"],
+        json!([{ "type": "bold" }]),
+        "the caller's chrome control formats the selection"
+    );
+}
+
+/// A paragraph's text in letters only, so it paints as one run: "Paragraph ab".
+fn name(n: usize) -> String {
+    let letter = |k: usize| char::from(b'a' + u8::try_from(k % 26).unwrap_or(0));
+    format!("Paragraph {}{}", letter(n / 26), letter(n))
+}
+
+fn numbered_paragraphs(count: usize) -> RichTextDocument {
+    let content: Vec<Value> = (0..count)
+        .map(|n| json!({ "type": "paragraph", "content": [{ "type": "text", "text": name(n) }] }))
+        .collect();
+    doc(json!({ "type": "doc", "content": content }))
+}
+
+/// An editor of `count` paragraphs: bounded by `max_height`, or in a page that scrolls 300 tall.
+fn long_editor(count: usize, max_height: Option<f32>) -> Harness<'static, Page> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, page: &mut Page| {
+                egui::ScrollArea::vertical()
+                    .id_salt("page")
+                    .max_height(300.0)
+                    .show(ui, |ui| {
+                        let mut editor = RichTextEditor::new("Notes", &mut page.doc);
+                        if let Some(height) = max_height {
+                            editor = editor.max_height(height);
+                        }
+                        let _ = editor.show(ui);
+                    });
+            },
+            Page {
+                doc: numbered_paragraphs(count),
+                ..Page::default()
+            },
+        );
+    harness.run();
+    harness
+}
+
+/// The paragraphs painted this frame, top to bottom, each line's words joined, with where they
+/// stand.
+fn painted_paragraphs(harness: &Harness<'_, Page>) -> Vec<(String, egui::Rect)> {
+    let mut words = crate::drawing::painted_texts(harness);
+    words.sort_by(|a, b| {
+        (a.rect.top(), a.rect.left())
+            .partial_cmp(&(b.rect.top(), b.rect.left()))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut lines: Vec<(String, egui::Rect)> = Vec::new();
+    for word in words {
+        match lines.last_mut() {
+            Some((text, rect)) if (rect.top() - word.rect.top()).abs() < 1.0 => {
+                text.push_str(&word.text);
+                *rect = rect.union(word.rect);
+            }
+            Some(_) | None => lines.push((word.text, word.rect)),
+        }
+    }
+    lines.retain(|(text, _)| text.starts_with("Paragraph "));
+    lines
+}
+
+fn wheel_at(harness: &mut Harness<'_, Page>, at: egui::Pos2, delta: f32) {
+    harness.hover_at(at);
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+}
+
+// RC-RICH-TEXT-EDITOR-12.1: `max_height` bounds the document: past it the document scrolls
+// inside the frame with the wheel and keeps the caret in view, under an overlay thumb; without it
+// the field grows, and an enclosing scroll area keeps the caret in view.
+#[test]
+fn a_bounded_document_scrolls_inside_its_frame() {
+    let mut harness = long_editor(40, Some(160.0));
+    let field = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+        .rect();
+    assert!(field.height() <= 161.0, "bounded: {field:?}");
+    let first = painted_paragraphs(&harness);
+    wheel_at(&mut harness, field.center(), -60.0);
+    let scrolled = painted_paragraphs(&harness);
+    let top = |painted: &[(String, egui::Rect)]| painted.first().map(|(text, _)| text.clone());
+    assert_ne!(
+        top(&first),
+        top(&scrolled),
+        "the wheel scrolls inside: {scrolled:?}"
+    );
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+            .rect(),
+        field,
+        "the frame stays"
+    );
+    focus(&mut harness);
+    press(&mut harness, Modifiers::COMMAND, Key::End);
+    let last = painted_paragraphs(&harness)
+        .into_iter()
+        .find(|(text, _)| *text == name(39))
+        .expect("the caret's paragraph comes into view");
+    assert!(field.contains_rect(last.1), "{last:?} in {field:?}");
+    let thumb = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Rect(rect)
+            if rect.rect.width() <= 10.0 && rect.rect.height() > 4.0 && rect.rect.right() <= field.right() + 0.5 && rect.rect.right() > field.right() - 12.0)
+    });
+    assert!(thumb, "an overlay thumb along the frame's edge");
+
+    let mut grown = long_editor(40, None);
+    let field = grown
+        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+        .rect();
+    assert!(field.height() > 400.0, "grows with its document: {field:?}");
+    focus(&mut grown);
+    press(&mut grown, Modifiers::COMMAND, Key::End);
+    grown.run();
+    let last = painted_paragraphs(&grown)
+        .into_iter()
+        .find(|(text, _)| *text == name(39))
+        .expect("the page scrolled the caret in");
+    assert!(last.1.bottom() <= 8.0 + 300.0 + 0.5, "{last:?}");
+}
+
+// RC-RICH-TEXT-EDITOR-1.6: only the part of the document in view is laid out and drawn; blocks
+// out of view keep estimated heights until they scroll in.
+#[test]
+fn only_the_part_in_view_is_drawn() {
+    let mut harness = long_editor(300, None);
+    let drawn = painted_paragraphs(&harness);
+    assert!(
+        !drawn.is_empty() && drawn.len() < 40,
+        "the part in view: {}",
+        drawn.len()
+    );
+    let field = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+        .rect();
+    assert!(
+        field.height() > 300.0 * 10.0,
+        "the rest keeps an estimated height: {field:?}"
+    );
+    let first = drawn.first().map(|(text, _)| text.clone());
+    for _ in 0..5 {
+        wheel_at(&mut harness, egui::pos2(300.0, 150.0), -400.0);
+    }
+    let later = painted_paragraphs(&harness);
+    assert!(!later.is_empty() && later.len() < 40, "{}", later.len());
+    assert_ne!(
+        later.first().map(|(text, _)| text.clone()),
+        first,
+        "scrolled in"
+    );
+}
+
+fn word<'a>(painted: &'a [crate::drawing::Painted], text: &str) -> &'a crate::drawing::Painted {
+    painted
+        .iter()
+        .find(|run| run.text.contains(text))
+        .unwrap_or_else(|| panic!("{text} is painted"))
+}
+
+/// Whether a horizontal line of `color` runs across `rect` at `share` of its height or below it
+/// (an underline, or a strike through the middle).
+fn line_across(
+    harness: &Harness<'_, Page>,
+    rect: egui::Rect,
+    color: egui::Color32,
+    share: f32,
+) -> bool {
+    let from = rect.top() + rect.height() * (share - 0.25);
+    let to = rect.bottom() + 3.0;
+    harness.output().shapes.iter().any(|clipped| {
+        let line = match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
+                Some(egui::Rect::from_two_pos(points[0], points[1]))
+            }
+            egui::Shape::Rect(drawn) if drawn.fill == color => Some(drawn.rect),
+            egui::Shape::Noop
+            | egui::Shape::Vec(_)
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Rect(_)
+            | egui::Shape::Text(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_)
+            | egui::Shape::Band(_)
+            | egui::Shape::Clear(_) => None,
+        };
+        line.is_some_and(|line| {
+            line.height() < 2.5
+                && line.center().y >= from
+                && line.center().y <= to
+                && line.left() <= rect.left() + 1.0
+                && line.right() >= rect.right() - 1.0
+        })
+    })
+}
+
+// RC-RICH-TEXT-EDITOR-1.2: the document draws in the engine's look: lines 1.55 tall, headings at
+// 1.6, 1.3 and 1.1 times the body size, quotes muted, code in the mono face at 0.9 times, links in
+// the accent ink underlined, a 1-point strong divider, and done tasks muted and struck.
+#[test]
+fn the_document_draws_in_the_editors_look() {
+    let text = |text: &str| json!({ "type": "text", "text": text });
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            |ui, page: &mut Page| {
+                let _ = RichTextEditor::new("Notes", &mut page.doc).show(ui);
+            },
+            Page {
+                doc: doc(json!({ "type": "doc", "content": [
+                    { "type": "heading", "attrs": { "level": 1 }, "content": [text("Garden")] },
+                    { "type": "heading", "attrs": { "level": 2 }, "content": [text("Beds")] },
+                    { "type": "heading", "attrs": { "level": 3 }, "content": [text("Paths")] },
+                    { "type": "paragraph", "content": [
+                        text("Water "),
+                        { "type": "text", "text": "daily", "marks": [{ "type": "code" }] },
+                        text(" and read "),
+                        { "type": "text", "text": "notes", "marks": [{ "type": "link", "attrs": { "href": "https://example.com" } }] },
+                    ]},
+                    { "type": "paragraph", "content": [text("Mulch")] },
+                    { "type": "blockquote", "content": [{ "type": "paragraph", "content": [text("Quietly")] }] },
+                    { "type": "horizontalRule" },
+                    { "type": "taskList", "content": [
+                        { "type": "taskItem", "attrs": { "checked": true },
+                          "content": [{ "type": "paragraph", "content": [text("Dig")] }] },
+                    ]},
+                ]})),
+                ..Page::default()
+            },
+        );
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let painted = crate::drawing::painted_texts(&harness);
+    let body = word(&painted, "Water");
+    let size = body.format.font_id.size;
+    for (heading, scale) in [("Garden", 1.6), ("Beds", 1.3), ("Paths", 1.1)] {
+        let drawn = word(&painted, heading).format.font_id.size;
+        assert!(
+            (drawn - size * scale).abs() < 0.05,
+            "{heading}: {drawn} for {size}"
+        );
+    }
+    // Lines 1.55 tall, then the paragraph's 0.6em margin.
+    let pitch = word(&painted, "Mulch").rect.top() - body.rect.top();
+    assert!(
+        (pitch - size * (1.55 + 0.6)).abs() < 0.6,
+        "paragraphs step {pitch} for {size}"
+    );
+    let code = word(&painted, "daily");
+    assert!(
+        format!("{:?}", code.format.font_id.family).contains("Mono"),
+        "{:?}",
+        code.format
+    );
+    assert!(
+        (code.format.font_id.size - size * 0.9).abs() < 0.05,
+        "{:?}",
+        code.format
+    );
+    let link = word(&painted, "notes");
+    assert_eq!(link.color, theme.accent_ink(), "{:?}", link.format);
+    assert!(
+        link.format.underline.width > 0.0 || line_across(&harness, link.rect, link.color, 0.7),
+        "the link is underlined"
+    );
+    assert_eq!(word(&painted, "Quietly").color, theme.muted());
+    let done = word(&painted, "Dig");
+    assert_eq!(done.color, theme.muted());
+    assert!(
+        done.format.strikethrough.width > 0.0 || line_across(&harness, done.rect, done.color, 0.5),
+        "the done task is struck"
+    );
+    let strong = theme.border_strong();
+    let divider = harness
+        .output()
+        .shapes
+        .iter()
+        .any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => {
+                rect.fill == strong
+                    && (rect.rect.height() - 1.0).abs() < 0.01
+                    && rect.rect.width() > 100.0
+            }
+            egui::Shape::LineSegment { stroke, .. } => {
+                stroke.color == strong && (stroke.width - 1.0).abs() < 0.01
+            }
+            egui::Shape::Noop
+            | egui::Shape::Vec(_)
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::Path(_)
+            | egui::Shape::Text(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_)
+            | egui::Shape::Band(_)
+            | egui::Shape::Clear(_) => false,
+        });
+    assert!(divider, "a 1-point strong divider");
+}
+
 /// A document of one paragraph for each text.
 fn paragraphs(texts: &[&str]) -> RichTextDocument {
     let content: Vec<Value> = texts

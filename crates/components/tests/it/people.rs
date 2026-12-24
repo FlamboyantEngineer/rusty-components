@@ -1,13 +1,14 @@
 //! Behaviour of avatars, avatar groups, user identities, steps, description lists and relative
 //! times, driven through their accessibility tree.
 
+use crate::drawing::{assert_draws_glyph, outline, painted_text};
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::Size;
 use rusty_components::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Date, DescriptionList,
-    DescriptionRow, PresenceStatus, Relation, RelativeTime, Step, StepStatus, Steps, UserIdentity,
-    color_index, describe_relative_time, initials,
+    DescriptionRow, Glyph, PresenceStatus, Relation, RelativeTime, RowSpan, Step, StepStatus,
+    Steps, UserIdentity, color_index, describe_relative_time, initials,
 };
 
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
@@ -710,4 +711,233 @@ fn user_identity_lays_out_name_and_description() {
     let description = harness.get_by_label("Analyst").rect();
     assert!((name.left() - 8.0 - 32.0 - 8.0).abs() < 1.0, "{name:?}");
     assert!(description.top() >= name.bottom() - 0.5);
+}
+
+/// The circles the last frame painted: centre, radius, fill and stroke.
+fn painted_circles(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::CircleShape> {
+    shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape {
+                Some(*circle)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// The horizontal lines the last frame painted, by their left end.
+fn painted_hlines(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
+    let mut lines: Vec<_> = shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                && (points[0].y - points[1].y).abs() < 0.01
+                && (points[0].x - points[1].x).abs() > 20.0
+            {
+                Some((*points, *stroke))
+            } else {
+                None
+            }
+        })
+        .collect();
+    lines.sort_by(|a, b| a.0[0].x.total_cmp(&b.0[0].x));
+    lines
+}
+
+// RC-STEPS-1.3: markers are 20 px: a check on the accent for complete, the number ringed in the
+// accent for current, a ringed number for upcoming, a danger ring and glyph for errors, a dashed
+// ring for skipped; connectors after complete steps take the accent.
+#[test]
+fn step_markers_draw_each_status() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1016.0, 200.0))
+        .build_ui(|ui| {
+            let _shown = Steps::new([
+                Step::new("a", "Upload").status(StepStatus::Complete),
+                Step::new("b", "Prepare"),
+                Step::new("c", "Review"),
+                Step::new("d", "Import").status(StepStatus::Error),
+                Step::new("e", "Notify").status(StepStatus::Skipped),
+            ])
+            .current("b")
+            .name("Import steps")
+            .show(ui);
+        });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let danger = theme.tokens.danger.color();
+    let shapes = harness.output().shapes.clone();
+    let circles = painted_circles(&shapes);
+    let rings: Vec<_> = circles
+        .iter()
+        .filter(|circle| circle.stroke.width > 0.0)
+        .map(|circle| {
+            (
+                circle.center.x.round() as i32,
+                (circle.radius * 2.0 + circle.stroke.width).round() as i32,
+                circle.stroke,
+            )
+        })
+        .collect();
+    let left = rings.first().map_or(0, |ring| ring.0) - 100;
+    // Each ring's outer edge is 20 px across; the skipped step has no solid ring.
+    assert_eq!(
+        rings,
+        [
+            (left + 100, 20, egui::Stroke::new(1.0, theme.accent())),
+            (left + 300, 20, egui::Stroke::new(2.0, theme.accent_ink())),
+            (
+                left + 500,
+                20,
+                egui::Stroke::new(1.0, theme.border_strong())
+            ),
+            (left + 700, 20, egui::Stroke::new(1.0, danger)),
+        ]
+    );
+    let accent_fill: Vec<_> = circles
+        .iter()
+        .filter(|circle| circle.fill == theme.accent())
+        .map(|circle| (circle.center.x.round() as i32, circle.radius.round() as i32))
+        .collect();
+    assert_eq!(
+        accent_fill,
+        [(left + 100, 10)],
+        "only the complete marker is filled"
+    );
+    let glyphs: Vec<_> = shapes
+        .iter()
+        .filter(|clipped| !matches!(&clipped.shape, egui::Shape::Circle(circle) if circle.radius >= 9.0))
+        .cloned()
+        .collect();
+    assert_draws_glyph(
+        &outline(&glyphs, theme.on_fill()),
+        Glyph::Check,
+        14.0,
+        theme.on_fill(),
+        "the complete marker",
+    );
+    assert_draws_glyph(
+        &outline(&glyphs, danger),
+        Glyph::ExclamationCircle,
+        14.0,
+        danger,
+        "the error marker",
+    );
+    let current = painted_text(&harness, "2");
+    assert_eq!(current.color, theme.accent_ink(), "the current number");
+    assert!((current.rect.center().x - (left + 300) as f32).abs() < 1.0);
+    let upcoming = painted_text(&harness, "3");
+    assert_eq!(upcoming.color, theme.muted(), "the upcoming number");
+    // The skipped marker: a dashed ring of short strokes around its centre.
+    let dashes: Vec<_> = shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == theme.border_strong()
+                && points.iter().all(|point| {
+                    ((point.x - (left + 900) as f32).powi(2)
+                        + (point.y - rings_y(&circles)).powi(2))
+                    .sqrt()
+                    .round()
+                        <= 10.0
+                })
+            {
+                Some(points[0].distance(points[1]))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(dashes.len() >= 8, "the skipped ring is dashed: {dashes:?}");
+    assert!(dashes.iter().all(|length| *length <= 3.5), "{dashes:?}");
+    let connectors: Vec<_> = painted_hlines(&shapes)
+        .into_iter()
+        .map(|(_, stroke)| stroke)
+        .collect();
+    assert_eq!(
+        connectors,
+        [
+            egui::Stroke::new(1.0, theme.accent()),
+            egui::Stroke::new(1.0, theme.border_strong()),
+            egui::Stroke::new(1.0, theme.border_strong()),
+            egui::Stroke::new(1.0, theme.border_strong()),
+        ]
+    );
+}
+
+/// The height of the markers' centres.
+fn rings_y(circles: &[egui::epaint::CircleShape]) -> f32 {
+    circles.first().map_or(0.0, |circle| circle.center.y)
+}
+
+/// The tops and lefts of the values `texts` in a description list `width` wide.
+fn description_places(width: f32, rows: Vec<DescriptionRow>, texts: &[&str]) -> Vec<(i32, i32)> {
+    let harness = Harness::builder()
+        .with_size(egui::vec2(width, 400.0))
+        .build_ui(move |ui| {
+            ui.add(DescriptionList::new(rows.clone()).columns(4));
+        });
+    texts
+        .iter()
+        .map(|text| {
+            let rect = painted(&harness, text);
+            (rect.min.y.round() as i32, rect.min.x.round() as i32)
+        })
+        .collect()
+}
+
+// RC-DESCRIPTION-LIST-1.3: `columns` 1 to 4 split the rows; below 704 px one column. `RowSpan`
+// lets a row take several columns or the full width.
+#[test]
+fn description_columns_split_rows_and_spans_take_room() {
+    let rows = || {
+        vec![
+            DescriptionRow::new("One", "v1"),
+            DescriptionRow::new("Two", "v2"),
+            DescriptionRow::new("Three", "v3"),
+            DescriptionRow::new("Four", "v4"),
+            DescriptionRow::new("Five", "v5"),
+        ]
+    };
+    let values = ["v1", "v2", "v3", "v4", "v5"];
+    let wide = description_places(1000.0, rows(), &values);
+    let tops: Vec<i32> = wide.iter().map(|place| place.0).collect();
+    assert!(
+        tops[..4].iter().all(|top| *top == tops[0]),
+        "four on one line: {tops:?}"
+    );
+    assert!(tops[4] > tops[0], "the fifth wraps: {tops:?}");
+    assert!(
+        wide.windows(2).take(3).all(|pair| pair[1].1 > pair[0].1),
+        "{wide:?}"
+    );
+    assert_eq!(wide[4].1, wide[0].1, "the fifth starts the next line");
+    let narrow = description_places(700.0, rows(), &values);
+    assert!(
+        narrow.windows(2).all(|pair| pair[1].0 > pair[0].0),
+        "below 704 px each row has its own line: {narrow:?}"
+    );
+    assert!(
+        narrow.iter().all(|place| place.1 == narrow[0].1),
+        "{narrow:?}"
+    );
+    let spans = description_places(
+        1000.0,
+        vec![
+            DescriptionRow::new("One", "v1"),
+            DescriptionRow::new("Two", "v2").span(RowSpan::Columns(2)),
+            DescriptionRow::new("Three", "v3"),
+            DescriptionRow::new("Four", "v4").span(RowSpan::Full),
+            DescriptionRow::new("Five", "v5"),
+        ],
+        &values,
+    );
+    assert_eq!(spans[1].0, spans[0].0, "two columns fit beside the first");
+    assert_eq!(spans[2].0, spans[0].0, "and the third column after them");
+    assert!(spans[3].0 > spans[0].0, "a full row starts its own line");
+    assert!(spans[4].0 > spans[3].0, "and keeps it to itself");
+    assert_eq!(spans[3].1, spans[0].1);
+    assert_eq!(spans[4].1, spans[0].1);
 }

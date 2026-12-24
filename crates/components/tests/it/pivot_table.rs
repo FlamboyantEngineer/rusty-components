@@ -4,7 +4,10 @@
 use std::rc::Rc;
 
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     CellValue, PivotAggregate, PivotField, PivotKey, PivotLayout, PivotSort, PivotSortTarget,
     PivotTable, PivotTableState, PivotValue, SortDirection,
@@ -456,6 +459,136 @@ fn two_values_over_one_field_sort_apart() {
             direction: SortDirection::Descending,
         })
     );
+}
+
+/// Forty regions of one sale each.
+fn many_sales() -> Vec<Sale> {
+    (0..40)
+        .map(|n| Sale {
+            region: Box::leak(format!("Region {n:02}").into_boxed_str()),
+            fruit: "Apple",
+            year: 2025,
+            boxes: n,
+            price: 1.0,
+        })
+        .collect()
+}
+
+/// A pivot by region of `records`, built by `build`.
+fn passing(
+    records: Vec<Sale>,
+    build: fn(PivotTable<'_, Sale>) -> PivotTable<'_, Sale>,
+) -> Harness<'static, Desk> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 2400.0))
+        .build_ui_state(
+            move |ui, desk: &mut Desk| {
+                let fields = [
+                    PivotField::new("region", "Region"),
+                    PivotField::new("boxes", "Boxes"),
+                ];
+                let _ = build(PivotTable::new("Sales", &desk.records, &fields, read))
+                    .show(ui, &mut desk.state);
+            },
+            Desk {
+                records,
+                ..desk(layout(&["region"], &[], vec![boxes()]))
+            },
+        );
+    harness.run_steps(3);
+    harness
+}
+
+// RC-PIVOT-TABLE-2.7: size, sticky header, max height, loading and the empty text pass to the
+// table unchanged.
+#[test]
+fn table_options_pass_through() {
+    let rows = |harness: &Harness<'_, Desk>| harness.query_all_by_role(Role::Row).count();
+    let all = passing(many_sales(), |table| table);
+    assert!(
+        rows(&all) > 40,
+        "every region and the header and total: {}",
+        rows(&all)
+    );
+    let mut held = passing(many_sales(), |table| {
+        table.max_height(200.0).sticky_header(true)
+    });
+    assert!(rows(&held) < 15, "only the rows in view: {}", rows(&held));
+    let header = held
+        .get_by_role_and_label(Role::ColumnHeader, "Region")
+        .rect();
+    let row = held.get_by_role_and_label(Role::Row, "Region 00").rect();
+    held.hover_at(row.center());
+    held.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -120.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    held.run_steps(3);
+    let stuck = held
+        .get_by_role_and_label(Role::ColumnHeader, "Region")
+        .rect();
+    assert!(
+        (stuck.min - header.min).length() < 0.5,
+        "the header sticks: {stuck:?} {header:?}"
+    );
+    let height = |harness: &Harness<'_, Desk>| {
+        harness
+            .get_by_role_and_label(Role::Row, "Region 01")
+            .rect()
+            .height()
+    };
+    let small = passing(many_sales(), |table| table.size(rusty_components::Size::Sm));
+    assert!(
+        height(&small) < height(&all),
+        "{} {}",
+        height(&small),
+        height(&all)
+    );
+    let loading = passing(many_sales(), |table| table.loading(true));
+    assert!(loading.query_all_by_label("Loading").count() > 0);
+    assert!(
+        loading
+            .query_by_role_and_label(Role::Row, "Region 00")
+            .is_none()
+    );
+    let empty = passing(Vec::new(), |table| table.empty_text("Nothing sold yet"));
+    assert!(empty.query_all_by_label("Nothing sold yet").count() > 0);
+}
+
+// RC-PIVOT-TABLE-4.1: the table keeps the grid semantics: a tree grid with nested groups named
+// by its label, the column groups' headers, a row header naming each row, and nested groups
+// carrying their level and expanded state.
+#[test]
+fn the_pivot_reads_as_a_tree_grid() {
+    let values = vec![boxes(), PivotValue::new("price", PivotAggregate::Average)];
+    let mut harness = pivot_table(desk(layout(&["region", "fruit"], &["year"], values)));
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeGrid, "Sales");
+    for header in ["Year 2025", "Year 2026", "Sum of Boxes", "Average of Price"] {
+        assert!(
+            harness
+                .query_all_by_role_and_label(Role::ColumnHeader, header)
+                .count()
+                > 0,
+            "no column header {header}"
+        );
+    }
+    let north = harness.get_by_role_and_label(Role::Row, "North");
+    assert_eq!(north.accesskit_node().level(), Some(1));
+    assert_eq!(north.accesskit_node().data().is_expanded(), Some(false));
+    harness.get_by_role_and_label(Role::RowHeader, "North");
+    harness
+        .get_by_role_and_label(Role::Button, "Expand North")
+        .click();
+    harness.run();
+    let north = harness.get_by_role_and_label(Role::Row, "North");
+    assert_eq!(north.accesskit_node().data().is_expanded(), Some(true));
+    let pear = harness.get_by_role_and_label(Role::Row, "Pear");
+    assert_eq!(pear.accesskit_node().level(), Some(2));
+    harness.get_by_role_and_label(Role::RowHeader, "Pear");
 }
 
 // RC-PIVOT-TABLE-1.4, RC-PIVOT-TABLE-2.3: a format may change while the revision of the records

@@ -539,7 +539,9 @@ impl ToolbarRow {
         frame
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let height = ui.spacing().interact_size.y;
+                // The row is as tall as a control, from the tokens: a host whose style keeps
+                // egui's own interact size still lines its groups up (RC-LAYOUT-2.1).
+                let height = Size::Md.control_height(theme.tokens);
                 let layout = Layout::left_to_right(Align::Center);
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), height), layout, |ui| {
                     ui.spacing_mut().item_spacing.x = self.space.px();
@@ -736,7 +738,7 @@ impl BarUi<'_> {
                 .inner;
         }
         let width = (self.leading_end() - self.ui.cursor().min.x).max(0.0);
-        let height = self.ui.spacing().interact_size.y;
+        let height = Size::Md.control_height(Theme::of(self.ui).tokens);
         self.ui
             .allocate_ui_with_layout(
                 vec2(width, height),
@@ -779,7 +781,7 @@ impl BarUi<'_> {
             return None;
         }
         let width = (self.leading_end() - self.ui.cursor().min.x).max(0.0);
-        let height = self.ui.spacing().interact_size.y;
+        let height = Size::Md.control_height(Theme::of(self.ui).tokens);
         let gap = self.ui.spacing().item_spacing.x;
         let priorities: Vec<i32> = items.iter().map(|item| item.priority).collect();
         let id = self.id;

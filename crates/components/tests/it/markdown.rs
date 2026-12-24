@@ -8,7 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{
     Markdown, MarkdownAlign, MarkdownBlock, MarkdownInline, MarkupImagePolicy,
-    list_markdown_headings, parse_markdown,
+    list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 
 fn text(value: &str) -> MarkdownInline {
@@ -817,4 +817,28 @@ fn a_document_changed_at_its_start_is_measured_again() {
     harness.state_mut().width = 250.0;
     harness.run();
     assert!(length(&harness) > wide * 1.5, "narrow text is longer");
+}
+
+// RC-MARKDOWN-2.9: the headings list in order as outline headings with the prefixed id, plain
+// text and level; `markdown_plain_text` gives inline nodes' text.
+#[test]
+fn rc_markdown_2_9_headings_list_as_an_outline() {
+    let document =
+        parse_markdown("# Set **up**\n\ntext\n\n## Run `it` [now](https://example.com)\n");
+    let headings = list_markdown_headings(&document, "doc-");
+    let listed: Vec<(&str, &str, u8)> = headings
+        .iter()
+        .map(|heading| (heading.id.as_str(), heading.label.as_str(), heading.level))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("doc-set-up", "Set up", 1),
+            ("doc-run-it-now", "Run it now", 2)
+        ]
+    );
+    let Some(MarkdownBlock::Heading { children, .. }) = document.children.first() else {
+        panic!("a heading first: {:?}", document.children);
+    };
+    assert_eq!(markdown_plain_text(children), "Set up");
 }

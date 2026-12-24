@@ -204,6 +204,76 @@ fn decides_changes() {
     );
 }
 
+/// `count` paragraphs, the one at `changed` reworded in the new document.
+fn paragraphs(count: usize, changed: usize) -> Host {
+    let block = |n: usize, text: String| DocumentBlock::paragraph(text).id(format!("p{n}"));
+    Host {
+        old: (0..count)
+            .map(|n| block(n, format!("Paragraph {n} as written.")))
+            .collect(),
+        new: (0..count)
+            .map(|n| {
+                if n == changed {
+                    block(n, format!("Paragraph {n} reworded."))
+                } else {
+                    block(n, format!("Paragraph {n} as written."))
+                }
+            })
+            .collect(),
+        ..host(RedlineCompareLayout::Inline, false)
+    }
+}
+
+fn scrolled(host: Host) -> Harness<'static, Host> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 600.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                egui::ScrollArea::vertical()
+                    .max_height(400.0)
+                    .show(ui, |ui| {
+                        let response = RedlineCompare::new("long", &host.old, &host.new)
+                            .label("Long changes")
+                            .show(ui);
+                        host.current = response.current;
+                    });
+            },
+            host,
+        );
+    harness.run();
+    harness.run();
+    harness
+}
+
+// RC-REDLINE-COMPARE-2.5: past 100 rows only the rows in view, the current one and the one being
+// focused draw; the others keep last frame's height.
+#[test]
+fn long_comparisons_draw_the_rows_in_view() {
+    let rows = |harness: &Harness<'_, Host>| harness.query_all_by_role(Role::ListItem).count();
+    let short = scrolled(paragraphs(100, 50));
+    assert_eq!(rows(&short), 100, "100 rows all draw");
+    let mut long = scrolled(paragraphs(140, 130));
+    let drawn = rows(&long);
+    assert!(drawn < 60, "only those in view: {drawn}");
+    assert!(long.query_by_label_contains("Paragraph 139").is_none());
+    long.get_by_label("Next change").click();
+    long.run();
+    long.run();
+    assert_eq!(long.state().current.as_deref(), Some("id:s:p130"));
+    assert_eq!(
+        focused_label(&long).as_deref(),
+        Some("Changed: Paragraph"),
+        "the far row drew to take focus"
+    );
+    // The rows above kept their heights: the scrolled content still ends where it did.
+    let near = long
+        .get_by_role_and_label(Role::ListItem, "Changed: Paragraph")
+        .rect();
+    assert!(
+        near.top() > 0.0 && near.bottom() < 600.0,
+        "brought into view: {near:?}"
+    );
+}
 // RC-REDLINE-COMPARE-2.5: when the compare gets another width or layout, the rows out of view take
 // the heights they have there, so the same scroll shows what it shows in a compare drawn so from
 // the start.

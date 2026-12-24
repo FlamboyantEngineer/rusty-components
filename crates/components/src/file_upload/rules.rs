@@ -632,6 +632,25 @@ mod tests {
         );
     }
 
+    // RC-FILE-UPLOAD-2.5: a file smaller than `min_size` is refused as too small; one of exactly
+    // that size passes.
+    #[test]
+    fn refuses_files_under_the_least_size() {
+        let mut rules = rules(&[]);
+        rules.min_size = Some(10);
+        let offer = vec![
+            OfferedFile::new("tiny.txt", "text/plain", 9),
+            OfferedFile::new("even.txt", "text/plain", 10),
+        ];
+        let (accepted, refused) = rules.partition(offer, None);
+        assert_eq!(accepted.len(), 1);
+        let refusals: Vec<_> = refused
+            .iter()
+            .map(|refusal| (refusal.file.name.as_str(), refusal.reason))
+            .collect();
+        assert_eq!(refusals, [("tiny.txt", RejectionReason::MinSize)]);
+    }
+
     #[test]
     fn single_file_mode_takes_the_first_or_rejects_all() {
         let mut rules = rules(&[]);

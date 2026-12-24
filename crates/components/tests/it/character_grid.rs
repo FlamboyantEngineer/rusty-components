@@ -261,3 +261,139 @@ fn typed_letters_move_to_a_name() {
     harness.run();
     assert_eq!(focused(&harness).as_deref(), Some("Plus-minus sign"));
 }
+
+fn styled_harness(
+    build: impl Fn(CharacterGrid<'_>) -> CharacterGrid<'_> + 'static,
+) -> Harness<'static, Lab> {
+    let categories = categories();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 600.0))
+        .build_ui_state(
+            move |ui, lab: &mut Lab| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let grid = build(CharacterGrid::new("symbols", &categories)).show(ui);
+                lab.chosen.extend(grid.chosen.map(|c| c.char));
+            },
+            Lab::default(),
+        );
+    harness.run();
+    harness
+}
+
+// RC-CHARACTER-GRID-1.5: `font_family` and `color` draw the cells and the preview; `columns`
+// lays each section out that many to a row, 8 by default, in a 300 px framed grid.
+#[test]
+fn the_grid_draws_in_the_callers_face_and_columns() {
+    let red = egui::Color32::from_rgb(200, 30, 30);
+    let mut harness = styled_harness(move |grid| {
+        grid.font_family(egui::FontFamily::Monospace)
+            .color(red)
+            .columns(2)
+    });
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let euro = crate::drawing::painted_text(&harness, "€");
+    assert_eq!(euro.format.font_id.family, egui::FontFamily::Monospace);
+    assert_eq!(euro.color, red);
+    let rows = |harness: &Harness<'_, Lab>, name: &str| {
+        harness
+            .get_by_role_and_label(Role::Row, name)
+            .rect()
+            .center()
+            .y
+    };
+    let (section, pilcrow, plus) = (
+        rows(&harness, "Section sign"),
+        rows(&harness, "Pilcrow sign"),
+        rows(&harness, "Plus-minus sign"),
+    );
+    assert!((section - pilcrow).abs() < 0.5, "two to a row");
+    assert!(plus > section + 10.0, "the third starts a row");
+    let at = harness
+        .get_by_role_and_label(Role::Row, "Euro sign")
+        .rect()
+        .center();
+    harness.hover_at(at);
+    harness.run();
+    let previews: Vec<_> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .filter(|text| text.text == "€")
+        .collect();
+    let preview = previews
+        .iter()
+        .find(|text| (text.format.font_id.size - theme.tokens.font_size_2xl).abs() < 0.01)
+        .expect("the preview shows the character");
+    assert_eq!(preview.format.font_id.family, egui::FontFamily::Monospace);
+    assert_eq!(preview.color, red);
+
+    let plain = styled_harness(|grid| grid);
+    let first = plain
+        .get_by_role_and_label(Role::Row, "Section sign")
+        .rect()
+        .center()
+        .y;
+    let third = plain
+        .get_by_role_and_label(Role::Row, "Plus-minus sign")
+        .rect()
+        .center()
+        .y;
+    assert!((first - third).abs() < 0.5, "8 to a row by default");
+    let frame = plain
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill == theme.raised()
+                && (rect.stroke.width - 1.0).abs() < 0.01
+                && rect.stroke.color == theme.border()
+            {
+                Some(rect.clone())
+            } else {
+                None
+            }
+        })
+        .expect("a raised frame");
+    assert!((frame.rect.width() - 300.0).abs() < 1.0, "{:?}", frame.rect);
+    assert_eq!(
+        frame.corner_radius,
+        rusty_theme::radius(theme.tokens.radius)
+    );
+    let search = plain
+        .get_by_role_and_label(Role::SearchInput, "Search characters")
+        .rect();
+    assert!(
+        search.left() - frame.rect.left() >= 8.0,
+        "8 px padding inside the border: {search:?} {:?}",
+        frame.rect
+    );
+}
+
+// RC-CHARACTER-GRID-2.3: `auto_focus` focuses the search when the grid first shows, and only
+// then.
+#[test]
+fn auto_focus_focuses_the_search_once() {
+    let mut harness = styled_harness(|grid| grid.auto_focus(true));
+    let search = || Role::SearchInput;
+    assert!(
+        harness
+            .get_by_role_and_label(search(), "Search characters")
+            .is_focused()
+    );
+    harness
+        .get_by_role_and_label(Role::Row, "Euro sign")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().chosen, ["€"]);
+    assert!(
+        !harness
+            .get_by_role_and_label(search(), "Search characters")
+            .is_focused(),
+        "a later frame leaves the focus where it is"
+    );
+    let plain = styled_harness(|grid| grid);
+    assert!(
+        !plain
+            .get_by_role_and_label(search(), "Search characters")
+            .is_focused()
+    );
+}

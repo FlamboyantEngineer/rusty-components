@@ -10,7 +10,7 @@ use egui_kittest::{
 use rusty_components::{
     BoxSide, Button, FourSideLink, FourSidePropertyStrip, FourSides, Glyph, Input, PropertyCard,
     PropertyGroup, PropertyIconGroup, PropertyInheritance, PropertyPanel, PropertyRow,
-    PropertyScope, PropertySection, Variant,
+    PropertyScope, PropertySection, PropertyStrip, PropertyStripCell, Variant,
 };
 
 /// A host of one panel: a layout section, a typography section with an overridden size in a
@@ -661,5 +661,161 @@ fn a_titled_group_is_named_by_its_title() {
     assert!(
         heading.is_some_and(|top| top < size.top()),
         "{heading:?} {size:?}"
+    );
+}
+
+/// The dashes and the plain stroked frames of the box drawn around `at`.
+fn box_strokes(harness: &Harness<'_, Strip>, at: egui::Pos2) -> (usize, usize) {
+    let mut found = (0, 0);
+    for clipped in &harness.output().shapes {
+        let egui::Shape::Vec(shapes) = &clipped.shape else {
+            continue;
+        };
+        let around = shapes.iter().any(|shape| {
+            if let egui::Shape::Rect(frame) = shape {
+                frame.fill != egui::Color32::TRANSPARENT && frame.rect.contains(at)
+            } else {
+                false
+            }
+        });
+        if !around {
+            continue;
+        }
+        for shape in shapes {
+            if let egui::Shape::LineSegment { .. } = shape {
+                found.0 += 1;
+            } else if let egui::Shape::Rect(frame) = shape
+                && frame.stroke.width > 0.0
+            {
+                found.1 += 1;
+            }
+        }
+    }
+    found
+}
+
+// RC-FOUR-SIDE-2.3: linked boxes draw a dashed border, unlinked ones a solid one.
+#[test]
+fn linked_boxes_draw_a_dashed_border() {
+    let mut harness = strip(Strip::default());
+    harness.run();
+    let area = harness
+        .get_by_role_and_label(Role::TextInput, "Margin top")
+        .rect()
+        .center();
+    let (dashes, solid) = box_strokes(&harness, area);
+    assert_eq!(dashes, 0, "an unlinked box has no dashes");
+    assert!(solid >= 1, "an unlinked box has a solid frame");
+    harness
+        .get_by_role_and_label(Role::Button, "Link top and bottom")
+        .click();
+    harness.run();
+    harness.run();
+    let (dashes, _) = box_strokes(&harness, area);
+    assert!(dashes >= 8, "a linked box is drawn in dashes: {dashes}");
+    let left = harness
+        .get_by_role_and_label(Role::TextInput, "Margin left")
+        .rect()
+        .center();
+    assert_eq!(
+        box_strokes(&harness, left).0,
+        0,
+        "the unlinked pair stays solid"
+    );
+}
+
+// RC-PROPERTY-PANEL-6.1: a strip lays small controls inline, 8 px apart, wrapping; each cell draws
+// its letter (muted, extra small, its full name as a tooltip, not read out) 4 px before its
+// control.
+#[test]
+fn strip_cells_lay_letters_before_their_controls() {
+    // A field's text area sits inside its frame: measure from the frame around it.
+    fn walk(shape: &egui::Shape, found: &mut Vec<egui::Rect>) {
+        if let egui::Shape::Rect(rect) = shape
+            && rect.stroke.width > 0.0
+        {
+            found.push(rect.rect);
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(260.0, 200.0))
+        .build_ui_state(
+            |ui, values: &mut [String; 3]| {
+                let [top, right, bottom] = values;
+                PropertyStrip::new().show(ui, |ui| {
+                    for (letter, label, value) in [
+                        ("T", "Top", top),
+                        ("R", "Right", right),
+                        ("B", "Bottom", bottom),
+                    ] {
+                        PropertyStripCell::new(letter, label).show(ui, |ui| {
+                            ui.add(Input::new(value).label(label).width(80.0));
+                        });
+                    }
+                });
+            },
+            [String::new(), String::new(), String::new()],
+        );
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let mut frames = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut frames);
+    }
+    let input = |label: &str| {
+        let text = harness.get_by_role_and_label(Role::TextInput, label).rect();
+        frames
+            .iter()
+            .copied()
+            .filter(|frame| {
+                frame.x_range().contains(text.left())
+                    && frame.x_range().contains(text.right())
+                    && frame.contains(text.center())
+            })
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .unwrap_or(text)
+    };
+    let letter = |text: &str| crate::drawing::painted_text(&harness, text);
+    for (text, label) in [("T", "Top"), ("R", "Right"), ("B", "Bottom")] {
+        let painted = letter(text);
+        assert_eq!(painted.color, theme.muted(), "{text} muted");
+        assert!((painted.format.font_id.size - theme.tokens.font_size_xs).abs() < 0.01);
+        assert!(
+            (input(label).left() - painted.rect.right() - 4.0).abs() < 0.5,
+            "{text}: 4 px before: {:?} {:?}",
+            painted.rect,
+            input(label)
+        );
+        assert!(
+            harness.query_by_label(text).is_none(),
+            "{text} is not read out"
+        );
+    }
+    assert!(
+        (letter("R").rect.left() - input("Top").right() - 8.0).abs() < 0.5,
+        "8 px apart"
+    );
+    assert!(
+        (input("Right").top() - input("Top").top()).abs() < 0.5,
+        "cells on one line line up: {:?} {:?}",
+        input("Top"),
+        input("Right")
+    );
+    assert!(
+        input("Bottom").top() > input("Top").bottom(),
+        "the third wraps below: {:?} {:?}",
+        input("Top"),
+        input("Bottom")
+    );
+    harness.hover_at(letter("T").rect.center());
+    harness.run_steps(30);
+    assert_eq!(
+        harness.query_all_by_label("Top").count(),
+        2,
+        "the field and the tooltip"
     );
 }

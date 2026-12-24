@@ -413,6 +413,182 @@ fn narrow_widths_draw() {
     }
 }
 
+fn row_rect(harness: &Harness<'_, Host>, starts: &str) -> egui::Rect {
+    harness
+        .query_all_by_role(Role::Row)
+        .find(|row| {
+            row.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with(starts))
+        })
+        .map_or_else(|| panic!("a row for {starts}"), |row| row.rect())
+}
+
+/// The fill of the last rectangle painted over `rect`, inside any group.
+fn fill_over(harness: &Harness<'_, Host>, rect: egui::Rect) -> Option<egui::Color32> {
+    crate::drawing::frame_over(&harness.output().shapes, rect).map(|(fill, _)| fill)
+}
+
+// RC-CHAT-LIST-2.2: rows are at least 34 px tall with 2 px by 10 px padding, 1 px apart; an
+// unread row's title is strong and its last message in the text color unless muted; a muted
+// row's count sits on the surface.
+#[test]
+fn rc_chat_list_2_2_rows_and_unread() {
+    let mut chats = host();
+    if let Some(walk) = chats.conversations.get_mut(1) {
+        walk.unread_count = 3;
+    }
+    let mut harness = harness(chats);
+    harness.run_steps(2);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let rows: Vec<egui::Rect> = harness
+        .query_all_by_role(Role::Row)
+        .map(|row| row.rect())
+        .collect();
+    assert_eq!(rows.len(), 4);
+    for pair in rows.windows(2) {
+        assert!(pair[0].height() >= 34.0, "{:?}", pair[0]);
+        assert!(
+            (pair[1].top() - pair[0].bottom() - 1.0).abs() < 0.01,
+            "1 px apart: {pair:?}"
+        );
+    }
+    // The last row has no avatar or glyph: its title starts 10 px in.
+    let sam = row_rect(&harness, "Sam Rivera");
+    let title = crate::drawing::painted_text(&harness, "Sam Rivera");
+    assert!(
+        (title.rect.left() - sam.left() - 10.0).abs() < 0.5,
+        "{:?} {sam:?}",
+        title.rect
+    );
+    assert!(title.rect.top() - sam.top() >= 2.0);
+    assert_eq!(
+        title.format.font_id,
+        theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular)
+    );
+    assert_eq!(
+        crate::drawing::painted_text(&harness, "Ana Lopez")
+            .format
+            .font_id,
+        theme.font(theme.tokens.font_size, rusty_theme::Weight::Strong),
+        "an unread title is strong"
+    );
+    assert_eq!(
+        crate::drawing::painted_text(&harness, "Who brings the map?").color,
+        theme.text()
+    );
+    assert_eq!(
+        crate::drawing::painted_text(&harness, "Meet at the station").color,
+        theme.muted(),
+        "muted"
+    );
+    assert_eq!(
+        crate::drawing::painted_text(&harness, "See you there").color,
+        theme.muted(),
+        "read"
+    );
+    // Count badges: the subtle wash, or the surface for a muted conversation.
+    let badge = |count: &str| {
+        let at = crate::drawing::painted_text(&harness, count).rect.center();
+        harness.output().shapes.iter().rev().find_map(|clipped| {
+            if let egui::Shape::Rect(badge) = &clipped.shape
+                && badge.rect.contains(at)
+                && badge.rect.height() <= 18.5
+            {
+                Some(badge.fill)
+            } else {
+                None
+            }
+        })
+    };
+    assert_eq!(
+        badge("2"),
+        Some(rusty_theme::Theme::mix(theme.canvas(), theme.muted(), 0.12))
+    );
+    assert_eq!(badge("3"), Some(theme.surface()));
+}
+
+// RC-CHAT-LIST-2.3: hovered, a row takes the hover fill; selected, a fill between hover and
+// pressed; focus moved by keys draws an inset ring.
+#[test]
+fn rc_chat_list_2_3_row_states() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let ana = row_rect(&harness, "Ana Lopez");
+    assert_eq!(fill_over(&harness, ana), None, "a row at rest has no fill");
+    harness.hover_at(ana.center());
+    harness.run_steps(2);
+    assert_eq!(fill_over(&harness, ana), Some(theme.hover()));
+    let walk = row_rect(&harness, "Saturday walk");
+    harness.hover_at(walk.center());
+    harness.drag_at(walk.center());
+    harness.drop_at(walk.center());
+    harness.hover_at(egui::pos2(ana.center().x, 500.0));
+    harness.run_steps(2);
+    assert_eq!(
+        fill_over(&harness, walk),
+        Some(rusty_theme::Theme::mix(theme.hover(), theme.pressed(), 0.5)),
+        "selected"
+    );
+    assert_eq!(
+        crate::drawing::rings_in(&harness.output().shapes, theme.focus()),
+        Vec::new(),
+        "no ring after a press"
+    );
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    let notes = row_rect(&harness, "Trip notes");
+    assert_eq!(
+        crate::drawing::rings_in(&harness.output().shapes, theme.focus()),
+        vec![(notes, 2.0)],
+        "an inset ring on the row focus moved to"
+    );
+}
+
+// RC-CHAT-LIST-11.3: edge fades veil the last two rows with the canvas, 20 % then 38 %, while the
+// Load more row shows; they are off by default.
+#[test]
+fn rc_chat_list_11_3_edge_fades() {
+    let veiled = |fades: bool, more: bool| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(360.0, 520.0))
+            .build_ui(move |ui| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let chats = conversations();
+                let _ = ChatList::new("chats", &chats)
+                    .load_more(more)
+                    .edge_fades(fades)
+                    .now(NOW)
+                    .show(ui);
+            });
+        harness.run_steps(2);
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let rows: Vec<egui::Rect> = harness
+            .query_all_by_role(Role::Row)
+            .map(|row| row.rect())
+            .collect();
+        rows.iter()
+            .map(|row| {
+                harness.output().shapes.iter().rev().find_map(|clipped| {
+                    if let egui::Shape::Rect(veil) = &clipped.shape
+                        && veil.rect == *row
+                        && (veil.fill == theme.canvas().gamma_multiply(0.2)
+                            || veil.fill == theme.canvas().gamma_multiply(0.38))
+                    {
+                        Some((f32::from(veil.fill.a()) / 255.0 * 100.0).round() as u8)
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(veiled(true, true), [None, None, Some(20), Some(38)]);
+    assert_eq!(veiled(true, false), [None; 4], "only while Load more shows");
+    assert_eq!(veiled(false, true), [None; 4], "off by default");
+}
+
 // RC-CHAT-LIST-12.1: the menu is named by its conversation.
 #[test]
 fn rc_chat_list_12_1_the_menu_is_named() {

@@ -252,3 +252,99 @@ fn draws_deep_trees() {
         stack.append(&mut next.children);
     }
 }
+
+/// The left edges of each painted run of `text`, left to right.
+fn lefts(harness: &Harness<'_, Host>, text: &str) -> Vec<f32> {
+    let mut found: Vec<f32> = crate::drawing::painted_texts(harness)
+        .into_iter()
+        .filter(|painted| painted.text == text)
+        .map(|painted| painted.rect.left())
+        .collect();
+    found.sort_by(f32::total_cmp);
+    found
+}
+
+// RC-TREE-COMPARE-2.3: both cells indent 16 px a level; the right cell repeats the chevron of a
+// branch row.
+#[test]
+fn rc_tree_compare_2_3_both_cells_indent() {
+    let mut harness = harness(false);
+    harness.run();
+    let beds = lefts(&harness, "Beds");
+    let north = lefts(&harness, "North bed");
+    assert_eq!((beds.len(), north.len()), (2, 2), "{beds:?} {north:?}");
+    for (outer, inner) in beds.iter().zip(&north) {
+        assert!(
+            (inner - outer - 16.0).abs() < 0.5,
+            "16 px a level: {outer} then {inner}"
+        );
+    }
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let right = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .filter(|painted| painted.text == "Beds")
+        .max_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))
+        .map_or(egui::Rect::NOTHING, |painted| painted.rect);
+    let chevron: Vec<egui::Pos2> = [theme.muted(), theme.text()]
+        .into_iter()
+        .flat_map(|color| crate::drawing::points_in(&harness.output().shapes, color))
+        .filter(|point| {
+            point.x < right.left()
+                && point.x > right.left() - 24.0
+                && right.y_range().contains(point.y)
+        })
+        .collect();
+    assert!(
+        !chevron.is_empty(),
+        "the right cell's chevron before its label"
+    );
+}
+
+// RC-TREE-COMPARE-3.3: the comparison runs again only when either tree changes, reading
+// `is_equal` then.
+#[test]
+fn rc_tree_compare_3_3_compares_only_when_the_trees_change() {
+    struct Counted {
+        left: Vec<CompareTreeNode>,
+        right: Vec<CompareTreeNode>,
+        reads: std::rc::Rc<std::cell::Cell<usize>>,
+    }
+    let (left, right) = trees();
+    let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut harness = Harness::new_ui_state(
+        |ui, host: &mut Counted| {
+            let reads = host.reads.clone();
+            let equal = move |a: &CompareTreeNode, b: &CompareTreeNode| {
+                reads.set(reads.get() + 1);
+                a.label == b.label
+            };
+            let _ = TreeCompare::new("garden", &host.left, &host.right)
+                .is_equal(&equal)
+                .show(ui);
+        },
+        Counted {
+            left,
+            right,
+            reads: reads.clone(),
+        },
+    );
+    harness.run();
+    let first = reads.get();
+    assert!(first > 0, "the first frame compares");
+    harness.run_steps(4);
+    assert_eq!(reads.get(), first, "unchanged trees are not compared again");
+    harness
+        .state_mut()
+        .right
+        .push(node("seeds", "Seeds", vec![]));
+    harness.run();
+    assert!(reads.get() > first, "a changed tree is compared again");
+    let second = reads.get();
+    harness.run_steps(3);
+    assert_eq!(reads.get(), second);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Seeds, added")
+            .is_some()
+    );
+}

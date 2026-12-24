@@ -459,6 +459,55 @@ fn opens_the_links_menu_as_a_context_menu() {
     assert_eq!(harness.state().clicked, ["#note-4/diagram".to_owned()]);
 }
 
+// RC-MESSAGE-REFERENCE-1.4: alone, the chip is framed on the field fill in a 1 px field border at
+// the default radius, its text 0.375 em in; `removable` adds a button named "Remove <label>"
+// that `removed` reports.
+#[test]
+fn a_chip_alone_is_framed_and_removable() {
+    let mut harness = alone(true);
+    harness.run_steps(2);
+    let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
+    let frame = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill == tokens.field_fill.color()
+                && rect.stroke.width > 0.0
+            {
+                Some(rect.clone())
+            } else {
+                None
+            }
+        })
+        .expect("the chip's frame");
+    assert_eq!(
+        frame.stroke,
+        egui::Stroke::new(1.0, tokens.field_border.color())
+    );
+    assert_eq!(frame.corner_radius, rusty_theme::radius(tokens.radius));
+    let label = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .find(|text| text.text.starts_with("NOTE-4"))
+        .expect("the label");
+    let inset = (tokens.font_size * 0.375).round() + 1.0;
+    assert!(
+        (label.rect.left() - frame.rect.left() - inset).abs() < 0.5,
+        "{:?} in {:?}",
+        label.rect,
+        frame.rect
+    );
+    let remove = harness.get_by_role_and_label(Role::Button, "Remove NOTE-4");
+    assert!(
+        frame.rect.contains_rect(remove.rect().shrink(0.5)),
+        "inside the chip"
+    );
+    remove.click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().removed, 1);
+}
+
 // RC-LINK-1.3: a reference and its icon link to an address that would run as script open nothing;
 // the press is still reported.
 #[test]

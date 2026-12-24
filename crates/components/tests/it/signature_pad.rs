@@ -634,3 +634,61 @@ fn a_pad_that_is_gone_leaves_no_image_behind() {
     harness.run_steps(3);
     assert_eq!(held(&harness.ctx), before + 3000);
 }
+
+// RC-SIGNATURE-PAD-1.5: the SVG is a standalone document in the signature space, unfilled
+// `currentColor` strokes 3 units wide with round caps and joins, one path a stroke; the data URL is
+// the same document percent-encoded.
+#[test]
+fn rc_signature_pad_1_5_the_svg_document() {
+    let drawing = DrawnSignature {
+        width: 600.0,
+        height: 200.0,
+        paths: vec!["M1 1 L2 2".to_owned(), "M3 3 L4 4".to_owned()],
+    };
+    let svg = format_signature_svg(&drawing);
+    assert!(svg.starts_with("<svg"), "{svg}");
+    assert!(
+        svg.contains("xmlns=\"http://www.w3.org/2000/svg\""),
+        "{svg}"
+    );
+    assert!(svg.contains("viewBox=\"0 0 600 200\""), "{svg}");
+    assert_eq!(svg.matches("<path").count(), 2, "one path a stroke: {svg}");
+    for attribute in [
+        "fill=\"none\"",
+        "stroke=\"currentColor\"",
+        "stroke-width=\"3\"",
+        "stroke-linecap=\"round\"",
+        "stroke-linejoin=\"round\"",
+    ] {
+        assert!(svg.contains(attribute), "{attribute} in {svg}");
+    }
+    let url = rusty_components::format_signature_data_url(&drawing);
+    let encoded = url.strip_prefix("data:image/svg+xml,").unwrap_or_default();
+    assert!(
+        !encoded.contains('<') && !encoded.contains('"'),
+        "percent-encoded: {url}"
+    );
+    let decoded = percent_decoded(encoded);
+    assert_eq!(decoded, svg, "the same document");
+}
+
+/// Reads `%XX` escapes back into bytes.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let hex = bytes
+            .get(index + 1..index + 3)
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        if let (b'%', Some(value)) = (byte, hex) {
+            out.push(value);
+            index += 3;
+        } else {
+            out.push(byte);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}

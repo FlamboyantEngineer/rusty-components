@@ -150,3 +150,65 @@ fn pointer_activates_and_presses() {
     harness.run();
     assert_eq!(harness.state().pressed, [3]);
 }
+
+/// A list of [`sample`] against a caret at `anchor` in a 600 by 400 window, flipping unless told
+/// not to.
+fn anchored(anchor: Rect, flip: bool) -> Harness<'static> {
+    let items = sample();
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(move |ui| {
+            let _before = ui.button("Before");
+            let shown: Vec<&Completion> = items.iter().collect();
+            let _ = CompletionList::new(egui::Id::unique("anchored"), anchor, &shown)
+                .flip(flip)
+                .show(ui.ctx());
+        });
+    harness.run_steps(3);
+    harness
+}
+
+/// The box around the list's options.
+fn options_box(harness: &Harness<'_>) -> Rect {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .map(|option| option.rect())
+        .reduce(egui::Rect::union)
+        .unwrap_or(Rect::NOTHING)
+}
+
+// RC-COMPLETION-LIST-1.1: the list floats below the caret, aligned with its start, or above it
+// when there is more room there unless `flip(false)`; it is 120 to 420 px wide and never takes
+// focus.
+#[test]
+fn rc_completion_list_1_1_floats_at_the_caret() {
+    let high = Rect::from_min_size(pos2(40.0, 30.0), vec2(1.0, 18.0));
+    let mut below = anchored(high, true);
+    let list = options_box(&below);
+    assert!(list.top() >= high.bottom() - 0.5, "below: {list:?}");
+    assert!(
+        (list.left() - high.left()).abs() <= 8.0,
+        "at the caret's start: {list:?}"
+    );
+    // The options sit inside the panel's padding, within its 120 to 420 px.
+    assert!((100.0..=420.0).contains(&list.width()), "{list:?}");
+    below.get_by_role_and_label(Role::Button, "Before").focus();
+    below.run_steps(2);
+    below.key_press(egui::Key::Tab);
+    below.run_steps(2);
+    assert!(
+        below
+            .query_all_by_role(Role::ListBoxOption)
+            .all(|option| !option.is_focused()),
+        "the list takes no focus"
+    );
+    // No room below, more above.
+    let low = Rect::from_min_size(pos2(40.0, 360.0), vec2(1.0, 18.0));
+    let above = anchored(low, true);
+    let list = options_box(&above);
+    assert!(list.bottom() <= low.top() + 0.5, "above: {list:?}");
+    let kept = anchored(low, false);
+    let list = options_box(&kept);
+    // Kept on its side, it is cut to its least height and covers the caret rather than flip.
+    assert!(list.bottom() > low.bottom(), "kept below: {list:?}");
+}

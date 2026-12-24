@@ -5,8 +5,8 @@ use crate::drawing::{assert_draws_glyph, outline, painted_text, painted_texts};
 use egui::{Color32, Event, Pos2, Rect, Role, Shape, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, Dialog, DialogAction, DropdownMenu, Glyph, HoverCard, Popover, ToastContent, ToastList,
-    ToastOptions, ToastQueue, Tone, TooltipVariant, tooltip_with,
+    Button, Dialog, DialogAction, Drawer, DropdownMenu, Glyph, HoverCard, Popover, ToastContent,
+    ToastList, ToastOptions, ToastQueue, Tone, TooltipVariant, tooltip_with,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -597,4 +597,65 @@ fn toasts_fade_in_from_below_and_out() {
     );
     harness.run_steps(30);
     assert_eq!(alpha_of(&harness, "Saved"), None, "and leaves");
+}
+
+// RC-DRAWER-1.4: the panel's inner side has a border; the header pads 16 px 16 px 8 px, the body
+// 8 px 16 px 16 px, the footer 12 px 16 px under a border.
+#[test]
+fn drawers_pad_their_header_body_and_footer() {
+    let mut harness = sized(true, |ui, open: &mut bool| {
+        let _shown = Drawer::new("details")
+            .title("Details")
+            .show_close_button(true)
+            .footer(|ui, _| drop(ui.add(Button::new("Save"))))
+            .show(ui.ctx(), open, |ui, _| drop(ui.add(Button::new("Inside"))));
+    });
+    harness.run_steps(20);
+    let theme = Theme::of_ctx(&harness.ctx);
+    let (panel, _) = raised_panel(&harness);
+    let border = theme.border();
+    let lines: Vec<[Pos2; 2]> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == border
+            {
+                Some(*points)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|[a, b]| near(a.x, panel.left()) && near(b.x, panel.left())),
+        "the inner (start) side has a border: {lines:?} {panel:?}"
+    );
+    let title = painted_text(&harness, "Details").rect;
+    let close = harness.get_by_role_and_label(Role::Button, "Close").rect();
+    assert!(
+        near(title.left() - panel.left(), 16.0),
+        "{title:?} {panel:?}"
+    );
+    assert!(near(panel.right() - close.right(), 16.0), "{close:?}");
+    assert!(near(close.top() - panel.top(), 16.0), "{close:?}");
+    let inside = harness.get_by_role_and_label(Role::Button, "Inside").rect();
+    assert!(near(inside.left() - panel.left(), 16.0), "{inside:?}");
+    let header = title.bottom().max(close.bottom());
+    assert!(
+        near(inside.top() - header, 8.0 + 8.0),
+        "the header's 8 and the body's 8: {inside:?} {title:?} {close:?}"
+    );
+    let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    assert!(near(panel.right() - save.right(), 16.0), "{save:?}");
+    assert!(near(panel.bottom() - save.bottom(), 12.0), "{save:?}");
+    assert!(
+        lines.iter().any(|[a, b]| near(a.y, b.y)
+            && near(save.top() - a.y, 12.0)
+            && near(a.x.min(b.x), panel.left())),
+        "a border 12 px over the footer: {lines:?} {save:?}"
+    );
 }

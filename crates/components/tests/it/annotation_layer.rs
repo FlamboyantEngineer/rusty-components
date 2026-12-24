@@ -754,3 +754,114 @@ fn rc_annotation_layer_3_1_marks_add_no_nodes_and_cards_hold_their_controls() {
         );
     }
 }
+
+/// Two cards anchored 2 px apart, so one stands below the other, each with a menu; steps of
+/// `dt` seconds with motion on.
+fn stacked(dt: f32) -> Harness<'static, Review> {
+    let harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .with_step_dt(dt)
+        .build_ui_state(
+            |ui, review: &mut Review| {
+                let margin = AnnotationMargin::new().open(&mut review.open);
+                let _ = AnnotationLayer::new("stacked", &review.annotations)
+                    .current(&mut review.current)
+                    .show_with_margin(
+                        ui,
+                        margin,
+                        |ui, _| {
+                            ui.add_space(400.0);
+                        },
+                        |ui, annotation, _| {
+                            ui.label(format!("Note {}", annotation.id));
+                            let _ = ui.menu_button(format!("Menu {}", annotation.id), |ui| {
+                                drop(ui.button("Resolve"));
+                            });
+                        },
+                    );
+            },
+            Review {
+                annotations: vec![
+                    Annotation::rects(
+                        "x",
+                        [Rect::from_min_size(pos2(0.0, 50.0), vec2(30.0, 14.0))],
+                    ),
+                    Annotation::rects(
+                        "y",
+                        [Rect::from_min_size(pos2(0.0, 52.0), vec2(30.0, 14.0))],
+                    ),
+                ],
+                ..review()
+            },
+        );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    harness
+}
+
+// RC-ANNOTATION-LAYER-2.10: a press that opens a card's menu does not make the card current, so
+// the menu opens without the card moving.
+#[test]
+fn rc_annotation_layer_2_10_a_cards_menu_opens_without_making_it_current() {
+    let mut harness = stacked(0.25);
+    harness.run();
+    let before = harness.get_by_label("Note y").rect();
+    let menu = harness.get_by_label("Menu y").rect().center();
+    click_at(&mut harness, menu);
+    harness.run();
+    assert!(
+        harness.query_by_label("Resolve").is_some(),
+        "the menu opened"
+    );
+    assert_eq!(harness.state().current, None, "the card is not current");
+    assert_eq!(
+        harness.get_by_label("Note y").rect(),
+        before,
+        "the card stays"
+    );
+}
+
+// RC-ANNOTATION-LAYER-2.12: a card whose place changes glides there over the fast duration.
+#[test]
+fn rc_annotation_layer_2_12_a_pushed_card_glides_to_its_place() {
+    let dt = 0.02;
+    let mut harness = stacked(dt);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let start = harness.get_by_label("Note x").rect().top();
+    harness.state_mut().current = Some("y".to_owned());
+    let mut tops = Vec::new();
+    let frames = (theme.tokens.duration_fast / dt).ceil() as usize + 3;
+    for _ in 0..frames {
+        harness.step();
+        tops.push(harness.get_by_label("Note x").rect().top());
+    }
+    let end = tops.last().copied().unwrap_or(start);
+    assert!(
+        end < start - 10.0,
+        "the current card's neighbour moves up: {start} {tops:?}"
+    );
+    let between = tops
+        .iter()
+        .filter(|top| **top < start - 0.5 && **top > end + 0.5)
+        .count();
+    assert!(
+        between >= 3,
+        "it glides through the frames between: {tops:?}"
+    );
+    for pair in tops.windows(2) {
+        if let [a, b] = pair {
+            assert!(b <= a, "one way: {tops:?}");
+        }
+    }
+    let settled = tops
+        .iter()
+        .position(|top| (top - end).abs() < 0.01)
+        .unwrap_or(frames);
+    assert!(
+        settled as f32 * dt <= theme.tokens.duration_fast + 2.0 * dt,
+        "over the fast duration: {settled} {tops:?}"
+    );
+}

@@ -31,6 +31,8 @@ struct BarHost {
     replaced_all: Vec<String>,
     closes: u32,
     empty_after_next: bool,
+    focus_query: bool,
+    focus_replacement: bool,
 }
 
 fn bar_harness(host: BarHost) -> Harness<'static, BarHost> {
@@ -48,7 +50,10 @@ fn bar_harness(host: BarHost) -> Harness<'static, BarHost> {
             if let Some(text) = replacement.as_mut() {
                 bar = bar.replacement(text);
             }
-            let bar = bar.show(ui);
+            let bar = bar
+                .focus_query(std::mem::take(&mut host.focus_query))
+                .focus_replacement(std::mem::take(&mut host.focus_replacement))
+                .show(ui);
             host.replacement = replacement;
             if bar.next {
                 host.nexts += 1;
@@ -511,6 +516,49 @@ fn search_pane_escape_keeps_or_closes() {
     assert_eq!(harness.state().closes, 1);
 }
 
+// RC-FIND-BAR-4.3: `focus_query(true)` focuses the find box and selects its text that frame, and
+// `focus_replacement(true)` the replacement, as a caller's Ctrl+F and Ctrl+H do.
+#[test]
+fn find_bar_focuses_and_selects_on_request() {
+    let mut harness = bar_harness(BarHost {
+        query: "bed".to_owned(),
+        replacement: Some("cot".to_owned()),
+        ..BarHost::default()
+    });
+    harness.run();
+    harness.get_by_label("Elsewhere").focus();
+    harness.run();
+    harness.state_mut().focus_query = true;
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::SearchInput, "Find")
+            .accesskit_node()
+            .is_focused()
+    );
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("lamp".to_owned()));
+    harness.run();
+    assert_eq!(
+        harness.state().query,
+        "lamp",
+        "typing replaces the selected text"
+    );
+    harness.state_mut().focus_replacement = true;
+    harness.run();
+    harness.run();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("rug".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().replacement.as_deref(), Some("rug"));
+    assert_eq!(harness.state().query, "lamp");
+}
+
 // RC-FOCUS-1.3, RC-SEARCH-PANE-3.2: the row a key moves to stays in the list's view, and the list
 // never flashes back to its top on the way.
 #[test]
@@ -559,4 +607,72 @@ fn search_pane_keeps_the_row_with_focus_in_view() {
     let (rect, focused) = row(&harness, 149);
     assert!(focused, "the last row has focus");
     assert!(rect.bottom() <= top + 300.5, "{rect:?}");
+}
+
+fn pane_of_width(width: f32) -> Harness<'static, PaneHost> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(width, 700.0))
+        .build_ui_state(
+            |ui, host: &mut PaneHost| {
+                let results = host.results();
+                let _ = SearchPane::new(&mut host.query, &results, &mut host.current)
+                    .replace(host.mode, &mut host.replacement)
+                    .show(ui);
+            },
+            PaneHost {
+                mode: ReplaceMode::Shown,
+                ..PaneHost::default()
+            },
+        );
+    harness.run_steps(3);
+    harness
+}
+
+// RC-SEARCH-PANE-1.2: in the pane the find box grows from 128 px with no largest width; in a
+// pane 300 px wide or less it takes a line of its own; the replace group takes the line below,
+// its box filling what the buttons leave.
+#[test]
+fn rc_search_pane_1_2_the_find_row_in_the_pane() {
+    let wide = pane_of_width(620.0);
+    let find = wide.get_by_role_and_label(Role::SearchInput, "Find").rect();
+    let next = wide
+        .get_by_role_and_label(Role::Button, "Next match")
+        .rect();
+    assert!(
+        find.top() < next.bottom() && find.bottom() > next.top(),
+        "one row: {find:?} {next:?}"
+    );
+    assert!(
+        find.width() > 260.0,
+        "grows past a bar's largest width: {find:?}"
+    );
+    let replace = wide.get_by_label("Replace with").rect();
+    let button = wide.get_by_role_and_label(Role::Button, "Replace").rect();
+    assert!(
+        replace.top() >= find.bottom() - 0.5,
+        "the replace group below the find row"
+    );
+    assert!(
+        replace.top() < button.bottom() && replace.bottom() > button.top(),
+        "the box beside its buttons: {replace:?} {button:?}"
+    );
+    let narrower = pane_of_width(500.0);
+    let shrunk = narrower.get_by_label("Replace with").rect();
+    assert!(
+        (replace.width() - shrunk.width() - 120.0).abs() < 4.0,
+        "the box takes what the buttons leave: {replace:?} {shrunk:?}"
+    );
+
+    let narrow = pane_of_width(280.0);
+    let find = narrow
+        .get_by_role_and_label(Role::SearchInput, "Find")
+        .rect();
+    let next = narrow
+        .get_by_role_and_label(Role::Button, "Next match")
+        .rect();
+    assert!(
+        next.top() >= find.bottom() - 0.5,
+        "the find box on its own line: {find:?} {next:?}"
+    );
+    assert!(find.width() > 200.0, "and as wide as the pane: {find:?}");
 }

@@ -3195,6 +3195,7 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

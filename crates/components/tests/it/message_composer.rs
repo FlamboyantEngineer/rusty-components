@@ -283,6 +283,15 @@ fn bitmap_paste_protects_the_draft_and_edit_sessions() {
     assert_eq!(host.draft.text, "Trip notes");
     assert_eq!(host.pasted.len(), 1);
     assert_eq!(host.pasted[0].name, "pasted.png");
+    assert_eq!(host.pasted[0].dimensions, Some(egui::vec2(2.0, 1.0)));
+    assert!(
+        host.pasted[0]
+            .thumbnail_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("pasted-image://")),
+        "RC-MESSAGE-COMPOSER-3.12: {:?}",
+        host.pasted[0]
+    );
     assert_eq!(host.clipboard.len(), 1);
     harness.state_mut().editing = Some("Previous message".into());
     harness.run_steps(2);
@@ -1158,4 +1167,236 @@ fn recall_survives_a_shorter_history() {
     harness.key_press(Key::ArrowUp);
     harness.run_steps(2);
     assert_eq!(harness.state().draft.text, "gamma");
+}
+
+/// What a composed composer reported.
+#[derive(Default)]
+struct Composed {
+    draft: ComposerMessage,
+    pressed: Vec<String>,
+}
+
+type Compose = for<'a> fn(MessageComposer<'a>) -> MessageComposer<'a>;
+
+/// A composer near the bottom of the window, set up by `setup`.
+fn composed(setup: Compose) -> Harness<'static, Composed> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 600.0))
+        .build_ui_state(
+            move |ui, composed: &mut Composed| {
+                ui.add_space(400.0);
+                let _ = setup(MessageComposer::new("composed").value(&mut composed.draft)).show(ui);
+                // The host's own buttons say when they are pressed by their painted label.
+                let pressed: Vec<String> = ui.data(|data| {
+                    data.get_temp::<Vec<String>>(egui::Id::unique("composed-pressed"))
+                        .unwrap_or_default()
+                });
+                composed.pressed = pressed;
+            },
+            Composed::default(),
+        );
+    harness.run_steps(3);
+    harness
+}
+
+fn rect_of(harness: &Harness<'_, Composed>, role: Role, label: &str) -> egui::Rect {
+    harness.get_by_role_and_label(role, label).rect()
+}
+
+fn host_button(ui: &mut egui::Ui, label: &str) {
+    if ui.add(rusty_components::Button::new(label)).clicked() {
+        let label = label.to_owned();
+        ui.data_mut(|data| {
+            data.get_temp_mut_or_default::<Vec<String>>(egui::Id::unique("composed-pressed"))
+                .push(label);
+        });
+    }
+}
+
+// RC-MESSAGE-COMPOSER-1.5, 6.2: attachments draw above the text box; under it the start controls
+// sit at the start, the end controls at the end, then the send button; the closures place the
+// built-in controls and the host's own in any order.
+#[test]
+fn rc_message_composer_1_5_6_2_attachments_and_controls() {
+    let mut harness = composed(|composer| {
+        composer
+            .attachments(|ui| {
+                ui.label("report.pdf attached");
+            })
+            .start_controls(|ui, controls| {
+                host_button(ui, "Host first");
+                controls.emoji(ui);
+            })
+            .end_controls(|ui, controls| {
+                controls.emoji(ui);
+                host_button(ui, "Host last");
+            })
+    });
+    let input = rect_of(&harness, Role::MultilineTextInput, "Message");
+    let attached = harness.get_by_label("report.pdf attached").rect();
+    assert!(
+        attached.bottom() <= input.top() + 0.5,
+        "attachments above the text box"
+    );
+    let first = rect_of(&harness, Role::Button, "Host first");
+    let last = rect_of(&harness, Role::Button, "Host last");
+    let send = rect_of(&harness, Role::Button, "Send");
+    assert!(
+        first.top() >= input.bottom() - 0.5,
+        "the controls under the text box"
+    );
+    let emoji: Vec<egui::Rect> = harness
+        .query_all_by_role_and_label(Role::Button, "Insert emoji")
+        .map(|node| node.rect())
+        .collect();
+    assert_eq!(
+        emoji.len(),
+        2,
+        "the built-in emoji button where each closure put it"
+    );
+    assert!(
+        emoji.iter().any(|rect| rect.left() > first.right()),
+        "after the host's first"
+    );
+    assert!(
+        emoji.iter().any(|rect| rect.right() < last.left()),
+        "before the host's last"
+    );
+    assert!(
+        first.left() < input.center().x && last.left() > input.center().x,
+        "start and end"
+    );
+    assert!(send.left() >= last.right(), "the send button ends the row");
+    harness
+        .get_by_role_and_label(Role::Button, "Host last")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().pressed, ["Host last"]);
+}
+
+// RC-MESSAGE-COMPOSER-3.1: the banner draws first, tinted with the accent, in small muted type.
+#[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only rectangles are read"
+)]
+fn rc_message_composer_3_1_the_banner() {
+    let harness = composed(|composer| {
+        composer.banner(|ui| {
+            ui.label("Replying to Ana");
+        })
+    });
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let banner = crate::drawing::painted_text(&harness, "Replying to Ana");
+    let input = rect_of(&harness, Role::MultilineTextInput, "Message");
+    assert!(
+        banner.rect.bottom() <= input.top(),
+        "first, above the text box"
+    );
+    assert_eq!(banner.color, theme.muted());
+    assert!((banner.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
+    let tint = theme.tint(theme.accent(), theme.tokens.tint_subtle);
+    let tinted = harness
+        .output()
+        .shapes
+        .iter()
+        .any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => rect.fill == tint && rect.rect.contains_rect(banner.rect),
+            _ => false,
+        });
+    assert!(tinted, "on the accent's tint");
+}
+
+fn composer_sections() -> Vec<ComposerMenuSection> {
+    vec![ComposerMenuSection::new(
+        "own",
+        "Composer tools",
+        vec![ComposerMenuItem::new("sum", "Summarize")],
+    )]
+}
+
+// RC-MESSAGE-COMPOSER-5.6: the composer's own sections join every "+" menu; with no "+" placed it
+// adds its own first in the start group.
+#[test]
+fn rc_message_composer_5_6_the_composers_own_sections() {
+    let mut own = composed(|composer| {
+        composer
+            .accepts_files(true)
+            .menu_sections(composer_sections())
+            .start_controls(|ui, controls| {
+                controls.attach(ui);
+            })
+    });
+    let plus = rect_of(&own, Role::Button, "Add and more");
+    let attach = rect_of(&own, Role::Button, "Attach files");
+    assert!(
+        plus.right() <= attach.left() + 0.5,
+        "the composer's \"+\" comes first"
+    );
+    own.get_by_role_and_label(Role::Button, "Add and more")
+        .click();
+    own.run_steps(3);
+    assert!(own.query_by_label("Composer tools").is_some());
+    assert!(own.query_by_label_contains("Summarize").is_some());
+
+    let mut placed = composed(|composer| {
+        composer
+            .menu_sections(composer_sections())
+            .start_controls(|ui, controls| {
+                controls.menu(
+                    ui,
+                    &[ComposerMenuSection::new(
+                        "host",
+                        "Host tools",
+                        vec![ComposerMenuItem::new("draw", "Sketch")],
+                    )],
+                );
+            })
+    });
+    assert_eq!(
+        placed
+            .query_all_by_role_and_label(Role::Button, "Add and more")
+            .count(),
+        1,
+        "no second \"+\""
+    );
+    placed
+        .get_by_role_and_label(Role::Button, "Add and more")
+        .click();
+    placed.run_steps(3);
+    let host = placed.get_by_label("Host tools").rect();
+    let own = placed.get_by_label("Composer tools").rect();
+    assert!(
+        host.top() < own.top(),
+        "the closure's sections, then the composer's"
+    );
+}
+
+// RC-MESSAGE-COMPOSER-6.3: the row ends with the send button, Cancel before it while editing,
+// unless a closure places it.
+#[test]
+fn rc_message_composer_6_3_the_send_button() {
+    let editing = composed(|composer| composer.edit(1, "Draft text"));
+    let cancel = rect_of(&editing, Role::Button, "Cancel");
+    let save = rect_of(&editing, Role::Button, "Save");
+    assert!(cancel.right() <= save.left() + 0.5, "Cancel before it");
+    let input = rect_of(&editing, Role::MultilineTextInput, "Message");
+    assert!(save.right() > input.center().x, "at the row's end");
+
+    let placed = composed(|composer| {
+        composer.start_controls(|ui, controls| {
+            controls.send(ui);
+            host_button(ui, "After send");
+        })
+    });
+    let sends: Vec<egui::Rect> = placed
+        .query_all_by_role_and_label(Role::Button, "Send")
+        .map(|node| node.rect())
+        .collect();
+    assert_eq!(sends.len(), 1, "drawn once, where placed");
+    let after = rect_of(&placed, Role::Button, "After send");
+    assert!(
+        sends.iter().all(|send| send.right() <= after.left() + 0.5),
+        "{sends:?} {after:?}"
+    );
 }

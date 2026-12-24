@@ -62,8 +62,15 @@ swash = { version = "0.2", default-features = false, features = ["std", "scale",
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # A dropped file's size comes from the browser's own file, which eframe turns on too.
 egui = { workspace = true, features = ["web_file"] }
-web-sys = { version = "0.3", features = ["ContextAttributes2d", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ImageData", "TextMetrics"], optional = true }
+# A composer that accepts files decodes pictures pasted in the page, which eframe hands egui no
+# pixels of, with the browser's own image decoder (RC-MESSAGE-COMPOSER-3.12).
+web-sys = { version = "0.3", features = [
+  "ContextAttributes2d", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ImageData", "TextMetrics",
+  "AddEventListenerOptions", "Blob", "ClipboardEvent", "DataTransfer", "EventTarget", "File", "FileList",
+  "ImageBitmap", "Window",
+], optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
 
 [features]
 # The text fonts only: features add up across a build, so one crate that forgets
@@ -95,7 +102,10 @@ code = ["dep:regex-automata", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message
 # scrollers. Chat draws fenced code and tool calls with the code widgets, and a change to a file
 # with the text diff.
-conversation = ["code", "compare", "dep:pulldown-cmark", "dep:jiff"]
+conversation = [
+  "code", "compare", "dep:pulldown-cmark", "dep:jiff", "dep:web-sys", "dep:wasm-bindgen",
+  "dep:wasm-bindgen-futures",
+]
 # Bundles the IANA time zone database (about 0.2 MB) on every platform for the widgets that read
 # zones (`data-views`, `conversation`), so zone names resolve the same on every desktop and on the
 # web. The web and Windows bundle it in any case.

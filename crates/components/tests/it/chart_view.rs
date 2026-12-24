@@ -667,3 +667,162 @@ fn only_the_primary_button_drags_on_a_plot() {
     let cursor = |harness: &Harness<'static, Host>| (at(harness, 0.9), at(harness, 0.6));
     super::drags::assert_only_the_primary_button_drags("cursor", make, cursor, read);
 }
+
+/// The traces one frame painted, in paint order, by color. Open paths thinner than a pixel are
+/// glyph strokes, not traces.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only open paths are traces here, and egui adds more"
+)]
+fn trace_colors(harness: &Harness<'_>) -> Vec<egui::Color32> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Path(path)
+                if !path.closed && path.points.len() > 2 && path.stroke.width > 1.0 =>
+            {
+                match path.stroke.color {
+                    egui::epaint::ColorMode::Solid(color) => Some(color),
+                    egui::epaint::ColorMode::UV(_) => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+// RC-CHART-15.5: the overlay draws every channel in one plot 320 tall, each in its series color
+// with its own y axis titled by its unit, and a legend of layer toggles beside the plot; hovering
+// a channel's toggle draws it above the others.
+#[test]
+fn rc_chart_15_5_the_overlay_draws_every_channel_in_one_plot() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 500.0))
+        .build_ui(|ui| {
+            let _ = LinkedLineChart::new("o", "Capture")
+                .layout(LinkedLayout::Overlay)
+                .default_cursors(Vec::new())
+                .show_readings(false)
+                .channel(LinkedChannel::new("v", "Voltage", wave(20)).unit("V"))
+                .channel(
+                    LinkedChannel::new(
+                        "i",
+                        "Current",
+                        (0..=20).map(|i| (f64::from(i), f64::from(i % 3))),
+                    )
+                    .unit("A"),
+                )
+                .show(ui);
+        });
+    harness.run_steps(3);
+    let panes: Vec<Rect> = harness
+        .get_all_by_role(Role::Pane)
+        .map(|pane| pane.rect())
+        .collect();
+    let [plot] = panes.as_slice() else {
+        panic!("one plot: {panes:?}");
+    };
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let first = rusty_components::series_color(&theme, 0, None);
+    let second = rusty_components::series_color(&theme, 1, None);
+    assert_eq!(trace_colors(&harness), [first, second]);
+    let texts = painted(&harness);
+    for unit in ["V", "A"] {
+        let (_, at) = texts
+            .iter()
+            .find(|(text, _)| text == unit)
+            .unwrap_or_else(|| panic!("the {unit} axis is titled"));
+        assert!(
+            at.bottom() <= plot.top(),
+            "{unit} titles its axis above the plot: {at:?} {plot:?}"
+        );
+        assert!(
+            at.left() < plot.left(),
+            "{unit} titles its axis at the plot's start: {at:?} {plot:?}"
+        );
+    }
+    let voltage = harness
+        .get_by_role_and_label(Role::Button, "Voltage (V)")
+        .rect();
+    let current = harness
+        .get_by_role_and_label(Role::Button, "Current (A)")
+        .rect();
+    assert!(
+        voltage.min.x > plot.max.x && current.min.x > plot.max.x,
+        "beside the plot"
+    );
+    assert!(current.min.y > voltage.max.y, "one under the other");
+    let figure = harness
+        .get_by_role_and_label(Role::Figure, "Capture")
+        .rect();
+    assert!(figure.height() >= 320.0 - 0.5, "320 tall: {figure:?}");
+    harness.hover_at(voltage.center());
+    harness.run_steps(2);
+    assert_eq!(
+        trace_colors(&harness),
+        [second, first],
+        "the hovered channel draws last"
+    );
+}
+
+// RC-CHART-17.1: a state channel takes any list of named states and `(x, state)` samples, each
+// state held until the next sample; an index past the list is a gap.
+#[test]
+fn rc_chart_17_1_states_hold_until_the_next_sample() {
+    let read = |states: Vec<ChannelState>, at: [f64; 2]| {
+        let harness = Harness::builder()
+            .with_size(vec2(640.0, 400.0))
+            .build_ui(move |ui| {
+                let _ = LinkedLineChart::new("s", "Capture")
+                    .layout(LinkedLayout::Rows)
+                    .default_cursors(vec![
+                        ChartCursor::new("A", at[0]),
+                        ChartCursor::new("B", at[1]),
+                    ])
+                    .channel(LinkedChannel::states(
+                        "m",
+                        "Mode",
+                        states.clone(),
+                        [(0.0, 0), (2.0, 1), (4.0, 9), (6.0, 2), (8.0, 2)],
+                    ))
+                    .show(ui);
+            });
+        let mut harness = harness;
+        harness.run_steps(3);
+        let value = |name: &str| {
+            harness
+                .get_by_role_and_label(Role::Slider, name)
+                .value()
+                .unwrap_or_default()
+        };
+        (value("Cursor A"), value("Cursor B"))
+    };
+    let (a, b) = read(
+        vec![
+            ChannelState::new("OFF"),
+            ChannelState::new("ON").tone(rusty_components::Tone::Success),
+            ChannelState::new("Hi-Z").floating(true),
+        ],
+        [1.5, 7.0],
+    );
+    assert!(a.contains("Mode OFF"), "held from x 0: {a}");
+    assert!(b.contains("Mode Hi-Z"), "{b}");
+    let (gap, _) = read(
+        ["Cool", "Heat", "Fan"].map(ChannelState::new).to_vec(),
+        [5.0, 7.0],
+    );
+    assert!(
+        !gap.contains("Mode Cool") && !gap.contains("Mode Heat") && !gap.contains("Mode Fan"),
+        "a gap: {gap}"
+    );
+    let (heat, fan) = read(
+        ["Cool", "Heat", "Fan"].map(ChannelState::new).to_vec(),
+        [3.0, 6.5],
+    );
+    assert!(
+        heat.contains("Mode Heat") && fan.contains("Mode Fan"),
+        "{heat} {fan}"
+    );
+}

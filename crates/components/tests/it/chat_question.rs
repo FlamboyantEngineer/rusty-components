@@ -20,6 +20,7 @@ struct Host {
     request: QuestionRequest,
     submitted: Vec<Vec<ChatQuestionAnswer>>,
     dismissed: usize,
+    dismissible: bool,
 }
 
 fn loaves() -> ChatQuestionData {
@@ -52,7 +53,7 @@ fn harness(data: ChatQuestionData, answerable: bool) -> Harness<'static, Host> {
                 let data = host.data.clone();
                 let response = ChatQuestion::new(&data)
                     .answerable(host.answerable)
-                    .dismissible(true)
+                    .dismissible(host.dismissible)
                     .request(host.request.clone())
                     .show(ui);
                 host.submitted.extend(response.submitted);
@@ -66,6 +67,7 @@ fn harness(data: ChatQuestionData, answerable: bool) -> Harness<'static, Host> {
                 request: QuestionRequest::Idle,
                 submitted: Vec::new(),
                 dismissed: 0,
+                dismissible: true,
             },
         )
 }
@@ -356,4 +358,296 @@ fn the_card_starts_at_the_top_of_a_row() {
             .rect()
     };
     assert!((card(true).top() - card(false).top()).abs() < 0.5);
+}
+
+// RC-CHAT-QUESTION-2.7: while the host's request is pending, Submit does nothing, the other
+// actions are unavailable and the answers read-only.
+#[test]
+fn a_pending_request_holds_the_card() {
+    let mut harness = harness(loaves(), true);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Rye")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
+        .type_text("Friday");
+    harness.run_steps(2);
+
+    harness.state_mut().request = QuestionRequest::Pending;
+    harness.run_steps(3);
+    for name in ["Back", "Dismiss"] {
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Button, name)
+                .accesskit_node()
+                .is_disabled(),
+            "{name} is unavailable"
+        );
+    }
+    harness
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .click();
+    harness
+        .get_by_role_and_label(Role::Button, "Submit")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().dismissed, 0);
+    assert_eq!(
+        harness.state().submitted,
+        Vec::<Vec<ChatQuestionAnswer>>::new()
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
+        .type_text(" morning");
+    harness.run_steps(2);
+
+    harness.state_mut().request = QuestionRequest::Idle;
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::Button, "Submit")
+        .click();
+    harness.run_steps(3);
+    let [answers] = &harness.state().submitted[..] else {
+        panic!("one submission: {:?}", harness.state().submitted);
+    };
+    assert_eq!(
+        answers
+            .last()
+            .and_then(|answer| answer.other_text.as_deref()),
+        Some("Friday"),
+        "the answer stayed as it was"
+    );
+}
+
+fn one_question(item: ChatQuestionItem) -> ChatQuestionData {
+    ChatQuestionData {
+        id: "q2".to_owned(),
+        questions: vec![item],
+        status: ChatQuestionStatus::Pending,
+        answers: Vec::new(),
+    }
+}
+
+fn toppings() -> ChatQuestionItem {
+    ChatQuestionItem {
+        options: vec![
+            ChatQuestionOption::new("seeds", "Seeds"),
+            ChatQuestionOption::new("oats", "Oats"),
+        ],
+        ..ChatQuestionItem::new("top", "Which toppings?", QuestionSelection::Multiple)
+    }
+}
+
+// RC-CHAT-QUESTION-1.3: a multiple choice question's options are checkboxes in a group named by
+// the title, each a Tab stop; a press or Space toggles one.
+#[test]
+fn rc_chat_question_1_3_multiple_choice_is_checkboxes() {
+    let mut harness = harness(one_question(toppings()), true);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Group, "Which toppings?");
+    assert_eq!(harness.query_all_by_role(Role::RadioButton).count(), 0);
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Seeds")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(
+        chosen(&harness, Role::CheckBox, "Seeds"),
+        Some(Toggled::True)
+    );
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Seeds")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Tab);
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Oats")
+            .is_focused(),
+        "each option is a Tab stop"
+    );
+    harness.key_press(Key::Space);
+    harness.run_steps(3);
+    assert_eq!(
+        chosen(&harness, Role::CheckBox, "Oats"),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        chosen(&harness, Role::CheckBox, "Seeds"),
+        Some(Toggled::True),
+        "both held"
+    );
+    harness.key_press(Key::Space);
+    harness.run_steps(3);
+    assert_eq!(
+        chosen(&harness, Role::CheckBox, "Oats"),
+        Some(Toggled::False)
+    );
+}
+
+// RC-CHAT-QUESTION-1.4: a free text question is answered in a required single-line field named
+// by the title, hinted "Type your answer", at most 360 px wide; its options are ignored.
+#[test]
+fn rc_chat_question_1_4_free_text_is_one_field() {
+    let item = ChatQuestionItem {
+        options: vec![ChatQuestionOption::new("ignored", "Ignored")],
+        ..ChatQuestionItem::new("note", "Any note?", QuestionSelection::None)
+    };
+    let mut harness = harness(one_question(item), true);
+    harness.run_steps(3);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Any note?");
+    assert!(field.accesskit_node().is_required(), "required");
+    assert!(field.rect().width() <= 360.0 + 0.01, "{:?}", field.rect());
+    assert_eq!(
+        harness.query_all_by_role(Role::MultilineTextInput).count(),
+        0,
+        "one line"
+    );
+    crate::drawing::painted_text(&harness, "Type your answer");
+    assert!(
+        harness.query_by_label_contains("Ignored").is_none(),
+        "no options"
+    );
+}
+
+fn previewed() -> ChatQuestionData {
+    one_question(ChatQuestionItem {
+        options: vec![
+            ChatQuestionOption::new("plain", "Plain"),
+            ChatQuestionOption::new("rich", "Rich").preview("**Rich** crumb"),
+        ],
+        ..ChatQuestionItem::new("crust", "Which crust?", QuestionSelection::Single)
+    })
+}
+
+// RC-CHAT-QUESTION-1.6: the focused option's preview, or else the first chosen one's, shows in a
+// box named "Preview of <label>", beside the options when the card is wide and under them when
+// it is narrow.
+#[test]
+fn rc_chat_question_1_6_previews_follow_focus_and_width() {
+    let mut harness = harness(previewed(), true);
+    harness.run_steps(3);
+    assert!(
+        harness.query_by_label("Preview of Rich").is_none(),
+        "nothing to preview yet"
+    );
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Plain")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(3);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Rich")
+            .is_focused()
+    );
+    let preview = harness.get_by_label("Preview of Rich").rect();
+    let options = harness
+        .get_by_role_and_label(Role::RadioButton, "Plain")
+        .rect();
+    assert!(
+        preview.left() > options.right(),
+        "beside on a wide card: {options:?} {preview:?}"
+    );
+    assert!(preview.height() <= 240.0 + 0.01);
+    assert!(
+        crate::drawing::painted_texts(&harness)
+            .iter()
+            .any(|text| text.text.contains("crumb")),
+        "the preview's Markdown"
+    );
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(3);
+    assert!(
+        harness.query_by_label("Preview of Rich").is_none(),
+        "Plain has none"
+    );
+
+    let mut narrow = Harness::builder()
+        .with_size(egui::vec2(420.0, 800.0))
+        .build_ui_state(
+            |ui, data: &mut ChatQuestionData| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let _ = ChatQuestion::new(data).answerable(true).show(ui);
+            },
+            previewed(),
+        );
+    narrow.run_steps(3);
+    narrow
+        .get_by_role_and_label(Role::RadioButton, "Rich")
+        .click();
+    narrow.run_steps(3);
+    let preview = narrow.get_by_label("Preview of Rich").rect();
+    let options = narrow
+        .get_by_role_and_label(Role::RadioButton, "Rich")
+        .rect();
+    assert!(
+        preview.top() >= options.bottom(),
+        "the chosen option's preview, under the options of a narrow card: {options:?} {preview:?}"
+    );
+}
+
+// RC-CHAT-QUESTION-2.3: with `dismissible(true)` a ghost Dismiss ends the actions and reports
+// `dismissed`; without it there is none.
+#[test]
+fn rc_chat_question_2_3_dismiss_ends_the_actions() {
+    let mut harness = harness(one_question(toppings()), true);
+    harness.run_steps(3);
+    let submit = harness.get_by_role_and_label(Role::Button, "Submit").rect();
+    let dismiss = harness
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .rect();
+    assert!(
+        dismiss.left() > submit.right(),
+        "last: {submit:?} {dismiss:?}"
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert_eq!(
+        crate::drawing::painted_text(&harness, "Dismiss").color,
+        theme.text(),
+        "a ghost button's ink"
+    );
+    assert!(
+        crate::drawing::frame_over(&harness.output().shapes, dismiss)
+            .is_none_or(|(fill, stroke)| fill == egui::Color32::TRANSPARENT
+                && (stroke.width == 0.0 || stroke.color == egui::Color32::TRANSPARENT)),
+        "no fill or border at rest"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().dismissed, 1);
+    harness.state_mut().dismissible = false;
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Dismiss")
+            .is_none()
+    );
+}
+
+// RC-CHAT-QUESTION-2.6: when the card leaves pending with focus inside it, focus moves to the
+// card.
+#[test]
+fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
+    let mut harness = harness(one_question(toppings()), true);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Seeds")
+        .focus();
+    harness.run_steps(2);
+    harness.state_mut().data.status = ChatQuestionStatus::Answered;
+    harness.run_steps(4);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Question: Which toppings?")
+            .is_focused(),
+        "the card holds focus"
+    );
 }

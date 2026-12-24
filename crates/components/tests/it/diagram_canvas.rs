@@ -1104,6 +1104,184 @@ fn rc_diagram_canvas_4_2_a_shift_drag_on_the_background_selects_what_it_touches(
     );
 }
 
+#[derive(Default)]
+struct Bare {
+    plain: bool,
+    minimap: bool,
+    states: Vec<(String, Rect, Rect)>,
+    selection: BTreeSet<String>,
+    viewport: Option<DiagramViewport>,
+}
+
+fn held(bare: bool, minimap: bool, default_view: DiagramView) -> Harness<'static, Bare> {
+    let (nodes, edges) = flow();
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 520.0))
+        .build_ui_state(
+            move |ui, owner: &mut Bare| {
+                let (mut nodes, mut edges) = (nodes.clone(), edges.clone());
+                let mut states = Vec::new();
+                let mut viewport = owner.viewport.unwrap_or(DiagramViewport {
+                    x: 100.0,
+                    y: 120.0,
+                    zoom: 100.0,
+                });
+                let _ = DiagramCanvas::new("Plant", &mut nodes, &mut edges)
+                    .bare_nodes(owner.plain)
+                    .minimap(owner.minimap)
+                    .default_view(default_view)
+                    .selection(&mut owner.selection)
+                    .viewport(&mut viewport)
+                    .node_content(|ui, node, state| {
+                        states.push((node.label.clone(), state.rect, state.viewport));
+                        ui.label(&node.label);
+                    })
+                    .show(ui);
+                owner.viewport = Some(viewport);
+                owner.states = states;
+            },
+            Bare {
+                plain: bare,
+                minimap,
+                ..Bare::default()
+            },
+        );
+    harness.run();
+    harness
+}
+
+/// The raised boxes of `size` the canvas painted.
+fn node_boxes(harness: &Harness<'_, Bare>, size: egui::Vec2) -> usize {
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Rect(rect)
+                if rect.fill == theme.raised() && (rect.rect.size() - size).length() < 0.5)
+        })
+        .count()
+}
+
+// RC-DIAGRAM-CANVAS-1.3: `bare_nodes` leaves the boxes to `node_content`, which gets each node's
+// screen box and the visible viewport; `default_view` chooses the first view while the canvas
+// holds it.
+#[test]
+fn rc_diagram_canvas_1_3_bare_nodes_leave_the_box_to_the_content() {
+    let boxed = held(false, false, DiagramView::Canvas);
+    assert_eq!(node_boxes(&boxed, vec2(120.0, 40.0)), 3, "boxes by default");
+    let bare = held(true, false, DiagramView::Canvas);
+    assert_eq!(
+        node_boxes(&bare, vec2(120.0, 40.0)),
+        0,
+        "no boxes when bare"
+    );
+    let states = &bare.state().states;
+    assert_eq!(states.len(), 3);
+    for (label, rect, viewport) in states {
+        let node = bare.get_by_role_and_label(Role::Group, label).rect();
+        assert!(
+            (rect.min - node.min).length() < 0.5
+                && (rect.size() - vec2(120.0, 40.0)).length() < 0.5,
+            "{label}: {rect:?} {node:?}"
+        );
+        assert!(
+            viewport.width() > 600.0 && (viewport.height() - 360.0).abs() < 1.0,
+            "{viewport:?}"
+        );
+    }
+    let outline = held(false, false, DiagramView::Outline);
+    assert!(
+        outline
+            .query_by_role_and_label(Role::List, "Outline")
+            .is_some(),
+        "the outline first"
+    );
+    assert_eq!(outline.state().states.len(), 0, "no canvas drawn");
+}
+
+// RC-DIAGRAM-CANVAS-3.5: the minimap in the viewport's bottom right on the surface draws every
+// node (selected ones in the accent) and the part in view; a press centres the view there.
+#[test]
+fn rc_diagram_canvas_3_5_the_minimap_shows_and_moves_the_view() {
+    let mut harness = held(false, true, DiagramView::Canvas);
+    harness.state_mut().selection.insert("b".to_owned());
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let rects: Vec<egui::epaint::RectShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                Some(rect.clone())
+            } else {
+                None
+            }
+        })
+        .collect();
+    let map = rects
+        .iter()
+        .find(|rect| {
+            rect.fill == theme.surface() && (rect.rect.size() - vec2(160.0, 100.0)).length() < 0.5
+        })
+        .expect("a 160 by 100 map on the surface")
+        .rect;
+    let (_, _, viewport) = harness.state().states.first().cloned().expect("drawn");
+    assert!(
+        (viewport.max - map.max - vec2(8.0, 8.0)).length() < 0.5,
+        "{map:?} {viewport:?}"
+    );
+    let inside: Vec<&egui::epaint::RectShape> = rects
+        .iter()
+        .filter(|rect| map.contains_rect(rect.rect) && rect.rect != map && rect.stroke.width == 0.0)
+        .collect();
+    let accent = inside
+        .iter()
+        .filter(|rect| rect.fill == theme.accent())
+        .count();
+    let plain = inside
+        .iter()
+        .filter(|rect| rect.fill == theme.border_strong())
+        .count();
+    assert_eq!(
+        (accent, plain),
+        (1, 2),
+        "every node, the selected one in the accent"
+    );
+    let view_frame = rects.iter().find(|rect| {
+        map.contains_rect(rect.rect)
+            && (rect.stroke.width - 2.0).abs() < 0.01
+            && rect.stroke.color == theme.accent()
+    });
+    assert!(view_frame.is_some(), "the part in view");
+    // Press the outlet's place on the map: the view centres on it.
+    let outlet = inside
+        .iter()
+        .filter(|rect| rect.fill == theme.border_strong())
+        .map(|rect| rect.rect)
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("the outlet, highest on the map");
+    harness.event(Event::PointerMoved(outlet.center()));
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: outlet.center(),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+    harness.run();
+    let node = harness.get_by_role_and_label(Role::Group, "Outlet").rect();
+    assert!(
+        (node.center() - viewport.center()).length() < 4.0,
+        "{node:?} {viewport:?}"
+    );
+}
+
 // RC-FOCUS-3.3: a node, a connection or a palette item let go while the canvas is not drawn: the
 // node is drawn where it is, and no later click connects or adds.
 #[test]

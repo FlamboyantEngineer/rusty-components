@@ -829,6 +829,88 @@ fn a_focused_tag_draws_its_ring_outside() {
     assert_eq!(rings, [(tag.expand(3.0), 2.0)], "1 px clear of the tag");
 }
 
+/// The stroke alphas painted right of the shown value: the pencil's.
+fn pencil_alphas<S>(harness: &Harness<'_, S>, after: f32) -> Vec<u8> {
+    let mut alphas = Vec::new();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Path(path) = &clipped.shape
+            && path.points.iter().all(|point| point.x > after)
+            && let egui::epaint::ColorMode::Solid(color) = path.stroke.color
+        {
+            alphas.push(color.a());
+        }
+    }
+    alphas
+}
+
+// RC-INLINE-EDIT-1.9: the pencil fades in and out over the fast duration.
+#[test]
+fn the_pencil_fades_in_and_out() {
+    let mut harness = Harness::builder().with_step_dt(0.02).build_ui_state(
+        |ui, host: &mut Host| {
+            let _ = InlineEdit::new("Title", &host.value).show(ui);
+            ui.add(Button::new("Elsewhere"));
+        },
+        Host::new("Quarterly notes"),
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let fast = theme.tokens.duration_fast;
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = fast);
+    harness.run();
+    let after = crate::drawing::painted_text(&harness, "Quarterly notes")
+        .rect
+        .right();
+    let full = theme.muted().a();
+    assert_eq!(
+        pencil_alphas(&harness, after),
+        Vec::<u8>::new(),
+        "no pencil at rest"
+    );
+
+    let field = harness
+        .get_by_role_and_label(Role::Button, "Edit Title Quarterly notes")
+        .rect();
+    harness.hover_at(field.center());
+    harness.step();
+    harness.step();
+    let rising = pencil_alphas(&harness, after);
+    assert!(
+        !rising.is_empty() && rising.iter().all(|alpha| *alpha < full),
+        "fading in: {rising:?}"
+    );
+    let steps = (fast / 0.02).ceil() as usize + 2;
+    for _ in 0..steps {
+        harness.step();
+    }
+    let shown = pencil_alphas(&harness, after);
+    assert!(
+        !shown.is_empty() && shown.iter().all(|alpha| *alpha == full),
+        "shown after the fast duration: {shown:?}"
+    );
+
+    let elsewhere = harness
+        .get_by_role_and_label(Role::Button, "Elsewhere")
+        .rect();
+    harness.hover_at(elsewhere.center());
+    harness.step();
+    harness.step();
+    let falling = pencil_alphas(&harness, after);
+    assert!(
+        !falling.is_empty() && falling.iter().all(|alpha| *alpha < full),
+        "fading out: {falling:?}"
+    );
+    for _ in 0..steps {
+        harness.step();
+    }
+    assert_eq!(
+        pencil_alphas(&harness, after),
+        Vec::<u8>::new(),
+        "gone again"
+    );
+}
+
 /// Presses `key` as its first event, or as one that a held key repeats.
 fn press_or_hold(harness: &mut Harness<'_, Tags>, key: Key, repeat: bool) {
     harness.event(Event::Key {

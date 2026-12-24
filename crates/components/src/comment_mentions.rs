@@ -475,8 +475,19 @@ mod tests {
         );
     }
 
+    // RC-COMMENT-COMPOSER-2.5: a quoted token and a bare `@Ana` stay text; a code span crosses one
+    // line break and a blank line ends it.
     #[test]
     fn quoted_tokens_stay_text() {
+        assert_eq!(
+            parse_mentions("@Ana and @"),
+            vec![CommentTextSegment::Text("@Ana and @".into())]
+        );
+        assert_eq!(
+            parse_mentions("`one\n@[Ana](1)`").len(),
+            1,
+            "a span across one break"
+        );
         assert_eq!(parse_mentions("`@[Ana](1)`").len(), 1);
         assert_eq!(parse_mentions(r"\@[Ana](1)").len(), 1);
         // A blank line ends the paragraph, so a stray backtick quotes nothing after it.
@@ -490,6 +501,7 @@ mod tests {
         assert!(can_mention_at("plain @", 6));
     }
 
+    // RC-COMMENT-COMPOSER-2.5: a fresh opener starts a new token; the runs join back.
     #[test]
     fn a_fresh_opener_starts_a_new_token() {
         let segments = parse_mentions("@[First](oops and @[Ana](a)");

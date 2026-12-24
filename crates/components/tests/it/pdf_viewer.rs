@@ -1593,3 +1593,122 @@ fn rc_pdf_viewer_11_3_only_the_primary_button_selects() {
         assert_eq!(copied(&mut harness), selected.clone().map(|kept| kept.text));
     }
 }
+
+// RC-PDF-VIEWER-2.3: the pages scroll in a focusable document named "Document" unless `label`
+// names it; a new document starts at its first page.
+#[test]
+fn rc_pdf_viewer_2_3_the_document_and_a_new_one() {
+    struct Plain {
+        source: Arc<[u8]>,
+        status: PdfStatus,
+        page: usize,
+    }
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 600.0))
+        .build_ui_state(
+            |ui, plain: &mut Plain| {
+                let response = PdfViewer::new("plain", Some(&plain.source)).show(ui);
+                plain.status = response.status;
+                plain.page = response.current_page;
+            },
+            Plain {
+                source: long_pdf(4),
+                status: PdfStatus::Loading,
+                page: 0,
+            },
+        );
+    let wakes = Wakes::of(&harness);
+    harness.step();
+    while harness.state().status != PdfStatus::Open {
+        wakes.next("the document did not open");
+        harness.step();
+    }
+    harness.run_steps(2);
+    let document = harness.get_by_role_and_label(Role::Document, "Document");
+    document.focus();
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Document, "Document")
+            .is_focused(),
+        "focusable"
+    );
+    harness.key_press(Key::End);
+    harness.run_steps(3);
+    assert_eq!(harness.state().page, 3);
+    harness.state_mut().source = long_pdf(6);
+    harness.state_mut().status = PdfStatus::Loading;
+    harness.step();
+    while harness.state().status != PdfStatus::Open {
+        wakes.next("the new document did not open");
+        harness.step();
+    }
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().page,
+        0,
+        "a new document starts at its first page"
+    );
+
+    let labelled = open(Host::new(Some(long_pdf(2))));
+    assert!(
+        labelled
+            .query_by_role_and_label(Role::Document, "Report")
+            .is_some()
+    );
+    assert!(
+        labelled
+            .query_by_role_and_label(Role::Document, "Document")
+            .is_none()
+    );
+}
+
+// RC-PDF-VIEWER-4.1: the toolbar shows the page filling most of the view in a number field named
+// "Page" after a "Page" label, then "of {total}".
+#[test]
+fn rc_pdf_viewer_4_1_the_page_in_the_toolbar() {
+    let mut harness = open(Host::new(Some(long_pdf(5))));
+    let field = harness.get_by_role_and_label(Role::TextInput, "Page");
+    assert_eq!(field.accesskit_node().value().as_deref(), Some("1"));
+    let field = field.rect();
+    let label = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .find(|text| text.text == "Page" && text.rect.right() <= field.left() + 1.0);
+    assert!(label.is_some(), "a Page label before the field");
+    let total = harness.get_by_label("of 5").rect();
+    assert!(total.left() >= field.right() - 1.0, "of 5 after the field");
+    harness.state_mut().page = 3;
+    harness.run_steps(3);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Page")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("4")
+    );
+}
+
+// RC-PDF-VIEWER-11.4: the position of the view's top edge is reported when it moves by a hundredth
+// of a point or more, not again while it stays.
+#[test]
+fn rc_pdf_viewer_11_4_reports_the_position_once_it_moves() {
+    let mut harness = open(Host::new(Some(long_pdf(5))));
+    assert_eq!(
+        harness.state().position,
+        Some(PdfPosition { page: 0, top: 0.0 })
+    );
+    harness.state_mut().position = None;
+    harness.run_steps(4);
+    assert_eq!(
+        harness.state().position,
+        None,
+        "not reported again while it stays"
+    );
+    harness.state_mut().page = 2;
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().position,
+        Some(PdfPosition { page: 2, top: 0.0 })
+    );
+}

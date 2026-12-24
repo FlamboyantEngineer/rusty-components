@@ -75,6 +75,8 @@ fn tool(reply: &ChatMessageData, id: &str) -> rusty_components::ToolCallData {
         .expect("the call is in the reply")
 }
 
+// RC-CHAT-STREAM-1.1, 1.2: replies start streaming; reactions are added, taken back, or left
+// alone for an unknown id, a repeat or a summary.
 #[test]
 fn rc_chat_stream_1_1_and_1_2_messages_and_reactions() {
     let started = reply();
@@ -104,6 +106,23 @@ fn rc_chat_stream_1_1_and_1_2_messages_and_reactions() {
         "already reacts"
     );
     assert!(!set_message_reaction(&mut messages, "missing", &change));
+    // Taken back, the participant leaves the reaction.
+    let back = ChatReactionChange {
+        reacted: false,
+        ..change.clone()
+    };
+    assert!(set_message_reaction(&mut messages, "m1", &back));
+    assert_eq!(
+        messages[0].reactions[0].participant_ids,
+        Some(vec!["ana".to_owned()])
+    );
+    // A summary reaction has no participants to change.
+    messages[0].reactions = vec![ChatReaction::summary("👍", 4, false)];
+    assert!(!set_message_reaction(&mut messages, "m1", &change));
+    assert_eq!(
+        messages[0].reactions,
+        [ChatReaction::summary("👍", 4, false)]
+    );
 }
 
 #[test]

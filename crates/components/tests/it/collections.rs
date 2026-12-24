@@ -1,16 +1,18 @@
 //! Behaviour of text matches, pagination, load more, segmented bars, prose tables and images,
 //! driven through their accessibility tree.
 
+use crate::drawing::painted_text;
 use egui::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Image, ImageStatus, LoadMore, MAX_MATCH_TERMS, MatchOptions, PageItem, Pagination, ProseColumn,
-    ProseRow, ProseTable, Segment, SegmentedBar, TextMatch, TextMatchQuery, find_term_ranges,
-    format_count, format_share, load_more_text, normalize_match_text, pagination_items,
-    segment_shares, split_match_terms, text_matches_terms, with_text_match,
+    BarSize, Image, ImageStatus, LoadMore, MAX_MATCH_TERMS, MatchOptions, PageItem, Pagination,
+    ProseColumn, ProseRow, ProseTable, Segment, SegmentShape, SegmentedBar, TextMatch,
+    TextMatchQuery, Tone, find_term_ranges, format_count, format_share, load_more_text,
+    normalize_match_text, pagination_items, segment_shares, split_match_terms, text_matches_terms,
+    with_text_match,
 };
 
 const NO_HITS: [(String, usize); 0] = [];
@@ -784,6 +786,607 @@ fn prose_table_columns_share_by_content() {
     );
 }
 
+/// A bar of three checks: passed in success, failed in danger, skipped neutral.
+fn checks_bar(size: BarSize, shape: SegmentShape) -> SegmentedBar {
+    SegmentedBar::new([
+        Segment::new("Passed", 6.0).tone(Tone::Success),
+        Segment::new("Failed", 2.0).tone(Tone::Danger),
+        Segment::new("Skipped", 2.0),
+    ])
+    .label("Checks")
+    .size(size)
+    .shape(shape)
+    .show_legend(true)
+}
+
+/// The rectangles painted in the last frame, with the clip each is drawn in.
+fn painted_rects(harness: &Harness<'_>) -> Vec<(egui::Rect, egui::Color32, egui::Rect)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                Some((rect.rect, rect.fill, clipped.clip_rect))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// The open lines painted in the last frame: their points and stroke.
+fn painted_lines(harness: &Harness<'_>) -> Vec<(Vec<egui::Pos2>, egui::Stroke)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Path(path) = &clipped.shape
+                && !path.closed
+                && let egui::epaint::ColorMode::Solid(color) = path.stroke.color
+            {
+                Some((
+                    path.points.clone(),
+                    egui::Stroke::new(path.stroke.width, color),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// The stroked circles painted in the last frame: radius and stroke.
+fn painted_rings(harness: &Harness<'_>) -> Vec<(egui::Pos2, f32, egui::Stroke)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape
+                && circle.stroke.width > 0.0
+            {
+                Some((circle.center, circle.radius, circle.stroke))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SEGMENTED-BAR-1.3: segments fill with their tone's fill, neutral with the strong border, in
+// spans as wide as their shares; ring arcs stroke with the tone color.
+#[test]
+fn segmented_bar_fills_segments_with_their_tones() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(checks_bar(BarSize::Md, SegmentShape::Linear).width(400.0));
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let rects = painted_rects(&harness);
+    let track = rects
+        .iter()
+        .find(|rect| rect.1 == theme.border())
+        .map_or_else(|| panic!("the track is painted: {rects:?}"), |rect| rect.0);
+    let segments: Vec<(egui::Color32, i32)> = rects
+        .iter()
+        .filter(|rect| rect.0 == track && rect.1 != theme.border())
+        .map(|rect| (rect.1, rect.2.width().round() as i32))
+        .collect();
+    let width = track.width();
+    assert_eq!(
+        segments,
+        [
+            (Tone::Success.fill(&theme), (width * 0.6).round() as i32),
+            (Tone::Danger.fill(&theme), (width * 0.2).round() as i32),
+            (theme.border_strong(), (width * 0.2).round() as i32),
+        ]
+    );
+    let mut ring = Harness::new_ui(|ui| {
+        ui.add(checks_bar(BarSize::Lg, SegmentShape::Donut));
+    });
+    ring.run();
+    let arcs: Vec<egui::Color32> = painted_lines(&ring)
+        .into_iter()
+        .map(|(_, stroke)| stroke.color)
+        .collect();
+    assert_eq!(
+        arcs,
+        [
+            Tone::Success.color(&theme),
+            Tone::Danger.color(&theme),
+            theme.border_strong(),
+        ]
+    );
+}
+
+// RC-SEGMENTED-BAR-1.6: `BarSize` draws 4 to 24 px tracks and 16 to 96 px rings; `Xl` and up draw
+// the label, total and legend larger, `Xxxl`'s label larger still.
+#[test]
+fn segmented_bar_sizes_track_ring_and_text() {
+    let tracks = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0];
+    let rings = [16.0, 24.0, 32.0, 48.0, 64.0, 96.0];
+    for ((size, track), ring) in BarSize::ALL.into_iter().zip(tracks).zip(rings) {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(checks_bar(size, SegmentShape::Linear).width(400.0));
+        });
+        harness.run();
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let tokens = theme.tokens;
+        let drawn = painted_rects(&harness)
+            .into_iter()
+            .find(|rect| rect.1 == theme.border())
+            .map_or(0.0, |rect| rect.0.height());
+        assert!((drawn - track).abs() < 0.01, "{size:?}: a {drawn} px track");
+        let figure = matches!(size, BarSize::Xl | BarSize::Xxl | BarSize::Xxxl);
+        let (label, small) = match (size, figure) {
+            (BarSize::Xxxl, _) => (tokens.font_size_xl, tokens.font_size_md),
+            (_, true) => (tokens.font_size_lg, tokens.font_size_md),
+            (_, false) => (tokens.font_size_md, tokens.font_size_sm),
+        };
+        for (text, expected) in [("Checks", label), ("10 total", small), ("Passed", small)] {
+            let drawn = painted_text(&harness, text).format.font_id.size;
+            assert!(
+                (drawn - expected).abs() < 0.01,
+                "{size:?}: {text} at {drawn}"
+            );
+        }
+        let mut donut = Harness::new_ui(move |ui| {
+            ui.add(checks_bar(size, SegmentShape::Donut));
+        });
+        donut.run();
+        let scale = ring / 32.0;
+        let base = painted_rings(&donut);
+        assert_eq!(base.len(), 1, "{size:?}: one base ring");
+        let (_, radius, stroke) = base[0];
+        assert!(
+            (radius - 13.0 * scale).abs() < 0.01,
+            "{size:?}: radius {radius}"
+        );
+        assert!(
+            (stroke.width - 4.0 * scale).abs() < 0.01,
+            "{size:?}: stroke {}",
+            stroke.width
+        );
+    }
+}
+
+// RC-SEGMENTED-BAR-3.1: donut and pie draw the shares as arcs from twelve o'clock clockwise, a
+// ring of radius 13 and stroke 4 or radius 8 and stroke 16 in 32 units, the text after the ring.
+#[test]
+fn segmented_rings_sweep_clockwise_from_twelve() {
+    for (shape, radius, stroke) in [
+        (SegmentShape::Donut, 13.0, 4.0),
+        (SegmentShape::Pie, 8.0, 16.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(checks_bar(BarSize::Lg, shape));
+        });
+        harness.run();
+        let rings = painted_rings(&harness);
+        let (center, base, width) = (rings[0].0, rings[0].1, rings[0].2.width);
+        assert!(
+            (base - radius).abs() < 0.01 && (width - stroke).abs() < 0.01,
+            "{shape:?}"
+        );
+        let arcs = painted_lines(&harness);
+        assert_eq!(arcs.len(), 3, "{shape:?}: one arc per share");
+        let first = &arcs[0].0;
+        let top = first[0];
+        assert!(
+            (top.x - center.x).abs() < 0.01 && (top.y - (center.y - radius)).abs() < 0.01,
+            "{shape:?}: the first arc starts at twelve o'clock: {top:?}"
+        );
+        assert!(first[1].x > top.x, "{shape:?}: and turns clockwise");
+        // Each arc starts where the one before it ends, and the last closes the ring.
+        for pair in arcs.windows(2) {
+            let (end, start) = (pair[0].0[pair[0].0.len() - 1], pair[1].0[0]);
+            assert!(
+                end.distance(start) < 0.01,
+                "{shape:?}: {end:?} then {start:?}"
+            );
+        }
+        let last = arcs[2].0[arcs[2].0.len() - 1];
+        assert!(
+            last.distance(top) < 0.01,
+            "{shape:?}: the shares close the ring"
+        );
+        let label = painted_text(&harness, "Checks").rect;
+        assert!(
+            label.min.x >= center.x + radius + stroke / 2.0,
+            "{shape:?}: text after the ring"
+        );
+    }
+}
+
+// RC-LOAD-MORE-1.8: `scroll_offset` widens the reach of auto load by that many heights of the
+// visible area below it.
+#[test]
+fn load_more_reach_widens_with_scroll_offset() {
+    for (offset, below, expected) in [
+        (0.0, 60.0, 0),
+        (1.0, 60.0, 1),
+        (1.0, 260.0, 0),
+        (2.0, 260.0, 1),
+    ] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(300.0, 200.0))
+            .build_ui_state(
+                move |ui, loads: &mut Loads| {
+                    ui.add_space(200.0 + below);
+                    if LoadMore::new("pages")
+                        .auto_load(true)
+                        .scroll_offset(offset)
+                        .show(ui)
+                        .load
+                    {
+                        loads.count += 1;
+                    }
+                },
+                Loads::default(),
+            );
+        harness.run_steps(3);
+        assert_eq!(
+            harness.state().count,
+            expected,
+            "{below} px under a 200 px view with an offset of {offset}"
+        );
+    }
+}
+
+/// Serves `pic://wide` (600 by 200) and `pic://small` (40 by 30), keeps `slow://` addresses
+/// loading forever, fails other `pic://` addresses, and records every address it is asked for.
+#[derive(Default)]
+pub(crate) struct TestPictures {
+    pub(crate) asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl egui::load::ImageLoader for TestPictures {
+    fn id(&self) -> &'static str {
+        "collections-test-pictures"
+    }
+
+    fn load(
+        &self,
+        _ctx: &egui::Context,
+        uri: &str,
+        _size_hint: egui::load::SizeHint,
+    ) -> egui::load::ImageLoadResult {
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.push(uri.to_owned());
+        }
+        let picture = |width, height| {
+            Ok(egui::load::ImagePoll::Ready {
+                image: std::sync::Arc::new(egui::ColorImage::filled(
+                    [width, height],
+                    egui::Color32::GRAY,
+                )),
+            })
+        };
+        match uri {
+            "pic://wide" => picture(600, 200),
+            "pic://small" => picture(40, 30),
+            slow if slow.starts_with("slow://") => {
+                Ok(egui::load::ImagePoll::Pending { size: None })
+            }
+            other if other.starts_with("pic://") => {
+                Err(egui::load::LoadError::Loading("missing".to_owned()))
+            }
+            _ => Err(egui::load::LoadError::NotSupported),
+        }
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+/// What a test picture shows: its address and reserved size, and what the image reported.
+struct Picture {
+    source: String,
+    size: Option<egui::Vec2>,
+    status: Option<ImageStatus>,
+    loader: std::sync::Arc<TestPictures>,
+    installed: bool,
+}
+
+/// An image of `source` in a column 300 px wide, under `TestPictures`.
+fn picture(source: &str, size: Option<egui::Vec2>) -> Harness<'static, Picture> {
+    let loader = std::sync::Arc::new(TestPictures::default());
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(316.0, 400.0))
+        .build_ui_state(
+            |ui, picture: &mut Picture| {
+                if !picture.installed {
+                    ui.ctx().add_image_loader(picture.loader.clone());
+                    picture.installed = true;
+                }
+                let mut image = Image::new("picture", picture.source.clone(), "A harbor")
+                    .placeholder("Loading the harbor")
+                    .fallback("No harbor");
+                if let Some(size) = picture.size {
+                    image = image.size(size);
+                }
+                picture.status = Some(image.show(ui).status);
+            },
+            Picture {
+                source: source.to_owned(),
+                size,
+                status: None,
+                loader,
+                installed: false,
+            },
+        );
+    harness.run_steps(2);
+    harness
+}
+
+// RC-IMAGE-1.4: while loading, the placeholder text draws muted in the middle of the box.
+#[test]
+fn image_placeholder_is_muted_and_centred() {
+    let harness = picture("slow://harbor", Some(egui::vec2(200.0, 120.0)));
+    assert_eq!(harness.state().status, Some(ImageStatus::Loading));
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let placeholder = painted_text(&harness, "Loading the harbor");
+    assert_eq!(placeholder.color, theme.muted());
+    let frame = harness
+        .get_by_role_and_label(Role::Image, "A harbor")
+        .rect();
+    assert!(
+        (placeholder.rect.center() - frame.center()).length() < 1.0,
+        "{:?} in {frame:?}",
+        placeholder.rect
+    );
+}
+
+// RC-IMAGE-1.5: `size` reserves the box before the picture loads, scaled down to the width;
+// without it the placeholder takes the width and 48 px; a loaded picture without a size draws at
+// its own size, scaled down to the width, with the small radius.
+#[test]
+fn image_boxes_follow_size_width_and_picture() {
+    let cases = [
+        (
+            "slow://harbor",
+            Some(egui::vec2(200.0, 120.0)),
+            egui::vec2(200.0, 120.0),
+        ),
+        (
+            "slow://harbor",
+            Some(egui::vec2(600.0, 300.0)),
+            egui::vec2(300.0, 150.0),
+        ),
+        ("slow://harbor", None, egui::vec2(300.0, 48.0)),
+        ("pic://wide", None, egui::vec2(300.0, 100.0)),
+        ("pic://small", None, egui::vec2(40.0, 30.0)),
+    ];
+    for (source, size, expected) in cases {
+        let harness = picture(source, size);
+        let frame = harness
+            .get_by_role_and_label(Role::Image, "A harbor")
+            .rect();
+        assert!(
+            (frame.size() - expected).length() < 0.5,
+            "{source} with {size:?}: {frame:?}"
+        );
+    }
+    let harness = picture("pic://small", None);
+    assert_eq!(harness.state().status, Some(ImageStatus::Loaded));
+    let radius = rusty_theme::radius(rusty_theme::Theme::of_ctx(&harness.ctx).tokens.radius_sm);
+    let drawn: Vec<egui::CornerRadius> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.brush.is_some()
+            {
+                Some(rect.corner_radius)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(drawn, [radius], "the picture has the small radius");
+}
+
+// RC-IMAGE-2.2: a change of source starts a new request.
+#[test]
+fn image_source_change_starts_a_new_request() {
+    let mut harness = picture("pic://gone", None);
+    assert_eq!(harness.state().status, Some(ImageStatus::Error));
+    harness.state_mut().source = "slow://harbor".to_owned();
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().status,
+        Some(ImageStatus::Loading),
+        "the failed request does not carry over"
+    );
+    let asked = harness
+        .state()
+        .loader
+        .asked
+        .lock()
+        .map(|asked| asked.clone())
+        .unwrap_or_default();
+    assert!(asked.iter().any(|uri| uri == "slow://harbor"), "{asked:?}");
+    harness.state_mut().source = "pic://small".to_owned();
+    harness.run_steps(2);
+    assert_eq!(harness.state().status, Some(ImageStatus::Loaded));
+}
+
+/// Where the heading "Planet" of a 30-row table is painted, scrolled `offset` down in a 200 px
+/// view, and the top of the view.
+fn planet_heading(sticky: bool, offset: f32) -> (Vec<f32>, f32) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 216.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical()
+                .vertical_scroll_offset(offset)
+                .show(ui, |ui| {
+                    let mut table = ProseTable::new([
+                        ProseColumn::new("Planet").row_header(true),
+                        ProseColumn::new("Moons"),
+                    ])
+                    .sticky_header(sticky);
+                    for index in 0..30 {
+                        table =
+                            table.row(ProseRow::new([format!("World {index}"), index.to_string()]));
+                    }
+                    ui.add(table);
+                });
+        });
+    harness.run_steps(2);
+    let tops = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .filter(|text| text.text == "Planet")
+        .map(|text| text.rect.top())
+        .collect();
+    (tops, 8.0)
+}
+
+// RC-PROSE-TABLE-2.5: `sticky_header` keeps the heading row at the top of the scroll area while
+// the table passes under it, and the sticky table drops its top margin.
+#[test]
+fn sticky_prose_table_heading_stays_in_view() {
+    let (plain, view_top) = planet_heading(false, 0.0);
+    let (sticky, _) = planet_heading(true, 0.0);
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    assert_eq!(sticky.len(), 1, "{sticky:?}");
+    assert!(
+        (plain[0] - sticky[0] - 8.0).abs() <= 1.0,
+        "the sticky table drops its 8 px top margin: {plain:?} vs {sticky:?}"
+    );
+    let (scrolled, _) = planet_heading(false, 200.0);
+    assert!(
+        scrolled.iter().all(|top| *top < view_top),
+        "a plain heading scrolls away: {scrolled:?}"
+    );
+    let (stuck, _) = planet_heading(true, 200.0);
+    assert_eq!(stuck.len(), 1, "{stuck:?}");
+    assert!(
+        // Text snaps to whole pixels; the row may sit half a pixel off.
+        (stuck[0] - sticky[0]).abs() <= 1.0,
+        "the sticky heading stays at the top of the view: {stuck:?} vs {sticky:?}"
+    );
+}
+
+// RC-SEGMENTED-BAR-4.1: `animated` fills the segments once, the first time the bar shows, as one
+// eased sweep over half the loop duration, each segment over its own part of the sweep; labels,
+// totals and the list hold their final values throughout.
+#[test]
+fn an_animated_bar_sweeps_its_segments_in_once() {
+    let steps = 20;
+    let half = 0.6_f32;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 200.0))
+        .with_step_dt(half / steps as f32)
+        .build_ui(|ui| {
+            ui.add(checks_bar(BarSize::Md, SegmentShape::Linear).animated(true));
+        });
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    // `egui_kittest` starts with motion off, as reduced motion asks: turn it on.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    assert!((theme.tokens.duration_loop / 2.0 - half).abs() < 0.001);
+    let tones = [
+        theme.tokens.success.color(),
+        theme.tokens.danger.color(),
+        theme.border_strong(),
+    ];
+    let mut frames: Vec<[f32; 3]> = Vec::new();
+    let mut texts: Vec<Vec<String>> = Vec::new();
+    for _ in 0..=steps + 2 {
+        harness.step();
+        let rects = painted_rects(&harness);
+        let track = rects
+            .iter()
+            .find(|(_, fill, _)| *fill == theme.border())
+            .map_or(egui::Rect::NOTHING, |(rect, _, _)| *rect);
+        frames.push(tones.map(|tone| {
+            rects
+                .iter()
+                .filter(|(rect, fill, _)| *fill == tone && *rect == track)
+                .map(|(_, _, clip)| clip.width())
+                .sum::<f32>()
+                / track.width()
+        }));
+        texts.push(
+            crate::drawing::painted_texts(&harness)
+                .into_iter()
+                .map(|text| text.text)
+                .collect(),
+        );
+    }
+    let total = |frame: &[f32; 3]| frame.iter().sum::<f32>();
+    let first = frames.first().copied().unwrap_or_default();
+    assert!(total(&first) < 0.05, "starts empty: {first:?}");
+    let last = frames.last().copied().unwrap_or_default();
+    assert!(
+        (last[0] - 0.6).abs() < 0.01
+            && (last[1] - 0.2).abs() < 0.01
+            && (last[2] - 0.2).abs() < 0.01,
+        "ends whole: {last:?}"
+    );
+    for pair in frames.windows(2) {
+        if let [before, after] = pair {
+            assert!(
+                total(after) >= total(before) - 0.001,
+                "one sweep forward: {frames:?}"
+            );
+        }
+    }
+    for frame in &frames {
+        assert!(
+            frame[1] < 0.001 || frame[0] > 0.599,
+            "failed waits for passed: {frame:?}"
+        );
+        assert!(
+            frame[2] < 0.001 || frame[1] > 0.199,
+            "skipped waits for failed: {frame:?}"
+        );
+    }
+    // The sweep starts on the frame the bar first shows, which the harness draws before these.
+    let full = frames
+        .iter()
+        .position(|frame| total(frame) > 0.999)
+        .unwrap_or(frames.len());
+    assert!(
+        (steps - 4..=steps).contains(&full),
+        "half the loop long: {full} {frames:?}"
+    );
+    let half = frames
+        .iter()
+        .position(|frame| total(frame) >= 0.5 - 0.001)
+        .unwrap_or(frames.len());
+    assert!(
+        (steps / 2 - 1..=steps / 2 + 1).contains(&(full - half)),
+        "half way at half time: {half} {full}"
+    );
+    let step = |at: usize| {
+        frames.get(at + 1).map(total).unwrap_or_default()
+            - frames.get(at).map(total).unwrap_or_default()
+    };
+    assert!(step(0) < step(half) / 2.0, "eased in: {frames:?}");
+    assert!(step(full - 2) < step(half) / 2.0, "eased out: {frames:?}");
+    assert!(
+        texts.iter().all(|frame| *frame == texts[texts.len() - 1]),
+        "labels hold"
+    );
+    harness.run();
+    let again = painted_rects(&harness)
+        .iter()
+        .filter(|(_, fill, _)| *fill == tones[0])
+        .map(|(_, _, clip)| clip.width())
+        .sum::<f32>();
+    assert!(again > 0.0, "drawn once, stays whole");
+}
+
 /// A table whose heading sticks, of three rows.
 fn sticky_table(ui: &mut egui::Ui) {
     ui.add(
@@ -856,4 +1459,99 @@ fn a_sticky_heading_stays_on_its_tables_layer() {
         "{heading:?} {row:?}"
     );
     assert!(heading.bottom() <= row.top() + 1.0, "{heading:?} {row:?}");
+}
+
+/// The parts of the painted `text` drawn on a background: its marks.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only text carries marks, and egui adds more"
+)]
+fn marks_in(harness: &Harness<'_>, text: &str) -> Vec<String> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => Some(
+                shape
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
+                    .filter_map(|section| {
+                        text.get(section.byte_range.start.0..section.byte_range.end.0)
+                    })
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} is painted"))
+}
+
+// RC-TEXT-MATCH-2.2: without a query, or without a hit, the text draws plain.
+#[test]
+fn rc_text_match_2_2_no_query_or_hit_draws_plain_text() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(TextMatch::new("Line height"));
+        with_text_match(ui, &TextMatchQuery::new("width"), |ui| {
+            ui.add(TextMatch::new("Line spacing"));
+        });
+        with_text_match(ui, &TextMatchQuery::new("line"), |ui| {
+            ui.add(TextMatch::new("Line weight"));
+        });
+    });
+    harness.run();
+    assert_eq!(
+        marks_in(&harness, "Line height"),
+        Vec::<String>::new(),
+        "no query"
+    );
+    assert_eq!(
+        marks_in(&harness, "Line spacing"),
+        Vec::<String>::new(),
+        "no hit"
+    );
+    assert_eq!(
+        marks_in(&harness, "Line weight"),
+        ["Line"],
+        "a hit is marked"
+    );
+}
+
+// RC-TEXT-MATCH-2.3: `with_text_match` publishes a query to the labels inside it and restores the
+// outer one after; `TextMatch::query` gives one label its own; hosts filter by the same rule.
+#[test]
+fn rc_text_match_2_3_queries_nest_and_override() {
+    let mut harness = Harness::new_ui(|ui| {
+        with_text_match(ui, &TextMatchQuery::new("line"), |ui| {
+            with_text_match(ui, &TextMatchQuery::new("height"), |ui| {
+                ui.add(TextMatch::new("Line height"));
+            });
+            ui.add(TextMatch::new("Line spacing"));
+            ui.add(TextMatch::new("Line weight").query(&TextMatchQuery::new("weight")));
+        });
+        ui.add(TextMatch::new("Line colour"));
+    });
+    harness.run();
+    assert_eq!(
+        marks_in(&harness, "Line height"),
+        ["height"],
+        "the inner query"
+    );
+    assert_eq!(
+        marks_in(&harness, "Line spacing"),
+        ["Line"],
+        "the outer one again"
+    );
+    assert_eq!(marks_in(&harness, "Line weight"), ["weight"], "its own");
+    assert_eq!(
+        marks_in(&harness, "Line colour"),
+        Vec::<String>::new(),
+        "none outside"
+    );
+    let query = TextMatchQuery::new("hei");
+    assert!(query.matches("Line height"));
+    assert!(!query.matches("Line spacing"));
 }

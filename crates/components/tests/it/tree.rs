@@ -1283,3 +1283,124 @@ fn control_moves_the_focus_of_a_replacing_tree_alone() {
         assert_eq!(harness.state().selected.iter().collect::<Vec<_>>(), ["n1"]);
     }
 }
+
+// RC-TREE-3.4: a link row reports its action on a press or Enter.
+#[test]
+fn rc_tree_3_4_link_rows_act() {
+    let mut harness = grove(vec![leaf("a").link(true), leaf("b")], |tree| tree);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Node a")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, ["a"], "a press");
+    focus(&mut harness, "a");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().actions, ["a", "a"], "and Enter");
+}
+
+// RC-TREE-3.5: `current` marks its row current: as the page on a link row, else true.
+#[test]
+fn rc_tree_3_5_the_current_row() {
+    use egui::accesskit::AriaCurrent;
+    let current = |id: &'static str| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, grove: &mut Grove| {
+                let _ = Tree::new("grove", "Grove").current(Some(id)).show(
+                    ui,
+                    &grove.nodes,
+                    &mut grove.state,
+                    |_, _| {},
+                );
+            },
+            Grove {
+                nodes: vec![leaf("a").link(true), leaf("b")],
+                ..Grove::default()
+            },
+        );
+        harness.run();
+        ["a", "b"].map(|row| {
+            harness
+                .get_by_role_and_label(Role::TreeItem, &format!("Node {row}"))
+                .accesskit_node()
+                .data()
+                .aria_current()
+        })
+    };
+    assert_eq!(current("a"), [Some(AriaCurrent::Page), None]);
+    assert_eq!(current("b"), [None, Some(AriaCurrent::True)]);
+}
+
+// RC-TREE-8.1: top-level nodes with a section group under muted extra-small strong headings that
+// take no focus, in the order of each section's first item, after the nodes without one; levels
+// stay and keys run across sections.
+#[test]
+fn rc_tree_8_1_sections() {
+    let mut harness = grove(
+        vec![
+            leaf("x").section("later", "Later"),
+            leaf("a"),
+            leaf("y").section("soon", "Soon"),
+            leaf("z").section("later", "Later"),
+        ],
+        |tree| tree,
+    );
+    let headings: Vec<(f32, String)> = harness
+        .get_all_by_role(Role::RowHeader)
+        .map(|node| {
+            (
+                node.rect().min.y,
+                node.accesskit_node().label().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        headings
+            .iter()
+            .map(|(_, label)| label.as_str())
+            .collect::<Vec<_>>(),
+        ["Later", "Soon"]
+    );
+    assert_eq!(shown(&harness), ["a", "x", "z", "y"]);
+    let x = harness.get_by_role_and_label(Role::TreeItem, "Node x");
+    assert!(
+        headings.first().is_some_and(|(y, _)| *y < x.rect().min.y),
+        "the heading above its rows"
+    );
+    for row in ["a", "x", "y"] {
+        assert_eq!(
+            harness
+                .get_by_role_and_label(Role::TreeItem, &format!("Node {row}"))
+                .accesskit_node()
+                .data()
+                .level(),
+            Some(1),
+            "levels unchanged"
+        );
+    }
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let heading = crate::drawing::painted_text(&harness, "Later");
+    assert_eq!(heading.color, theme.muted());
+    assert_eq!(
+        heading.format.font_id,
+        theme.font(theme.tokens.font_size_xs, rusty_theme::Weight::Strong),
+        "extra small and strong"
+    );
+    focus(&mut harness, "z");
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(
+        focused(&harness).as_deref(),
+        Some("Node y"),
+        "keys run across sections"
+    );
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(
+        focused(&harness).as_deref(),
+        Some("Node x"),
+        "headings take no focus"
+    );
+}

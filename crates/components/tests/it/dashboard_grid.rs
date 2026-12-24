@@ -532,3 +532,103 @@ fn an_empty_grid_in_edit_mode_keeps_room_for_its_menu() {
             < 1.0
     );
 }
+
+/// The tile's lift this frame: its shadow's alpha and its surface's alpha against the theme's.
+fn lift(harness: &Harness<'_, Vec<DashboardItem>>, tile: egui::Rect) -> (f32, f32) {
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let mut shadow = 0.0;
+    let mut surface = 0.0;
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            if rect.blur_width > 0.0 && rect.rect.intersects(tile) {
+                shadow = f32::from(rect.fill.a());
+            } else if rect.rect == tile && rect.blur_width == 0.0 && rect.brush.is_none() {
+                surface = f32::from(rect.fill.a()) / f32::from(theme.surface().a());
+            }
+        }
+    }
+    (shadow, surface)
+}
+
+// RC-DASHBOARD-GRID-2.8: a tile lifts (its shadow and 92% opacity) as a move starts and settles
+// as it ends, over the theme's duration.
+#[test]
+fn a_moving_tile_lifts_and_settles() {
+    let dt = 0.02;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 400.0))
+        .with_step_dt(dt)
+        .build_ui_state(
+            |ui, layout: &mut Vec<DashboardItem>| {
+                ui.set_width(400.0);
+                let _ = DashboardGrid::new("Overview", layout)
+                    .columns(4)
+                    .row_height(40.0)
+                    .min_column_width(80.0)
+                    .editing(true)
+                    .tile(|item| DashboardTile::new(format!("Tile {}", item.id.to_uppercase())))
+                    .show(ui, |ui, item| {
+                        ui.label(format!("Body {}", item.id));
+                    });
+            },
+            vec![item("a", 0, 0, 2, 1), item("b", 2, 0, 2, 1)],
+        );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    harness.run();
+    let tile = harness.get_by_role_and_label(Role::Group, "Tile A").rect();
+    assert_eq!(
+        lift(&harness, tile),
+        (0.0, 1.0),
+        "at rest: no shadow, opaque"
+    );
+    let handle = harness
+        .get_by_role_and_label(Role::Button, "Move Tile A")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(handle));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: handle,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    harness.event(Event::PointerMoved(handle + egui::vec2(12.0, 0.0)));
+    let frames = (theme.tokens.duration / dt).ceil() as usize + 2;
+    let mut rising = Vec::new();
+    for _ in 0..frames {
+        harness.step();
+        rising.push(lift(&harness, tile));
+    }
+    let (shadow, surface) = rising.last().copied().unwrap_or_default();
+    assert!(shadow > 0.0, "lifted: {rising:?}");
+    assert!((surface - 0.92).abs() < 0.01, "92% opacity: {rising:?}");
+    assert!(
+        rising.iter().any(|(_, s)| *s < 0.999 && *s > 0.921),
+        "eases there: {rising:?}"
+    );
+    harness.event(Event::PointerButton {
+        pos: handle + egui::vec2(12.0, 0.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    let mut settling = Vec::new();
+    for _ in 0..frames {
+        harness.step();
+        settling.push(lift(&harness, tile));
+    }
+    assert_eq!(
+        settling.last().copied(),
+        Some((0.0, 1.0)),
+        "settled: {settling:?}"
+    );
+    assert!(
+        settling.iter().any(|(_, s)| *s < 0.999 && *s > 0.921),
+        "eases back: {settling:?}"
+    );
+}

@@ -23,6 +23,15 @@ pub(crate) fn outline(shapes: &[ClippedShape], color: Color32) -> Vec<Pos2> {
         .collect()
 }
 
+/// The points of every shape but text painted in `color`, where they are painted.
+pub(crate) fn points_in(shapes: &[ClippedShape], color: Color32) -> Vec<Pos2> {
+    let mut points = Vec::new();
+    for clipped in shapes {
+        collect_points(&clipped.shape, color, &mut points);
+    }
+    points
+}
+
 fn collect_points(shape: &Shape, color: Color32, points: &mut Vec<Pos2>) {
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -139,7 +148,8 @@ pub(crate) fn painted_texts<S>(harness: &Harness<'_, S>) -> Vec<Painted> {
                     shown,
                     color,
                     format,
-                    rect: Rect::from_min_size(text.pos, text.galley.size()),
+                    // A right-aligned galley lays out to the left of its position.
+                    rect: text.galley.rect.translate(text.pos.to_vec2()),
                 })
             } else {
                 None

@@ -855,6 +855,129 @@ fn files_not_committed_are_marked_added() {
     assert!(!marked.iter().any(|row| row.contains_rect(report)));
 }
 
+/// A file upload listing `files`, with the test pictures' loader.
+fn listing(files: Vec<FileUploadItem>) -> Harness<'static, (Vec<FileUploadItem>, bool)> {
+    let mut harness = Harness::new_ui_state(
+        |ui, (files, installed): &mut (Vec<FileUploadItem>, bool)| {
+            if !*installed {
+                ui.ctx()
+                    .add_image_loader(Arc::new(crate::collections::TestPictures::default()));
+                *installed = true;
+            }
+            let _shown = FileUpload::new("Upload files").files(files).show(ui);
+        },
+        (files, false),
+    );
+    harness.run_steps(3);
+    harness
+}
+
+/// The shapes painted in the row of the file named `name`, before its name.
+fn before_name<S>(harness: &Harness<'_, S>, name: &str) -> Vec<egui::epaint::ClippedShape> {
+    let text = crate::drawing::painted_text(harness, name).rect;
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            let bounds = clipped.shape.visual_bounding_rect();
+            bounds.is_finite()
+                && (bounds.center().y - text.center().y).abs() < 12.0
+                && bounds.right() <= text.left()
+                && bounds.width() < 40.0
+        })
+        .cloned()
+        .collect()
+}
+
+/// RC-FILE-UPLOAD-3.5: a file with a preview shows it as a 24 px thumbnail; one that cannot load
+/// shows the type glyph.
+#[test]
+fn previews_show_a_thumbnail_or_the_type_glyph() {
+    let harness = listing(vec![
+        FileUploadItem::new("a", "harbor.png")
+            .mime("image/png")
+            .preview("pic://small"),
+        FileUploadItem::new("b", "lost.png")
+            .mime("image/png")
+            .preview("pic://gone"),
+        FileUploadItem::new("c", "notes.pdf").mime("application/pdf"),
+    ]);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let thumbnails: Vec<egui::Rect> = before_name(&harness, "harbor.png")
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.brush.is_some()
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(thumbnails.len(), 1, "{thumbnails:?}");
+    assert!((thumbnails[0].size() - egui::Vec2::splat(24.0)).length() < 0.01);
+    for (name, glyph) in [
+        ("lost.png", rusty_components::Glyph::FileBadgeImage),
+        ("notes.pdf", rusty_components::Glyph::Document),
+    ] {
+        crate::drawing::assert_draws_glyph(
+            &crate::drawing::outline(&before_name(&harness, name), theme.muted()),
+            glyph,
+            theme.tokens.icon_size_md,
+            theme.muted(),
+            name,
+        );
+    }
+}
+
+/// RC-FILE-UPLOAD-3.9: a file marked `added` has a success border and tint.
+#[test]
+fn an_added_file_has_a_success_border_and_tint() {
+    let harness = listing(vec![
+        FileUploadItem::new("a", "old.pdf").mime("application/pdf"),
+        FileUploadItem::new("b", "new.pdf")
+            .mime("application/pdf")
+            .added(true),
+    ]);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let success = theme.tokens.success.color();
+    let frame_of = |name: &str| {
+        let text = crate::drawing::painted_text(&harness, name).rect;
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape
+                    && rect.stroke.width > 0.0
+                    && rect.rect.contains_rect(text)
+                {
+                    Some((rect.rect.area(), rect.fill, rect.stroke))
+                } else {
+                    None
+                }
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, fill, stroke)| (fill, stroke))
+    };
+    assert_eq!(
+        frame_of("new.pdf"),
+        Some((
+            theme.tint(success, theme.tokens.tint_subtle),
+            egui::Stroke::new(1.0, success)
+        ))
+    );
+    assert_eq!(
+        frame_of("old.pdf"),
+        Some((
+            egui::Color32::TRANSPARENT,
+            egui::Stroke::new(1.0, theme.border())
+        ))
+    );
+}
+
 // RC-FOCUS-3.3: a file let go while the list is not drawn stays where it was, and no line shows a
 // place to land.
 #[test]
@@ -906,4 +1029,243 @@ fn strokes_before_size(harness: &Harness<'_>) -> usize {
         .iter()
         .map(|clipped| count(&clipped.shape, area))
         .sum()
+}
+
+/// RC-FILE-UPLOAD-3.7: without a preview a file shows its MIME family's glyph: the image badge,
+/// the film or the speaker, else the document.
+#[test]
+fn rc_file_upload_3_7_files_show_their_family_glyph() {
+    let harness = listing(vec![
+        FileUploadItem::new("a", "shore.png").mime("image/png"),
+        FileUploadItem::new("b", "tide.mp4").mime("video/mp4"),
+        FileUploadItem::new("c", "gulls.ogg").mime("AUDIO/ogg"),
+        FileUploadItem::new("d", "notes.zip").mime("application/zip"),
+    ]);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    for (name, glyph) in [
+        ("shore.png", rusty_components::Glyph::FileBadgeImage),
+        ("tide.mp4", rusty_components::Glyph::Film),
+        ("gulls.ogg", rusty_components::Glyph::SpeakerWave),
+        ("notes.zip", rusty_components::Glyph::Document),
+    ] {
+        crate::drawing::assert_draws_glyph(
+            &crate::drawing::outline(&before_name(&harness, name), theme.muted()),
+            glyph,
+            theme.tokens.icon_size_md,
+            theme.muted(),
+            name,
+        );
+    }
+}
+
+/// What a configured file field did: the files it took and those it refused, by reason.
+#[derive(Default)]
+struct Checked {
+    value: Vec<FileFieldItem>,
+    offer: Vec<OfferedFile>,
+    selected: Vec<String>,
+    refused: Vec<(String, RejectionReason)>,
+}
+
+fn checked_field(
+    value: &[&str],
+    configure: impl for<'a> Fn(FileField<'a>) -> FileField<'a> + 'static,
+) -> Harness<'static, Checked> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut Checked| {
+            let offer = std::mem::take(&mut state.offer);
+            let response = configure(FileField::new("Attachments", &mut state.value))
+                .offer(offer)
+                .show(ui);
+            state
+                .selected
+                .extend(response.selected.iter().map(|file| file.name.clone()));
+            state.refused.extend(
+                response
+                    .rejected
+                    .iter()
+                    .map(|refusal| (refusal.file.name.clone(), refusal.reason)),
+            );
+        },
+        Checked {
+            value: value.iter().map(|id| stored(id)).collect(),
+            ..Checked::default()
+        },
+    );
+    harness.run();
+    harness
+}
+
+/// RC-FILE-FIELD-1.3: the upload's checks apply, `max_files` counting the held files and the
+/// uploads.
+#[test]
+fn rc_file_field_1_3_the_limit_counts_held_files_and_uploads() {
+    let uploads: &'static [FileUploadItem] = Vec::leak(vec![
+        FileUploadItem::new("u", "sending.pdf").mime("application/pdf"),
+    ]);
+    let mut harness = checked_field(&["held"], move |field| {
+        field
+            .allows_multiple(true)
+            .max_files(3)
+            .max_size(100)
+            .uploads(uploads)
+    });
+    harness.state_mut().offer = vec![
+        OfferedFile::new("big.pdf", "application/pdf", 500),
+        OfferedFile::new("one.pdf", "application/pdf", 10),
+        OfferedFile::new("two.pdf", "application/pdf", 10),
+    ];
+    harness.run();
+    assert_eq!(harness.state().selected, ["one.pdf"], "one place is left");
+    assert_eq!(
+        harness.state().refused,
+        [
+            ("big.pdf".to_owned(), RejectionReason::Size),
+            ("two.pdf".to_owned(), RejectionReason::Count)
+        ]
+    );
+}
+
+/// RC-FILE-FIELD-1.4: a required field with no file is invalid, `validate` checks the list, and
+/// an invalid drop zone has a danger border.
+#[test]
+fn rc_file_field_1_4_required_and_validated() {
+    let harness = checked_field(&[], |field| {
+        field.required(true).variant(FileUploadVariant::Dropzone)
+    });
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    harness.get_by_label_contains("A value is required.");
+    let danger = rusty_components::Tone::Danger.color(&theme);
+    assert!(
+        !crate::drawing::rings_in(&harness.output().shapes, danger).is_empty()
+            || harness.output().shapes.iter().any(|clipped| matches!(
+                &clipped.shape,
+                egui::Shape::LineSegment { stroke, .. } if stroke.color == danger
+            )),
+        "the drop zone's border is the danger color"
+    );
+    let checked = checked_field(&["a", "b"], |field| {
+        field.validate(|files| {
+            if files.len() > 1 {
+                vec![rusty_components::Issue::error("Keep one file.")]
+            } else {
+                Vec::new()
+            }
+        })
+    });
+    checked.get_by_label_contains("Keep one file.");
+}
+
+/// RC-FILE-FIELD-1.5: a read-only field lists its files with their download links, without the
+/// command or removal; a disabled one disables both and dashes the rows.
+#[test]
+fn rc_file_field_1_5_read_only_and_disabled() {
+    let read_only = checked_field(&["report"], |field| field.read_only(true));
+    read_only.get_by_role_and_label(Role::Link, "Download report.pdf");
+    assert!(
+        read_only
+            .query_by_role_and_label(Role::Button, "Attachments Add a file")
+            .is_none()
+    );
+    assert!(
+        read_only
+            .query_by_role_and_label(Role::Button, "Remove report.pdf")
+            .is_none()
+    );
+
+    let enabled = checked_field(&["report"], |field| field);
+    let disabled = checked_field(&["report"], |field| field.enabled(false));
+    for name in ["Attachments Add a file", "Remove report.pdf"] {
+        assert!(
+            disabled
+                .get_by_role_and_label(Role::Button, name)
+                .accesskit_node()
+                .is_disabled(),
+            "{name}"
+        );
+    }
+    let row = |harness: &Harness<'_, Checked>| {
+        harness
+            .get_by_role_and_label(Role::ListItem, "report.pdf")
+            .rect()
+    };
+    let border = |harness: &Harness<'_, Checked>| {
+        crate::drawing::frame_over(&harness.output().shapes, row(harness))
+            .map_or(0.0, |(_, stroke)| stroke.width)
+    };
+    assert!((border(&enabled) - 1.0).abs() < 0.01, "a solid border");
+    assert!(border(&disabled) < 0.01, "no solid border");
+    let dashes = disabled
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
+            if row(&disabled).expand(1.0).contains(points[0]))
+        })
+        .count();
+    assert!(dashes > 8, "a dashed border: {dashes}");
+}
+
+/// RC-FILE-UPLOAD-2.8: a drag over the zone shows whether its files would pass: a success border
+/// and tint, else a danger border and tint with the no-drop cursor; more files than it takes do
+/// not pass.
+#[test]
+fn rc_file_upload_2_8_a_drag_shows_whether_its_files_pass() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = FileUpload::new("Import contacts")
+            .variant(FileUploadVariant::Dropzone)
+            .accepted_file_types(&["text/csv"])
+            .multiple_file_behavior(rusty_components::MultipleFileBehavior::Reject)
+            .show(ui);
+    });
+    harness.get_by_label("Browse").hover();
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let drag = |harness: &mut Harness<'_>, mimes: &[&str]| {
+        harness.input_mut().hovered_files = mimes
+            .iter()
+            .map(|mime| egui::HoveredFile {
+                mime: (*mime).to_owned(),
+                ..egui::HoveredFile::default()
+            })
+            .collect();
+        harness.step();
+        harness.step();
+    };
+    let border_in = |harness: &Harness<'_>, color: egui::Color32| {
+        !crate::drawing::rings_in(&harness.output().shapes, color).is_empty()
+    };
+    let tinted =
+        |harness: &Harness<'_>, color: egui::Color32| {
+            harness.output().shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::Rect(rect) if rect.fill == theme.tint(color, theme.tokens.tint_subtle)
+        ))
+        };
+    let success = theme.tokens.success.color();
+    let danger = theme.tokens.danger.color();
+    drag(&mut harness, &["text/csv"]);
+    assert!(
+        border_in(&harness, success) && tinted(&harness, success),
+        "a file that passes"
+    );
+    assert_ne!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::NoDrop
+    );
+    drag(&mut harness, &["image/png"]);
+    assert!(
+        border_in(&harness, danger) && tinted(&harness, danger),
+        "a type it refuses"
+    );
+    assert_eq!(
+        harness.output().platform_output.cursor_icon,
+        egui::CursorIcon::NoDrop
+    );
+    drag(&mut harness, &["text/csv", "text/csv"]);
+    assert!(
+        border_in(&harness, danger),
+        "two files for a single-file upload that refuses more"
+    );
 }
