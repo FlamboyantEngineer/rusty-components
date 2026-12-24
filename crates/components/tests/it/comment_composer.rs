@@ -485,3 +485,103 @@ fn the_submit_keys_follow_the_platform() {
         }
     }
 }
+
+fn key_event(key: Key, repeat: bool, modifiers: Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat,
+        modifiers,
+    }
+}
+
+// RC-COMMENT-COMPOSER-1.2: a held chord submits once: its repeats leave what is typed after it.
+#[test]
+fn a_held_chord_submits_once() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    type_reply(&mut harness, "one");
+    harness.event(key_event(Key::Enter, false, Modifiers::COMMAND));
+    harness.run_steps(3);
+    type_reply(&mut harness, "two");
+    harness.event(key_event(Key::Enter, true, Modifiers::COMMAND));
+    harness.run_steps(3);
+    assert_eq!(harness.state().submitted, ["one"]);
+    assert_eq!(harness.state().draft, "two");
+}
+
+// RC-COMMENT-COMPOSER-2.2: Tab inserts the active option as Enter does and keeps focus in the
+// text box, also the frame after the list opened.
+#[test]
+fn tab_chooses_a_mention() {
+    let mut harness = harness(Host {
+        mentions: true,
+        ..Host::default()
+    });
+    harness.run();
+    type_reply(&mut harness, "Hello ");
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .type_text("@An");
+    harness.step();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().draft, "Hello @[Ana Lopez](1) ");
+    harness.event(egui::Event::Text("ok".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().draft, "Hello @[Ana Lopez](1) ok");
+}
+
+// RC-COMMENT-COMPOSER-2.2: Tab leaves a list that offers nothing, and never breaks the line.
+#[test]
+fn tab_leaves_a_list_without_options() {
+    let mut harness = answering(MentionSearch::Loading);
+    harness.run_steps(3);
+    let field = harness.get_by_role(Role::MultilineTextInput);
+    field.focus();
+    harness.run_steps(2);
+    harness
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("@An");
+    harness.run_steps(2);
+    harness.key_press(Key::Tab);
+    harness.run_steps(3);
+    assert_eq!(harness.state().0, "@An");
+    assert!(!harness.get_by_role(Role::MultilineTextInput).is_focused());
+}
+
+// RC-COMMENT-COMPOSER-1.5: an emptied draft leaves nothing behind, unless the composer starts
+// with a text of its own, which the emptied draft must not bring back.
+#[test]
+fn an_emptied_draft_leaves_nothing_behind() {
+    for (default, kept) in [("", None), ("Hello", Some(String::new()))] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, id: &mut egui::Id| {
+                *id = ui
+                    .make_persistent_id(egui::IdSalt::new("reply"))
+                    .with("draft");
+                CommentComposer::new("reply")
+                    .label("Reply")
+                    .default_value(default)
+                    .show(ui);
+            },
+            egui::Id::NULL,
+        );
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .focus();
+        harness.run();
+        harness.event(egui::Event::Text("x".to_owned()));
+        harness.run();
+        let id = *harness.state();
+        let stored =
+            |harness: &Harness<'_, egui::Id>| harness.ctx.data(|data| data.get_temp::<String>(id));
+        assert!(stored(&harness).is_some_and(|draft| draft.contains('x')));
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        harness.key_press(Key::Backspace);
+        harness.run();
+        assert_eq!(stored(&harness), kept, "{default:?}");
+    }
+}

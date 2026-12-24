@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// `.ui-comment-text__image[data-missing] { padding: 0 6px }`.
-const MISSING_PAD: f32 = 6.0;
+pub(crate) const MISSING_PAD: f32 = 6.0;
 
 /// What a mention chip names, for its card (`renderCard`'s argument).
 #[derive(Clone, Debug, PartialEq, Eq)]

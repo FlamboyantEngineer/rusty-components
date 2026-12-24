@@ -10,8 +10,9 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::dashed_rect;
 use crate::{
-    CommentImageData, CommentImageSegment, CommentImageSize, MediaItem, MediaViewer, is_image_line,
-    parse_comment_images, strings,
+    CommentImageData, CommentImageSegment, CommentImageSize, MediaItem, MediaViewer,
+    comment_text::MISSING_PAD, is_image_line, parse_comment_images, strings,
+    token_text::paint_contained,
 };
 
 /// Where a comment's images load from: the host's address for an image source, such as a
@@ -184,8 +185,6 @@ const MAX_HEIGHT: f32 = 320.0;
 const MIN_SHARE: f32 = 48.0;
 /// `.ui-comment-text__image[data-size='small'] { width: min(100%, 96px) }`.
 const SMALL_WIDTH: f32 = 96.0;
-/// `.ui-comment-text__image[data-missing] { padding: 0 6px }`.
-const MISSING_PAD: f32 = 6.0;
 
 /// The width an image of a row takes: its size's, or an even share of what the sized ones leave.
 fn row_widths(images: &[CommentImageData], width: f32) -> Vec<f32> {
@@ -235,12 +234,7 @@ fn paint_picture(ui: &Ui, rect: Rect, texture: Option<egui::load::SizedTexture>,
     let painter = ui.painter();
     painter.rect_filled(rect, corner, theme.canvas());
     if let Some(texture) = texture {
-        let natural = texture.size;
-        let scale = (rect.width() / natural.x.max(1.0)).min(rect.height() / natural.y.max(1.0));
-        let fitted = Rect::from_center_size(rect.center(), natural * scale);
-        egui::Image::from_texture(texture)
-            .corner_radius(corner)
-            .paint_at(ui, fitted);
+        paint_contained(ui, rect, texture, corner);
     }
     painter.rect_stroke(
         rect,

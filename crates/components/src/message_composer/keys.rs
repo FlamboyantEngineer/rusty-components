@@ -121,21 +121,21 @@ impl Recall {
         }
         let newest = history.len() - 1;
         match (self.shown.as_ref().map(|(i, _)| *i), up) {
-            (None, true) => Some(self.show(history, 0)),
+            (None, true) => Some(self.show(history, Some(0))),
             (None, false) => None,
-            (Some(i), true) => Some(self.show(history, (i + 1).min(newest))),
-            (Some(0), false) => {
-                self.shown = None;
-                Some(ComposerMessage::default())
-            }
-            (Some(i), false) => Some(self.show(history, i - 1)),
+            (Some(i), true) => Some(self.show(history, Some((i + 1).min(newest)))),
+            (Some(i), false) => Some(self.show(history, i.checked_sub(1))),
         }
     }
 
-    fn show(&mut self, history: &[ComposerMessage], back: usize) -> ComposerMessage {
-        let text = history.iter().rev().nth(back).cloned().unwrap_or_default();
-        self.shown = Some((back, text.clone()));
-        text
+    /// Shows the entry `back` from the newest; past the newest, or past the oldest of a history
+    /// that got shorter meanwhile, recall ends with an empty draft.
+    fn show(&mut self, history: &[ComposerMessage], back: Option<usize>) -> ComposerMessage {
+        self.shown = back.and_then(|back| Some((back, history.iter().rev().nth(back)?.clone())));
+        self.shown
+            .as_ref()
+            .map(|(_, message)| message.clone())
+            .unwrap_or_default()
     }
 
     /// Forgets the recalled entry once the reader changed it.

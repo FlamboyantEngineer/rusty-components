@@ -135,6 +135,8 @@ mod comment_composer_images;
 mod comment_images;
 #[cfg(all(feature = "conversation", feature = "math"))]
 mod comment_math;
+#[cfg(all(feature = "conversation", feature = "math"))]
+mod comment_math_blocks;
 #[cfg(feature = "conversation")]
 mod comment_mentions;
 #[cfg(feature = "conversation")]
@@ -151,6 +153,8 @@ mod compare_trees;
 #[cfg(feature = "conversation")]
 mod completion;
 mod completion_list;
+#[cfg(feature = "conversation")]
+mod composer_drafts;
 #[cfg(feature = "data-views")]
 mod condition_builder;
 mod content;

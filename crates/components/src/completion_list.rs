@@ -184,6 +184,9 @@ pub(crate) struct ListKeys {
     pub step: isize,
     /// Enter or Tab: pick the active option.
     pub choose: bool,
+    /// The choosing key is Enter, which breaks the line when no option is there to pick.
+    #[cfg(feature = "conversation")]
+    pub enter: bool,
     /// Escape: close the list at this text and caret.
     pub dismiss: bool,
 }
@@ -219,7 +222,13 @@ impl ListKeys {
                     match key {
                         Key::ArrowDown => keys.step += 1,
                         Key::ArrowUp => keys.step -= 1,
-                        Key::Enter | Key::Tab => keys.choose = true,
+                        Key::Enter | Key::Tab => {
+                            keys.choose = true;
+                            #[cfg(feature = "conversation")]
+                            {
+                                keys.enter = *key == Key::Enter;
+                            }
+                        }
                         Key::Escape => keys.dismiss = true,
                         _ => {}
                     }

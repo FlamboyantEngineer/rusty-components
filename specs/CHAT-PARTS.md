@@ -51,7 +51,8 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   in another.
 - **2.5** Math: with the `math` feature, Markdown text reads `$…$` as inline math and `$$…$$` as
   display math between its tokens, by the comments' rules (RC-COMMENT-THREAD-3.7), and draws them
-  as RC-MARKDOWN-2.16 says; math in code shows as written. Math is on by default; `.math(false)`
+  as RC-MARKDOWN-2.16 says; math in code shows as written. Inline math ends with its block, and a
+  price or currency sign opens none, by the comments' rules. Math is on by default; `.math(false)`
   (also on `Chat`) keeps the dollars as text, plain text never reads math, and the composer is
   unchanged. `.math_renderer` (also on `Chat`) typesets with the host's renderer.
 - **2.6** Images: a Markdown image in text, reasoning or a question loads from its address once it

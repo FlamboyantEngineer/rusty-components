@@ -2,7 +2,7 @@
 //! optional `@` mentions (`specs/COMMENT-COMPOSER.md`, after ui-components' `CommentComposer`).
 
 use egui::{
-    Event, Id, IdSalt, ImeEvent, Key, Layout, Modifiers, Rect, Ui, UiBuilder, text::CCursorRange,
+    Event, Id, IdSalt, Key, Layout, Modifiers, Rect, Ui, UiBuilder, text::CCursorRange,
     text_edit::TextEditState, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -14,12 +14,13 @@ use crate::{
         CommentComposerImagesResponse, DroppedImage, ImageUpload, Pictures, image_list,
         image_tokens, insert_image_line, pending_ids, rewrite_image, takes_file,
     },
-    completion::set_caret,
+    completion::{Answer, composing_key, set_caret, spaced},
+    composer_drafts::{load_draft, store_draft},
     field::FrameState,
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
-    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret},
+    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret, unquoted_runs},
 };
 
 /// Where a submitted comment or message stands, as the host reports it the frames after
@@ -52,12 +53,6 @@ pub enum MentionSearch {
 /// frame the list is open, so a host keeps its answers by query.
 pub type MentionSource<'a> = &'a mut dyn FnMut(&str) -> MentionSearch;
 
-/// The open suggestion list: where its `@` stands and the active candidate.
-#[derive(Clone, Debug, Default)]
-struct Completion {
-    active: Option<String>,
-}
-
 /// What a comment composer keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
@@ -76,7 +71,7 @@ struct Memory {
     composing: bool,
     /// The selection last frame, to snap the caret past tokens in the direction it moved.
     selection: Option<CCursorRange>,
-    completion: Completion,
+    active: Option<String>,
     /// The list showed last frame, with options or only a message (loading, failed, no results).
     list_shown: bool,
     /// Escape closed the list at this text and caret, until the next edit or caret move.
@@ -310,10 +305,6 @@ impl<'a> CommentComposer<'a> {
     }
 
     /// Draws the composer.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's keys: only the named ones act here, and egui adds more"
-    )]
     pub fn show(mut self, ui: &mut Ui) -> CommentComposerResponse {
         crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
@@ -330,7 +321,8 @@ impl<'a> CommentComposer<'a> {
         let mut draft = match self.value.as_deref() {
             Some(value) => value.clone(),
             None => memory.draft.take().unwrap_or_else(|| {
-                load_draft(ui, id, self.persist).unwrap_or_else(|| self.default_value.clone())
+                load_draft(ui.ctx(), id.with("draft"), self.persist)
+                    .unwrap_or_else(|| self.default_value.clone())
             }),
         };
         let draft_loaded = draft.clone();
@@ -370,11 +362,12 @@ impl<'a> CommentComposer<'a> {
         let can_act = enabled && !pending;
         let can_cancel = can_act
             && (has_text || self.cancellable || (self.actions_on_focus && memory.focus_within));
-        let list_open = self.mentions.is_some() && memory.completion.active.is_some();
+        let list_open = self.mentions.is_some() && memory.active.is_some();
 
         // Keys, read before the text box sees them, against last frame's focus: egui drops
         // focus on Escape before the frame starts.
         let mut chord = false;
+        let mut chord_held = false;
         let mut escape = false;
         let mut list_keys = crate::completion::ListKeys::default();
         crate::common::replay_typing(ui, &mut memory.deferred);
@@ -390,32 +383,19 @@ impl<'a> CommentComposer<'a> {
                         // What follows the choice waits for the next pass.
                         break;
                     }
-                    match event {
-                        Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                            memory.composing = !text.is_empty();
-                        }
-                        Event::Ime(ImeEvent::Commit(_)) => memory.composing = false,
-                        Event::Key {
-                            key,
-                            pressed: true,
-                            modifiers,
-                            ..
-                        } if !memory.composing => match key {
-                            Key::Enter if modifiers.command || modifiers.ctrl => chord = true,
-                            Key::Escape => escape = true,
-                            Key::Enter | Key::Tab if modifiers.is_none() && list_open => {
-                                list_keys.choose = true;
-                                choice_at = Some(index);
-                            }
-                            Key::ArrowDown if modifiers.is_none() && list_open => {
-                                list_keys.step = 1;
-                            }
-                            Key::ArrowUp if modifiers.is_none() && list_open => {
-                                list_keys.step = -1;
-                            }
-                            _ => {}
-                        },
-                        _ => {}
+                    let Some((key, modifiers, repeat)) =
+                        composing_key(event, &mut memory.composing)
+                    else {
+                        continue;
+                    };
+                    if key == Key::Escape {
+                        escape = true;
+                    } else if list_open && list_keys.press(key, modifiers.is_none()) {
+                        choice_at = list_keys.choose.then_some(index);
+                    } else if key == Key::Enter && (modifiers.command || modifiers.ctrl) {
+                        // Held down, the chord submits once and its repeats do nothing.
+                        chord_held |= repeat;
+                        chord |= !repeat;
                     }
                 }
             });
@@ -426,7 +406,7 @@ impl<'a> CommentComposer<'a> {
                 }
             }
             ui.input_mut(|input| {
-                if chord {
+                if chord || chord_held {
                     crate::common::keys::consume_submit(input);
                 }
                 if list_keys.choose {
@@ -560,29 +540,21 @@ impl<'a> CommentComposer<'a> {
                 let mut active_row = None;
                 let mut list_shown = false;
                 if let (Some((at, query)), Some(search)) = (query, self.mentions.as_mut()) {
-                    let answer = search(&query);
-                    let candidates: Vec<MentionCandidate> = match &answer {
-                        MentionSearch::Ready(found) => found
-                            .iter()
-                            .filter(|c| crate::serialize_mention(c).is_ok())
-                            .cloned()
-                            .collect(),
-                        MentionSearch::Loading | MentionSearch::Failed => Vec::new(),
+                    let answer = match search(&query) {
+                        MentionSearch::Loading => Answer::Loading,
+                        MentionSearch::Ready(mut found) => {
+                            found.retain(|c| crate::serialize_mention(c).is_ok());
+                            Answer::Ready(found)
+                        }
+                        MentionSearch::Failed => Answer::Failed,
                     };
-                    if matches!(answer, MentionSearch::Ready(_))
-                        && candidates.is_empty()
-                        && query.contains(' ')
-                    {
+                    if answer.ends(&query) {
                         memory.dead = Some(at);
                     } else {
                         list_shown = true;
+                        let (candidates, message) = answer.rows();
                         let options: Vec<PickerOption> =
                             candidates.iter().map(candidate_option).collect();
-                        let message = candidates.is_empty().then_some(match answer {
-                            MentionSearch::Loading => strings::LOADING,
-                            MentionSearch::Failed => strings::ACTION_FAILED,
-                            MentionSearch::Ready(_) => strings::NO_RESULTS,
-                        });
                         let shown = crate::completion::suggestions(
                             ui,
                             control_id,
@@ -591,7 +563,7 @@ impl<'a> CommentComposer<'a> {
                             &options,
                             message,
                             strings::SUGGESTIONS,
-                            &mut memory.completion.active,
+                            &mut memory.active,
                             list_keys,
                         );
                         let picked = shown.picked;
@@ -606,30 +578,27 @@ impl<'a> CommentComposer<'a> {
                 }
                 memory.list_shown = list_shown;
                 if !list_shown {
-                    memory.completion.active = None;
+                    memory.active = None;
                 }
-                if list_keys.choose && chosen.is_none() && memory.completion.active.is_none() {
+                if list_keys.enter && chosen.is_none() && memory.active.is_none() {
                     // Without a visible option, the consumed Enter breaks the line.
                     insert_at_caret(ui, control_id, &mut draft, caret, "\n");
                 }
                 if let Some((at, caret, candidate)) = chosen
                     && let Ok(token) = crate::serialize_mention(&candidate)
                 {
-                    // Insert the pill and a space after it, reusing one already there.
-                    let reuse = draft.get(caret..).unwrap_or_default().starts_with(' ');
-                    let mut text = String::with_capacity(draft.len() + token.len() + 1);
-                    text.push_str(draft.get(..at).unwrap_or_default());
-                    text.push_str(&token);
-                    text.push(' ');
-                    text.push_str(draft.get(caret + usize::from(reuse)..).unwrap_or_default());
                     let after = at + token.len() + 1;
-                    draft = text;
+                    let inserted = spaced(token, draft.get(caret..).unwrap_or_default());
+                    draft.replace_range(at..caret, &inserted);
                     set_caret(ui, control_id, &draft, after);
-                    memory.completion.active = None;
+                    memory.active = None;
                     memory.selection = None;
                     ui.memory_mut(|m| m.request_focus(control_id));
                 }
 
+                if memory.active.is_some() {
+                    crate::completion::hold_tab(ui, control_id);
+                }
                 crate::completion::describe(
                     ui.ctx(),
                     control_id,
@@ -803,7 +772,14 @@ impl<'a> CommentComposer<'a> {
             value.clone_from(&draft);
         } else {
             if changed {
-                store_draft(ui, id, self.persist, &draft);
+                // An emptied draft is stored only where a text of the host's would come back.
+                let kept = !draft.is_empty() || !self.default_value.is_empty();
+                store_draft(
+                    ui.ctx(),
+                    id.with("draft"),
+                    self.persist,
+                    kept.then(|| draft.clone()),
+                );
             }
             memory.draft = Some(draft.clone());
         }
@@ -944,29 +920,13 @@ fn mention_tokens(text: &str) -> Vec<Token> {
             let start = at;
             // The name runs from after `[` to its unquoted `]`.
             let open = raw.find('[').map_or(0, |i| i + 1);
-            let mut shown = Vec::new();
-            let mut run_start = start + open;
-            let bytes = raw.as_bytes();
-            let mut i = open;
-            while let Some(&byte) = bytes.get(i)
-                && byte != b']'
-            {
-                if byte == b'\\' {
-                    if start + i > run_start {
-                        shown.push(run_start..start + i);
-                    }
-                    run_start = start + i + 1;
-                    i += 2;
-                    continue;
-                }
-                i += 1;
-            }
-            if start + i > run_start {
-                shown.push(run_start..start + i);
-            }
+            let (runs, _) = unquoted_runs(raw, open);
             tokens.push(Token {
                 range: start..start + raw.len(),
-                shown,
+                shown: runs
+                    .into_iter()
+                    .map(|run| start + run.start..start + run.end)
+                    .collect(),
                 label: name.clone(),
                 picture: None,
             });
@@ -1016,29 +976,6 @@ fn insert_at_caret(ui: &Ui, control_id: Id, text: &mut String, caret: Option<usi
     let at = caret.unwrap_or(text.len()).min(text.len());
     text.insert_str(at, insert);
     set_caret(ui, control_id, text, at + insert.len());
-}
-
-/// The stored draft of an uncontrolled composer.
-fn load_draft(ui: &Ui, id: Id, persist: bool) -> Option<String> {
-    let key = id.with("draft");
-    #[cfg(feature = "persistence")]
-    if persist {
-        return ui.data_mut(|d| d.get_persisted::<String>(key));
-    }
-    let _ = persist;
-    ui.data(|d| d.get_temp::<String>(key))
-}
-
-/// Stores an uncontrolled composer's draft.
-fn store_draft(ui: &Ui, id: Id, persist: bool, draft: &str) {
-    let key = id.with("draft");
-    #[cfg(feature = "persistence")]
-    if persist {
-        ui.data_mut(|d| d.insert_persisted(key, draft.to_owned()));
-        return;
-    }
-    let _ = persist;
-    ui.data_mut(|d| d.insert_temp(key, draft.to_owned()));
 }
 
 #[cfg(test)]

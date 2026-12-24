@@ -200,13 +200,12 @@ impl ChatAuthor {
     }
 
     fn avatar(&self) -> Avatar {
-        let mut avatar = Avatar::new(self.display_name()).size(Size::Sm);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
-        }
+        let avatar = Avatar::of(
+            self.display_name(),
+            self.initials.as_ref(),
+            self.color_key.as_ref(),
+        )
+        .size(Size::Sm);
         match self.status {
             Some(status) => avatar.status(status),
             None => avatar.decorative(true),
