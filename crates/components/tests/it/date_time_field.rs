@@ -7,7 +7,7 @@ use egui_kittest::{
     kittest::{By, NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Date, DatePreset, DateRange, DateTimeField, Granularity, HourCycle, ValidationStatus,
+    Date, DatePreset, DateRange, DateTimeField, Granularity, HourCycle, ValidationStatus, Validity,
 };
 
 #[derive(Default)]
@@ -19,6 +19,7 @@ struct State {
     open: bool,
     status: ValidationStatus,
     message: Option<String>,
+    validity: Vec<Validity>,
 }
 
 fn record(state: &mut State, response: &rusty_components::DateTimeFieldResponse) {
@@ -27,6 +28,8 @@ fn record(state: &mut State, response: &rusty_components::DateTimeFieldResponse)
     state.open = response.open;
     state.status = response.validation.status;
     state.message.clone_from(&response.validation.message);
+    let issues = response.validation.issues.iter();
+    state.validity = issues.filter_map(|issue| issue.validity).collect();
 }
 
 /// 5 March 2026, 9:30 on the wall clock.
@@ -943,4 +946,33 @@ fn a_read_only_field_is_not_disabled() {
     }
     assert_eq!(stops, ["Month, Due", "Day, Due", "Year, Due", "Elsewhere"]);
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-05"));
+}
+
+// RC-DATE-TIME-FIELD-1.4: the field's own issues name their kind, so a host can word its own message.
+#[test]
+fn own_issues_name_their_kind() {
+    let mut harness = single(date, |field| {
+        field
+            .min_value("2026-03-10")
+            .max_value("2026-03-20")
+            .unavailable(|date: Date| date.weekday() == 0)
+    });
+    for (value, kind) in [
+        ("2026-03-05", Some(Validity::RangeUnderflow)),
+        ("2026-03-25", Some(Validity::RangeOverflow)),
+        ("2026-03-15", Some(Validity::CustomError)),
+        ("2026-02-30", Some(Validity::BadInput)),
+        ("2026-03-12", None),
+    ] {
+        harness.state_mut().value = Some(value.to_owned());
+        harness.run();
+        assert_eq!(harness.state().validity, Vec::from_iter(kind), "{value}");
+    }
+    let mut harness = single(date, |field| field);
+    type_in(&mut harness, "Month, Due", "3");
+    assert_eq!(harness.state().validity, [Validity::BadInput]);
+    let harness = trip(Some(DateRange::new("2026-03-13", "2026-03-09")), |field| {
+        field
+    });
+    assert_eq!(harness.state().validity, [Validity::RangeUnderflow]);
 }
