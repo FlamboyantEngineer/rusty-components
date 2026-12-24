@@ -3,6 +3,8 @@
 //! some characters outside ASCII for one byte. Neither a stack that overflows nor, on the web, a
 //! panic can be caught.
 
+use crate::common::part::str_part;
+
 /// How deep commands may stand as each other's arguments without braces (`\sqrt\hat x` is two
 /// deep), far past real math. In braces they may nest up to the markup's own limit.
 const MAX_ARGUMENT_DEPTH: usize = 32;
@@ -55,7 +57,7 @@ fn misreads_characters(source: &str) -> bool {
     let mut pieces = false;
     let mut rest = source;
     while let Some(at) = rest.find('\\') {
-        let (name, after) = command(rest.get(at + 1..).unwrap_or_default());
+        let (name, after) = command(str_part(rest, at + 1..));
         let next = after.trim_start();
         match name {
             "char" => {
@@ -223,7 +225,7 @@ impl Arguments {
         let mut after_command = false;
         while let Some(token) = rest.chars().next() {
             let was_command = std::mem::take(&mut after_command);
-            rest = rest.get(token.len_utf8()..).unwrap_or_default();
+            rest = str_part(rest, token.len_utf8()..);
             match token {
                 '\\' => {
                     let (name, after) = command(rest);
@@ -312,11 +314,11 @@ impl Arguments {
                     let text = if index == 0 {
                         text
                     } else {
-                        text.get(1..).unwrap_or_default()
+                        str_part(text, 1..)
                     };
                     !text.trim().is_empty()
                 });
-        Some(after_name.get(parameters.len()..).unwrap_or_default())
+        Some(str_part(after_name, parameters.len()..))
     }
 
     /// Opens a token that takes `arguments`, or fills one with it when it takes none.

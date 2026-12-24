@@ -11,6 +11,8 @@ use rusty_components::{
     ean_check_digit, encode_barcode, encode_qr,
 };
 
+use super::support::Drive as _;
+
 /// The symbol drawn as rows of `#` (dark) and `.` (light).
 fn draw_rows(symbol: &QrSymbol) -> Vec<String> {
     symbol
@@ -386,16 +388,14 @@ fn barcode_width_follows_modules() {
         );
     });
     harness.run();
-    let wide = harness
-        .get_by_role_and_label(Role::Image, "EAN-8 barcode: 96385074")
-        .rect();
+    let wide = harness.rect_of(Role::Image, "EAN-8 barcode: 96385074");
     // EAN-8: 7 + 67 + 7 = 81 modules at 3 points.
     assert!((wide.width() - 243.0).abs() < 0.5, "{wide:?}");
     assert!(
         (wide.height() - 48.0).abs() < 0.5,
         "{wide:?}: never under the 48 point minimum"
     );
-    let narrow = harness.get_by_role_and_label(Role::Image, "Narrow").rect();
+    let narrow = harness.rect_of(Role::Image, "Narrow");
     // The asked quiet zone of 2 is below EAN-8's 7, so 81 modules at 1 point; the frame keeps its
     // 120 point minimum.
     assert!((narrow.width() - 120.0).abs() < 0.5, "{narrow:?}");
@@ -427,7 +427,7 @@ fn quiet_zones_have_a_limit() {
     for (name, modules) in [("Square", 21.0), ("Bars", 67.0)] {
         for asked in [true, false] {
             let label = format!("{name} {asked}");
-            let rect = harness.get_by_role_and_label(Role::Image, &label).rect();
+            let rect = harness.rect_of(Role::Image, &label);
             assert!(
                 (rect.width() - (modules + 2000.0)).abs() < 0.5,
                 "{label}: {rect:?}"
@@ -523,9 +523,7 @@ fn barcode_value_sits_under_the_bars() {
     });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let image = harness
-        .get_by_role_and_label(Role::Image, "EAN-13 barcode: 4006381333931")
-        .rect();
+    let image = harness.rect_of(Role::Image, "EAN-13 barcode: 4006381333931");
     let bars = painted_bars(&harness);
     let bottom = bars.iter().map(egui::Rect::bottom).fold(f32::MIN, f32::max);
     assert!(

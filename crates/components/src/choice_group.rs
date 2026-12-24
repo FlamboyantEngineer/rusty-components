@@ -10,7 +10,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
 use crate::common::rove::{Group, focus_clicked};
+use crate::common::{access::Describe as _, setters};
 use crate::{
     choice::{
         CheckMark, MarkRow, RadioMark, paint_checkbox_mark, paint_focus_outline, paint_radio_mark,
@@ -244,7 +246,7 @@ fn choice_box<R>(
     }
     let response = ui.interact(rect, id, Sense::hover());
     let horizontal = look.orientation == ChoiceOrientation::Horizontal;
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(role);
         node.set_orientation(if horizontal {
             accesskit::Orientation::Horizontal
@@ -309,7 +311,7 @@ fn radios<K: Clone + PartialEq + Hash>(
                     wrap: look.orientation == ChoiceOrientation::Vertical,
                 },
             );
-            response.widget_info(|| {
+            response.describe(&|| {
                 WidgetInfo::selected(Role::RadioButton, enabled, is_selected, choice.label.text())
             });
             if crate::form::flips(ui, &response) && !state.locked {
@@ -430,8 +432,9 @@ fn choice_row<K>(
                     ui.add(if wrap { text.wrap() } else { text.extend() });
                 });
                 let text = description.clone();
-                ui.ctx()
-                    .accesskit_node_builder(id, |node| node.set_description(text));
+                accesskit_node(ui.ctx(), id, &mut |node| {
+                    node.set_description(text.as_str());
+                });
             }
             response
         })
@@ -485,16 +488,11 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
         self
     }
 
-    /// Lays the choices out in a column or a row.
-    pub fn orientation(mut self, orientation: ChoiceOrientation) -> Self {
-        self.orientation = orientation;
-        self
-    }
-
-    /// Draws a select-all box first, named by `label` (RC-CHOICE-GROUP-4.4).
-    pub fn select_all(mut self, label: impl Into<String>) -> Self {
-        self.select_all_label = Some(label.into());
-        self
+    setters! {
+        /// Lays the choices out in a column or a row.
+        orientation(orientation: ChoiceOrientation) = orientation;
+        /// Draws a select-all box first, named by `label` (RC-CHOICE-GROUP-4.4).
+        select_all(label: impl Into<String>) => select_all_label = Some(label.into());
     }
 
     /// The saved list, which the group shows dirty against and restores.
@@ -619,9 +617,9 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 wrap: true,
             },
         );
-        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, box_enabled, all, label));
+        response.describe(&|| WidgetInfo::selected(Role::CheckBox, box_enabled, all, label));
         if some && !all {
-            ui.ctx().accesskit_node_builder(all_id, |node| {
+            accesskit_node(ui.ctx(), all_id, &mut |node| {
                 node.set_toggled(accesskit::Toggled::Mixed);
             });
         }
@@ -678,7 +676,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                     wrap: look.orientation == ChoiceOrientation::Vertical,
                 },
             );
-            response.widget_info(|| {
+            response.describe(&|| {
                 WidgetInfo::selected(Role::CheckBox, enabled, checked, choice.label.text())
             });
             focus_clicked(&response);

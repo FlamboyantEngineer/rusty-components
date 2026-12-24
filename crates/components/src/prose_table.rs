@@ -9,7 +9,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::memory::memo;
+use crate::common::{memory::memo, setters};
 
 /// How a column's cells align (Markdown's `:---`, `:---:` and `---:`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -53,16 +53,11 @@ impl ProseColumn {
         }
     }
 
-    /// Aligns the heading and every cell of the column (RC-PROSE-TABLE-2.4).
-    pub fn align(mut self, align: ColumnAlign) -> Self {
-        self.align = align;
-        self
-    }
-
-    /// Makes the column's cells row headers, so each names its row (RC-PROSE-TABLE-2.3).
-    pub fn row_header(mut self, row_header: bool) -> Self {
-        self.row_header = row_header;
-        self
+    setters! {
+        /// Aligns the heading and every cell of the column (RC-PROSE-TABLE-2.4).
+        align(align: ColumnAlign) = align;
+        /// Makes the column's cells row headers, so each names its row (RC-PROSE-TABLE-2.3).
+        row_header(row_header: bool) = row_header;
     }
 }
 

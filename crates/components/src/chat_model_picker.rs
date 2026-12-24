@@ -7,10 +7,11 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
 use crate::{
     Badge, Button, Glyph, Menu, MenuItem, Tone, Variant,
     chat_effort_slider::EffortSlider,
-    common::memory,
+    common::{memory, setters},
     menu::{Trigger, show_menu_closing},
     strings,
 };
@@ -37,18 +38,13 @@ impl ChatModelChip {
         }
     }
 
-    /// Its tone.
-    #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// A glyph before its text.
-    #[must_use]
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// Its tone.
+        #[must_use]
+        tone(tone: Tone) = tone;
+        /// A glyph before its text.
+        #[must_use]
+        glyph(glyph: Glyph) = Some(glyph);
     }
 
     fn badge(&self) -> Badge {
@@ -173,18 +169,13 @@ impl ChatModelOption {
         }
     }
 
-    /// What it is good at.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Its glyph.
-    #[must_use]
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// What it is good at.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// Its glyph.
+        #[must_use]
+        glyph(glyph: Glyph) = Some(glyph);
     }
 
     /// A chip after its name in the menu.
@@ -194,18 +185,13 @@ impl ChatModelOption {
         self
     }
 
-    /// The key the host binds to it, such as `"Ctrl+1"`.
-    #[must_use]
-    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
-        self.shortcut = Some(shortcut.into());
-        self
-    }
-
-    /// Lists it in the menu itself or in the More models submenu.
-    #[must_use]
-    pub fn group(mut self, group: ChatModelGroup) -> Self {
-        self.group = group;
-        self
+    setters! {
+        /// The key the host binds to it, such as `"Ctrl+1"`.
+        #[must_use]
+        shortcut(shortcut: impl Into<String>) = Some(shortcut.into());
+        /// Lists it in the menu itself or in the More models submenu.
+        #[must_use]
+        group(group: ChatModelGroup) = group;
     }
 
     /// Keeps it listed but out of reach, saying why.
@@ -258,18 +244,13 @@ impl ChatEffortOption {
         }
     }
 
-    /// How the effort slider's fill looks while this effort is chosen (RC-CHAT-MODEL-PICKER-5.5).
-    #[must_use]
-    pub fn slider_fill(mut self, fill: ChatEffortSliderFill) -> Self {
-        self.slider_fill = Some(fill);
-        self
-    }
-
-    /// What it trades.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
+    setters! {
+        /// How the effort slider's fill looks while this effort is chosen (RC-CHAT-MODEL-PICKER-5.5).
+        #[must_use]
+        slider_fill(fill: ChatEffortSliderFill) = Some(fill);
+        /// What it trades.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
     }
 
     /// A chip after its name in the menu.
@@ -367,17 +348,12 @@ impl<'a> ChatModelPicker<'a> {
         }
     }
 
-    /// How the menu lays out its parts (`menuStyle`, RC-CHAT-MODEL-PICKER-5.1); sections unless a
-    /// chat with the assistant preset places it, which defaults to submenus.
-    pub fn menu_style(mut self, style: ChatModelMenuStyle) -> Self {
-        self.menu_style = Some(style);
-        self
-    }
-
-    /// How the effort is chosen (`effortDisplay`, RC-CHAT-MODEL-PICKER-5.3).
-    pub fn effort_display(mut self, display: ChatEffortDisplay) -> Self {
-        self.effort_display = display;
-        self
+    setters! {
+        /// How the menu lays out its parts (`menuStyle`, RC-CHAT-MODEL-PICKER-5.1); sections unless a
+        /// chat with the assistant preset places it, which defaults to submenus.
+        menu_style(style: ChatModelMenuStyle) = Some(style);
+        /// How the effort is chosen (`effortDisplay`, RC-CHAT-MODEL-PICKER-5.3).
+        effort_display(display: ChatEffortDisplay) = display;
     }
 
     /// The order of the menu's parts; those it leaves out follow in the default order
@@ -387,79 +363,34 @@ impl<'a> ChatModelPicker<'a> {
         self
     }
 
-    /// Info text at the head of the common models (RC-CHAT-MODEL-PICKER-5.4).
-    pub fn models_info(mut self, info: &'a str) -> Self {
-        self.models_info = Some(info);
-        self
-    }
-
-    /// Info text at the head of the efforts, or below the effort slider.
-    pub fn effort_info(mut self, info: &'a str) -> Self {
-        self.effort_info = Some(info);
-        self
-    }
-
-    /// Info text at the head of the More models submenu.
-    pub fn more_models_info(mut self, info: &'a str) -> Self {
-        self.more_models_info = Some(info);
-        self
-    }
-
-    /// Whether the effort slider may animate, such as its floating sparkles; on by default, and
-    /// still while the host asks for reduced motion (RC-CHAT-MODEL-PICKER-5.5, 5.6).
-    pub fn animated(mut self, animated: bool) -> Self {
-        self.animated = animated;
-        self
-    }
-
-    /// The reasoning efforts, in menu order; without them no model takes an effort.
-    pub fn efforts(mut self, efforts: &'a [ChatEffortOption]) -> Self {
-        self.efforts = efforts;
-        self
-    }
-
-    /// The current model's id, controlled (`model`): a choice is reported, and shows once the
-    /// host passes it back.
-    pub fn model(mut self, model: Option<&'a str>) -> Self {
-        self.model = model;
-        self
-    }
-
-    /// The model at first while uncontrolled (`defaultModel`).
-    pub fn default_model(mut self, model: &'a str) -> Self {
-        self.default_model = Some(model);
-        self
-    }
-
-    /// The current effort's id, controlled (`effort`).
-    pub fn effort(mut self, effort: Option<&'a str>) -> Self {
-        self.effort = effort;
-        self
-    }
-
-    /// The effort at first while uncontrolled (`defaultEffort`).
-    pub fn default_effort(mut self, effort: &'a str) -> Self {
-        self.default_effort = Some(effort);
-        self
-    }
-
-    /// Keeps the uncontrolled model and effort under `key`, in egui's memory, persisted with
-    /// the `persistence` feature (RC-CHAT-MODEL-PICKER-4.3).
-    pub fn persist_key(mut self, key: impl Into<String>) -> Self {
-        self.persist_key = Some(key.into());
-        self
-    }
-
-    /// Whether it can be used; disabled, the trigger stays focusable and the menu closes.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the glyph alone, as in a compact composer row.
-    pub fn compact(mut self, compact: bool) -> Self {
-        self.compact = compact;
-        self
+    setters! {
+        /// Info text at the head of the common models (RC-CHAT-MODEL-PICKER-5.4).
+        models_info(info: &'a str) = Some(info);
+        /// Info text at the head of the efforts, or below the effort slider.
+        effort_info(info: &'a str) = Some(info);
+        /// Info text at the head of the More models submenu.
+        more_models_info(info: &'a str) = Some(info);
+        /// Whether the effort slider may animate, such as its floating sparkles; on by default, and
+        /// still while the host asks for reduced motion (RC-CHAT-MODEL-PICKER-5.5, 5.6).
+        animated(animated: bool) = animated;
+        /// The reasoning efforts, in menu order; without them no model takes an effort.
+        efforts(efforts: &'a [ChatEffortOption]) = efforts;
+        /// The current model's id, controlled (`model`): a choice is reported, and shows once the
+        /// host passes it back.
+        model(model: Option<&'a str>) = model;
+        /// The model at first while uncontrolled (`defaultModel`).
+        default_model(model: &'a str) = Some(model);
+        /// The current effort's id, controlled (`effort`).
+        effort(effort: Option<&'a str>) = effort;
+        /// The effort at first while uncontrolled (`defaultEffort`).
+        default_effort(effort: &'a str) = Some(effort);
+        /// Keeps the uncontrolled model and effort under `key`, in egui's memory, persisted with
+        /// the `persistence` feature (RC-CHAT-MODEL-PICKER-4.3).
+        persist_key(key: impl Into<String>) = Some(key.into());
+        /// Whether it can be used; disabled, the trigger stays focusable and the menu closes.
+        enabled(enabled: bool) = enabled;
+        /// Shows the glyph alone, as in a compact composer row.
+        compact(compact: bool) = compact;
     }
 
     /// Draws the trigger, and the menu while open.
@@ -473,7 +404,7 @@ impl<'a> ChatModelPicker<'a> {
         };
         let mut stored = memory::load_kept::<Stored>(ui.ctx(), stored_id).unwrap_or_default();
         let request_id = id.with("requested");
-        let mut requested: Option<Requested> = ui.data(|d| d.get_temp(request_id)).flatten();
+        let mut requested: Option<Requested> = memory::load(ui.ctx(), request_id).flatten();
 
         let Some(model) = self.resolve_model(&stored) else {
             return out;
@@ -537,7 +468,7 @@ impl<'a> ChatModelPicker<'a> {
                 .focusable_when_disabled(self.composer_enabled)
                 .selected(open),
         );
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_has_popup(egui::accesskit::HasPopup::Menu);
             node.set_expanded(open);
         });
@@ -607,7 +538,7 @@ impl<'a> ChatModelPicker<'a> {
             ui.ctx().request_repaint();
         }
         memory::store_kept(ui.ctx(), stored_id, stored, self.persist_key.is_some());
-        ui.data_mut(|d| d.insert_temp(request_id, requested));
+        memory::store(ui.ctx(), request_id, requested);
         out.response = Some(response);
         out
     }

@@ -9,6 +9,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::{access::Describe as _, setters};
 use crate::common::{focus_visible, galley, paint_focus_halo, paint_focus_inset};
 use crate::fit::one_line_job;
 use crate::glyph::Glyph;
@@ -115,47 +118,22 @@ impl<'a> DockUserMenu<'a> {
         }
     }
 
-    /// A short line after the name, such as the person's role, in small capitals.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// The avatar's picture; without one it draws the initials.
-    pub fn image(mut self, image: impl Into<ImageSource<'static>>) -> Self {
-        self.image = Some(image.into());
-        self
-    }
-
-    /// Initials instead of the ones derived from the name.
-    pub fn initials(mut self, initials: impl Into<String>) -> Self {
-        self.initials = Some(initials.into());
-        self
-    }
-
-    /// The key of the avatar's color slot instead of the name.
-    pub fn color_key(mut self, key: impl Into<String>) -> Self {
-        self.color_key = Some(key.into());
-        self
-    }
-
-    /// A short text on the avatar's bottom end corner while expanded, such as a location mark.
-    pub fn badge(mut self, badge: impl Into<String>) -> Self {
-        self.badge = Some(badge.into());
-        self
-    }
-
-    /// The button's accessible name; by default its name and description, and in the rail
-    /// `Account menu for <name>`.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The menu's accessible name ("Account actions" by default).
-    pub fn menu_label(mut self, label: impl Into<String>) -> Self {
-        self.menu_label = Some(label.into());
-        self
+    setters! {
+        /// A short line after the name, such as the person's role, in small capitals.
+        description(description: impl Into<String>) = Some(description.into());
+        /// The avatar's picture; without one it draws the initials.
+        image(image: impl Into<ImageSource<'static>>) = Some(image.into());
+        /// Initials instead of the ones derived from the name.
+        initials(initials: impl Into<String>) = Some(initials.into());
+        /// The key of the avatar's color slot instead of the name.
+        color_key(key: impl Into<String>) = Some(key.into());
+        /// A short text on the avatar's bottom end corner while expanded, such as a location mark.
+        badge(badge: impl Into<String>) = Some(badge.into());
+        /// The button's accessible name; by default its name and description, and in the rail
+        /// `Account menu for <name>`.
+        label(label: impl Into<String>) = Some(label.into());
+        /// The menu's accessible name ("Account actions" by default).
+        menu_label(label: impl Into<String>) = Some(label.into());
     }
 
     /// Whether the menu of the panel `panel` is open.
@@ -183,8 +161,8 @@ impl<'a> DockUserMenu<'a> {
             (None, false, Some(description)) => format!("{} {description}", self.name),
             (None, false, None) => self.name.clone(),
         };
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-        ctx.accesskit_node_builder(response.id, |node| {
+        response.describe(&|| WidgetInfo::labeled(Role::Button, true, &name));
+        accesskit_node(&ctx, response.id, &mut |node| {
             node.set_role(Role::Button);
             node.set_has_popup(egui::accesskit::HasPopup::Menu);
             node.set_expanded(open);
@@ -401,7 +379,7 @@ fn show_band(
         ease,
     );
     let height_id = popup_id.with("band-height");
-    let height: f32 = ctx.data(|data| data.get_temp(height_id)).unwrap_or(0.0);
+    let height: f32 = memory::load(ctx, height_id).unwrap_or(0.0);
     let band = Band {
         clip: Rect::from_x_y_ranges(panel.x_range(), panel.top()..=root.top()),
         // The rows' room: the panel above the foot less the band's line and padding.
@@ -438,7 +416,7 @@ fn show_band(
             shown = true;
             let drawn = drawn.rect.height();
             if (drawn - height).abs() > 0.5 {
-                ctx.data_mut(|data| data.insert_temp(height_id, drawn));
+                memory::store(ctx, height_id, drawn);
             }
         }
     }
@@ -481,16 +459,11 @@ impl<'m> DockUserAppearance<'m> {
         }
     }
 
-    /// The row's label instead of "Theme"; it names the three items' group.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Refuses every mode when false.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// The row's label instead of "Theme"; it names the three items' group.
+        label(label: impl Into<String>) = label.into();
+        /// Refuses every mode when false.
+        enabled(enabled: bool) = enabled;
     }
 }
 
@@ -522,7 +495,7 @@ impl Widget for DockUserAppearance<'_> {
             self.label.as_str()
         };
         ui.interact(group, response.id.with("modes"), Sense::hover())
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
+            .describe(&|| WidgetInfo::labeled(Role::Group, true, name));
         for (index, mode) in AppearanceMode::ALL.into_iter().enumerate() {
             let cell = Rect::from_min_size(
                 group.min + vec2(index as f32 * CELL, 0.0),
@@ -537,18 +510,14 @@ impl Widget for DockUserAppearance<'_> {
                 (checked, self.enabled),
             );
             if item.clicked() {
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(keep_open_id(), true));
+                memory::store(ui.ctx(), keep_open_id(), true);
                 if !checked {
                     *self.mode = mode;
                     response.mark_changed();
                 }
             }
         }
-        let mut border = theme.border();
-        if !self.enabled {
-            border = theme.disabled(border);
-        }
+        let border = theme.faded(theme.border(), self.enabled);
         ui.painter().rect_stroke(
             group,
             rusty_theme::radius(tokens.radius),
@@ -572,7 +541,7 @@ fn mode_item(
 ) -> Response {
     let sense = crate::common::click_sense(enabled);
     let item = crate::common::press::once(ui.interact(cell, id, sense));
-    item.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, enabled, checked, mode.label()));
+    item.describe(&|| WidgetInfo::selected(Role::MenuItemRadio, enabled, checked, mode.label()));
     if enabled {
         note_item(ui, &item, mode.title(), checked);
     }
@@ -597,10 +566,7 @@ fn mode_item(
     } else if enabled && (item.hovered() || item.has_focus()) {
         painter.rect_filled(cell, corner, theme.hover());
     }
-    let mut ink = theme.text();
-    if !enabled {
-        ink = theme.disabled(ink);
-    }
+    let ink = theme.faded(theme.text(), enabled);
     let icon = Rect::from_center_size(cell.center(), Vec2::splat(14.0));
     if checked {
         // `span { padding: 3px } … box-shadow: inset 0 0 0 1px currentColor`.

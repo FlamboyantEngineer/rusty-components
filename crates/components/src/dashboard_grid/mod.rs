@@ -15,9 +15,10 @@ pub use layout::{
     place_dashboard_tiles, reflow_dashboard_layout,
 };
 
+use crate::common::access::Describe as _;
 use crate::{
     Glyph, MenuEntry,
-    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, rect_outline},
+    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, rect_outline, setters},
     layout::size_or,
     overlay::announcer::{Announcer, Politeness},
     strings,
@@ -232,23 +233,14 @@ impl<'a> DashboardGrid<'a> {
         self
     }
 
-    /// Shows each tile's move and resize handles (RC-DASHBOARD-GRID-2.1).
-    pub fn editing(mut self, editing: bool) -> Self {
-        self.editing = editing;
-        self
-    }
-
-    /// How each tile reads and how small it may get; unset, a tile is named by its id.
-    pub fn tile(mut self, tile: impl Fn(&DashboardItem) -> DashboardTile + 'a) -> Self {
-        self.tile = Some(Box::new(tile));
-        self
-    }
-
-    /// Each tile's context menu: built-in actions (offered while editable) and the owner's
-    /// entries, in this order (RC-DASHBOARD-GRID-5.1). Empty by default.
-    pub fn tile_menu(mut self, entries: Vec<DashboardTileMenuEntry>) -> Self {
-        self.tile_menu = entries;
-        self
+    setters! {
+        /// Shows each tile's move and resize handles (RC-DASHBOARD-GRID-2.1).
+        editing(editing: bool) = editing;
+        /// How each tile reads and how small it may get; unset, a tile is named by its id.
+        tile(tile: impl Fn(&DashboardItem) -> DashboardTile + 'a) = Some(Box::new(tile));
+        /// Each tile's context menu: built-in actions (offered while editable) and the owner's
+        /// entries, in this order (RC-DASHBOARD-GRID-5.1). Empty by default.
+        tile_menu(entries: Vec<DashboardTileMenuEntry>) = entries;
     }
 
     /// Icons for the tile menu's built-in actions, which have none by default.
@@ -257,16 +249,11 @@ impl<'a> DashboardGrid<'a> {
         self
     }
 
-    /// The context menu of the grid's empty space (RC-DASHBOARD-GRID-5.2).
-    pub fn space_menu(mut self, entries: Vec<MenuEntry>) -> Self {
-        self.space_menu = entries;
-        self
-    }
-
-    /// The announcer that reads moves, resizes and removals; unset, the grid keeps one of its own.
-    pub fn announcer(mut self, announcer: Announcer) -> Self {
-        self.announcer = Some(announcer);
-        self
+    setters! {
+        /// The context menu of the grid's empty space (RC-DASHBOARD-GRID-5.2).
+        space_menu(entries: Vec<MenuEntry>) = entries;
+        /// The announcer that reads moves, resizes and removals; unset, the grid keeps one of its own.
+        announcer(announcer: Announcer) = Some(announcer);
     }
 
     /// Shows the grid, drawing each tile's content with `content`.
@@ -337,7 +324,7 @@ impl<'a> DashboardGrid<'a> {
             rows as f32 * step.y - GAP
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &self.label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &self.label));
 
         let mut out = Outcome::default();
         let mut run = Run {
@@ -515,7 +502,7 @@ impl Run<'_> {
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         let group = child.response();
-        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &tile.label));
+        group.describe(&|| WidgetInfo::labeled(Role::Group, true, &tile.label));
         // `opacity` dims the whole tile, its ground included.
         if lift > 0.0 {
             child.multiply_opacity(1.0 - (1.0 - MOVING_OPACITY) * lift);
@@ -581,7 +568,7 @@ impl Run<'_> {
         } else {
             strings::resize_tile(&tile.label)
         };
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Button, true, &label));
         if self
             .memory
             .refocus

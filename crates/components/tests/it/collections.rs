@@ -15,6 +15,8 @@ use rusty_components::{
     with_text_match,
 };
 
+use super::support::Drive as _;
+
 const NO_HITS: [(String, usize); 0] = [];
 
 fn ranges(text: &str, query: &str, options: MatchOptions) -> Vec<(String, usize)> {
@@ -178,21 +180,10 @@ fn pagination_moves_between_pages() {
     );
     harness.run();
     harness.get_by_role_and_label(Role::Navigation, "Results pages");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Previous page")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Next page")
-        .click();
-    harness.run();
+    assert!(harness.is_disabled(Role::Button, "Previous page"));
+    harness.click(Role::Button, "Next page").run();
     assert_eq!(*harness.state(), 2);
-    harness
-        .get_by_role_and_label(Role::Button, "Page 5")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Page 5").run();
     assert_eq!(*harness.state(), 5);
     harness.get_by_role_and_label(Role::Button, "Page 12");
 }
@@ -226,14 +217,12 @@ fn load_more_loads_on_press() {
     );
     harness.run();
     let name = "Load more (12 remaining) messages";
-    harness.get_by_role_and_label(Role::Button, name).click();
-    harness.run();
+    harness.click(Role::Button, name).run();
     assert_eq!(harness.state().count, 1);
     harness.state_mut().pending = true;
     // A pending control spins, so it never settles: step instead of run.
     harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, name).click();
-    harness.run_steps(2);
+    harness.click(Role::Button, name).run_steps(2);
     assert_eq!(
         harness.state().count,
         1,
@@ -460,16 +449,16 @@ fn a_long_prose_table_draws_what_is_in_view() {
     harness.run();
     let cells = harness.query_all_by_role(Role::Cell).count();
     assert!((3..100).contains(&cells), "{cells} cells");
-    let first = harness.get_by_label("row 0").rect();
-    let step = harness.get_by_label("row 1").rect().top() - first.top();
+    let first = harness.rect_of_label("row 0");
+    let step = harness.rect_of_label("row 1").top() - first.top();
     *harness.state_mut() = step * 1_000.0;
     harness.run();
-    let shown = harness.get_by_label("row 1000").rect();
+    let shown = harness.rect_of_label("row 1000");
     assert!(
         (shown.top() - first.top()).abs() < 1.0,
         "{shown:?} {first:?}"
     );
-    assert!(harness.query_by_label("row 0").is_none());
+    assert!(!harness.shows_label("row 0"));
 }
 
 // RC-IMAGE-1.6: a loaded picture fades in once, not again when it is scrolled back into view.
@@ -613,14 +602,8 @@ fn segmented_bar_total_and_no_focus() {
     assert!(painted("30.0 total"));
     assert!(!painted("2.0 total"));
     harness.get_by_role_and_label(Role::ListItem, "Passed 24.0 80%");
-    harness.key_press(egui::Key::Tab);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "After")
-            .accesskit_node()
-            .is_focused()
-    );
+    harness.press(egui::Key::Tab).run();
+    assert!(harness.has_focus(Role::Button, "After"));
 }
 
 // RC-PAGINATION-1.5, RC-LOAD-MORE-1.5: disabled, every page button and the load control are
@@ -647,12 +630,8 @@ fn disabled_pagination_and_load_more_do_nothing() {
             .iter()
             .all(|button| button.accesskit_node().is_disabled())
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Page 4")
-        .click();
-    harness.run();
-    harness.get_by_label("Load more").click();
-    harness.run();
+    harness.click(Role::Button, "Page 4").run();
+    harness.click_label("Load more").run();
     assert_eq!(*harness.state(), (2, 0));
 }
 
@@ -701,9 +680,7 @@ fn prose_table_caption_sits_above() {
     let mut harness = Harness::new_ui(planets);
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let heading = harness
-        .get_by_role_and_label(Role::ColumnHeader, "Planet")
-        .rect();
+    let heading = harness.rect_of(Role::ColumnHeader, "Planet");
     let caption = painted_boxes(&harness)
         .into_iter()
         .find(|(text, _, _)| text == "Outer planets");
@@ -721,8 +698,8 @@ fn prose_table_caption_sits_above() {
 fn prose_table_footer_follows_the_body() {
     let mut harness = Harness::new_ui(planets);
     harness.run();
-    let saturn = harness.get_by_role_and_label(Role::Cell, "Saturn").rect();
-    let total = harness.get_by_role_and_label(Role::Cell, "Total").rect();
+    let saturn = harness.rect_of(Role::Cell, "Saturn");
+    let total = harness.rect_of(Role::Cell, "Total");
     assert!(total.top() >= saturn.bottom() - 0.5, "{saturn:?} {total:?}");
     let thick = harness.output().shapes.iter().any(|clipped| {
         let line = matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
@@ -746,7 +723,7 @@ fn prose_table_columns_align() {
             .find(|(painted, _, _)| painted == word)
             .map_or(egui::Rect::NOTHING, |(_, _, rect)| *rect)
     };
-    let cell = |label: &str| harness.get_by_role_and_label(Role::Cell, label).rect();
+    let cell = |label: &str| harness.rect_of(Role::Cell, label);
     let moons = cell("146");
     assert!(
         (moons.right() - placed("146").right() - 8.0).abs() < 1.0,
@@ -772,12 +749,7 @@ fn prose_table_columns_share_by_content() {
         planets(ui);
     });
     harness.run();
-    let width = |label: &str| {
-        harness
-            .get_by_role_and_label(Role::ColumnHeader, label)
-            .rect()
-            .width()
-    };
+    let width = |label: &str| harness.rect_of(Role::ColumnHeader, label).width();
     assert!(
         width("Notes") > width("Moons"),
         "{} {}",
@@ -1134,9 +1106,7 @@ fn image_placeholder_is_muted_and_centred() {
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let placeholder = painted_text(&harness, "Loading the harbor");
     assert_eq!(placeholder.color, theme.muted());
-    let frame = harness
-        .get_by_role_and_label(Role::Image, "A harbor")
-        .rect();
+    let frame = harness.rect_of(Role::Image, "A harbor");
     assert!(
         (placeholder.rect.center() - frame.center()).length() < 1.0,
         "{:?} in {frame:?}",
@@ -1166,9 +1136,7 @@ fn image_boxes_follow_size_width_and_picture() {
     ];
     for (source, size, expected) in cases {
         let harness = picture(source, size);
-        let frame = harness
-            .get_by_role_and_label(Role::Image, "A harbor")
-            .rect();
+        let frame = harness.rect_of(Role::Image, "A harbor");
         assert!(
             (frame.size() - expected).length() < 0.5,
             "{source} with {size:?}: {frame:?}"

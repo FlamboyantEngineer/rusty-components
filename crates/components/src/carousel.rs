@@ -6,9 +6,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::memory;
 use crate::{
     Button, Glyph,
-    common::{focus_visible, paint_focus_halo, paint_focus_inset},
+    common::{focus_visible, paint_focus_halo, paint_focus_inset, setters},
     tooltip::tooltip,
 };
 
@@ -106,6 +107,11 @@ enum Swiping {
     No,
 }
 
+/// The bar under the current thumbnail, as thick as a selected tab's
+/// (`.ui-tabs__indicator { height: 2px }`), and the gap above it.
+const BAR: f32 = 2.0;
+const BAR_GAP: f32 = 3.0;
+
 /// The thumbnail painter of [`Carousel::thumbnails`].
 type ThumbnailFn<'a> = Box<dyn Fn(&mut Ui, usize) + 'a>;
 
@@ -154,22 +160,13 @@ impl<'a> Carousel<'a> {
         }
     }
 
-    /// Controls the first shown slide (RC-CAROUSEL-1.2).
-    pub fn index(mut self, index: &'a mut usize) -> Self {
-        self.index = Some(index);
-        self
-    }
-
-    /// Previous on the first page shows the last, next on the last shows the first.
-    pub fn looping(mut self, looping: bool) -> Self {
-        self.looping = looping;
-        self
-    }
-
-    /// Dots (the default), thumbnails or no pickers (RC-CAROUSEL-1.3).
-    pub fn pagination(mut self, pagination: CarouselPagination) -> Self {
-        self.pagination = pagination;
-        self
+    setters! {
+        /// Controls the first shown slide (RC-CAROUSEL-1.2).
+        index(index: &'a mut usize) = Some(index);
+        /// Previous on the first page shows the last, next on the last shows the first.
+        looping(looping: bool) = looping;
+        /// Dots (the default), thumbnails or no pickers (RC-CAROUSEL-1.3).
+        pagination(pagination: CarouselPagination) = pagination;
     }
 
     /// Draws each slide's thumbnail in a 64 by 36 picker, and picks thumbnails.
@@ -207,23 +204,14 @@ impl<'a> Carousel<'a> {
         self
     }
 
-    /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
-    /// when the egui style's `animation_time` is 0.
-    pub fn reduced_motion(mut self, reduced: bool) -> Self {
-        self.reduced_motion = reduced;
-        self
-    }
-
-    /// A drag across the viewport moves a step (RC-CAROUSEL-2.3).
-    pub fn swiping(mut self, swiping: bool) -> Self {
-        self.swiping = swiping;
-        self
-    }
-
-    /// Which slides render their content (RC-CAROUSEL-1.6).
-    pub fn mount_slides(mut self, mount: MountSlides) -> Self {
-        self.mount = mount;
-        self
+    setters! {
+        /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
+        /// when the egui style's `animation_time` is 0.
+        reduced_motion(reduced: bool) = reduced;
+        /// A drag across the viewport moves a step (RC-CAROUSEL-2.3).
+        swiping(swiping: bool) = swiping;
+        /// Which slides render their content (RC-CAROUSEL-1.6).
+        mount_slides(mount: MountSlides) => mount = mount;
     }
 
     /// Shows the carousel; `slide` draws the content of the slide it is given.
@@ -242,11 +230,10 @@ impl<'a> Carousel<'a> {
         let tokens = theme.tokens;
         let now = ui.input(|input| input.time);
         let mut state: CarouselState =
-            ui.data(|data| data.get_temp(id))
-                .unwrap_or_else(|| CarouselState {
-                    shown_at: now,
-                    ..CarouselState::default()
-                });
+            memory::load(ui.ctx(), id).unwrap_or_else(|| CarouselState {
+                shown_at: now,
+                ..CarouselState::default()
+            });
         let count = self.count;
         let per_page = self.per_page.min(count.max(1));
         let per_move = self.per_move.unwrap_or(per_page);
@@ -279,9 +266,8 @@ impl<'a> Carousel<'a> {
                     .is_some_and(|response| carousel_rect_last.contains(response.rect.center()))
         });
         // Read before the slides draw: a page turned by a key moves focus with it (RC-CAROUSEL-2.2).
-        let viewport_last: Rect = ui
-            .data(|data| data.get_temp(id.with("viewport")))
-            .unwrap_or(Rect::NOTHING);
+        let viewport_last: Rect =
+            memory::load(ui.ctx(), id.with("viewport")).unwrap_or(Rect::NOTHING);
         let focus_began_in_slides = ui.memory(egui::Memory::focused).is_some_and(|focused| {
             ui.ctx()
                 .read_response(focused)
@@ -515,7 +501,7 @@ impl<'a> Carousel<'a> {
             crate::common::repaint_after_seconds(ui.ctx(), state.shown_at + self.interval - now);
         }
         state.rect = Some(response.rect);
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         CarouselResponse {
             response,
             changed: changed.then_some(index),
@@ -540,9 +526,12 @@ impl<'a> Carousel<'a> {
             vec2(10.0, 10.0)
         }; // .ui-carousel__dot 10px
         let gap = 8.0; // .ui-carousel__pagination gap: 8px
+        // The bar under the current thumbnail, and its room.
+        let under = if thumbnails { BAR_GAP + BAR } else { 0.0 };
         let pickers = count.saturating_sub(per_page) + 1;
         let total = pickers as f32 * size.x + (pickers.saturating_sub(1)) as f32 * gap;
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
+        let (row, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), size.y + under), Sense::hover());
         let mut x = row.center().x - total / 2.0;
         let group = ui.interact(row, id.with("pickers"), Sense::hover());
         crate::common::access::widget_info(&group, &|| {
@@ -572,6 +561,13 @@ impl<'a> Carousel<'a> {
                 } else {
                     0.7
                 };
+                if current {
+                    let bar = Rect::from_min_size(
+                        pos2(rect.min.x, rect.max.y + BAR_GAP),
+                        vec2(rect.width(), BAR),
+                    );
+                    painter.rect_filled(bar, rusty_theme::radius(BAR / 2.0), theme.accent());
+                }
                 let mut child = ui.new_child(
                     UiBuilder::new()
                         .max_rect(rect)

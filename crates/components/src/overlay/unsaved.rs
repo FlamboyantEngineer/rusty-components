@@ -1,6 +1,7 @@
 //! Unsaved changes guard: one confirmation before leaving dirty editors
 //! (`specs/UNSAVED-CHANGES-GUARD.md`).
 
+use crate::common::{memory, setters};
 use crate::strings;
 use egui::{Context, Id, ViewportCommand};
 use rusty_theme::Theme;
@@ -104,31 +105,21 @@ impl UnsavedChangesGuard {
         }
     }
 
-    /// The question's title ("Unsaved changes").
-    #[must_use]
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = title.into();
-        self
-    }
-
-    /// The question's message; by default it asks to save, or to discard when Save is not offered.
-    #[must_use]
-    pub fn message(mut self, message: impl Into<String>) -> Self {
-        self.message = Some(message.into());
-        self
-    }
-
-    /// Whether closing the window asks while anything is dirty (on by default,
-    /// `shouldConfirmUnload`, RC-UNSAVED-1.3).
-    #[must_use]
-    pub fn confirm_close(mut self, confirm: bool) -> Self {
-        self.confirm_close = confirm;
-        self
+    setters! {
+        /// The question's title ("Unsaved changes").
+        #[must_use]
+        title(title: impl Into<String>) = title.into();
+        /// The question's message; by default it asks to save, or to discard when Save is not offered.
+        #[must_use]
+        message(message: impl Into<String>) = Some(message.into());
+        /// Whether closing the window asks while anything is dirty (on by default,
+        /// `shouldConfirmUnload`, RC-UNSAVED-1.3).
+        #[must_use]
+        confirm_close(confirm: bool) = confirm;
     }
 
     fn state(&self, ctx: &Context) -> State {
-        ctx.data(|data| data.get_temp::<State>(self.id))
-            .unwrap_or_default()
+        memory::load::<State>(ctx, self.id).unwrap_or_default()
     }
 
     /// Forgets the question dialog's opening once the guard closed it itself.
@@ -137,7 +128,7 @@ impl UnsavedChangesGuard {
     }
 
     fn store(&self, ctx: &Context, state: State) {
-        ctx.data_mut(|data| data.insert_temp(self.id, state));
+        memory::store(ctx, self.id, state);
     }
 
     /// Registers the editor `key` for this pass, replacing its last registration

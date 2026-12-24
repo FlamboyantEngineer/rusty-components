@@ -3,6 +3,7 @@
 use egui::{Layout, Rect, Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::{access::accesskit_node, setters};
 use crate::{Avatar, AvatarGroup, fit::one_line, heading::next_level};
 
 type Actions<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
@@ -50,16 +51,11 @@ impl<'a> ChatHeader<'a> {
         self
     }
 
-    /// Whether the participants show (`showIdentity`, true by default).
-    pub fn show_identity(mut self, show: bool) -> Self {
-        self.show_identity = show;
-        self
-    }
-
-    /// The actions at the end, such as a search button.
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+    setters! {
+        /// Whether the participants show (`showIdentity`, true by default).
+        show_identity(show: bool) = show;
+        /// The actions at the end, such as a search button.
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the header.
@@ -124,8 +120,7 @@ impl<'a> ChatHeader<'a> {
             let heading = ui.interact(title_rect, id.with("title"), Sense::hover());
             crate::common::access::info_labeled(&heading, Role::Heading, true, title);
             let level = usize::from(next_level(ui));
-            ui.ctx()
-                .accesskit_node_builder(heading.id, |node| node.set_level(level));
+            accesskit_node(ui.ctx(), heading.id, &mut |node| node.set_level(level));
         }
         if let Some(status) = &self.status {
             // The status line is shown but kept from assistive technology (RC-CHAT-5.2).

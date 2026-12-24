@@ -16,7 +16,8 @@ pub use tree::{
 };
 use tree::{IdSource, copy_node};
 
-use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, Density, DropdownMenu, FilterCondition, FilterField, Glyph, LabelLayout, MenuItem,
     PickerOption, SegmentedChoice, SelectField, Variant,
@@ -130,29 +131,21 @@ impl<'a> ConditionBuilder<'a> {
         self
     }
 
-    /// Names the builder's group; "Conditions" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Checks each rule; a message shows under it and marks it invalid (RC-CONDITION-BUILDER-1.6).
-    pub fn validate(mut self, validate: impl Fn(&ConditionRule) -> Option<String> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
-    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
+    setters! {
+        /// Names the builder's group; "Conditions" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Checks each rule; a message shows under it and marks it invalid (RC-CONDITION-BUILDER-1.6).
+        validate(validate: impl Fn(&ConditionRule) -> Option<String> + 'a)
+            = Some(Box::new(validate));
+        /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
+        /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+        now(now: f64) = Some(now);
     }
 
     /// Draws the builder.
     pub fn show(self, ui: &mut Ui) -> ConditionBuilderResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: BuilderMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: BuilderMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let label = self.label.unwrap_or_else(|| strings::CONDITIONS.to_owned());
         let mut scope = Scope {
             id,
@@ -183,7 +176,7 @@ impl<'a> ConditionBuilder<'a> {
         if changed || memory.focus.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         ConditionBuilderResponse { response, changed }
     }
 }
@@ -309,7 +302,7 @@ fn group(
     };
     let group_id = group.id.clone();
     let rect_id = scope.id.with(("node-rect", &group_id));
-    let last_rect: Option<Rect> = ui.data(|data| data.get_temp(rect_id));
+    let last_rect: Option<Rect> = memory::load(ui.ctx(), rect_id);
     let background = last_rect
         .filter(|_| nested)
         .map(|rect| ui.interact(rect, scope.id.with(("node", &group_id)), Sense::CLICK));
@@ -409,9 +402,9 @@ fn group(
 }
 
 fn remember_rect(ui: &Ui, id: Id, rect: Rect) {
-    let last: Option<Rect> = ui.data(|data| data.get_temp(id));
+    let last: Option<Rect> = memory::load(ui.ctx(), id);
     if last != Some(rect) {
-        ui.data_mut(|data| data.insert_temp(id, rect));
+        memory::store(ui.ctx(), id, rect);
         crate::common::lay_out_again(ui.ctx(), last.is_none(), "a condition measured");
     }
 }
@@ -423,7 +416,7 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
     let tokens = theme.tokens;
     let rule_id = rule.id.clone();
     let rect_id = scope.id.with(("node-rect", &rule_id));
-    let last_rect: Option<Rect> = ui.data(|data| data.get_temp(rect_id));
+    let last_rect: Option<Rect> = memory::load(ui.ctx(), rect_id);
     let background =
         last_rect.map(|rect| ui.interact(rect, scope.id.with(("node", &rule_id)), Sense::CLICK));
     let field = scope
@@ -560,7 +553,7 @@ fn menu_rows(menu: &mut crate::Menu<'_>, id: &str, place: Place) -> Option<Actio
 /// it move the node without opening it (RC-CONDITION-BUILDER-3.2).
 fn actions_menu(ui: &mut Ui, scope: &mut Scope<'_, '_>, id: &str, place: Place) {
     let button_id_key = scope.id.with(("menu-button", id));
-    let button_id: Option<Id> = ui.data(|data| data.get_temp(button_id_key));
+    let button_id: Option<Id> = memory::load(ui.ctx(), button_id_key);
     if let Some(button_id) = button_id
         && ui.memory(|memory| memory.has_focus(button_id))
     {
@@ -583,7 +576,7 @@ fn actions_menu(ui: &mut Ui, scope: &mut Scope<'_, '_>, id: &str, place: Place) 
     .size(Size::Sm)
     .show(ui, |menu| menu_rows(menu, id, place));
     if button_id != Some(button.id) {
-        ui.data_mut(|data| data.insert_temp(button_id_key, button.id));
+        memory::store(ui.ctx(), button_id_key, button.id);
     }
     if takes(scope, id, &Target::Menu) {
         button.request_focus();

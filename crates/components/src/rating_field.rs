@@ -7,7 +7,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::accesskit_node;
 use crate::common::rove::Group;
+use crate::common::{access::Describe as _, setters};
 use crate::fit::Arrows;
 use crate::{
     Glyph,
@@ -81,13 +83,7 @@ fn paint_item(
     enabled: bool,
 ) {
     let (icon, empty_icon) = glyphs;
-    let fade = |color| {
-        if enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, enabled);
     let split = rect.min.x + rect.width() * share;
     if share < 1.0 {
         let clip = Rect::from_min_max(pos2(split, rect.min.y), rect.max);
@@ -153,22 +149,13 @@ impl<'a> RatingField<'a> {
         self
     }
 
-    /// Whole or half steps.
-    pub fn step(mut self, step: RatingStep) -> Self {
-        self.step = step;
-        self
-    }
-
-    /// The glyph every position draws; a star by default.
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = icon;
-        self
-    }
-
-    /// A different glyph for the empty layer.
-    pub fn empty_icon(mut self, icon: Glyph) -> Self {
-        self.empty_icon = Some(icon);
-        self
+    setters! {
+        /// Whole or half steps.
+        step(step: RatingStep) = step;
+        /// The glyph every position draws; a star by default.
+        icon(icon: Glyph) = icon;
+        /// A different glyph for the empty layer.
+        empty_icon(icon: Glyph) = Some(icon);
     }
 
     /// The saved rating, which the field shows dirty against and restores.
@@ -314,7 +301,7 @@ impl RatingLook {
             let name = strings::rating_value(*rating, max);
             let enabled = state.enabled;
             response
-                .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, &name));
+                .describe(&|| WidgetInfo::selected(Role::RadioButton, enabled, selected, &name));
             // A mouse or pen previews; a read-only or disabled field previews nothing.
             if response.hovered() && !state.locked {
                 preview = Some(*rating);
@@ -368,8 +355,9 @@ impl RatingLook {
             );
         }
         let response = ui.interact(group_rect, id, Sense::hover());
-        ui.ctx()
-            .accesskit_node_builder(id, |node| node.set_role(accesskit::Role::RadioGroup));
+        accesskit_node(ui.ctx(), id, &mut |node| {
+            node.set_role(accesskit::Role::RadioGroup);
+        });
         Control {
             response,
             pick,
@@ -411,28 +399,15 @@ impl Rating {
         self
     }
 
-    /// `sm`, `md` (the default) or `lg`.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The glyph every position draws; a star by default.
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = icon;
-        self
-    }
-
-    /// A different glyph for the empty layer.
-    pub fn empty_icon(mut self, icon: Glyph) -> Self {
-        self.empty_icon = Some(icon);
-        self
-    }
-
-    /// Replaces the spoken score (`4.3 out of 5, 120 reviews`).
-    pub fn value_label(mut self, label: impl Into<String>) -> Self {
-        self.value_label = Some(label.into());
-        self
+    setters! {
+        /// `sm`, `md` (the default) or `lg`.
+        size(size: Size) = size;
+        /// The glyph every position draws; a star by default.
+        icon(icon: Glyph) = icon;
+        /// A different glyph for the empty layer.
+        empty_icon(icon: Glyph) = Some(icon);
+        /// Replaces the spoken score (`4.3 out of 5, 120 reviews`).
+        value_label(label: impl Into<String>) = Some(label.into());
     }
 
     /// The spoken name: the value label, the score, or "No rating".
@@ -487,7 +462,7 @@ impl Widget for Rating {
             );
         }
         let name = self.name();
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+        response.describe(&|| WidgetInfo::labeled(Role::Image, true, &name));
         response
     }
 }

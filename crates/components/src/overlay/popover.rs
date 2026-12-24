@@ -1,7 +1,8 @@
 //! Popover (`specs/POPOVER.md`).
 
-use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::press::{pressed_at, pressed_on};
+use crate::common::{access::accesskit_node, setters};
 use crate::heading::with_section_level;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
@@ -72,28 +73,15 @@ impl Popover {
         }
     }
 
-    /// The title: the dialog's heading, which names it (RC-POPOVER-3.1).
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// Names a popover without a title (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Adds a close button at the end of the header (RC-POPOVER-3.2).
-    pub fn show_close_button(mut self, show: bool) -> Self {
-        self.close_button = show;
-        self
-    }
-
-    /// The side and alignment against the trigger (RC-POPOVER-1.3).
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
+    setters! {
+        /// The title: the dialog's heading, which names it (RC-POPOVER-3.1).
+        title(title: impl Into<String>) = Some(title.into());
+        /// Names a popover without a title (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
+        /// Adds a close button at the end of the header (RC-POPOVER-3.2).
+        show_close_button(show: bool) => close_button = show;
+        /// The side and alignment against the trigger (RC-POPOVER-1.3).
+        placement(placement: Placement) = placement;
     }
 
     /// The distance from the trigger.
@@ -108,23 +96,14 @@ impl Popover {
         self
     }
 
-    /// Whether it flips to the opposite side when it does not fit (on by default).
-    pub fn should_flip(mut self, flip: bool) -> Self {
-        self.flip = flip;
-        self
-    }
-
-    /// Draws an arrow pointing at the trigger (RC-POPOVER-1.4).
-    pub fn show_arrow(mut self, arrow: bool) -> Self {
-        self.arrow = arrow;
-        self
-    }
-
-    /// Leaves the page usable: no focus trap, outside presses go through, and it closes when focus
-    /// leaves both it and its trigger (RC-POPOVER-2.3).
-    pub fn non_modal(mut self, non_modal: bool) -> Self {
-        self.non_modal = non_modal;
-        self
+    setters! {
+        /// Whether it flips to the opposite side when it does not fit (on by default).
+        should_flip(flip: bool) => flip = flip;
+        /// Draws an arrow pointing at the trigger (RC-POPOVER-1.4).
+        show_arrow(arrow: bool) => arrow = arrow;
+        /// Leaves the page usable: no focus trap, outside presses go through, and it closes when focus
+        /// leaves both it and its trigger (RC-POPOVER-2.3).
+        non_modal(non_modal: bool) = non_modal;
     }
 
     /// Ignores Escape (`isEscapeDismissDisabled`).
@@ -133,24 +112,15 @@ impl Popover {
         self
     }
 
-    /// Makes the panel as wide as its trigger (RC-POPOVER-1.6).
-    pub fn match_trigger_width(mut self, matched: bool) -> Self {
-        self.match_trigger_width = matched;
-        self
-    }
-
-    /// Lays the content against the panel's border, without the body's padding, for content
-    /// that lays out its own margins, such as a picker (RC-POPOVER-1.7).
-    pub fn flush(mut self, flush: bool) -> Self {
-        self.flush = flush;
-        self
-    }
-
-    /// Where focus goes when it opens: the panel itself by default, or its first focusable
-    /// element with [`InitialFocus::First`] (RC-POPOVER-2.4).
-    pub fn initial_focus(mut self, initial: InitialFocus) -> Self {
-        self.initial_focus = initial;
-        self
+    setters! {
+        /// Makes the panel as wide as its trigger (RC-POPOVER-1.6).
+        match_trigger_width(matched: bool) = matched;
+        /// Lays the content against the panel's border, without the body's padding, for content
+        /// that lays out its own margins, such as a picker (RC-POPOVER-1.7).
+        flush(flush: bool) = flush;
+        /// Where focus goes when it opens: the panel itself by default, or its first focusable
+        /// element with [`InitialFocus::First`] (RC-POPOVER-2.4).
+        initial_focus(initial: InitialFocus) = initial;
     }
 
     /// Shows the popover against `trigger` (`PopoverTrigger`): a click on the trigger opens it, a
@@ -163,12 +133,12 @@ impl Popover {
         let state = trigger.id.with(self.id).with("open");
         let ctx = trigger.ctx.clone();
         let pass = ctx.cumulative_pass_nr();
-        let kept = ctx.data(|data| data.get_temp::<(bool, u64)>(state));
+        let kept = memory::load::<(bool, u64)>(&ctx, state);
         // A trigger that went away with its page took its popover along (RC-POPOVER-1.8).
         let mut open = kept.is_some_and(|(open, seen)| open && seen + 1 >= pass);
         let anchor = crate::common::layer::on_screen(&ctx, trigger.layer_id, trigger.rect);
         let response = self.show_open(&ctx, &mut open, Some(trigger), anchor, content);
-        ctx.data_mut(|data| data.insert_temp(state, (open, pass)));
+        memory::store(&ctx, state, (open, pass));
         response
     }
 
@@ -283,7 +253,7 @@ impl Popover {
         let flush = self.flush;
         let initial_focus = self.initial_focus;
         let body_width_id = id.with("body-width");
-        let body_width = ctx.data(|data| data.get_temp::<f32>(body_width_id));
+        let body_width = memory::load::<f32>(ctx, body_width_id);
         let mut body = |ui: &mut Ui, close: &mut Close, close_clicked: &mut bool| {
             focus.anchor(ui, Role::Dialog, &name, initial_focus);
             if title.is_some() || close_button {
@@ -336,7 +306,7 @@ impl Popover {
                     }
                 })
                 .show(ui, |ui| content(ui, close));
-            ui.data_mut(|data| data.insert_temp(body_width_id, inner.response.rect.width()));
+            memory::store(ui.ctx(), body_width_id, inner.response.rect.width());
         };
         let (side, layer, outside) = if self.non_modal {
             let ((), _, side, layer) = float.show(ctx, id, Order::Foreground, |ui| {

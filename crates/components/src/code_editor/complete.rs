@@ -6,10 +6,13 @@ use std::ops::Range;
 use egui::{Galley, Id, Key, Modifiers, Pos2, Rect, Ui, text::CCursor};
 
 use super::{
-    CodeEditor, Memory, apply_edit, byte_to_char, changed_range,
+    CodeEditor, Memory, apply_edit, changed_range,
     edit::{edit, normalize_line_breaks, selection},
     tools::select,
 };
+use crate::common::part::str_part;
+use crate::common::text_edit::byte_to_char;
+use crate::common::{access::accesskit_node, setters};
 use crate::{Completion, CompletionList, completion_list::ListKeys, match_completions};
 
 /// What a completion source is asked (`completions` as a function).
@@ -50,25 +53,16 @@ impl CompletionAnswer {
         }
     }
 
-    /// The options replace the text from byte `from`.
-    #[must_use]
-    pub fn from(mut self, from: usize) -> Self {
-        self.from = Some(from);
-        self
-    }
-
-    /// The options replace the text up to byte `to`.
-    #[must_use]
-    pub fn to(mut self, to: usize) -> Self {
-        self.to = Some(to);
-        self
-    }
-
-    /// `false` shows the options as given, unmatched.
-    #[must_use]
-    pub fn filter(mut self, filter: bool) -> Self {
-        self.filter = filter;
-        self
+    setters! {
+        /// The options replace the text from byte `from`.
+        #[must_use]
+        from(from: usize) = Some(from);
+        /// The options replace the text up to byte `to`.
+        #[must_use]
+        to(to: usize) = Some(to);
+        /// `false` shows the options as given, unmatched.
+        #[must_use]
+        filter(filter: bool) = filter;
     }
 }
 
@@ -126,16 +120,14 @@ pub(super) struct CompletionMemory {
 /// The identifier-like word ending at `caret`: the run of letters, digits, `_`, `$` and `.`
 /// before it, from its first letter, `_` or `$`. Answers where it starts.
 pub(super) fn word_start(value: &str, caret: usize) -> usize {
-    let before = value.get(..caret).unwrap_or_default();
+    let before = str_part(value, ..caret);
     let run = before
         .char_indices()
         .rev()
         .take_while(|(_, c)| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'))
         .last()
         .map_or(caret, |(at, _)| at);
-    before
-        .get(run..)
-        .unwrap_or_default()
+    str_part(before, run..)
         .char_indices()
         .find(|(_, c)| c.is_alphabetic() || matches!(c, '_' | '$'))
         .map_or(caret, |(at, _)| run + at)
@@ -172,7 +164,7 @@ pub(super) fn parse_snippet(snippet: &str) -> (String, Vec<Range<usize>>) {
     }
     if let Some((start, source)) = field {
         text.truncate(start);
-        text.push_str(snippet.get(source..).unwrap_or_default());
+        text.push_str(str_part(snippet, source..));
     }
     (text, fields)
 }
@@ -187,7 +179,7 @@ pub(super) fn indent_insertion(
         return (text, fields);
     }
     let shift = |offset: usize| {
-        offset + indentation.len() * text.get(..offset).unwrap_or_default().matches('\n').count()
+        offset + indentation.len() * str_part(&text, ..offset).matches('\n').count()
     };
     let fields = fields
         .iter()
@@ -207,7 +199,7 @@ impl CodeEditor<'_> {
     fn look_up(&self, caret: usize, explicit: bool, after_edit: bool) -> Option<Open> {
         let value = self.value.as_str();
         let start = word_start(value, caret);
-        let query = value.get(start..caret).unwrap_or_default();
+        let query = str_part(value, start..caret);
         let (from, to, options) = match self.completions {
             Completions::None => return None,
             Completions::Vocabulary(vocabulary) => {
@@ -231,7 +223,7 @@ impl CodeEditor<'_> {
                 let from = value.floor_char_boundary(answer.from.unwrap_or(start).min(caret));
                 let to = answer.to.unwrap_or(caret).clamp(caret, value.len());
                 let to = value.ceil_char_boundary(to);
-                let typed = value.get(from..caret).unwrap_or_default();
+                let typed = str_part(value, from..caret);
                 let options = if !answer.filter {
                     answer.options
                 } else if typed.is_empty() {
@@ -360,16 +352,10 @@ impl CodeEditor<'_> {
             Some(snippet) => parse_snippet(&normalize_line_breaks(snippet)),
             None => (normalize_line_breaks(&completion.label), Vec::new()),
         };
-        let line_start = self
-            .value
-            .get(..open.from)
-            .unwrap_or_default()
+        let line_start = str_part(self.value, ..open.from)
             .rfind('\n')
             .map_or(0, |at| at + 1);
-        let indentation: String = self
-            .value
-            .get(line_start..)
-            .unwrap_or_default()
+        let indentation: String = str_part(self.value, line_start..)
             .chars()
             .take_while(|c| *c == ' ' || *c == '\t')
             .collect();
@@ -462,7 +448,7 @@ impl CodeEditor<'_> {
         memory: &mut Memory,
     ) -> bool {
         // RC-CODE-EDITOR-4.2: the text area autocompletes from a list.
-        ui.ctx().accesskit_node_builder(text_id, |node| {
+        accesskit_node(ui.ctx(), text_id, &mut |node| {
             node.set_auto_complete(egui::accesskit::AutoComplete::List);
             node.set_has_popup(egui::accesskit::HasPopup::Listbox);
         });

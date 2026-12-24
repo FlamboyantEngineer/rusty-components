@@ -13,6 +13,8 @@ use rusty_components::{
     matches_filter_condition,
 };
 
+use super::support::Drive as _;
+
 fn fields() -> Vec<FilterField> {
     vec![
         FilterField::new("name", "Name", FilterFieldType::Text),
@@ -227,31 +229,11 @@ fn chips_read_their_conditions() {
         condition("flag", FilterOperator::Equals, FilterValue::Boolean(false)),
     ]);
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Filters")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Status is any of Open or In progress")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Count is at least")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Flagged is False")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Remove filter Flagged is False")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Filters"));
+    assert!(harness.shows(Role::Button, "Status is any of Open or In progress"));
+    assert!(harness.shows(Role::Button, "Count is at least"));
+    assert!(harness.shows(Role::Button, "Flagged is False"));
+    assert!(harness.shows(Role::Button, "Remove filter Flagged is False"));
 }
 
 // RC-FILTER-BAR-2.3, RC-FILTER-BAR-2.2: the add menu lists the fields; choosing one appends a
@@ -260,46 +242,24 @@ fn chips_read_their_conditions() {
 fn adding_a_field_opens_its_editor() {
     let mut harness = bar(Vec::new());
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Clear all")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Add filter")
-        .click();
-    harness.run();
-    harness.get_by_label("Name").click();
-    harness.run();
+    assert!(!harness.shows(Role::Button, "Clear all"));
+    harness.click(Role::Button, "Add filter").run();
+    harness.click_label("Name").run();
     harness.run();
     assert_eq!(harness.state().conditions.len(), 1);
     assert_eq!(
         harness.state().conditions[0].operator,
         FilterOperator::Contains
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Name")
-            .is_some()
-    );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Value")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Value")
-        .type_text("plan");
-    harness.run();
+    assert!(harness.shows(Role::Dialog, "Name"));
+    harness.focus(Role::TextInput, "Value").run();
+    harness.type_in(Role::TextInput, "Value", "plan").run();
     harness.run();
     assert_eq!(
         harness.state().conditions[0].value,
         FilterValue::Text("plan".to_owned())
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Name contains plan")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Button, "Name contains plan"));
 }
 
 // RC-FILTER-BAR-2.4: removing a chip or clearing all moves focus to the add button.
@@ -319,25 +279,16 @@ fn removing_and_clearing_focus_the_add_button() {
     ]);
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Remove filter Name contains a")
-        .click();
-    harness.run();
+        .click(Role::Button, "Remove filter Name contains a")
+        .run();
     harness.run();
     assert_eq!(harness.state().conditions.len(), 1);
     assert_eq!(
         harness.state().conditions[0].value,
         FilterValue::Text("b".to_owned())
     );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Add filter")
-            .accesskit_node()
-            .is_focused()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Clear all")
-        .click();
-    harness.run();
+    assert!(harness.has_focus(Role::Button, "Add filter"));
+    harness.click(Role::Button, "Clear all").run();
     assert_eq!(harness.state().conditions.len(), 0);
     assert_eq!(harness.state().changes, 2);
 }
@@ -352,15 +303,10 @@ fn a_condition_on_an_unknown_field_draws_an_unavailable_chip() {
         FilterValue::List(vec!["ada".to_owned()]),
     )]);
     harness.run();
-    assert!(
-        harness
-            .query_by_label("owner is no longer available")
-            .is_some()
-    );
+    assert!(harness.shows_label("owner is no longer available"));
     harness
-        .get_by_role_and_label(Role::Button, "Remove filter owner is no longer available")
-        .click();
-    harness.run();
+        .click(Role::Button, "Remove filter owner is no longer available")
+        .run();
     assert_eq!(harness.state().conditions.len(), 0);
 }
 
@@ -390,10 +336,7 @@ fn the_date_editors_calendar_opens_on_today() {
             .unwrap()
             .click();
         harness.run();
-        harness
-            .get_by_role_and_label(Role::Button, "Calendar")
-            .click();
-        harness.run();
+        harness.click(Role::Button, "Calendar").run();
         assert!(harness.query_all_by_label("June 2026").next().is_some());
     }
 }
@@ -417,7 +360,7 @@ fn the_search_and_the_buttons_share_a_middle() {
     // The text sits up to 3 px below the middle of the field around it.
     let search = harness.get_by_role(Role::SearchInput).rect();
     for button in ["Count is", "Add filter", "Clear all"] {
-        let button = harness.get_by_role_and_label(Role::Button, button).rect();
+        let button = harness.rect_of(Role::Button, button);
         let apart = search.center().y - button.center().y;
         assert!((0.0..=3.0).contains(&apart), "{search:?} {button:?}");
     }
@@ -449,9 +392,8 @@ fn edits_in_place_and_keeps_unknown_fields() {
     harness.run();
     assert_eq!(harness.state().changes, 0, "drawing changes nothing");
     harness
-        .get_by_role_and_label(Role::Button, "Remove filter Name contains a")
-        .click();
-    harness.run();
+        .click(Role::Button, "Remove filter Name contains a")
+        .run();
     harness.run();
     let kept: Vec<(&str, &FilterValue)> = harness
         .state()
@@ -491,11 +433,8 @@ fn an_editor_left_with_its_page_comes_back_closed() {
             ),
         );
     harness.run();
-    let shown = |harness: &Harness<'_, (bool, Vec<FilterCondition>)>| {
-        harness
-            .query_by_role_and_label(Role::Dialog, "Name")
-            .is_some()
-    };
+    let shown =
+        |harness: &Harness<'_, (bool, Vec<FilterCondition>)>| harness.shows(Role::Dialog, "Name");
     harness
         .get_by(|node| {
             node.role() == Role::Button
@@ -526,10 +465,7 @@ fn removing_a_filter_closes_its_editor() {
     };
     let mut harness = bar(vec![named("one"), named("two")]);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Name contains one")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Name contains one").run();
     harness.run();
     assert!(harness.query_by_role(Role::Dialog).is_some());
     super::assistive::ask(
@@ -542,10 +478,5 @@ fn removing_a_filter_closes_its_editor() {
     harness.run();
     assert_eq!(harness.state().conditions, [named("two")]);
     assert!(harness.query_by_role(Role::Dialog).is_none());
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Add filter")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Add filter"));
 }

@@ -51,13 +51,14 @@ helpers of `tests/` that they call are not marked as tests, and `--lib` leaves t
 code each remaining `expect` carries `#[expect(clippy::expect_used, reason = "...")]` naming the
 invariant.
 
-A byte range of a string or a slice reads with `get(range)`, and an empty string or slice
-where the range is off a boundary or past the end: a widget draws less rather than panic
-mid-frame. A range that writes takes `get_mut` and does nothing when it misses. An element reads
-the same way: walk the items with `iter`, `zip`, `array_windows` or a slice pattern where the
-index only pairs two lists, and take `get` with `let … else` or `?` where it is looked up. A
-function that indexes a structure it built itself (a graph's node table, a const lookup table)
-carries `#[expect(clippy::indexing_slicing, reason = "...")]` naming the invariant.
+A byte range of a string reads with `str_part(text, range)` and a range of a slice with
+`slice_part(list, range)` (`crates/components/src/common/part.rs`): both give an empty part where
+the range is off a boundary or past the end, so a widget draws less rather than panic mid-frame. A
+range that writes takes `get_mut` and does nothing when it misses. An element reads the same way:
+walk the items with `iter`, `zip`, `array_windows` or a slice pattern where the index only pairs
+two lists, and take `get` with `let … else` or `?` where it is looked up. A function that indexes a
+structure it built itself (a graph's node table, a const lookup table) carries
+`#[expect(clippy::indexing_slicing, reason = "...")]` naming the invariant.
 
 Fixed and moved to the workspace table: `allow_attributes` (360), `allow_attributes_without_reason`
 (353), `needless_pass_by_ref_mut` (57), `let_underscore_must_use` (50), `redundant_clone` (42) and

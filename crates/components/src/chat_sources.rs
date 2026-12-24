@@ -7,9 +7,12 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
 use crate::{
     Glyph, HoverCard, Link,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, setters},
     safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, leaves_page},
     strings,
 };
@@ -39,32 +42,19 @@ impl ChatSource {
         }
     }
 
-    /// Its id, so a streamed source with the same id replaces it.
-    #[must_use]
-    pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
-    }
-
-    /// The source at `url`.
-    #[must_use]
-    pub fn url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
-        self
-    }
-
-    /// The site's name.
-    #[must_use]
-    pub fn site_name(mut self, name: impl Into<String>) -> Self {
-        self.site_name = Some(name.into());
-        self
-    }
-
-    /// A passage from the source.
-    #[must_use]
-    pub fn snippet(mut self, snippet: impl Into<String>) -> Self {
-        self.snippet = Some(snippet.into());
-        self
+    setters! {
+        /// Its id, so a streamed source with the same id replaces it.
+        #[must_use]
+        id(id: impl Into<String>) = Some(id.into());
+        /// The source at `url`.
+        #[must_use]
+        url(url: impl Into<String>) = Some(url.into());
+        /// The site's name.
+        #[must_use]
+        site_name(name: impl Into<String>) = Some(name.into());
+        /// A passage from the source.
+        #[must_use]
+        snippet(snippet: impl Into<String>) = Some(snippet.into());
     }
 
     /// The URL when it is safe to open (RC-CHAT-SOURCES-1.2).
@@ -181,16 +171,11 @@ impl<'a> ChatSources<'a> {
         self
     }
 
-    /// Starts open.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Holds whether it is open with the caller.
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.choice = Some(expanded);
-        self
+    setters! {
+        /// Starts open.
+        default_expanded(expanded: bool) = expanded;
+        /// Holds whether it is open with the caller.
+        expanded(expanded: &'a mut bool) => choice = Some(expanded);
     }
 
     /// Draws the trigger and, while open, the list.
@@ -203,9 +188,7 @@ impl<'a> ChatSources<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat-sources", &self.id_salt));
-        let mut own: bool = ui
-            .data(|data| data.get_temp(id))
-            .unwrap_or(self.default_expanded);
+        let mut own: bool = memory::load(ui.ctx(), id).unwrap_or(self.default_expanded);
         let held = self.choice.is_some();
         let open: &mut bool = match self.choice {
             Some(choice) => choice,
@@ -271,8 +254,9 @@ impl<'a> ChatSources<'a> {
         }
         let expanded = *open;
         crate::common::access::info_labeled(&trigger, Role::Button, true, &label);
-        ui.ctx()
-            .accesskit_node_builder(trigger.id, |node| node.set_expanded(expanded));
+        accesskit_node(ui.ctx(), trigger.id, &mut |node| {
+            node.set_expanded(expanded);
+        });
         // `.ui-chat-sources__panel { transition: height var(--ref-duration) ease }`: the panel
         // opens and closes smoothly (RC-CHAT-SOURCES-1.4).
         crate::motion::reveal(ui, id.with("panel"), expanded, tokens.duration, |ui| {
@@ -310,7 +294,7 @@ impl<'a> ChatSources<'a> {
             crate::common::access::info_labeled(&list, Role::List, true, &label);
         });
         if !held {
-            ui.data_mut(|data| data.insert_temp(id, own));
+            memory::store(ui.ctx(), id, own);
         }
         ChatSourcesResponse {
             trigger,
@@ -387,7 +371,7 @@ pub(crate) fn citation_card(
     };
     crate::common::access::info_labeled(response, role, true, &name);
     let pinned_id = response.id.with("pinned");
-    let mut pinned: bool = ui.data(|data| data.get_temp(pinned_id)).unwrap_or(false);
+    let mut pinned: bool = memory::load(ui.ctx(), pinned_id).unwrap_or(false);
     if response.clicked() {
         match &url {
             Some(url) => crate::common::press::open_link(ui.ctx(), url, leaves_page(url)),
@@ -407,7 +391,7 @@ pub(crate) fn citation_card(
     if !card.open || pressed_elsewhere {
         pinned = false;
     }
-    ui.data_mut(|data| data.insert_temp(pinned_id, pinned));
+    memory::store(ui.ctx(), pinned_id, pinned);
     response
         .clone()
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -426,20 +410,13 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
     let mut pieces = Vec::new();
     let mut from = 0;
     let mut at = 0;
-    while let Some(open) = text
-        .get(at..)
-        .unwrap_or_default()
-        .find('[')
-        .map(|offset| at + offset)
-    {
-        match read_marker(text.get(open + 1..).unwrap_or_default()) {
+    while let Some(open) = str_part(text, at..).find('[').map(|offset| at + offset) {
+        match read_marker(str_part(text, open + 1..)) {
             Some((numbers, length)) => {
                 let end = open + 1 + length;
                 if numbers.iter().all(|number| (1..=count).contains(number)) {
                     if open > from {
-                        pieces.push(CitationPiece::Text(
-                            text.get(from..open).unwrap_or_default(),
-                        ));
+                        pieces.push(CitationPiece::Text(str_part(text, from..open)));
                     }
                     pieces.push(CitationPiece::Marker(numbers));
                     from = end;
@@ -450,7 +427,7 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
         }
     }
     if from < text.len() {
-        pieces.push(CitationPiece::Text(text.get(from..).unwrap_or_default()));
+        pieces.push(CitationPiece::Text(str_part(text, from..)));
     }
     pieces
 }
@@ -469,7 +446,7 @@ fn read_marker(rest: &str) -> Option<(Vec<usize>, usize)> {
         if digits == 0 || digits > 4 {
             return None;
         }
-        numbers.push(rest.get(start..at).unwrap_or_default().parse().ok()?);
+        numbers.push(str_part(rest, start..at).parse().ok()?);
         while matches!(bytes.get(at), Some(b' ' | b'\t')) {
             at += 1;
         }

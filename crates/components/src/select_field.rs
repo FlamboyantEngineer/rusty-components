@@ -9,7 +9,10 @@ use std::{borrow::Cow, collections::HashMap};
 
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
@@ -153,40 +156,19 @@ impl<'a> SelectField<'a> {
         self
     }
 
-    /// What the trigger shows without a choice; "Select an option" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Leads the list with a search box; on by default past 10 options (RC-SELECT-FIELD-3.5).
-    pub fn filterable(mut self, filterable: bool) -> Self {
-        self.filterable = Some(filterable);
-        self
-    }
-
-    /// Ends the frame with a clear button while there is a value to clear (RC-SELECT-FIELD-8.1).
-    pub fn clearable(mut self, clearable: bool) -> Self {
-        self.clearable = clearable;
-        self
-    }
-
-    /// Caps a multiple select's values (RC-SELECT-FIELD-8.2).
-    pub fn max_values(mut self, max: usize) -> Self {
-        self.max_values = Some(max);
-        self
-    }
-
-    /// Lists a first option of this label that stands for no value, in a single select.
-    pub fn empty_label(mut self, label: impl Into<String>) -> Self {
-        self.empty_label = Some(label.into());
-        self
-    }
-
-    /// Where a multiple select draws its chips (RC-SELECT-FIELD-4.4).
-    pub fn chip_placement(mut self, placement: ChipPlacement) -> Self {
-        self.chip_placement = placement;
-        self
+    setters! {
+        /// What the trigger shows without a choice; "Select an option" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Leads the list with a search box; on by default past 10 options (RC-SELECT-FIELD-3.5).
+        filterable(filterable: bool) = Some(filterable);
+        /// Ends the frame with a clear button while there is a value to clear (RC-SELECT-FIELD-8.1).
+        clearable(clearable: bool) = clearable;
+        /// Caps a multiple select's values (RC-SELECT-FIELD-8.2).
+        max_values(max: usize) = Some(max);
+        /// Lists a first option of this label that stands for no value, in a single select.
+        empty_label(label: impl Into<String>) = Some(label.into());
+        /// Where a multiple select draws its chips (RC-SELECT-FIELD-4.4).
+        chip_placement(placement: ChipPlacement) = placement;
     }
 
     /// The committed value, which marks the field dirty while the value differs; the value it
@@ -209,17 +191,12 @@ impl<'a> SelectField<'a> {
         self
     }
 
-    /// In a multiple tree choice, whether choosing a node chooses its descendants and a branch
-    /// is chosen exactly when all its children are; on by default (RC-SELECT-FIELD-10.2).
-    pub fn selection_propagation(mut self, propagation: bool) -> Self {
-        self.propagation = propagation;
-        self
-    }
-
-    /// Lets a tree choice hold branches, not only leaves (RC-SELECT-FIELD-9.6).
-    pub fn selectable_branches(mut self, selectable: bool) -> Self {
-        self.selectable_branches = selectable;
-        self
+    setters! {
+        /// In a multiple tree choice, whether choosing a node chooses its descendants and a branch
+        /// is chosen exactly when all its children are; on by default (RC-SELECT-FIELD-10.2).
+        selection_propagation(propagation: bool) => propagation = propagation;
+        /// Lets a tree choice hold branches, not only leaves (RC-SELECT-FIELD-9.6).
+        selectable_branches(selectable: bool) = selectable;
     }
 
     /// Other names the filter finds options by: pairs of a name and an option's id.
@@ -291,14 +268,7 @@ impl SelectField<'_> {
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (outcome, report)
         });
         let outcome = response.inner;
@@ -463,7 +433,7 @@ impl SelectField<'_> {
             crate::common::click_sense(enabled),
         ));
         let label = self.options.label.clone();
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info =
                 WidgetInfo::labeled(Role::ComboBox, editable || self.options.read_only, &label);
             info.current_text_value = Some(shown.text.clone());
@@ -482,7 +452,7 @@ impl SelectField<'_> {
             );
             let response = crate::common::press::button(ui, rect, id.with("clear"));
             let name = strings::clear_value(&self.options.label);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            response.describe(&|| WidgetInfo::labeled(Role::Button, true, &name));
             response
         });
         if clear.as_ref().is_some_and(Response::clicked) {
@@ -598,17 +568,16 @@ impl SelectField<'_> {
         // Focus stays on the trigger or the search box, which names the highlighted option
         // (RC-SELECT-FIELD-3.1).
         let open = run.memory.open;
-        ui.ctx()
-            .accesskit_node_builder(trigger_id, |node| node.set_expanded(open));
+        accesskit_node(ui.ctx(), trigger_id, &mut |node| node.set_expanded(open));
         let highlight = run.memory.highlight.as_ref().filter(|_| open);
         if let Some(active) = list::active_row(id.with("list"), &rows, highlight) {
             let input = if filterable { search_id } else { trigger_id };
-            ui.ctx().accesskit_node_builder(input, |node| {
+            accesskit_node(ui.ctx(), input, &mut |node| {
                 node.set_active_descendant(active.accesskit_id());
             });
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
-        ui.data_mut(|data| data.insert_temp(memory_id, run.memory));
+        memory::store(ui.ctx(), memory_id, run.memory);
         (
             Outcome {
                 response: trigger,
@@ -1076,11 +1045,7 @@ impl TriggerText {
     fn paint(&self, ui: &Ui, line: Rect, font: egui::FontId, (disabled, texts): (bool, bool)) {
         let theme = Theme::of(ui);
         let painter = ui.painter();
-        let muted = if disabled {
-            theme.disabled(theme.muted())
-        } else {
-            theme.muted()
-        };
+        let muted = theme.faded(theme.muted(), !disabled);
         let center = line.center().y;
         let chevron =
             Rect::from_center_size(pos2(line.right() - 8.0 - 8.0, center), Vec2::splat(16.0));
@@ -1315,7 +1280,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
     };
     let response = look.show(&mut child, text).response.response;
     let label = label.to_owned();
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_label(label.clone());
     });
     response.changed()

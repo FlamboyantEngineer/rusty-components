@@ -15,9 +15,13 @@ use egui::{
     text::{LayoutJob, TextFormat},
 };
 
+use crate::common::part::str_part;
+use crate::common::text_edit::byte_to_char;
 use crate::text_mask::MaskEdit;
 
 // The composers' editing helpers.
+#[cfg(feature = "conversation")]
+use crate::common::text_edit::char_to_byte;
 #[cfg(feature = "conversation")]
 use egui::text::{CCursor, CCursorRange};
 #[cfg(feature = "conversation")]
@@ -148,14 +152,10 @@ pub(crate) fn token_job(
         if token.range.start < at || !token.fits(text) {
             continue;
         }
-        job.append(
-            text.get(at..token.range.start).unwrap_or_default(),
-            0.0,
-            plain.clone(),
-        );
+        job.append(str_part(text, at..token.range.start), 0.0, plain.clone());
         let mut inner = token.range.start;
         for (index, run) in token.shown.iter().enumerate() {
-            let before = text.get(inner..run.start).unwrap_or_default();
+            let before = str_part(text, inner..run.start);
             if index == 0 {
                 let lead = token
                     .picture
@@ -165,11 +165,7 @@ pub(crate) fn token_job(
             } else {
                 job.append(before, 0.0, hidden.clone());
             }
-            job.append(
-                text.get(run.clone()).unwrap_or_default(),
-                0.0,
-                shown.clone(),
-            );
+            job.append(str_part(text, run.clone()), 0.0, shown.clone());
             inner = run.end;
         }
         if token.shown.is_empty() {
@@ -178,15 +174,11 @@ pub(crate) fn token_job(
                 .picture
                 .as_ref()
                 .map_or(0.0, |_| picture_side(look.font.size));
-            let last = text
-                .get(..token.range.end)
-                .unwrap_or_default()
-                .chars()
-                .next_back();
+            let last = str_part(text, ..token.range.end).chars().next_back();
             let end = token.range.end - last.map_or(0, char::len_utf8);
             pad_run(
                 &mut job,
-                text.get(inner..end).unwrap_or_default(),
+                str_part(text, inner..end),
                 look,
                 measure,
                 &hidden,
@@ -194,19 +186,19 @@ pub(crate) fn token_job(
             );
             inner = end;
         }
-        let rest = text.get(inner..token.range.end).unwrap_or_default();
+        let rest = str_part(text, inner..token.range.end);
         // The last character pads the pill's end; the rest before it is hidden.
         if let Some((last, c)) = rest.char_indices().last() {
-            job.append(rest.get(..last).unwrap_or_default(), 0.0, hidden.clone());
+            job.append(str_part(rest, ..last), 0.0, hidden.clone());
             job.append(
-                rest.get(last..).unwrap_or_default(),
+                str_part(rest, last..),
                 0.0,
                 spacer(look, measure, c, PILL_PAD),
             );
         }
         at = token.range.end;
     }
-    job.append(text.get(at..).unwrap_or_default(), 0.0, plain);
+    job.append(str_part(text, at..), 0.0, plain);
     job
 }
 
@@ -231,23 +223,23 @@ fn pad_run(
         // before each of its characters, so the room lands between the two, inside the pill.
         let split = at + second.len_utf8();
         job.append(
-            run.get(..at).unwrap_or_default(),
+            str_part(run, ..at),
             0.0,
             spacer(look, measure, first, PILL_PAD),
         );
         let mut format = TextFormat::simple(look.font.clone(), Color32::TRANSPARENT);
         format.extra_letter_spacing = (lead - measure(&look.font, second)).max(0.0);
-        job.append(run.get(at..split).unwrap_or_default(), 0.0, format);
-        job.append(run.get(split..).unwrap_or_default(), 0.0, hidden.clone());
+        job.append(str_part(run, at..split), 0.0, format);
+        job.append(str_part(run, split..), 0.0, hidden.clone());
         return;
     }
     let split = first.len_utf8();
     job.append(
-        run.get(..split).unwrap_or_default(),
+        str_part(run, ..split),
         0.0,
         spacer(look, measure, first, PILL_PAD + lead),
     );
-    job.append(run.get(split..).unwrap_or_default(), 0.0, hidden.clone());
+    job.append(str_part(run, split..), 0.0, hidden.clone());
 }
 
 /// A transparent character sized so its advance is `advance`: the pill's padding, and its
@@ -283,8 +275,8 @@ pub(crate) fn pill_shapes(
         if !token.fits(text) {
             continue;
         }
-        let first = char_index(text, token.range.start);
-        let last = char_index(text, token.range.end);
+        let first = byte_to_char(text, token.range.start);
+        let last = byte_to_char(text, token.range.end);
         for rect in text_rects(galley, &(first..last)) {
             let rect = Rect::from_center_size(
                 rect.center(),
@@ -343,7 +335,7 @@ pub(crate) fn picture_rects<'t>(
         if !token.fits(text) {
             continue;
         }
-        let first = char_index(text, token.range.start);
+        let first = byte_to_char(text, token.range.start);
         if let Some(rect) = text_rects(galley, &(first..first + 2)).first() {
             let min = egui::pos2(rect.left() + PILL_PAD, rect.center().y - side / 2.0);
             out.push((
@@ -399,20 +391,6 @@ pub(crate) fn unquoted_runs(raw: &str, from: usize) -> (Vec<Range<usize>>, usize
     (runs, at)
 }
 
-/// The character index of byte `at`.
-pub(crate) fn char_index(text: &str, at: usize) -> usize {
-    text.get(..at)
-        .map_or_else(|| text.chars().count(), |head| head.chars().count())
-}
-
-#[cfg(feature = "conversation")]
-/// The byte offset of character `index`.
-pub(crate) fn byte_index(text: &str, index: usize) -> usize {
-    text.char_indices()
-        .nth(index)
-        .map_or(text.len(), |(at, _)| at)
-}
-
 #[cfg(feature = "conversation")]
 /// An edit that cut into a token, made whole: a deletion that took part of a token takes all of
 /// it. The repaired text, the caret's byte offset after it and the labels of the tokens removed.
@@ -444,9 +422,9 @@ pub(crate) fn repair_edit(
         return None;
     }
     let mut text = String::with_capacity(old.len());
-    text.push_str(old.get(..start).unwrap_or_default());
+    text.push_str(str_part(old, ..start));
     text.push_str(edit.inserted);
-    text.push_str(old.get(end..).unwrap_or_default());
+    text.push_str(str_part(old, end..));
     Some((text, start + edit.inserted.len(), removed))
 }
 
@@ -503,14 +481,14 @@ pub(crate) fn snap_range(
     previous: Option<CCursorRange>,
 ) -> CCursorRange {
     let snap = |cursor: CCursor, before: Option<CCursor>| -> CCursor {
-        let at = byte_index(text, cursor.index.0);
+        let at = char_to_byte(text, cursor.index.0);
         let Some(token) = tokens
             .iter()
             .find(|token| token.range.start < at && at < token.range.end)
         else {
             return cursor;
         };
-        let forward = match before.map(|b| byte_index(text, b.index.0)) {
+        let forward = match before.map(|b| char_to_byte(text, b.index.0)) {
             Some(was) if was < at => true,
             Some(was) if was > at => false,
             _ => at - token.range.start > token.range.end - at,
@@ -520,7 +498,7 @@ pub(crate) fn snap_range(
         } else {
             token.range.start
         };
-        CCursor::new(char_index(text, edge))
+        CCursor::new(byte_to_char(text, edge))
     };
     let mut snapped = range;
     snapped.primary = snap(range.primary, previous.map(|p| p.primary));

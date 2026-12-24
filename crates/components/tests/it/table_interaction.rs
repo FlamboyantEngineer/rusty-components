@@ -1,7 +1,7 @@
 //! How a reader selects, drags, resizes and pages the table by pointer, finger and keyboard. The
 //! harness state owns the rows and the table's state; each test configures the table it shows.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, accesskit::Toggled, pos2, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Role, accesskit::Toggled, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -12,6 +12,7 @@ use rusty_components::{
 };
 
 use super::fingers::{swipe, tap};
+use super::support::{Drive as _, primary};
 
 #[derive(Clone)]
 struct Item {
@@ -87,8 +88,7 @@ fn press_row(harness: &mut Harness<'_, Sheet>, row: &str, modifiers: Modifiers) 
 }
 
 fn key(harness: &mut Harness<'_, Sheet>, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.run();
+    harness.press_with(modifiers, key).run();
 }
 
 fn selected<'h>(harness: &'h Harness<'_, Sheet>) -> Vec<&'h str> {
@@ -131,8 +131,7 @@ fn a_range_in_a_grouped_table_follows_the_drawn_rows() {
     assert_eq!(selected(&harness), ["a", "d", "e"], "across groups");
     // A collapsed group's rows are not between the two ends.
     press_row(&mut harness, "d", Modifiers::NONE);
-    harness.get_by_label("Collapse Color: Green").click();
-    harness.run();
+    harness.click_label("Collapse Color: Green").run();
     press_row(&mut harness, "a", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["a", "d"], "across a collapsed group");
 }
@@ -173,10 +172,7 @@ fn a_finger_scrolls_rows_that_drag_and_a_long_press_moves_them() {
         table.max_height(300.0).reorder(Some(DragTrigger::Row))
     }));
     tap(&mut harness, pos2(590.0, 690.0));
-    let from = harness
-        .get_by_role_and_label(Role::RowHeader, "f")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::RowHeader, "f").center();
     let before = row_y(&harness, "e");
     swipe(&mut harness, from, vec2(0.0, -90.0), 0);
     assert_eq!(moves(&harness), [], "a swipe moves no row");
@@ -186,10 +182,7 @@ fn a_finger_scrolls_rows_that_drag_and_a_long_press_moves_them() {
     );
     harness.run();
     // Held for a moment, the finger picks the row up instead.
-    let from = harness
-        .get_by_role_and_label(Role::RowHeader, "f")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::RowHeader, "f").center();
     let before = row_y(&harness, "f");
     swipe(&mut harness, from, vec2(0.0, 90.0), 60);
     let moved = moves(&harness);
@@ -210,10 +203,7 @@ fn a_mouse_still_drags_a_row_after_a_finger_scrolled() {
     let mut harness = show(sheet(many(), |table| {
         table.max_height(300.0).reorder(Some(DragTrigger::Row))
     }));
-    let at = harness
-        .get_by_role_and_label(Role::RowHeader, "b")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::RowHeader, "b").center();
     swipe(&mut harness, at, vec2(0.0, 0.0), 0);
     mouse_drag(&mut harness, at, at + vec2(0.0, 80.0));
     assert_eq!(moves(&harness).len(), 1);
@@ -229,12 +219,7 @@ fn mouse_drag(harness: &mut Harness<'_, Sheet>, from: Pos2, to: Pos2) {
 fn mouse_carry(harness: &mut Harness<'_, Sheet>, from: Pos2, to: Pos2) {
     harness.event(Event::PointerMoved(from));
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: from,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(from, true));
     for step in 1..=8_u8 {
         let at = from + (to - from) * (f32::from(step) / 8.0);
         harness.event(Event::PointerMoved(at));
@@ -243,12 +228,7 @@ fn mouse_carry(harness: &mut Harness<'_, Sheet>, from: Pos2, to: Pos2) {
 }
 
 fn release(harness: &mut Harness<'_, Sheet>, at: Pos2) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(at, false));
     for _ in 0..4 {
         harness.step();
     }
@@ -274,10 +254,7 @@ fn resizing() -> (Harness<'static, Sheet>, Pos2) {
         columns: resizable_columns,
         ..sheet(colors(), |table| table)
     });
-    let edge = harness
-        .get_by_role_and_label(Role::Slider, "Resize Name")
-        .rect()
-        .center();
+    let edge = harness.rect_of(Role::Slider, "Resize Name").center();
     mouse_carry(&mut harness, edge, edge);
     (harness, edge)
 }
@@ -353,8 +330,7 @@ fn a_page_comes_back_with_its_rows() {
     row_y(&harness, "h");
     let seen = &harness.state().seen;
     assert!(seen.iter().all(|response| !response.page_changed));
-    harness.get_by_label("Previous page").click();
-    harness.run();
+    harness.click_label("Previous page").run();
     row_y(&harness, "a");
     assert_eq!(harness.state().state.page, 1);
     let seen = &harness.state().seen;
@@ -386,10 +362,7 @@ fn select_all_reaches_the_rows_under_closed_rows() {
     }
     assert_eq!(all(&harness), Some(Toggled::Mixed), "a1 is left out");
     let select_all = |harness: &mut Harness<'_, Sheet>| {
-        harness
-            .get_by_role_and_label(Role::CheckBox, "Select All")
-            .click();
-        harness.run();
+        harness.click(Role::CheckBox, "Select All").run();
     };
     select_all(&mut harness);
     assert_eq!(selected(&harness), ["a", "a1", "b", "c", "d", "e"]);
@@ -420,8 +393,7 @@ fn a_notice_takes_focus_and_the_rows_take_it_back() {
     key(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert!(focused_row(&harness, "Loading"));
     key(&mut harness, Modifiers::NONE, Key::ArrowUp);
-    harness.get_by_role_and_label(Role::Row, "Loading").click();
-    harness.run();
+    harness.click(Role::Row, "Loading").run();
     assert!(focused_row(&harness, "Loading"));
     harness.state_mut().loading = false;
     harness.run();
@@ -502,14 +474,8 @@ fn a_date_filters_calendar_opens_on_today() {
         // Noon, June 15, 2026.
         ..sheet(colors(), |table| table.now(1_781_524_800.0))
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Filter Name")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Calendar")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Filter Name").run();
+    harness.click(Role::Button, "Calendar").run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
 
@@ -701,10 +667,7 @@ fn rows_selected_apart_drop_together_beside_one_of_them() {
     }));
     press_row(&mut harness, "a", Modifiers::NONE);
     press_row(&mut harness, "b", Modifiers::COMMAND);
-    let from = harness
-        .get_by_role_and_label(Role::RowHeader, "a")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::RowHeader, "a").center();
     let to = pos2(from.x, row_y(&harness, "b") + 8.0);
     mouse_drag(&mut harness, from, to);
     assert_eq!(moves(&harness), []);
@@ -716,19 +679,14 @@ fn a_row_held_at_the_edge_scrolls_the_table() {
     let mut harness = show(sheet(many(), |table| {
         table.max_height(300.0).reorder(Some(DragTrigger::Row))
     }));
-    let from = harness
-        .get_by_role_and_label(Role::RowHeader, "b")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::RowHeader, "b").center();
     let edge = pos2(from.x, 295.0);
     mouse_carry(&mut harness, from, edge);
     for _ in 0..120 {
         harness.step();
     }
     assert!(
-        harness
-            .query_by_role_and_label(Role::RowHeader, "z")
-            .is_some(),
+        harness.shows(Role::RowHeader, "z"),
         "the last row came into view"
     );
     release(&mut harness, edge);
@@ -754,19 +712,11 @@ fn a_double_click_that_opens_an_editor_leaves_the_selection() {
         ..sheet(colors(), toggles)
     });
     press_row(&mut harness, "a", Modifiers::NONE);
-    let at = harness
-        .get_by_role_and_label(Role::Cell, "Green")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Cell, "Green").center();
     harness.event(Event::PointerMoved(at));
     harness.step();
     for pressed in [true, false, true, false] {
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(primary(at, pressed));
         harness.step();
     }
     harness.run();
@@ -802,29 +752,13 @@ fn a_column_that_went_comes_back_at_rest() {
         columns,
         ..sheet(colors(), |table| table)
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Filter Name")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Filter Name")
-            .is_some(),
-        "open"
-    );
+    harness.click(Role::Button, "Filter Name").run();
+    assert!(harness.shows(Role::Dialog, "Filter Name"), "open");
     hide(&mut harness, &["name"]);
     hide(&mut harness, &[]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Filter Name")
-            .is_none(),
-        "closed"
-    );
+    assert!(!harness.shows(Role::Dialog, "Filter Name"), "closed");
     // A resize under way when its column goes is abandoned.
-    let edge = harness
-        .get_by_role_and_label(Role::Slider, "Resize Name")
-        .rect()
-        .center();
+    let edge = harness.rect_of(Role::Slider, "Resize Name").center();
     mouse_carry(&mut harness, edge, edge + vec2(60.0, 0.0));
     hide(&mut harness, &["name"]);
     release(&mut harness, edge + vec2(60.0, 0.0));
@@ -914,15 +848,10 @@ fn a_disabled_table_closes_its_column_filter() {
         );
     harness.run();
     let open = |harness: &mut Harness<'_, (bool, bool, TableState)>| {
-        harness
-            .get_by_role_and_label(Role::Button, "Filter Color")
-            .click();
-        harness.run_steps(20);
+        harness.click(Role::Button, "Filter Color").run_steps(20);
     };
     let shown = |harness: &Harness<'_, (bool, bool, TableState)>| {
-        harness
-            .query_by_role_and_label(Role::Dialog, "Filter Color")
-            .is_some()
+        harness.shows(Role::Dialog, "Filter Color")
     };
     open(&mut harness);
     assert!(shown(&harness));
@@ -973,24 +902,15 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
             0.0,
         );
     harness.run();
-    let from = harness
-        .get_by_role_and_label(Role::RowHeader, "row 1")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::RowHeader, "row 1").center();
     harness.event(Event::PointerMoved(from));
     harness.step();
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.step();
     let edge = pos2(from.x, 204.0);
     harness.event(Event::PointerMoved(edge));
     harness.run_steps(120);
     assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
-    harness.event(button(edge, false));
+    harness.event(primary(edge, false));
     harness.run();
 }

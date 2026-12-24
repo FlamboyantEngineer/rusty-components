@@ -13,7 +13,11 @@ use super::{
     Actions, Columns, DynOnce, Level, Part, Sections, Tally, after_section, panel_info,
     space_before,
 };
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Badge, BadgeVariant, Glyph, TextMatch,
     common::{focus_visible, paint_focus_inset},
@@ -33,15 +37,20 @@ pub struct PropertyDisclosureResponse<R> {
     pub changed: bool,
 }
 
-impl PropertyDisclosureResponse<()> {
-    /// The same response carrying what the content returned.
-    fn with_inner<R>(self, inner: R) -> PropertyDisclosureResponse<R> {
-        PropertyDisclosureResponse {
-            inner,
-            trigger: self.trigger,
-            expanded: self.expanded,
-            changed: self.changed,
-        }
+/// Runs `draw`, the body of a section or a card, where it can lay itself out from its top left, with
+/// `content` compiled out of it.
+fn shell<R>(
+    ui: &mut Ui,
+    content: impl FnOnce(&mut Ui) -> R,
+    draw: impl FnOnce(&mut Ui, &mut dyn FnMut(&mut Ui)) -> PropertyDisclosureResponse<()>,
+) -> PropertyDisclosureResponse<R> {
+    let mut content = DynOnce::new(content);
+    let drawn = crate::common::upright(ui, |ui| draw(ui, &mut |ui| content.call(ui)));
+    PropertyDisclosureResponse {
+        inner: content.into_inner(),
+        trigger: drawn.trigger,
+        expanded: drawn.expanded,
+        changed: drawn.changed,
     }
 }
 
@@ -70,10 +79,9 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     let origin = ui.cursor().min;
     let actions_id = header.id.with("actions-width");
     let height_id = header.id.with("trigger-height");
-    let actions_width: f32 = ui.data(|data| data.get_temp(actions_id)).unwrap_or(0.0);
+    let actions_width: f32 = memory::load(ui.ctx(), actions_id).unwrap_or(0.0);
     let body = theme.font(tokens.font_size, Weight::Regular);
-    let content_height: f32 = ui
-        .data(|data| data.get_temp(height_id))
+    let content_height: f32 = memory::load(ui.ctx(), height_id)
         .unwrap_or_else(|| ui.fonts_mut(|fonts| fonts.row_height(&body)));
     // Section: `padding: 10px`, a header `padding-inline-end: 6px`; card: `padding: 6px 8px`,
     // `padding-inline-end: 4px`, `border-radius: var(--ref-radius-lg)`. `gap: 4px` before the
@@ -215,7 +223,7 @@ fn managed_open(ui: &Ui, sections: Sections, key: &str, default: bool) -> bool {
             });
         }
     }
-    ui.data(|data| data.get_temp::<Vec<String>>(sections.keys))
+    memory::load::<Vec<String>>(ui.ctx(), sections.keys)
         .is_some_and(|keys| keys.iter().any(|each| each == key))
 }
 
@@ -282,60 +290,27 @@ impl<'a> PropertySection<'a> {
         }
     }
 
-    /// The section's key among the panel's expanded keys; its title by default.
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
-        self
-    }
-
-    /// Whether it starts open; open by default.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Whether it is open, held by the caller, unless the panel opens its sections.
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// The count to show, zero included; the number of properties inside, when any, by default
-    /// (RC-PROPERTY-PANEL-2.2).
-    pub fn count(mut self, count: usize) -> Self {
-        self.count = Some(count);
-        self
-    }
-
-    /// The count badge's variant; subtle by default.
-    pub fn count_variant(mut self, variant: BadgeVariant) -> Self {
-        self.count_variant = variant;
-        self
-    }
-
-    /// Passive text after the count, inside the trigger.
-    pub fn meta(mut self, meta: impl Into<String>) -> Self {
-        self.meta = Some(meta.into());
-        self
-    }
-
-    /// Supporting text at the top of the open section.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Removes the section from layout and navigation, keeping its rows' state; its rows then
-    /// match no query (RC-PROPERTY-PANEL-2.5).
-    pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
-        self
-    }
-
-    /// Enables or disables the trigger.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// The section's key among the panel's expanded keys; its title by default.
+        key(key: impl Into<String>) = Some(key.into());
+        /// Whether it starts open; open by default.
+        default_expanded(expanded: bool) = expanded;
+        /// Whether it is open, held by the caller, unless the panel opens its sections.
+        expanded(expanded: &'a mut bool) = Some(expanded);
+        /// The count to show, zero included; the number of properties inside, when any, by default
+        /// (RC-PROPERTY-PANEL-2.2).
+        count(count: usize) = Some(count);
+        /// The count badge's variant; subtle by default.
+        count_variant(variant: BadgeVariant) = variant;
+        /// Passive text after the count, inside the trigger.
+        meta(meta: impl Into<String>) = Some(meta.into());
+        /// Supporting text at the top of the open section.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Removes the section from layout and navigation, keeping its rows' state; its rows then
+        /// match no query (RC-PROPERTY-PANEL-2.5).
+        hidden(hidden: bool) = hidden;
+        /// Enables or disables the trigger.
+        enabled(enabled: bool) = enabled;
     }
 
     /// The trigger's heading level; one below the enclosing section's, or 3 outside any, by
@@ -358,22 +333,11 @@ impl<'a> PropertySection<'a> {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyDisclosureResponse<R> {
-        let mut content = DynOnce::new(content);
-        let response = self.show_dyn(ui, &mut |ui| content.call(ui));
-        response.with_inner(content.into_inner())
+        shell(ui, content, |ui, content| self.show_dyn(ui, content))
     }
 
-    /// The body of [`Self::show`], compiled once.
+    /// The body of [`Self::show`], compiled once, in a layout that runs down from the top left.
     fn show_dyn(
-        self,
-        ui: &mut Ui,
-        content: &mut dyn FnMut(&mut Ui),
-    ) -> PropertyDisclosureResponse<()> {
-        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
-    }
-
-    /// [`Self::show_dyn`] in a layout that runs down from the top left.
-    fn show_dyn_upright(
         self,
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),
@@ -487,7 +451,7 @@ impl<'a> PropertySection<'a> {
 /// Whether a disclosure is open: as the caller `held` it, else as it was left, else `default`.
 fn own_open(ui: &Ui, id: Id, held: Option<&bool>, default: bool) -> bool {
     held.copied()
-        .unwrap_or_else(|| ui.data(|data| data.get_temp(id)).unwrap_or(default))
+        .unwrap_or_else(|| memory::load(ui.ctx(), id).unwrap_or(default))
 }
 
 /// Opens or closes a disclosure where [`own_open`] reads it.
@@ -535,34 +499,17 @@ impl<'a> PropertyCard<'a> {
         }
     }
 
-    /// A short summary of the values inside, after the title.
-    pub fn summary(mut self, summary: impl Into<String>) -> Self {
-        self.summary = Some(summary.into());
-        self
-    }
-
-    /// A value inside overrides an inherited one; the rows inside also report it.
-    pub fn overridden(mut self, overridden: bool) -> Self {
-        self.overridden = overridden;
-        self
-    }
-
-    /// Whether it starts open; closed by default.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Whether it is open, held by the caller.
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// Buttons after the trigger; pressing them does not toggle the card.
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+    setters! {
+        /// A short summary of the values inside, after the title.
+        summary(summary: impl Into<String>) = Some(summary.into());
+        /// A value inside overrides an inherited one; the rows inside also report it.
+        overridden(overridden: bool) = overridden;
+        /// Whether it starts open; closed by default.
+        default_expanded(expanded: bool) = expanded;
+        /// Whether it is open, held by the caller.
+        expanded(expanded: &'a mut bool) = Some(expanded);
+        /// Buttons after the trigger; pressing them does not toggle the card.
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the card; `content` draws its rows.
@@ -571,22 +518,11 @@ impl<'a> PropertyCard<'a> {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyDisclosureResponse<R> {
-        let mut content = DynOnce::new(content);
-        let response = self.show_dyn(ui, &mut |ui| content.call(ui));
-        response.with_inner(content.into_inner())
+        shell(ui, content, |ui, content| self.show_dyn(ui, content))
     }
 
-    /// The body of [`Self::show`], compiled once.
+    /// The body of [`Self::show`], compiled once, in a layout that runs down from the top left.
     fn show_dyn(
-        self,
-        ui: &mut Ui,
-        content: &mut dyn FnMut(&mut Ui),
-    ) -> PropertyDisclosureResponse<()> {
-        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
-    }
-
-    /// [`Self::show_dyn`] in a layout that runs down from the top left.
-    fn show_dyn_upright(
         self,
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),

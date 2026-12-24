@@ -6,9 +6,12 @@ use std::collections::{BTreeSet, HashMap};
 use egui::{Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::memory;
+use crate::fit::one_line;
 use crate::{
     Button, CardGrid, CardGridItem, EmptyState, EmptyVariant, Image, SearchField, SelectionMode,
-    Variant, strings,
+    Variant, common::setters, strings,
 };
 
 /// The default pause after the last keystroke before a search, in seconds (`searchDelay`, 240
@@ -164,41 +167,20 @@ impl<'a> AssetPicker<'a> {
         self
     }
 
-    /// The assets the running search found so far, its pages in order.
-    pub fn results(mut self, results: &'a [AssetPickerItem]) -> Self {
-        self.results = results;
-        self
-    }
-
-    /// Where the search stands.
-    pub fn state(mut self, state: AssetSearchState) -> Self {
-        self.state = state;
-        self
-    }
-
-    /// Another page follows the results.
-    pub fn has_more(mut self, has_more: bool) -> Self {
-        self.has_more = has_more;
-        self
-    }
-
-    /// The next page is loading.
-    pub fn loading_more(mut self, loading: bool) -> Self {
-        self.loading_more = loading;
-        self
-    }
-
-    /// The next page failed: a status and Retry below the grid (RC-ASSET-PICKER-1.1).
-    pub fn more_failed(mut self, failed: bool) -> Self {
-        self.more_failed = failed;
-        self
-    }
-
-    /// Names what the owner searches, such as a folder: a new key searches the shown query again
-    /// and clears the choice (RC-ASSET-PICKER-1.3, 1.4).
-    pub fn search_key(mut self, key: impl Into<String>) -> Self {
-        self.search_key = Some(key.into());
-        self
+    setters! {
+        /// The assets the running search found so far, its pages in order.
+        results(results: &'a [AssetPickerItem]) = results;
+        /// Where the search stands.
+        state(state: AssetSearchState) = state;
+        /// Another page follows the results.
+        has_more(has_more: bool) = has_more;
+        /// The next page is loading.
+        loading_more(loading: bool) = loading;
+        /// The next page failed: a status and Retry below the grid (RC-ASSET-PICKER-1.1).
+        more_failed(failed: bool) = failed;
+        /// Names what the owner searches, such as a folder: a new key searches the shown query again
+        /// and clears the choice (RC-ASSET-PICKER-1.3, 1.4).
+        search_key(key: impl Into<String>) = Some(key.into());
     }
 
     /// The pause after the last keystroke before a search, in seconds; 0.24 by default. Infinity
@@ -220,7 +202,7 @@ impl<'a> AssetPicker<'a> {
             Some(salt) => ui.make_persistent_id(salt),
             None => ui.make_persistent_id(("asset picker", &self.label)),
         };
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let now = ui.input(|input| input.time);
         let mut search = None;
         let mut key_changed = false;
@@ -297,7 +279,7 @@ impl<'a> AssetPicker<'a> {
                                 .font(theme.font(theme.tokens.font_size, Weight::Regular))
                                 .color(theme.muted()),
                         );
-                        status.widget_info(|| {
+                        status.describe(&|| {
                             WidgetInfo::labeled(Role::Status, true, strings::SEARCH_FAILED)
                         });
                         if ui
@@ -340,9 +322,9 @@ impl<'a> AssetPicker<'a> {
         let label = self.label.clone();
         inner
             .response
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+            .describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         let chosen = memory.chosen.clone();
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         AssetPickerResponse {
             response: inner.response,
             search,
@@ -375,7 +357,7 @@ impl<'a> AssetPicker<'a> {
                 .show(ui, |_| {});
             if variant != EmptyVariant::Loading {
                 // The status says what the grid shows (RC-ASSET-PICKER-1.1).
-                shown.widget_info(|| WidgetInfo::labeled(Role::Status, true, message));
+                shown.describe(&|| WidgetInfo::labeled(Role::Status, true, message));
             }
             return false;
         }
@@ -447,12 +429,8 @@ impl<'a> AssetPicker<'a> {
                             .size(vec2(inner, inner * 0.75))
                             .fallback(strings::ASSET_THUMBNAIL_UNAVAILABLE)
                             .show(ui);
-                            let mut job = egui::text::LayoutJob::single_section(
-                                asset.name.clone(),
-                                egui::TextFormat::simple(font.clone(), theme.text()),
-                            );
-                            job.wrap = egui::text::TextWrapping::truncate_at_width(inner);
-                            let name = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                            let (name, _) =
+                                one_line(ui, &asset.name, font.clone(), theme.text(), inner);
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(inner, name.size().y), Sense::hover());
                             ui.painter().galley(rect.min, name, theme.text());

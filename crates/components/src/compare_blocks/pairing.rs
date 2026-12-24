@@ -8,6 +8,7 @@ use super::{
     Alignment, ChangeRun, DocumentBlock,
     likeness::{WordReader, WordSequence, kept_characters},
 };
+use crate::common::sort::OrderOnce as _;
 use crate::diff::{DiffKind, DiffWork, diff_words_with, split_words};
 
 /// Paired blocks without ids share at least this fraction of their characters.
@@ -186,7 +187,7 @@ fn find_candidates(
     let mut positions: Vec<usize> = hits.keys().copied().collect();
     positions.sort_unstable();
     positions.truncate(MAX_CANDIDATES);
-    positions.sort_by(|a, b| hits.get(b).cmp(&hits.get(a)).then(a.cmp(b)));
+    positions.order_by(|a, b| hits.get(b).cmp(&hits.get(a)).then(a.cmp(b)));
     positions
 }
 
@@ -272,7 +273,7 @@ pub(super) fn pair_similar(alignment: &mut Alignment<'_>, run: &ChangeRun) -> Ve
                 candidate.likely
             }
         };
-        ranked.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+        ranked.order_by(|a, b| rank(b).total_cmp(&rank(a)));
         for candidate in ranked.iter().take(MAX_SIMILARITY_DIFFS) {
             let Some(new_block) = new_blocks.get(candidate.new_index) else {
                 continue;

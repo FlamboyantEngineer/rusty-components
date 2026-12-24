@@ -14,37 +14,7 @@ use egui_kittest::{
 
 use rusty_components::{MediaItem, MediaStatus, MediaViewer, MediaViewerResponse};
 
-/// Serves `test://wide` (400 by 200) and `test://tall` (100 by 300); other `test://` addresses
-/// fail.
-struct TestImages;
-
-impl ImageLoader for TestImages {
-    fn id(&self) -> &'static str {
-        "media-test-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        let size = match uri {
-            "test://wide" => [400, 200],
-            "test://tall" => [100, 300],
-            other if other.starts_with("test://") => {
-                return Err(LoadError::Loading("missing".to_owned()));
-            }
-            _ => return Err(LoadError::NotSupported),
-        };
-        Ok(ImagePoll::Ready {
-            image: Arc::new(ColorImage::filled(size, egui::Color32::BLUE)),
-        })
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
+use super::support::{Drive as _, TestImages, focused_label};
 
 struct Host {
     items: Vec<MediaItem>,
@@ -56,10 +26,10 @@ struct Host {
 
 fn items() -> Vec<MediaItem> {
     vec![
-        MediaItem::new("wide", "wide.png", "test://wide")
+        MediaItem::new("wide", "wide.png", "test://400x200")
             .caption("A wide picture")
             .download("https://example.com/wide.png"),
-        MediaItem::new("tall", "tall.png", "test://tall").alt("A tall picture"),
+        MediaItem::new("tall", "tall.png", "test://100x300").alt("A tall picture"),
         MediaItem::new("gone", "gone.png", "test://gone"),
         MediaItem::new("notes", "notes.pdf", "test://notes.pdf").media_type("application/pdf"),
     ]
@@ -99,12 +69,6 @@ fn harness(items: Vec<MediaItem>) -> Harness<'static, Host> {
     harness
 }
 
-fn focused(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-MEDIA-VIEWER-1.1, 4.1: a dialog titled by the shown item, its stage focused and named.
 #[test]
 fn opens_on_the_first_item_with_its_stage_focused() {
@@ -114,7 +78,7 @@ fn opens_on_the_first_item_with_its_stage_focused() {
         dialog.accesskit_node().description().as_deref(),
         Some("A wide picture")
     );
-    assert_eq!(focused(&harness).as_deref(), Some("wide.png, viewer"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("wide.png, viewer"));
     harness.get_by_role_and_label(Role::Image, "wide.png");
     assert_eq!(harness.state().status, MediaStatus::Loaded);
     harness.get_by_label("1 of 4");
@@ -127,20 +91,14 @@ fn moves_through_the_set() {
     let mut harness = harness(items());
     let previous = harness.get_by_role_and_label(Role::Button, "Previous");
     assert!(previous.accesskit_node().is_disabled());
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run();
+    harness.click(Role::Button, "Next").run();
     assert_eq!(harness.state().selected, "tall");
     harness.get_by_role_and_label(Role::Image, "A tall picture");
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().selected, "gone");
-    harness.key_press(Key::PageUp);
-    harness.run();
+    harness.press(Key::PageUp).run();
     assert_eq!(harness.state().selected, "tall");
-    harness
-        .get_by_role_and_label(Role::Button, "notes.pdf")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "notes.pdf").run();
     assert_eq!(harness.state().selected, "notes");
     harness.get_by_label("No preview is available for this file.");
     let next = harness.get_by_role_and_label(Role::Button, "Next");
@@ -152,36 +110,17 @@ fn moves_through_the_set() {
 #[test]
 fn zooms_turns_and_starts_afresh() {
     let mut harness = harness(items());
-    let before = harness
-        .get_by_role_and_label(Role::Image, "wide.png")
-        .rect();
-    harness.key_press(Key::Equals);
-    harness.run();
-    let zoomed = harness
-        .get_by_role_and_label(Role::Image, "wide.png")
-        .rect();
+    let before = harness.rect_of(Role::Image, "wide.png");
+    harness.press(Key::Equals).run();
+    let zoomed = harness.rect_of(Role::Image, "wide.png");
     assert!(zoomed.width() > before.width() * 1.1);
-    harness
-        .get_by_role_and_label(Role::Button, "Reset zoom")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Rotate clockwise")
-        .click();
-    harness.run();
-    let turned = harness
-        .get_by_role_and_label(Role::Image, "wide.png")
-        .rect();
+    harness.click(Role::Button, "Reset zoom").run();
+    harness.click(Role::Button, "Rotate clockwise").run();
+    let turned = harness.rect_of(Role::Image, "wide.png");
     assert!(turned.height() > turned.width());
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Previous")
-        .click();
-    harness.run();
-    let again = harness
-        .get_by_role_and_label(Role::Image, "wide.png")
-        .rect();
+    harness.click(Role::Button, "Next").run();
+    harness.click(Role::Button, "Previous").run();
+    let again = harness.rect_of(Role::Image, "wide.png");
     assert!(again.width() > again.height());
 }
 
@@ -207,10 +146,7 @@ fn reports_a_failed_image() {
 #[test]
 fn downloads_and_closes() {
     let mut harness = harness(items());
-    harness
-        .get_by_role_and_label(Role::Button, "Download wide.png")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Download wide.png").run();
     assert!(
         harness
             .state()
@@ -218,8 +154,7 @@ fn downloads_and_closes() {
             .iter()
             .any(|event| event.downloaded.as_deref() == Some("wide"))
     );
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(!harness.state().open);
 }
 
@@ -257,12 +192,8 @@ fn download_opens_web_addresses_only() {
 #[test]
 fn the_slider_and_modified_presses_leave_the_set_alone() {
     let mut harness = harness(items());
-    harness
-        .get_by_role_and_label(Role::Slider, "Zoom level")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Slider, "Zoom level").run();
+    harness.press(Key::ArrowRight).run();
     let asked: Vec<f64> = harness
         .state()
         .events
@@ -275,8 +206,7 @@ fn the_slider_and_modified_presses_leave_the_set_alone() {
     let mut harness = self::harness(items());
     for modifiers in [egui::Modifiers::ALT, egui::Modifiers::SHIFT] {
         harness.key_press_modifiers(modifiers, Key::ArrowRight);
-        harness.key_press_modifiers(modifiers, Key::PageDown);
-        harness.run();
+        harness.press_with(modifiers, Key::PageDown).run();
         assert_eq!(harness.state().selected, "", "{modifiers:?}");
     }
 }
@@ -297,8 +227,7 @@ fn moving_by_key_keeps_the_focus() {
         (Key::PageUp, "gone"),
         (Key::ArrowLeft, "tall"),
     ] {
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         assert_eq!(harness.state().selected, item, "{key:?}");
         let name = &harness
             .state()
@@ -308,7 +237,7 @@ fn moving_by_key_keeps_the_focus() {
             .expect("a listed item")
             .name;
         assert_eq!(
-            focused(&harness),
+            focused_label(&harness),
             Some(format!("{name}, viewer")),
             "{key:?}"
         );
@@ -316,8 +245,7 @@ fn moving_by_key_keeps_the_focus() {
     for control in ["Next", "Close", "tall.png"] {
         harness.state_mut().selected = "wide".to_owned();
         harness.run();
-        harness.get_by_role_and_label(Role::Button, control).focus();
-        harness.run();
+        harness.focus(Role::Button, control).run();
         for (key, item) in [
             (Key::ArrowRight, "tall"),
             (Key::ArrowRight, "gone"),
@@ -325,10 +253,9 @@ fn moving_by_key_keeps_the_focus() {
             (Key::ArrowLeft, "gone"),
             (Key::ArrowLeft, "tall"),
         ] {
-            harness.key_press(key);
-            harness.run();
+            harness.press(key).run();
             assert_eq!(harness.state().selected, item, "{control}, {key:?}");
-            assert_eq!(focused(&harness).as_deref(), Some(control), "{key:?}");
+            assert_eq!(focused_label(&harness).as_deref(), Some(control), "{key:?}");
         }
     }
 }
@@ -338,20 +265,13 @@ fn moving_by_key_keeps_the_focus() {
 fn panning_by_key_keeps_the_stage_focused() {
     let mut harness = harness(items());
     for _ in 0..6 {
-        harness.key_press(Key::Equals);
-        harness.run();
+        harness.press(Key::Equals).run();
     }
-    let image = |harness: &Harness<'_, Host>| {
-        harness
-            .get_by_role_and_label(Role::Image, "wide.png")
-            .rect()
-            .min
-    };
+    let image = |harness: &Harness<'_, Host>| harness.rect_of(Role::Image, "wide.png").min;
     let before = image(&harness);
     for key in [Key::ArrowRight, Key::ArrowDown] {
-        harness.key_press(key);
-        harness.run();
-        assert_eq!(focused(&harness).as_deref(), Some("wide.png, viewer"));
+        harness.press(key).run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("wide.png, viewer"));
     }
     let moved = image(&harness) - before;
     assert!((moved - vec2(-40.0, -40.0)).length() < 0.5, "{moved}");
@@ -363,12 +283,13 @@ fn moving_away_from_a_failure_moves_focus_from_retry_to_the_stage() {
     let mut harness = harness(items());
     harness.state_mut().selected = "gone".to_owned();
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Retry").focus();
-    harness.run();
-    harness.key_press(Key::PageDown);
-    harness.run();
+    harness.focus(Role::Button, "Retry").run();
+    harness.press(Key::PageDown).run();
     assert_eq!(harness.state().selected, "notes");
-    assert_eq!(focused(&harness).as_deref(), Some("notes.pdf, viewer"));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("notes.pdf, viewer")
+    );
 }
 
 // RC-MEDIA-VIEWER-2.1: the stage has no border: its picture runs to its edge.
@@ -388,7 +309,7 @@ fn the_stage_draws_no_border() {
     assert!(!outlined, "a border around the stage at {stage:?}");
 }
 
-/// Serves `slow://` addresses as still loading and `ready://wide` like `test://wide`.
+/// Serves `slow://` addresses as still loading and `ready://wide` like `test://400x200`.
 struct SlowImages;
 
 impl ImageLoader for SlowImages {
@@ -457,8 +378,7 @@ fn rc_media_viewer_2_6_the_caller_holds_the_zoom() {
     }
     let mut harness = held(250.0);
     crate::drawing::painted_text(&harness, "250%");
-    harness.key_press(Key::Equals);
-    harness.run();
+    harness.press(Key::Equals).run();
     let asked = harness.state().asked.clone();
     assert_eq!(asked.len(), 1, "one request: {asked:?}");
     assert!(
@@ -469,8 +389,7 @@ fn rc_media_viewer_2_6_the_caller_holds_the_zoom() {
     harness.run();
     crate::drawing::painted_text(&harness, "250%");
     harness.state_mut().asked.clear();
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run();
+    harness.click(Role::Button, "Next").run();
     assert_eq!(
         harness.state().asked,
         [100.0],
@@ -483,20 +402,14 @@ fn rc_media_viewer_2_6_the_caller_holds_the_zoom() {
 #[test]
 fn rc_media_viewer_2_7_a_refresh_keeps_the_view() {
     let mut harness = harness(items());
-    harness.key_press(Key::Equals);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Rotate clockwise")
-        .click();
-    harness.run();
+    harness.press(Key::Equals).run();
+    harness.click(Role::Button, "Rotate clockwise").run();
     let zoom: Vec<String> = crate::drawing::painted_texts(&harness)
         .into_iter()
         .map(|text| text.text)
         .filter(|text| text.ends_with('%'))
         .collect();
-    let before = harness
-        .get_by_role_and_label(Role::Image, "wide.png")
-        .rect();
+    let before = harness.rect_of(Role::Image, "wide.png");
     assert!(before.height() > before.width(), "turned: {before:?}");
     harness.ctx.add_image_loader(Arc::new(SlowImages));
     if let Some(item) = harness.state_mut().items.first_mut() {
@@ -515,9 +428,7 @@ fn rc_media_viewer_2_7_a_refresh_keeps_the_view() {
     }
     harness.run();
     harness.run();
-    let after = harness
-        .get_by_role_and_label(Role::Image, "wide.png")
-        .rect();
+    let after = harness.rect_of(Role::Image, "wide.png");
     assert!(
         (after.center() - before.center()).length() < 1.0
             && (after.size() - before.size()).length() < 1.0,

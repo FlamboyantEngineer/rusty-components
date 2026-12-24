@@ -1,25 +1,11 @@
 //! Which widget takes a dropped file when a page holds several that could: at most one, the one
 //! under the pointer or, when egui does not know the pointer, the one the reader works in.
 
-use std::{path::PathBuf, sync::Arc};
-
 use egui::{Event, Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{CommentComposer, FileUpload, FileUploadVariant, MessageComposer};
 
-/// A file dropped on the window, known by its path alone.
-#[derive(Debug)]
-struct Dropped(PathBuf);
-
-impl egui::DroppedFile for Dropped {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        Ok(Vec::new())
-    }
-}
+use super::support::{Drive as _, drop_file};
 
 #[derive(Default)]
 struct Page {
@@ -96,14 +82,6 @@ fn places(harness: &Harness<'_, Page>) -> [egui::Pos2; 4] {
     [browse[0], browse[1], text("Message"), text("Comment")]
 }
 
-fn drop_file<S>(harness: &mut Harness<'_, S>) {
-    harness
-        .input_mut()
-        .dropped_files
-        .push(Arc::new(Dropped("/tmp/a.png".into())));
-    harness.run();
-}
-
 /// RC-FILE-UPLOAD-2.9, RC-MESSAGE-COMPOSER-3.2, RC-COMMENT-COMPOSER-3.2: without a pointer a
 /// drop goes to the place that holds focus, else to the one the pointer was last over, else to
 /// none of several.
@@ -112,7 +90,7 @@ fn a_drop_without_a_pointer_goes_to_one_place() {
     let mut harness = page(Page::default());
     harness.event(Event::PointerGone);
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().taken(), [0, 0, 0, 0]);
 
     let photo = places(&harness)[1];
@@ -120,21 +98,15 @@ fn a_drop_without_a_pointer_goes_to_one_place() {
     harness.run();
     harness.event(Event::PointerGone);
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().taken(), [0, 1, 0, 0]);
 
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Comment")
-        .focus();
-    harness.run();
-    drop_file(&mut harness);
+    harness.focus(Role::MultilineTextInput, "Comment").run();
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().taken(), [0, 1, 0, 1]);
 
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .focus();
-    harness.run();
-    drop_file(&mut harness);
+    harness.focus(Role::MultilineTextInput, "Message").run();
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().taken(), [0, 1, 1, 1]);
 }
 
@@ -148,7 +120,7 @@ fn a_drop_without_a_pointer_goes_to_the_only_place() {
     });
     harness.event(Event::PointerGone);
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().contract, 1);
 }
 
@@ -164,13 +136,13 @@ fn a_drop_on_a_dialog_never_reaches_the_page_behind() {
     for place in places {
         harness.event(Event::PointerMoved(place));
         harness.run();
-        drop_file(&mut harness);
+        drop_file(&mut harness, "/tmp/a.png");
     }
     assert_eq!(harness.state().taken(), [0, 0, 0, 0]);
     let taken = harness.state().dialog;
     harness.event(Event::PointerGone);
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().taken(), [0, 0, 0, 0]);
     assert_eq!(harness.state().dialog, taken + 1);
 }
@@ -194,10 +166,10 @@ fn a_zone_scrolled_out_of_sight_takes_nothing() {
     harness.run();
     harness.event(Event::PointerMoved(egui::pos2(100.0, 578.0)));
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     harness.event(Event::PointerGone);
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(*harness.state(), 0);
 }
 
@@ -273,7 +245,7 @@ fn a_drop_zone_last_hovered_takes_a_drop_without_a_pointer() {
     harness.input_mut().hovered_files.clear();
     harness.run();
     assert_eq!(harness.state().taken, 0);
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().counts(), [0, 1, 0, 0]);
     assert_eq!(harness.state().taken, 1);
     assert!(!harness.state().archive_hovered);
@@ -295,7 +267,7 @@ fn drop_zones_share_the_registry_with_the_upload_and_the_composer() {
     for (index, place) in places.into_iter().enumerate() {
         harness.event(Event::PointerMoved(place));
         harness.run();
-        drop_file(&mut harness);
+        drop_file(&mut harness, "/tmp/a.png");
         if let Some(count) = expected.get_mut(index) {
             *count += 1;
         }
@@ -351,10 +323,10 @@ fn a_drop_zone_shows_a_drag_and_a_disabled_one_takes_nothing() {
     harness.input_mut().hovered_files.clear();
     harness.state_mut().0 = false;
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().1, 0);
     harness.state_mut().0 = true;
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().1, 1);
 }

@@ -13,9 +13,10 @@ use super::scale::{Linear, tick_count, time_ticks};
 use super::{
     Options, Reference, Spread, XValue, format, frame_options, series, series_color, values_summary,
 };
-use crate::Date;
 use crate::Tone;
+use crate::common::sort::OrderOnce as _;
 use crate::layout::length_or;
+use crate::{Date, common::setters};
 
 /// One series of a line chart: points of an x (a number or a day) and a y; a y that is not a
 /// finite number is missing and breaks the line.
@@ -115,6 +116,7 @@ impl<'a> Read<'a> {
                 .enumerate()
                 .filter_map(|(index, point)| place(point).map(|x| (x, index)))
                 .collect();
+            // Every point of a long series each frame: a sort of its own is three times as fast.
             places.sort_by(|a, b| a.0.total_cmp(&b.0));
             let host: Vec<usize> = places.into_iter().map(|(_, index)| index).collect();
             let points = host.iter().filter_map(|index| series.points.get(*index));
@@ -197,16 +199,11 @@ impl LineChart {
         self
     }
 
-    /// Fixes the value axis's low end.
-    pub fn min_value(mut self, value: f64) -> Self {
-        self.min_value = Some(value);
-        self
-    }
-
-    /// Fixes the value axis's high end.
-    pub fn max_value(mut self, value: f64) -> Self {
-        self.max_value = Some(value);
-        self
+    setters! {
+        /// Fixes the value axis's low end.
+        min_value(value: f64) = Some(value);
+        /// Fixes the value axis's high end.
+        max_value(value: f64) = Some(value);
     }
 
     /// Adds a reference along the value axis.
@@ -221,31 +218,18 @@ impl LineChart {
         self
     }
 
-    /// Draws lines straight across missing values instead of breaking them.
-    pub fn connects_missing(mut self, connects: bool) -> Self {
-        self.connects_missing = connects;
-        self
-    }
-
-    /// Keeps only each pixel column's first, lowest, highest and last value (`true`), or every
-    /// value (`false`). By default a run longer than twice the plot's width is downsampled.
-    pub fn downsample(mut self, downsample: bool) -> Self {
-        self.downsample = Some(downsample);
-        self
-    }
-
-    /// Draws a point on every value (`true`, the default), or only the line (`false`) for a series
-    /// too dense for points. Values stay focusable and named; the active one, and one with no
-    /// neighbour to draw a line to, still show their point.
-    pub fn points(mut self, points: bool) -> Self {
-        self.points = points;
-        self
-    }
-
-    /// Heads the table's x column, `Category` by default.
-    pub fn category_label(mut self, label: impl Into<String>) -> Self {
-        self.category_label = label.into();
-        self
+    setters! {
+        /// Draws lines straight across missing values instead of breaking them.
+        connects_missing(connects: bool) = connects;
+        /// Keeps only each pixel column's first, lowest, highest and last value (`true`), or every
+        /// value (`false`). By default a run longer than twice the plot's width is downsampled.
+        downsample(downsample: bool) = Some(downsample);
+        /// Draws a point on every value (`true`, the default), or only the line (`false`) for a series
+        /// too dense for points. Values stay focusable and named; the active one, and one with no
+        /// neighbour to draw a line to, still show their point.
+        points(points: bool) = points;
+        /// Heads the table's x column, `Category` by default.
+        category_label(label: impl Into<String>) = label.into();
     }
 
     frame_options!();
@@ -296,7 +280,7 @@ impl LineChart {
                     .enumerate()
                     .filter_map(|(at, (x, y))| x.read(dates).map(|read| (read, at, *y)))
                     .collect();
-                points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                points.order_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                 points.into_iter().map(|(read, _, y)| (read, y)).collect()
             })
             .collect();
@@ -306,7 +290,7 @@ impl LineChart {
             .flat_map(|series| series.points.iter())
             .filter_map(|(x, _)| x.read(dates).map(|read| (read, *x)))
             .collect();
-        xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        xs.order_by(|a, b| a.0.total_cmp(&b.0));
         xs.dedup_by(|a, b| super::same(a.0, b.0));
         // Walks every series alongside the rows: one pass, not a search per cell.
         let mut next = vec![0; sorted.len()];
@@ -511,7 +495,7 @@ impl LineChart {
         // keyboard's order (RC-CHART-2.4).
         let highlight = memory.highlight.as_deref();
         let last = |id: &str| Some(id) == highlight;
-        drawn.sort_by_key(|(id, ..)| last(id));
+        drawn.order_by_key(|(id, ..)| last(id));
         for (_, color, dashed, lines) in &drawn {
             let stroke = Stroke::new(2.0, *color);
             for line in lines.iter().filter(|line| line.len() > 1) {
@@ -524,7 +508,7 @@ impl LineChart {
         }
         let mut order: Vec<(usize, (&Mark<'_>, bool))> =
             marks.iter().zip(lone.iter().copied()).enumerate().collect();
-        order.sort_by_key(|(_, (mark, _))| last(mark.series.id));
+        order.order_by_key(|(_, (mark, _))| last(mark.series.id));
         for (index, (mark, alone)) in order {
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;

@@ -16,6 +16,7 @@ pub(crate) mod tour;
 pub(crate) mod unsaved;
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::common::press::pressed_on;
 use egui::{
     Align2, Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
@@ -486,7 +487,7 @@ impl Focus {
 
     fn start(&self, ctx: &Context, returns: bool) -> bool {
         let pass = ctx.cumulative_pass_nr();
-        let state = ctx.data(|data| data.get_temp::<FocusState>(self.id));
+        let state = memory::load::<FocusState>(ctx, self.id);
         if let Some(mut state) = state.filter(|state| state.seen + 1 >= pass) {
             state.seen = pass;
             state.inside = match ctx.memory(egui::Memory::focused) {
@@ -498,7 +499,7 @@ impl Focus {
                 None if ctx.input(|input| input.key_pressed(Key::Escape)) => state.inside,
                 None => None,
             };
-            ctx.data_mut(|data| data.insert_temp(self.id, state));
+            memory::store(ctx, self.id, state);
             return false;
         }
         let before = ctx.memory(egui::Memory::focused);
@@ -518,7 +519,7 @@ impl Focus {
             inside: None,
             seen: pass,
         };
-        ctx.data_mut(|data| data.insert_temp(self.id, state));
+        memory::store(ctx, self.id, state);
         keeper::opened(ctx, self.id);
         true
     }
@@ -530,9 +531,8 @@ impl Focus {
             && !egui::Popup::is_any_open(ctx)
             && ctx.memory(|memory| memory.focused().is_none());
         if unused
-            && let Some(inside) = ctx
-                .data(|data| data.get_temp::<FocusState>(self.id))
-                .and_then(|state| state.inside)
+            && let Some(inside) =
+                memory::load::<FocusState>(ctx, self.id).and_then(|state| state.inside)
         {
             ctx.memory_mut(|memory| memory.request_focus(inside));
         }
@@ -545,8 +545,7 @@ impl Focus {
 
     /// The last pass the overlay showed in, while it is open.
     fn seen(&self, ctx: &Context) -> Option<u64> {
-        ctx.data(|data| data.get_temp::<FocusState>(self.id))
-            .map(|state| state.seen)
+        memory::load::<FocusState>(ctx, self.id).map(|state| state.seen)
     }
 
     /// Notes that the overlay draws in `ui`, for one that draws no [`Focus::anchor`] itself.
@@ -562,7 +561,7 @@ impl Focus {
     /// Whether focus has moved, into the overlay or elsewhere, since it opened.
     pub(crate) fn moved(&self, ctx: &Context) -> bool {
         let focused = ctx.memory(egui::Memory::focused);
-        ctx.data(|data| data.get_temp::<FocusState>(self.id))
+        memory::load::<FocusState>(ctx, self.id)
             .is_some_and(|state| state.stage >= 2 || state.before != focused)
     }
 
@@ -571,7 +570,7 @@ impl Focus {
     /// on open, so with [`InitialFocus::First`] the next stop (the body's first) takes it.
     pub(crate) fn anchor(&self, ui: &Ui, role: Role, label: &str, initial: InitialFocus) {
         let anchor_id = self.anchor_id();
-        let state = ui.data(|data| data.get_temp::<FocusState>(self.id));
+        let state = memory::load::<FocusState>(ui.ctx(), self.id);
         // Focus moves on through the anchor: asked before the anchor registers, egui hands focus
         // to the next stop that registers after it.
         if let Some(state) = &state
@@ -617,7 +616,7 @@ impl Focus {
             }
             _ => {}
         }
-        ui.data_mut(|data| data.insert_temp(self.id, state));
+        memory::store(ui.ctx(), self.id, state);
     }
 
     /// Returns focus to the opener when the overlay has closed, if focus was still inside the
@@ -626,7 +625,7 @@ impl Focus {
         // From here on the click that will open it is remembered.
         keeper::install(ctx);
         // A closed overlay reads its state and finds none: no write lock while it stays closed.
-        let state = ctx.data(|data| data.get_temp::<FocusState>(self.id));
+        let state = memory::load::<FocusState>(ctx, self.id);
         let Some(state) = state else {
             return;
         };
@@ -650,14 +649,14 @@ impl Focus {
 pub(crate) fn note_open(ctx: &Context, id: Id, open: bool) {
     if open {
         let pass = ctx.cumulative_pass_nr();
-        ctx.data_mut(|data| data.insert_temp(id.with("open-pass"), pass));
+        memory::store(ctx, id.with("open-pass"), pass);
     }
 }
 
 /// Whether the list or panel kept open under `id` was left behind: its widget was not drawn in the
 /// last pass, as its page changed, so it is closed (RC-OVERLAY-3.6).
 pub(crate) fn left_open(ctx: &Context, id: Id) -> bool {
-    ctx.data(|data| data.get_temp::<u64>(id.with("open-pass")))
+    memory::load::<u64>(ctx, id.with("open-pass"))
         .is_none_or(|seen| seen + 1 < ctx.cumulative_pass_nr())
 }
 
@@ -746,13 +745,13 @@ fn blocking_layer_dyn(
 
 /// Reads the size an overlay drew at last pass.
 pub(crate) fn remembered_size(ctx: &Context, id: Id) -> Option<Vec2> {
-    ctx.data(|data| data.get_temp::<Vec2>(id.with("size")))
+    memory::load::<Vec2>(ctx, id.with("size"))
 }
 
 /// Keeps the size an overlay drew at, for placing it next pass.
 pub(crate) fn remember_size(ctx: &Context, id: Id, size: Vec2) {
     let old = remembered_size(ctx, id);
-    ctx.data_mut(|data| data.insert_temp(id.with("size"), size));
+    memory::store(ctx, id.with("size"), size);
     if old.is_none_or(|old| (old - size).length() > 0.5) {
         ctx.request_repaint();
     }
@@ -979,11 +978,11 @@ impl Float {
 fn follow_focus(ui: &Ui, id: Id) {
     let focused = ui.memory(egui::Memory::focused);
     let seen = id.with("scroll-focus");
-    let last = ui.data(|data| data.get_temp::<Option<Id>>(seen)).flatten();
+    let last = memory::load::<Option<Id>>(ui.ctx(), seen).flatten();
     if focused == last {
         return;
     }
-    ui.data_mut(|data| data.insert_temp(seen, focused));
+    memory::store(ui.ctx(), seen, focused);
     if let Some(focused) = focused
         && !crate::common::focused_in_place(ui.ctx(), focused)
         && let Some(response) = ui.ctx().read_response(focused)
@@ -1014,9 +1013,7 @@ pub(crate) fn focus_moved_out(ctx: &Context, layers: &[Id], own: &[Id], by_tab: 
     let pass = ctx.cumulative_pass_nr();
     let key = popup.with("keyboard");
     let focused = ctx.memory(egui::Memory::focused);
-    let before = ctx
-        .data(|data| data.get_temp::<Watched>(key))
-        .filter(|watched| watched.pass + 1 >= pass);
+    let before = memory::load::<Watched>(ctx, key).filter(|watched| watched.pass + 1 >= pass);
     let layer = focused.and_then(|focused| Some(ctx.read_response(focused)?.layer_id));
     let tabbed = ctx.input(|input| input.key_pressed(Key::Tab))
         || before.is_some_and(|watched| watched.tabbed);

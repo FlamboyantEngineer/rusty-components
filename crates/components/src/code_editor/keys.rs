@@ -3,6 +3,7 @@
 //! first event left for egui that edits the text or moves the caret, and leaves the rest to egui so
 //! the text comes out in the order typed (after the editor of alumina-code, `indent.rs`).
 
+use crate::common::part::str_part;
 use std::ops::Range;
 
 use super::indent::{Edit, backspace, close, indent, newline, outdent};
@@ -311,9 +312,7 @@ fn forget_passed_closers(text: &str, caret: usize, memory: &mut Memory) {
         distance <= text.len() && {
             let at = text.len() - distance;
             caret <= at
-                && text
-                    .get(at..)
-                    .unwrap_or_default()
+                && str_part(text, at..)
                     .chars()
                     .next()
                     .is_some_and(|c| matches!(c, ')' | ']' | '}' | '"' | '\'' | '`'))

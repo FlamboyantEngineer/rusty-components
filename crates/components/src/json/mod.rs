@@ -2,6 +2,8 @@
 //! stops parsing and formatting that changes only whitespace. Everything reads the text with
 //! explicit stacks, so deep nesting costs no recursion.
 
+use crate::common::part::{slice_part, str_part};
+
 pub(crate) mod complete;
 mod decimal;
 pub(crate) mod schema;
@@ -73,8 +75,7 @@ fn end_of_string(source: &str, start: usize) -> usize {
 /// (`-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`), or 0.
 fn number_length(rest: &[u8]) -> usize {
     let digits = |from: usize| {
-        rest.get(from..)
-            .unwrap_or_default()
+        slice_part(rest, from..)
             .iter()
             .take_while(|b| b.is_ascii_digit())
             .count()
@@ -109,7 +110,7 @@ fn is_word_byte(byte: u8) -> bool {
 /// The token at byte `at` (RC-CODE-EDITOR-8.2): white space, a key or string, a number, a
 /// literal, or one character of punctuation or of something JSON does not allow.
 pub(crate) fn read_token(source: &str, at: usize) -> (usize, Kind) {
-    let rest = source.get(at..).unwrap_or_default();
+    let rest = str_part(source, at..);
     let c = rest.chars().next().unwrap_or(' ');
     if SPACE.contains(&c) {
         let len = rest.find(|c| !SPACE.contains(&c)).unwrap_or(rest.len());
@@ -117,9 +118,7 @@ pub(crate) fn read_token(source: &str, at: usize) -> (usize, Kind) {
     }
     if c == '"' {
         let end = end_of_string(source, at);
-        let key = source
-            .get(end..)
-            .unwrap_or_default()
+        let key = str_part(source, end..)
             .trim_start_matches(SPACE)
             .starts_with(':');
         return (end, if key { Kind::Key } else { Kind::String });
@@ -178,7 +177,7 @@ impl Location {
         match text.rfind('\n') {
             Some(at) => Self {
                 line: self.line + text.matches('\n').count(),
-                column: text.get(at + 1..).unwrap_or_default().chars().count() + 1,
+                column: str_part(text, at + 1..).chars().count() + 1,
             },
             None => Self {
                 line: self.line,
@@ -190,7 +189,7 @@ impl Location {
 
 /// The line and column of byte `offset`.
 fn location_at(source: &str, offset: usize) -> Location {
-    Location::START.after(source.get(..offset).unwrap_or_default())
+    Location::START.after(str_part(source, ..offset))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -217,7 +216,7 @@ struct Frame {
 
 /// Whether `token` may come next, moving the stack along.
 fn follows_grammar(stack: &mut Vec<Frame>, source: &str, token: Placed) -> bool {
-    let text = source.get(token.start..token.end).unwrap_or_default();
+    let text = str_part(source, token.start..token.end);
     let Some(frame) = stack.last_mut() else {
         return false;
     };
@@ -285,14 +284,11 @@ fn follows_grammar(stack: &mut Vec<Frame>, source: &str, token: Placed) -> bool 
 /// Where the string token at `start..end` stops being a JSON string: a raw control character, a
 /// bad escape or a missing closing quote.
 fn string_error(source: &str, start: usize, end: usize) -> Option<usize> {
-    let text = source.get(start..end).unwrap_or_default();
+    let text = str_part(source, start..end);
     if text.len() < 2 || !text.ends_with('"') {
         return Some(end);
     }
-    let mut chars = text
-        .get(1..text.len() - 1)
-        .unwrap_or_default()
-        .char_indices();
+    let mut chars = str_part(text, 1..text.len() - 1).char_indices();
     while let Some((at, c)) = chars.next() {
         let offset = start + 1 + at;
         if c < ' ' {
@@ -363,7 +359,7 @@ impl<'s> Read<'s> {
         }
         let (mut end, mut is_same) = (0, true);
         self.lay_out(indent, |token, gap| {
-            is_same = self.source.get(end..token.start).unwrap_or_default() == gap;
+            is_same = str_part(self.source, end..token.start) == gap;
             end = token.end;
             is_same
         });
@@ -379,7 +375,7 @@ impl<'s> Read<'s> {
         let mut previous = "";
         let mut gap = String::new();
         for &token in &self.tokens {
-            let text = self.source.get(token.start..token.end).unwrap_or_default();
+            let text = str_part(self.source, token.start..token.end);
             let opens = previous == "{" || previous == "[";
             let closes = text == "}" || text == "]";
             if opens && !closes {
@@ -442,7 +438,7 @@ pub(crate) fn format(source: &str, indent: usize) -> Option<String> {
     let mut result = String::with_capacity(source.len());
     read.lay_out(indent, |token, gap| {
         result.push_str(gap);
-        result.push_str(source.get(token.start..token.end).unwrap_or_default());
+        result.push_str(str_part(source, token.start..token.end));
         true
     });
     Some(result)
@@ -454,12 +450,7 @@ mod tests {
 
     fn kinds(source: &str) -> Vec<(&str, Kind)> {
         placed_tokens(source)
-            .map(|token| {
-                (
-                    source.get(token.start..token.end).unwrap_or_default(),
-                    token.kind,
-                )
-            })
+            .map(|token| (str_part(source, token.start..token.end), token.kind))
             .collect()
     }
 

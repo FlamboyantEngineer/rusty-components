@@ -6,10 +6,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use egui::{Align, Id, Layout, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::button::{Button, Variant};
 use crate::common::access::widget_info;
 use crate::common::drop_spot::move_beside;
 use crate::common::galley;
+use crate::common::memory;
 use crate::glyph::Glyph;
 use crate::list_view::{
     DragTrigger, DropPosition, ListMove, ListView, ListViewEntry, ListViewItem,
@@ -18,6 +18,10 @@ use crate::list_view::{SelectionBehavior, SelectionMode};
 use crate::overlay::announcer::{Announcer, Politeness};
 use crate::search_field::SearchField;
 use crate::text_match::{MatchOptions, TextMatchQuery};
+use crate::{
+    button::{Button, Variant},
+    common::setters,
+};
 
 /// One item of a [`TransferList`] (`TransferListItem`).
 #[must_use]
@@ -44,16 +48,11 @@ impl TransferItem {
         }
     }
 
-    /// Muted text after the title.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph before the title.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// Muted text after the title.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph before the title.
+        glyph(glyph: Glyph) = Some(glyph);
     }
 }
 
@@ -292,16 +291,11 @@ impl<'a> TransferList<'a> {
         }
     }
 
-    /// The available side's title in place of "Available".
-    pub fn available_label(mut self, label: impl Into<String>) -> Self {
-        self.available_label = label.into();
-        self
-    }
-
-    /// The chosen side's title in place of "Chosen".
-    pub fn chosen_label(mut self, label: impl Into<String>) -> Self {
-        self.chosen_label = label.into();
-        self
+    setters! {
+        /// The available side's title in place of "Available".
+        available_label(label: impl Into<String>) = label.into();
+        /// The chosen side's title in place of "Chosen".
+        chosen_label(label: impl Into<String>) = label.into();
     }
 
     /// Items that cannot be selected or moved (RC-TRANSFER-LIST-2.5).
@@ -310,37 +304,20 @@ impl<'a> TransferList<'a> {
         self
     }
 
-    /// Lets the reader reorder the chosen side by drag and drop and with move up and move down
-    /// buttons (`allowsReordering`, RC-TRANSFER-LIST-2.4).
-    pub fn reordering(mut self, reordering: bool) -> Self {
-        self.reordering = reordering;
-        self
-    }
-
-    /// Locks every row, filter and button when false (`isDisabled`).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Draws only each side's rows in view; unset, a side of more than 100 shown items
-    /// virtualizes by itself, and `Some(false)` draws every row (RC-TRANSFER-LIST-1.5).
-    pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
-        self.virtualized = virtualized;
-        self
-    }
-
-    /// The row height of virtualized sides; 48 by default.
-    pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = Some(height);
-        self
-    }
-
-    /// The announcer that reads moves across (RC-TRANSFER-LIST-2.6); unset, the list keeps one
-    /// of its own.
-    pub fn announcer(mut self, announcer: Announcer) -> Self {
-        self.announcer = Some(announcer);
-        self
+    setters! {
+        /// Lets the reader reorder the chosen side by drag and drop and with move up and move down
+        /// buttons (`allowsReordering`, RC-TRANSFER-LIST-2.4).
+        reordering(reordering: bool) = reordering;
+        /// Locks every row, filter and button when false (`isDisabled`).
+        enabled(enabled: bool) = enabled;
+        /// Draws only each side's rows in view; unset, a side of more than 100 shown items
+        /// virtualizes by itself, and `Some(false)` draws every row (RC-TRANSFER-LIST-1.5).
+        virtualized(virtualized: Option<bool>) = virtualized;
+        /// The row height of virtualized sides; 48 by default.
+        row_height(height: f32) = Some(height);
+        /// The announcer that reads moves across (RC-TRANSFER-LIST-2.6); unset, the list keeps one
+        /// of its own.
+        announcer(announcer: Announcer) = Some(announcer);
     }
 
     fn side_label(&self, side: TransferSide) -> &str {
@@ -414,7 +391,7 @@ impl<'a> TransferList<'a> {
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: TransferMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: TransferMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         // Each key once, at its first place; the next change reports the value without repeats.
         let mut seen: HashSet<&String> = HashSet::with_capacity(value.len());
         let mut chosen: Vec<String> = value
@@ -507,7 +484,7 @@ impl<'a> TransferList<'a> {
         if changed {
             *value = chosen;
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         TransferListResponse {
             response,
             changed,

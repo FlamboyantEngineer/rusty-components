@@ -1,6 +1,10 @@
 //! Loading card, loading overlay and loading region (`specs/LOADING-OVERLAY.md`).
 
-use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use egui::{
     Align2, Area, Id, Margin, Order, Rect, Response, Sense, Stroke, Ui, UiBuilder,
     accesskit::{Live, Role},
@@ -66,22 +70,13 @@ impl LoadingCard {
         self
     }
 
-    /// Names the bar (`progress['aria-label']`); the card's label by default.
-    pub fn progress_label(mut self, label: impl Into<String>) -> Self {
-        self.progress_label = Some(label.into());
-        self
-    }
-
-    /// A description under the bar.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// What it is doing now, in the footer, cut to one line with the full text in a tooltip.
-    pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
-        self
+    setters! {
+        /// Names the bar (`progress['aria-label']`); the card's label by default.
+        progress_label(label: impl Into<String>) = Some(label.into());
+        /// A description under the bar.
+        description(description: impl Into<String>) = Some(description.into());
+        /// What it is doing now, in the footer, cut to one line with the full text in a tooltip.
+        hint(hint: impl Into<String>) = Some(hint.into());
     }
 
     /// `current` of `total` phases, in the footer; shown only when `current` is between 1 and
@@ -233,7 +228,7 @@ pub fn loading_overlay(
     );
     child.set_opacity(opacity);
     let response = child.add(card.clone());
-    ui.data_mut(|data| data.insert_temp(id.with("card-size"), response.rect.size()));
+    memory::store(ui.ctx(), id.with("card-size"), response.rect.size());
 }
 
 /// The cover's rectangle over a region's content at `rect`: at least as wide as the card with its
@@ -252,7 +247,7 @@ fn card_room(ui: &mut Ui, id: Id, rect: Rect) -> Rect {
 
 /// The card's size at the last pass, or what to expect of it inside a cover `width` px wide.
 fn card_size(ui: &Ui, id: Id, width: f32) -> egui::Vec2 {
-    ui.data(|data| data.get_temp::<egui::Vec2>(id.with("card-size")))
+    memory::load::<egui::Vec2>(ui.ctx(), id.with("card-size"))
         .unwrap_or(vec2((width - 32.0).clamp(0.0, CARD_WIDTH), 100.0))
 }
 
@@ -281,35 +276,18 @@ impl LoadingRegion {
         }
     }
 
-    /// Whether the work it depends on runs (`isLoading`).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// Milliseconds loading must last before the region blocks; shorter loading never shows
-    /// the overlay (RC-LOADING-3.2).
-    pub fn delay(mut self, delay: u64) -> Self {
-        self.delay = delay;
-        self
-    }
-
-    /// The status card the overlay shows.
-    pub fn card(mut self, card: LoadingCard) -> Self {
-        self.card = card;
-        self
-    }
-
-    /// The overlay's presentation.
-    pub fn presentation(mut self, presentation: LoadingPresentation) -> Self {
-        self.presentation = presentation;
-        self
-    }
-
-    /// Covers the whole window above every modal instead of the region (RC-LOADING-2.3).
-    pub fn fullscreen(mut self, fullscreen: bool) -> Self {
-        self.fullscreen = fullscreen;
-        self
+    setters! {
+        /// Whether the work it depends on runs (`isLoading`).
+        loading(loading: bool) = loading;
+        /// Milliseconds loading must last before the region blocks; shorter loading never shows
+        /// the overlay (RC-LOADING-3.2).
+        delay(delay: u64) = delay;
+        /// The status card the overlay shows.
+        card(card: LoadingCard) = card;
+        /// The overlay's presentation.
+        presentation(presentation: LoadingPresentation) = presentation;
+        /// Covers the whole window above every modal instead of the region (RC-LOADING-2.3).
+        fullscreen(fullscreen: bool) = fullscreen;
     }
 
     /// Draws `content`, blocked while loading. Returns the content's result and whether the region
@@ -319,10 +297,8 @@ impl LoadingRegion {
         let now = ui.input(|input| input.time);
         let since_id = id.with("since");
         let since = if self.loading {
-            let since = ui
-                .data(|data| data.get_temp::<f64>(since_id))
-                .unwrap_or(now);
-            ui.data_mut(|data| data.insert_temp(since_id, since));
+            let since = memory::load::<f64>(ui.ctx(), since_id).unwrap_or(now);
+            memory::store(ui.ctx(), since_id, since);
             Some(since)
         } else {
             ui.data_mut(|data| data.remove_temp::<f64>(since_id));
@@ -401,10 +377,10 @@ impl LoadingRegion {
             if let Some(focused) = focused
                 && (now.is_none() || self.fullscreen)
             {
-                ui.data_mut(|data| data.insert_temp(held_id, focused));
+                memory::store(ui.ctx(), held_id, focused);
             }
         } else if opacity <= 0.0 || !self.fullscreen {
-            let held = ui.data(|data| data.get_temp::<Id>(held_id));
+            let held = memory::load::<Id>(ui.ctx(), held_id);
             if let Some(held) = held {
                 ui.data_mut(|data| data.remove::<Id>(held_id));
                 if now.is_none() {

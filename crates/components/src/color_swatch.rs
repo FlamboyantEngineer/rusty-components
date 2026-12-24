@@ -8,8 +8,16 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::accesskit_node;
+use crate::common::{access::Describe as _, setters};
 use crate::fit::{Arrows, grid_target, hold_arrows_of, step_pressed, step_target};
-use crate::{Button, Glyph, Variant, common::focus_visible, strings, swatch_color::SwatchColor};
+use crate::{
+    Button, Glyph, Variant,
+    color::Rgba,
+    common::focus_visible,
+    strings,
+    swatch_color::{english_name, parse_swatch},
+};
 
 /// A swatch's box size (`data-size`): 12, 16, 20, 24 or 32 pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -49,15 +57,15 @@ impl SwatchSize {
 /// The name a swatch of `color` gets: `color_name` when given, else the color's English name, or
 /// `No color` when there is nothing to draw (RC-COLOR-SWATCH-1.1, 1.2).
 pub fn swatch_name(color: Option<&str>, color_name: Option<&str>) -> String {
-    match color.and_then(SwatchColor::parse) {
-        Some(color) => color_name.map_or_else(|| color.name(), str::to_owned),
+    match color.and_then(parse_swatch) {
+        Some(color) => color_name.map_or_else(|| english_name(color), str::to_owned),
         None => strings::NO_COLOR.to_owned(),
     }
 }
 
 /// Whether a swatch can draw `color`: a hex, `rgb()`, `hsl()` or `hsb()` string (`isSwatchColor`).
 pub fn is_swatch_color(color: &str) -> bool {
-    SwatchColor::parse(color).is_some()
+    parse_swatch(color).is_some()
 }
 
 /// The ui's painter, at the disabled opacity when `disabled`.
@@ -157,16 +165,11 @@ impl ColorSwatch {
         }
     }
 
-    /// Names the color instead of its English name.
-    pub fn color_name(mut self, name: impl Into<String>) -> Self {
-        self.color_name = Some(name.into());
-        self
-    }
-
-    /// The box size; `md` by default.
-    pub fn size(mut self, size: SwatchSize) -> Self {
-        self.size = size;
-        self
+    setters! {
+        /// Names the color instead of its English name.
+        color_name(name: impl Into<String>) = Some(name.into());
+        /// The box size; `md` by default.
+        size(size: SwatchSize) = size;
     }
 
     /// The name assistive technology reads.
@@ -183,8 +186,8 @@ impl Widget for ColorSwatch {
         let fill = self
             .color
             .as_deref()
-            .and_then(SwatchColor::parse)
-            .map(SwatchColor::color32);
+            .and_then(parse_swatch)
+            .map(Rgba::color32);
         if ui.is_rect_visible(rect) {
             paint_swatch(
                 ui.painter(),
@@ -196,8 +199,8 @@ impl Widget for ColorSwatch {
             );
         }
         let name = self.name();
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        response.describe(&|| WidgetInfo::labeled(Role::Image, true, &name));
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role_description("color swatch");
         });
         response
@@ -234,16 +237,11 @@ impl SwatchItem {
         }
     }
 
-    /// Names the color instead of its English name.
-    pub fn color_name(mut self, name: impl Into<String>) -> Self {
-        self.color_name = Some(name.into());
-        self
-    }
-
-    /// Keeps the swatch listed but not pickable.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// Names the color instead of its English name.
+        color_name(name: impl Into<String>) = Some(name.into());
+        /// Keeps the swatch listed but not pickable.
+        disabled(disabled: bool) = disabled;
     }
 }
 
@@ -293,28 +291,15 @@ impl<'a> ColorSwatchPicker<'a> {
         self
     }
 
-    /// Names the list; `Color swatches` by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// A wrapping grid (the default) or a stack.
-    pub fn layout(mut self, layout: SwatchLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// The size of every swatch in the list; `md` by default.
-    pub fn size(mut self, size: SwatchSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Disables every swatch.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Names the list; `Color swatches` by default.
+        label(label: impl Into<String>) = label.into();
+        /// A wrapping grid (the default) or a stack.
+        layout(layout: SwatchLayout) = layout;
+        /// The size of every swatch in the list; `md` by default.
+        size(size: SwatchSize) = size;
+        /// Disables every swatch.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the picker's kept state; its label by default.
@@ -331,16 +316,12 @@ impl<'a> ColorSwatchPicker<'a> {
             self.id_salt
                 .unwrap_or_else(|| egui::IdSalt::new(&self.label)),
         );
-        let items: Vec<(SwatchItem, SwatchColor)> = self
+        let items: Vec<(SwatchItem, Rgba)> = self
             .items
             .into_iter()
-            .filter_map(|item| SwatchColor::parse(&item.color).map(|color| (item, color)))
+            .filter_map(|item| parse_swatch(&item.color).map(|color| (item, color)))
             .collect();
-        let picked_key = self
-            .value
-            .as_deref()
-            .and_then(SwatchColor::parse)
-            .map(SwatchColor::key);
+        let picked_key = self.value.as_deref().and_then(parse_swatch).map(Rgba::key);
         let selected = |index: usize| {
             picked_key.is_some_and(|key| {
                 items
@@ -371,9 +352,9 @@ impl<'a> ColorSwatchPicker<'a> {
         let (rect, _) = ui.allocate_exact_size(extent, Sense::hover());
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
-        ui.ctx().accesskit_node_builder(id, |node| {
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::ListBox);
-            node.set_label(label);
+            node.set_label(label.as_str());
             node.set_orientation(match self.layout {
                 SwatchLayout::Grid => accesskit::Orientation::Horizontal,
                 SwatchLayout::Stack => accesskit::Orientation::Vertical,
@@ -406,13 +387,17 @@ impl<'a> ColorSwatchPicker<'a> {
                     Sense::CLICK
                 },
             );
-            let name = item.color_name.clone().unwrap_or_else(|| color.name());
+            let name = item
+                .color_name
+                .clone()
+                .unwrap_or_else(|| english_name(*color));
             let is_selected = selected(index);
             item_response
-                .widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, usable(index), &name));
+                .describe(&|| WidgetInfo::labeled(Role::ListBoxOption, usable(index), &name));
             // An option is selected (`aria-selected`), not toggled as egui marks a selectable.
-            ui.ctx()
-                .accesskit_node_builder(item_id(index), |node| node.set_selected(is_selected));
+            accesskit_node(ui.ctx(), item_id(index), &mut |node| {
+                node.set_selected(is_selected);
+            });
             if ui.input(|input| {
                 input.has_accesskit_action_request(item_id(index), accesskit::Action::Focus)
             }) && usable(index)
@@ -546,34 +531,17 @@ impl ColorSwatchButton {
         self
     }
 
-    /// Names the color instead of its English name.
-    pub fn color_name(mut self, name: impl Into<String>) -> Self {
-        self.color_name = Some(name.into());
-        self
-    }
-
-    /// How the button draws; ghost by default.
-    pub fn variant(mut self, variant: Variant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Disables the button.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// A tooltip in place of the label.
-    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
-        self.tooltip = Some(text.into());
-        self
+    setters! {
+        /// Names the color instead of its English name.
+        color_name(name: impl Into<String>) = Some(name.into());
+        /// How the button draws; ghost by default.
+        variant(variant: Variant) = variant;
+        /// The control size.
+        size(size: Size) = size;
+        /// Disables the button.
+        enabled(enabled: bool) = enabled;
+        /// A tooltip in place of the label.
+        tooltip(text: impl Into<String>) = Some(text.into());
     }
 }
 
@@ -597,8 +565,8 @@ impl Widget for ColorSwatchButton {
         let fill = self
             .color
             .as_deref()
-            .and_then(SwatchColor::parse)
-            .map(SwatchColor::color32);
+            .and_then(parse_swatch)
+            .map(Rgba::color32);
         let painter = faded(ui, !(self.enabled && ui.is_enabled()), &theme);
         paint_swatch(
             &painter,
@@ -609,8 +577,9 @@ impl Widget for ColorSwatchButton {
             fill.is_none(),
         );
         let description = swatch_name(self.color.as_deref(), self.color_name.as_deref());
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_description(description));
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_description(description.as_str());
+        });
         response
     }
 }

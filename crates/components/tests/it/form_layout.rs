@@ -15,6 +15,8 @@ use rusty_components::{
     next_form_layout_place, validate_form_layout,
 };
 
+use super::support::{Drive as _, primary};
+
 /// Groups nest anything; rows take only text fields.
 fn types() -> FormLayoutTypes {
     FormLayoutTypes::new()
@@ -165,19 +167,10 @@ fn the_layout_draws_the_host_fields_inside_a_form() {
             blocked: 0,
         },
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Names")
-            .is_some()
-    );
-    harness.get_by_role_and_label(Role::Button, "Send").click();
-    harness.run();
+    assert!(harness.shows(Role::Group, "Names"));
+    harness.click(Role::Button, "Send").run();
     assert_eq!(harness.state().blocked, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "First")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "First"));
 }
 
 /// A host of one designer.
@@ -256,10 +249,7 @@ fn the_palette_adds_where_the_rules_allow() {
         .click_accesskit();
     harness.run();
     assert_eq!(harness.state().selected.as_deref(), Some("names"));
-    harness
-        .get_by_role_and_label(Role::Button, "Text field")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Text field").run();
     assert_eq!(
         harness.state().changes,
         [FormLayoutChange::Insert {
@@ -270,10 +260,7 @@ fn the_palette_adds_where_the_rules_allow() {
     assert_eq!(harness.state().selected.as_deref(), Some("new-1"));
     assert_announced(&harness, "New field added to Names, position 3");
 
-    harness
-        .get_by_role_and_label(Role::Button, "Repeat")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Repeat").run();
     assert_eq!(harness.state().changes.len(), 1);
 }
 
@@ -282,23 +269,14 @@ fn the_palette_adds_where_the_rules_allow() {
 #[test]
 fn keys_select_move_and_remove() {
     let mut harness = designer(sample(), false);
-    harness
-        .get_by_role_and_label(Role::Group, "Contact")
-        .focus();
-    harness.run();
+    harness.focus(Role::Group, "Contact").run();
     assert_eq!(harness.state().selected.as_deref(), Some("contact"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     harness.run();
     assert_eq!(harness.state().selected.as_deref(), Some("notes"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Notes")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Group, "Notes"));
 
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
-    harness.run();
+    harness.press_with(Modifiers::ALT, Key::ArrowUp).run();
     assert_eq!(
         harness.state().changes,
         [FormLayoutChange::Move {
@@ -308,14 +286,9 @@ fn keys_select_move_and_remove() {
     );
     assert_announced(&harness, "Notes moved to Contact, position 2");
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Notes")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Group, "Notes"));
 
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.press(Key::Delete).run();
     harness.run();
     assert_eq!(
         ids(&harness.state().layout),
@@ -324,11 +297,7 @@ fn keys_select_move_and_remove() {
     // The designer's announcer reads each edit as a message of its own.
     assert_announced(&harness, "Notes removed");
     assert_eq!(harness.state().selected.as_deref(), Some("names"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Names")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Group, "Names"));
 }
 
 // RC-FORM-LAYOUT-3.5: the inspector changes the selected node but never its id, and a change
@@ -336,12 +305,8 @@ fn keys_select_move_and_remove() {
 #[test]
 fn the_inspector_updates_within_the_rules() {
     let mut harness = designer(sample(), false);
-    harness.get_by_role_and_label(Role::Group, "First").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Rename")
-        .click();
-    harness.run();
+    harness.click(Role::Group, "First").run();
+    harness.click(Role::Button, "Rename").run();
     assert_eq!(
         harness.state().changes,
         [FormLayoutChange::Update {
@@ -352,10 +317,7 @@ fn the_inspector_updates_within_the_rules() {
         .and_then(|found| found.node.label.clone());
     assert_eq!(renamed.as_deref(), Some("Renamed"));
 
-    harness
-        .get_by_role_and_label(Role::Button, "Make leaf a group")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Make leaf a group").run();
     assert_eq!(harness.state().changes.len(), 1);
 }
 
@@ -366,48 +328,21 @@ fn locked_and_read_only_designers_refuse_edits() {
     let mut layout = sample();
     layout[1].locked = true;
     let mut harness = designer(layout, false);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Remove Contact")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Move Contact")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Remove Notes")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Remove Contact")
-        .click();
-    harness.run();
+    assert!(harness.shows(Role::Button, "Remove Contact"));
+    assert!(harness.shows(Role::Button, "Move Contact"));
+    assert!(!harness.shows(Role::Button, "Remove Notes"));
+    harness.click(Role::Button, "Remove Contact").run();
     assert_eq!(ids(&harness.state().layout), ["notes"]);
-    harness.get_by_role_and_label(Role::Group, "Notes").focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Group, "Notes").run();
+    harness.press(Key::Delete).run();
     assert_eq!(ids(&harness.state().layout), ["notes"]);
 
     let mut harness = designer(sample(), true);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Text field")
-            .is_none()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Remove Contact")
-            .is_none()
-    );
-    harness.get_by_role_and_label(Role::Group, "Notes").click();
-    harness.run();
+    assert!(!harness.shows(Role::Button, "Text field"));
+    assert!(!harness.shows(Role::Button, "Remove Contact"));
+    harness.click(Role::Group, "Notes").run();
     assert_eq!(harness.state().selected.as_deref(), Some("notes"));
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.press(Key::Delete).run();
     assert_eq!(harness.state().changes, []);
 }
 
@@ -416,12 +351,8 @@ fn locked_and_read_only_designers_refuse_edits() {
 fn an_empty_canvas_says_so() {
     let harness = designer(Vec::new(), false);
     assert!(
-        harness
-            .query_by_label("No fields yet. Add one from the palette.")
-            .is_some()
-            || harness
-                .query_by_role_and_label(Role::Group, "Form layout")
-                .is_some()
+        harness.shows_label("No fields yet. Add one from the palette.")
+            || harness.shows(Role::Group, "Form layout")
     );
 }
 
@@ -430,31 +361,18 @@ fn an_empty_canvas_says_so() {
 #[test]
 fn a_node_drags_from_its_handle() {
     let mut harness = designer(sample(), false);
-    let handle = harness
-        .get_by_role_and_label(Role::Button, "Move Notes")
-        .rect()
-        .center();
-    let first = harness.get_by_role_and_label(Role::Group, "First").rect();
+    let handle = harness.rect_of(Role::Button, "Move Notes").center();
+    let first = harness.rect_of(Role::Group, "First");
     let target = egui::pos2(first.min.x + 10.0, first.center().y);
     harness.event(egui::Event::PointerMoved(handle));
-    harness.event(egui::Event::PointerButton {
-        pos: handle,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(handle, true));
     harness.step();
     for step in 1..=6 {
         let t = step as f32 / 6.0;
         harness.event(egui::Event::PointerMoved(handle + (target - handle) * t));
         harness.step();
     }
-    harness.event(egui::Event::PointerButton {
-        pos: target,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(target, false));
     harness.step();
     harness.step();
     assert_eq!(
@@ -574,8 +492,7 @@ fn clicking_and_focusing_select_nodes() {
     // Tab runs through the palette and then reaches the canvas once, at its first node.
     let mut groups = Vec::new();
     for _ in 0..8 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         groups.extend(
             harness
                 .query_all_by_role(Role::Group)
@@ -590,29 +507,18 @@ fn clicking_and_focusing_select_nodes() {
         "the canvas is not one tab stop at its first node"
     );
     assert_eq!(harness.state().selected.as_deref(), Some("contact"));
-    harness.get_by_role_and_label(Role::Group, "Notes").click();
-    harness.run();
+    harness.click(Role::Group, "Notes").run();
     assert_eq!(harness.state().selected.as_deref(), Some("notes"));
     // A press on the group's own body, above the row nested in it, selects the group.
-    let contact = harness.get_by_role_and_label(Role::Group, "Contact").rect();
-    let names = harness.get_by_role_and_label(Role::Group, "Names").rect();
+    let contact = harness.rect_of(Role::Group, "Contact");
+    let names = harness.rect_of(Role::Group, "Names");
     let body = egui::pos2(
         contact.center().x,
         f32::midpoint(contact.top(), names.top()),
     );
     harness.hover_at(body);
-    harness.event(egui::Event::PointerButton {
-        pos: body,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
-    harness.event(egui::Event::PointerButton {
-        pos: body,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(body, true));
+    harness.event(primary(body, false));
     harness.run();
     assert_eq!(harness.state().selected.as_deref(), Some("contact"));
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
@@ -658,7 +564,7 @@ fn a_node_let_go_unseen_stays() {
         || designer(sample(), false),
         |harness| {
             let handle = harness.get_by_role_and_label(Role::Button, "Move Notes");
-            let first = harness.get_by_role_and_label(Role::Group, "First").rect();
+            let first = harness.rect_of(Role::Group, "First");
             (
                 handle.rect().center(),
                 egui::pos2(first.min.x + 10.0, first.center().y),

@@ -495,6 +495,16 @@ pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                     .read_only(true)
                     .width(160.0)
                     .show(ui);
+                let _ = BooleanField::new("Read-only switch, off", &mut Some(false))
+                    .variant(BooleanVariant::Switch)
+                    .read_only(true)
+                    .width(160.0)
+                    .show(ui);
+                let _ = BooleanField::new("Disabled switch", &mut on)
+                    .variant(BooleanVariant::Switch)
+                    .enabled(false)
+                    .width(160.0)
+                    .show(ui);
                 let _ = BooleanField::new("Read-only toggle", &mut on)
                     .variant(BooleanVariant::ToggleButton)
                     .read_only(true)

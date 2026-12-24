@@ -12,6 +12,8 @@ use rusty_components::{
 };
 use rusty_theme::{Theme, Weight};
 
+use super::support::Drive as _;
+
 /// A button's frame fill, border and label color.
 type Look = (Color32, Color32, Color32);
 
@@ -82,7 +84,7 @@ fn button_harness(variant: Variant) -> Harness<'static> {
 
 /// The frame fill, border and label color the button "Save" draws.
 fn drawn_look(harness: &Harness<'_>) -> Option<Look> {
-    let rect = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    let rect = harness.rect_of(Role::Button, "Save");
     let (fill, stroke) = frame_over(&harness.output().shapes, rect)?;
     Some((fill, stroke.color, painted_text(harness, "Save").color))
 }
@@ -95,10 +97,7 @@ fn variants_draw_their_rest_hover_and_press() {
     for (variant, rest, hover) in reference_looks(&theme) {
         let mut harness = button_harness(variant);
         assert_eq!(drawn_look(&harness), Some(rest), "{variant:?} at rest");
-        let center = harness
-            .get_by_role_and_label(Role::Button, "Save")
-            .rect()
-            .center();
+        let center = harness.rect_of(Role::Button, "Save").center();
         harness.hover_at(center);
         harness.run();
         assert_eq!(drawn_look(&harness), Some(hover), "{variant:?} hovered");
@@ -107,7 +106,7 @@ fn variants_draw_their_rest_hover_and_press() {
         assert_eq!(drawn_look(&harness), Some(hover), "{variant:?} pressed");
     }
     let link = button_harness(Variant::Link);
-    let rect = link.get_by_role_and_label(Role::Button, "Save").rect();
+    let rect = link.rect_of(Role::Button, "Save");
     let frame = frame_over(&link.output().shapes, rect).filter(|(_, stroke)| stroke.width > 0.0);
     assert_eq!(frame, None, "no frame");
     assert_eq!(painted_text(&link, "Save").color, theme.accent_ink());
@@ -127,10 +126,7 @@ fn hover_eases_the_fill_and_switches_the_label() {
     harness.run_steps(2);
     let rest = theme.surface();
     let hovered = theme.tokens.danger_fill.color();
-    let center = harness
-        .get_by_role_and_label(Role::Button, "Save")
-        .rect()
-        .center();
+    let center = harness.rect_of(Role::Button, "Save").center();
     harness.hover_at(center);
     harness.step();
     assert_eq!(painted_text(&harness, "Save").color, theme.on_fill());
@@ -167,10 +163,9 @@ fn an_open_dropdown_turns_its_caret() {
         color,
         "closed",
     );
-    harness.get_by_role_and_label(Role::Button, "Edit").click();
-    harness.run();
-    assert!(harness.query_by_label("Undo").is_some(), "the menu opened");
-    let trigger = harness.get_by_role_and_label(Role::Button, "Edit").rect();
+    harness.click(Role::Button, "Edit").run();
+    assert!(harness.shows_label("Undo"), "the menu opened");
+    let trigger = harness.rect_of(Role::Button, "Edit");
     let caret: Vec<egui::Pos2> = {
         let clipped: Vec<egui::epaint::ClippedShape> = harness
             .output()
@@ -194,7 +189,7 @@ fn badge_look(
         let _badge = ui.add(badge());
     });
     harness.run();
-    let rect = harness.get_by_role_and_label(Role::Label, &shown).rect();
+    let rect = harness.rect_of(Role::Label, &shown);
     let frame = frame_over(&harness.output().shapes, rect);
     let text = painted_texts(&harness)
         .into_iter()
@@ -212,7 +207,7 @@ fn badges_take_their_size_and_variant() {
             let _badge = ui.add(Badge::new("Beta").size(size));
         });
         harness.run();
-        let rect = harness.get_by_role_and_label(Role::Label, "Beta").rect();
+        let rect = harness.rect_of(Role::Label, "Beta");
         let text = painted_text(&harness, "Beta").rect;
         assert!((rect.height() - height).abs() < 0.01, "{size:?}: {rect:?}");
         let padding = match size {
@@ -356,10 +351,7 @@ fn links_report_clicks_and_open_their_url() {
         theme.accent_ink()
     );
     assert_eq!(painted_text(&harness, "Quiet").color, theme.text());
-    harness
-        .get_by_role_and_label(Role::Link, "Read the guide")
-        .click();
-    harness.step();
+    harness.click(Role::Link, "Read the guide").step();
     let opened = harness
         .output()
         .platform_output

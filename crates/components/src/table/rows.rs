@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 
 use crate::{
     Date,
+    common::sort::positions,
     text_match::{MatchOptions, TextMatchQuery, normalize_match_text},
 };
 
@@ -53,6 +54,14 @@ impl CellValue {
             Self::Text(text) => text.is_empty(),
             Self::Number(number) => number.is_nan(),
             Self::Bool(_) | Self::Date(_) => false,
+        }
+    }
+
+    /// The number it holds, when that is finite.
+    pub(crate) fn finite(&self) -> Option<f64> {
+        match self {
+            Self::Number(number) => Some(*number).filter(|number| number.is_finite()),
+            Self::Empty | Self::Text(_) | Self::Bool(_) | Self::Date(_) => None,
         }
     }
 }
@@ -278,7 +287,6 @@ pub fn sort_order(
     sort: &[SortDescriptor],
     mut value: impl FnMut(usize, &str) -> Option<CellValue>,
 ) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..count).collect();
     let mut keys: Vec<(Vec<SortKey>, SortDirection)> = Vec::new();
     for descriptor in sort {
         let mut column = Vec::with_capacity(count);
@@ -292,10 +300,7 @@ pub fn sort_order(
             keys.push((column, descriptor.direction));
         }
     }
-    if keys.is_empty() {
-        return order;
-    }
-    order.sort_by(|&a, &b| {
+    positions(count, &mut |a, b| {
         for (column, direction) in &keys {
             let (Some(first), Some(second)) = (column.get(a), column.get(b)) else {
                 continue;
@@ -310,8 +315,7 @@ pub fn sort_order(
             }
         }
         Ordering::Equal
-    });
-    order
+    })
 }
 
 /// The rows whose text (their text and number values, joined) holds every term of `query`,

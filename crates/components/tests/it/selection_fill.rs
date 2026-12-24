@@ -177,6 +177,47 @@ fn timeline_items_deepen_their_tone() {
     );
 }
 
+// RC-TIMELINE-1.5, RC-TIMELINE-2.4: the done part of a selected bar deepens with it, so progress
+// still reads, and its label takes the ink that reads there.
+#[test]
+fn a_selected_bar_still_shows_its_progress() {
+    let day = |text| Date::parse(text).expect("a date");
+    let (first, last) = (day("2026-03-02"), day("2026-03-06"));
+    for tone in [Tone::Info, Tone::Warning] {
+        for selected in [false, true] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let rows = [TimelineRow::new("row", "Row")];
+                let bar = TimelineItem::bar("a", "row", "Notes", first, last)
+                    .tone(tone)
+                    .progress(0.5);
+                let mut chosen = if selected { chosen() } else { BTreeSet::new() };
+                let _ = Timeline::new("Plan", &rows, &[bar])
+                    .selection(SelectionMode::Single, &mut chosen)
+                    .show(ui);
+            });
+            harness.run_steps(4);
+            let theme = Theme::of_ctx(&harness.ctx);
+            let tokens = theme.tokens;
+            let (ground, done) = if selected {
+                (tokens.tint_strong, tokens.tint_solid)
+            } else {
+                (tokens.tint_subtle, tokens.tint_strong)
+            };
+            let (fills, _) = painted(&harness);
+            for amount in [ground, done] {
+                let fill = theme.tint(tone.fill(&theme), amount);
+                assert!(fills.contains(&fill), "{tone:?} {selected}: {amount}");
+            }
+            // Dark's white text would not read on the deep gold.
+            let turned = harness.output().shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(text)
+                    if text.override_text_color == Some(theme.canvas()))
+            });
+            assert_eq!(turned, selected && tone == Tone::Warning, "{tone:?}");
+        }
+    }
+}
+
 // RC-COMMENT-THREAD-1.8, RC-QUESTIONNAIRE-1.3: a selected thread lifts onto the raised surface
 // with a shadow, and a chosen answer takes a light accent fill.
 #[test]
@@ -190,6 +231,8 @@ fn threads_lift_and_answers_tint() {
     let shadow = rusty_theme::shadow(&Theme::of_ctx(&harness.ctx)).color;
     let (fills, _) = painted(&harness);
     assert!(fills.contains(&shadow), "the selected thread has no shadow");
+    let accent = Theme::of_ctx(&harness.ctx).accent();
+    assert!(fills.contains(&accent), "no bar marks the selected thread");
     let mut harness = Harness::new_ui(|ui| {
         let sizes = [QuestionChoice::new("small", "Small")];
         let questions = [Question::choices("size", "Team size", sizes, true)];

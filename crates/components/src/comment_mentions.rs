@@ -5,7 +5,10 @@
 //! Offsets are byte offsets into the text. Every character the format looks at (`@`, `[`, `]`,
 //! `(`, `)`, `\` and backticks) is ASCII, so the offsets always fall on character boundaries.
 
+use crate::common::part::str_part;
 use std::collections::{HashMap, VecDeque};
+
+use crate::common::setters;
 
 /// The most UTF-16 code units a mention's name or id holds, as ui-components counts them.
 const MAX_PART_LENGTH: usize = 256;
@@ -45,39 +48,22 @@ impl MentionCandidate {
         }
     }
 
-    /// What the mention names: `group`, `assistant` or a kind of the host's own.
-    #[must_use]
-    pub fn kind(mut self, kind: impl Into<String>) -> Self {
-        self.kind = kind.into();
-        self
-    }
-
-    /// A second line in the suggestion list, such as a role.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// How many people a group holds.
-    #[must_use]
-    pub fn count(mut self, count: u64) -> Self {
-        self.count = Some(count);
-        self
-    }
-
-    /// The initials the avatar shows.
-    #[must_use]
-    pub fn initials(mut self, initials: impl Into<String>) -> Self {
-        self.initials = Some(initials.into());
-        self
-    }
-
-    /// Picks the avatar's color slot.
-    #[must_use]
-    pub fn color_key(mut self, key: impl Into<String>) -> Self {
-        self.color_key = Some(key.into());
-        self
+    setters! {
+        /// What the mention names: `group`, `assistant` or a kind of the host's own.
+        #[must_use]
+        kind(kind: impl Into<String>) = kind.into();
+        /// A second line in the suggestion list, such as a role.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// How many people a group holds.
+        #[must_use]
+        count(count: u64) = Some(count);
+        /// The initials the avatar shows.
+        #[must_use]
+        initials(initials: impl Into<String>) = Some(initials.into());
+        /// Picks the avatar's color slot.
+        #[must_use]
+        color_key(key: impl Into<String>) = Some(key.into());
     }
 
     /// The key that tells suggestions apart: kind and id together, so a group may share a
@@ -198,7 +184,7 @@ fn read_mention_part(text: &str, start: usize, closer: u8) -> Option<(String, us
     let mut budget = 2 * MAX_PART_LENGTH + 1;
     let mut at = start;
     while at < text.len() && budget > 0 {
-        let c = text.get(at..).unwrap_or_default().chars().next()?;
+        let c = str_part(text, at..).chars().next()?;
         let byte = *bytes.get(at)?;
         if byte == closer {
             return Some((value, at + 1));
@@ -250,7 +236,7 @@ pub fn serialize_mention(candidate: &MentionCandidate) -> Result<String, Mention
 /// The mention, or the literal text of a malformed token, starting at `at` (`readMention`).
 fn read_mention(text: &str, at: usize) -> Option<CommentTextSegment> {
     let (kind_end, open_end) = opener_at(text, at)?;
-    let kind = match text.get(at + 1..kind_end).unwrap_or_default() {
+    let kind = match str_part(text, at + 1..kind_end) {
         "" => "person",
         kind => kind,
     };
@@ -262,10 +248,10 @@ fn read_mention(text: &str, at: usize) -> Option<CommentTextSegment> {
     });
     let (Some((name, _)), Some((id, id_end))) = (name, id) else {
         return Some(CommentTextSegment::Text(
-            text.get(at..open_end).unwrap_or_default().to_owned(),
+            str_part(text, at..open_end).to_owned(),
         ));
     };
-    let raw = text.get(at..id_end).unwrap_or_default().to_owned();
+    let raw = str_part(text, at..id_end).to_owned();
     if !is_kind(kind) || !is_mention_part(&name) || !is_mention_part(&id) {
         return Some(CommentTextSegment::Text(raw));
     }
@@ -335,9 +321,7 @@ fn scan_mentions(text: &str) -> Vec<Span> {
     while let Some(&byte) = bytes.get(at) {
         match byte {
             b'\\' => {
-                let next = text
-                    .get(at + 1..)
-                    .unwrap_or_default()
+                let next = str_part(text, at + 1..)
                     .chars()
                     .next()
                     .map_or(0, char::len_utf8);
@@ -423,16 +407,14 @@ pub fn parse_mentions(text: &str) -> Vec<CommentTextSegment> {
         };
         if span.start > plain {
             segments.push(CommentTextSegment::Text(
-                text.get(plain..span.start).unwrap_or_default().to_owned(),
+                str_part(text, plain..span.start).to_owned(),
             ));
         }
         segments.push(mention);
         plain = span.end;
     }
     if plain < text.len() {
-        segments.push(CommentTextSegment::Text(
-            text.get(plain..).unwrap_or_default().to_owned(),
-        ));
+        segments.push(CommentTextSegment::Text(str_part(text, plain..).to_owned()));
     }
     segments
 }

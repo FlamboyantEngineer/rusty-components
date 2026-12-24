@@ -16,7 +16,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -157,23 +159,14 @@ impl<'a> RedlineCompare<'a> {
         self
     }
 
-    /// Names the compare; by default "Document comparison".
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Scrolls the rows past this height.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = height;
-        self
-    }
-
-    /// The decisions taken so far, which the accept and reject buttons change; without them no
-    /// buttons draw (RC-REDLINE-COMPARE-3.2).
-    pub fn decisions(mut self, decisions: &'a mut RedlineDecisions) -> Self {
-        self.decisions = Some(decisions);
-        self
+    setters! {
+        /// Names the compare; by default "Document comparison".
+        label(label: impl Into<String>) = Some(label.into());
+        /// Scrolls the rows past this height.
+        max_height(height: f32) = height;
+        /// The decisions taken so far, which the accept and reject buttons change; without them no
+        /// buttons draw (RC-REDLINE-COMPARE-3.2).
+        decisions(decisions: &'a mut RedlineDecisions) = Some(decisions);
     }
 
     /// Draws the compare.
@@ -208,7 +201,7 @@ impl<'a> RedlineCompare<'a> {
             .corner_radius(rusty_theme::radius(tokens.radius))
             .show(ui, |ui| {
                 // RC-REDLINE-COMPARE-4.1: the root is a group holding its parts.
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                     node.set_role(Role::Group);
                     node.set_label(label.clone());
                 });
@@ -266,7 +259,7 @@ impl<'a> RedlineCompare<'a> {
         let response = root.response;
         state.rect = Some(response.rect);
         let current = state.current.clone();
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         RedlineCompareResponse {
             response,
             counts: comparison.counts,
@@ -279,7 +272,7 @@ impl<'a> RedlineCompare<'a> {
     /// the current change resets (RC-REDLINE-COMPARE-3.1).
     fn load(&self, ui: &Ui, id: Id) -> State {
         let key = egui::util::hash((self.old_blocks, self.new_blocks));
-        let state: Option<State> = ui.data(|data| data.get_temp(id));
+        let state: Option<State> = memory::load(ui.ctx(), id);
         match state {
             Some(state) if state.key == key && state.navigation > 0.0 => state,
             _ => State {
@@ -471,9 +464,9 @@ impl<'a> RedlineCompare<'a> {
                 .accessibility_label(label),
         );
         let value = row.block().text.clone();
-        child
-            .ctx()
-            .accesskit_node_builder(context.row_id, |node| node.set_value(value));
+        accesskit_node(child.ctx(), context.row_id, &mut |node| {
+            node.set_value(value.as_str());
+        });
         let split = self.layout == RedlineCompareLayout::Split;
         let content_width = width - MARKER - ROW_END;
         let mut bottom = top + ROW_PADDING + theme.tokens.font_size * 1.5;

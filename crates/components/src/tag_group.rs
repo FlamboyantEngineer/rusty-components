@@ -9,8 +9,12 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::keys::removal_pressed;
+use crate::common::memory;
 use crate::common::rove::Group;
 use crate::common::text_edit::{BareText, select_all};
+use crate::common::{access::Describe as _, setters};
 use crate::{
     Glyph, SelectionMode, Tone,
     common::{focus_visible, paint_focus_halo},
@@ -51,16 +55,11 @@ impl Tag {
         }
     }
 
-    /// The tag's tone; the group's by default.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = Some(tone);
-        self
-    }
-
-    /// Leaves the tag out of the keyboard path, of selection and of removal.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// The tag's tone; the group's by default.
+        tone(tone: Tone) = Some(tone);
+        /// Leaves the tag out of the keyboard path, of selection and of removal.
+        disabled(disabled: bool) = disabled;
     }
 
     /// The tag's key.
@@ -126,41 +125,20 @@ impl TagGroup {
         }
     }
 
-    /// The scale; `Md` by default.
-    pub fn size(mut self, size: TagGroupSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The tone of every tag that sets none; neutral by default.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Lets the tags be removed (`onRemove`): a remove button on each enabled tag, and Delete or
-    /// Backspace on the focused one (RC-TAG-GROUP-1.3).
-    pub fn removable(mut self, removable: bool) -> Self {
-        self.removable = removable;
-        self
-    }
-
-    /// How many tags the reader may select; none by default (RC-TAG-GROUP-1.4).
-    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.selection_mode = mode;
-        self
-    }
-
-    /// Shown in place of the tags while there are none.
-    pub fn empty_state(mut self, text: impl Into<String>) -> Self {
-        self.empty_state = Some(text.into());
-        self
-    }
-
-    /// Disables every tag.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// The scale; `Md` by default.
+        size(size: TagGroupSize) = size;
+        /// The tone of every tag that sets none; neutral by default.
+        tone(tone: Tone) = tone;
+        /// Lets the tags be removed (`onRemove`): a remove button on each enabled tag, and Delete or
+        /// Backspace on the focused one (RC-TAG-GROUP-1.3).
+        removable(removable: bool) = removable;
+        /// How many tags the reader may select; none by default (RC-TAG-GROUP-1.4).
+        selection_mode(mode: SelectionMode) = mode;
+        /// Shown in place of the tags while there are none.
+        empty_state(text: impl Into<String>) = Some(text.into());
+        /// Disables every tag.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the kept state; the label by default.
@@ -252,9 +230,9 @@ pub(crate) const GAP: f32 = 4.0;
 
 fn set_group_node(ui: &Ui, id: Id, label: &str) {
     let label = label.to_owned();
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(accesskit::Role::Grid);
-        node.set_label(label);
+        node.set_label(label.as_str());
     });
 }
 
@@ -408,7 +386,7 @@ impl TagsLayout<'_, '_> {
         let theme = Theme::of(ui);
         let count = self.tags.len();
         let memory_id = self.id.with("stop");
-        let remembered: Option<String> = ui.data(|data| data.get_temp(memory_id));
+        let remembered: Option<String> = memory::load(ui.ctx(), memory_id);
         let focused = (0..count).find(|index| ui.memory(|m| m.has_focus(self.tag_id(*index))));
         let stop = focused
             .or_else(|| {
@@ -438,8 +416,8 @@ impl TagsLayout<'_, '_> {
             let ring = response.has_focus() && focus_visible(&response);
             let describe = shows_remove && ring;
             let selectable = self.selection_mode != SelectionMode::None;
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Row, usable, &text));
-            ui.ctx().accesskit_node_builder(tag_id, |node| {
+            response.describe(&|| egui::WidgetInfo::labeled(egui::Role::Row, usable, &text));
+            accesskit_node(ui.ctx(), tag_id, &mut |node| {
                 if selectable {
                     node.set_selected(is_selected);
                 }
@@ -469,7 +447,7 @@ impl TagsLayout<'_, '_> {
             }
             if response.has_focus() {
                 out.focused = true;
-                ui.data_mut(|data| data.insert_temp(memory_id, tag.key.clone()));
+                memory::store(ui.ctx(), memory_id, tag.key.clone());
                 crate::fit::hold_arrows_of(ui, tag_id);
                 self.keys(ui, index, &mut out, &mut move_to, &mut remove_at, selection);
             }
@@ -520,7 +498,7 @@ impl TagsLayout<'_, '_> {
                 let remove_id = tag_id.with("remove");
                 let remove = ui.interact(button, remove_id, Sense::CLICK);
                 let name = format!("{} {}", strings::REMOVE, tag.text);
-                remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                remove.describe(&|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                 paint_remove(&painter, &remove, &theme);
                 if remove.clicked() {
                     remove_at = Some(vec![index]);
@@ -603,12 +581,7 @@ impl TagsLayout<'_, '_> {
                 });
             });
         }
-        if self.removable
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            })
-        {
+        if self.removable && removal_pressed(ui) {
             let indices = if self
                 .tags
                 .get(index)
@@ -670,8 +643,8 @@ impl TagsLayout<'_, '_> {
             .get(edit.index)
             .map(|tag| tag.text.clone())
             .unwrap_or_default();
-        let label = Some(strings::edit_value(&tag));
-        crate::text_field::describe_text(ui.ctx(), editor_id, label, edit.invalid, false);
+        let label = strings::edit_value(&tag);
+        crate::text_field::describe_text(ui.ctx(), editor_id, Some(&label), edit.invalid, false);
         out.editor = Some(response);
     }
 }

@@ -8,6 +8,8 @@ use egui_kittest::{
 
 use rusty_components::{CompareTreeNode, ComparedTreeRow, TreeCompare, TreeCompareSide};
 
+use super::support::{Drive as _, focused_label};
+
 struct Host {
     left: Vec<CompareTreeNode>,
     right: Vec<CompareTreeNode>,
@@ -73,23 +75,13 @@ fn harness(custom: bool) -> Harness<'static, Host> {
         )
 }
 
-fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-TREE-COMPARE-2.1, 2.2, 3.1, 5.1, 6.1: rows read their differences, rows above a difference
 // start expanded, and the summary counts each kind.
 #[test]
 fn rows_read_their_differences() {
     let mut harness = harness(false);
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Tree, "Comparison")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Tree, "Comparison"));
     for name in [
         "Beds",
         "North bed",
@@ -99,15 +91,10 @@ fn rows_read_their_differences() {
         "Beans, moved here",
         "Hoe, removed",
     ] {
-        assert!(
-            harness
-                .query_by_role_and_label(Role::TreeItem, name)
-                .is_some(),
-            "{name}"
-        );
+        assert!(harness.shows(Role::TreeItem, name), "{name}");
     }
     for count in ["1 added", "1 removed", "1 changed", "1 moved"] {
-        assert!(harness.query_by_label(count).is_some(), "{count}");
+        assert!(harness.shows_label(count), "{count}");
     }
 }
 
@@ -116,26 +103,13 @@ fn rows_read_their_differences() {
 fn only_differences() {
     let mut harness = harness(false);
     harness.run();
-    harness.get_by_label("Only differences").click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "North bed")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Hoe, removed")
-            .is_some()
-    );
+    harness.click_label("Only differences").run();
+    assert!(harness.shows(Role::TreeItem, "North bed"));
+    assert!(harness.shows(Role::TreeItem, "Hoe, removed"));
     let (left, _) = trees();
     harness.state_mut().right = left;
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Beds")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::TreeItem, "Beds"));
     // The summary and the tree's empty state both say so.
     assert_eq!(harness.query_all_by_label("No differences").count(), 2);
     assert!(
@@ -151,26 +125,22 @@ fn only_differences() {
 fn steps_between_differences() {
     let mut harness = harness(false);
     harness.run();
-    harness.get_by_label("Next difference").click();
-    harness.run();
+    harness.click_label("Next difference").run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Beans, moved away")
     );
-    harness.key_press(Key::F7);
-    harness.run();
+    harness.press(Key::F7).run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("South plot, changed from South bed")
     );
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F7);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::F7).run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Beans, moved away")
     );
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F7);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::F7).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Hoe, removed"));
 }
 
@@ -180,22 +150,15 @@ fn moved_rows_link_their_positions() {
     let mut harness = harness(false);
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Collapse South plot, changed from South bed")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Beans, moved here")
-            .is_none()
-    );
-    harness.get_by_label("Go to new position").click();
-    harness.run();
+        .click(Role::Button, "Collapse South plot, changed from South bed")
+        .run();
+    assert!(!harness.shows(Role::TreeItem, "Beans, moved here"));
+    harness.click_label("Go to new position").run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Beans, moved here")
     );
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Beans, moved away")
@@ -207,8 +170,8 @@ fn moved_rows_link_their_positions() {
 fn draws_host_labels() {
     let mut harness = harness(true);
     harness.run();
-    assert!(harness.query_by_label("[South bed]").is_some());
-    assert!(harness.query_by_label("[South plot]").is_some());
+    assert!(harness.shows_label("[South bed]"));
+    assert!(harness.shows_label("[South plot]"));
 }
 
 // RC-TREE-COMPARE-1.1: a comparison several thousand levels deep draws, filters and drops
@@ -235,7 +198,7 @@ fn draws_deep_trees() {
             (left, right, false),
         );
     harness.step();
-    assert!(harness.query_by_label("1 changed").is_some());
+    assert!(harness.shows_label("1 changed"));
     harness.state_mut().2 = true;
     harness.step();
     assert!(
@@ -342,9 +305,5 @@ fn rc_tree_compare_3_3_compares_only_when_the_trees_change() {
     let second = reads.get();
     harness.run_steps(3);
     assert_eq!(reads.get(), second);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Seeds, added")
-            .is_some()
-    );
+    assert!(harness.shows(Role::TreeItem, "Seeds, added"));
 }

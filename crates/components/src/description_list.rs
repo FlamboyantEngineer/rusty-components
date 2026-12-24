@@ -3,6 +3,8 @@
 use egui::{Rect, Response, Role, Sense, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::setters;
+
 /// How many of a list's columns a row covers (`data-span`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum RowSpan {
@@ -38,16 +40,11 @@ impl DescriptionRow {
         }
     }
 
-    /// A muted second definition under the value; empty draws none.
-    pub fn secondary(mut self, secondary: impl Into<String>) -> Self {
-        self.secondary = secondary.into();
-        self
-    }
-
-    /// How many columns the row covers.
-    pub fn span(mut self, span: RowSpan) -> Self {
-        self.span = span;
-        self
+    setters! {
+        /// A muted second definition under the value; empty draws none.
+        secondary(secondary: impl Into<String>) = secondary.into();
+        /// How many columns the row covers.
+        span(span: RowSpan) = span;
     }
 
     /// Keeps the value on one line, cut with an ellipsis to the row's width, and shows the whole

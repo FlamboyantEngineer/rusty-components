@@ -13,8 +13,12 @@ use egui::{
     vec2,
 };
 
-/// How many copies stand for one shape.
+/// How many copies stand for one shape, up to [`MANY`] covered shapes.
 const TAPS: usize = 64;
+/// How many copies stand for one of more shapes, whose grain is lost among them.
+const FEW_TAPS: usize = 16;
+/// The covered shapes past which each gets [`FEW_TAPS`].
+const MANY: usize = 200;
 /// The opacity a surface every copy covers adds up to.
 const COVERED: f32 = 0.96;
 /// Below this deviation (in points) a blur is not drawn.
@@ -27,12 +31,45 @@ pub(crate) fn blur_painted(ctx: &Context, layer: LayerId, upto: ShapeIdx, rect: 
     if sigma < SHARP {
         return;
     }
+    let covered = covered(ctx, layer, upto, rect);
+    blur_shapes(ctx, layer, &covered, rect, (sigma, taps(covered.len())));
+}
+
+/// How many copies stand for each of `covered` shapes.
+fn taps(covered: usize) -> usize {
+    if covered > MANY { FEW_TAPS } else { TAPS }
+}
+
+/// The shapes painted on `layer` before `upto` that a blur of `rect` changes.
+fn covered(ctx: &Context, layer: LayerId, upto: ShapeIdx, rect: Rect) -> Vec<ShapeIdx> {
     let within = rect.expand(1.0);
+    ctx.graphics(|graphics| {
+        let Some(list) = graphics.get(layer) else {
+            return Vec::new();
+        };
+        list.all_entries()
+            .take(upto.0)
+            .enumerate()
+            .filter(|(_, clipped)| is_covered(clipped, within))
+            .map(|(index, _)| ShapeIdx(index))
+            .collect()
+    })
+}
+
+fn blur_shapes(
+    ctx: &Context,
+    layer: LayerId,
+    covered: &[ShapeIdx],
+    rect: Rect,
+    (sigma, taps): (f32, usize),
+) {
     ctx.graphics_mut(|graphics| {
         let list = graphics.entry(layer);
-        for index in 0..upto.0.min(list.next_idx().0) {
-            list.mutate_shape(ShapeIdx(index), |clipped| {
-                blur_clipped(clipped, within, rect, sigma);
+        for &index in covered {
+            list.mutate_shape(index, |clipped| {
+                clipped.clip_rect = clipped.clip_rect.intersect(rect);
+                let shape = std::mem::replace(&mut clipped.shape, Shape::Noop);
+                clipped.shape = blurred(shape, sigma, taps);
             });
         }
     });
@@ -71,8 +108,14 @@ impl egui::Plugin for BackdropBlur {
         };
         let screen = ctx.content_rect();
         for (above, sigma) in requests {
-            for layer in layers_below(&ctx, above) {
-                blur_painted(&ctx, layer, ShapeIdx(usize::MAX), screen, sigma);
+            // The layers show as one picture, so their shapes count together.
+            let layers: Vec<_> = layers_below(&ctx, above)
+                .into_iter()
+                .map(|layer| (layer, covered(&ctx, layer, ShapeIdx(usize::MAX), screen)))
+                .collect();
+            let taps = taps(layers.iter().map(|(_, covered)| covered.len()).sum());
+            for (layer, covered) in &layers {
+                blur_shapes(&ctx, *layer, covered, screen, (sigma, taps));
             }
         }
     }
@@ -92,31 +135,27 @@ pub(super) fn layers_below(ctx: &Context, above: LayerId) -> Vec<LayerId> {
     below
 }
 
-fn blur_clipped(clipped: &mut ClippedShape, within: Rect, rect: Rect, sigma: f32) {
+/// Whether `clipped` shows, all of it within `within`.
+fn is_covered(clipped: &ClippedShape, within: Rect) -> bool {
     if matches!(clipped.shape, Shape::Noop | Shape::Callback(_)) {
-        return;
+        return false;
     }
     let visible = clipped
         .shape
         .visual_bounding_rect()
         .intersect(clipped.clip_rect);
-    if !visible.is_positive() || !within.contains_rect(visible) {
-        return;
-    }
-    clipped.clip_rect = clipped.clip_rect.intersect(rect);
-    let shape = std::mem::replace(&mut clipped.shape, Shape::Noop);
-    clipped.shape = blurred(shape, sigma);
+    visible.is_positive() && within.contains_rect(visible)
 }
 
-/// `shape` as [`TAPS`] faint copies about its place.
-fn blurred(shape: Shape, sigma: f32) -> Shape {
-    let alpha = 1.0 - (1.0 - COVERED).powf(1.0 / TAPS as f32);
+/// `shape` as `taps` faint copies about its place.
+fn blurred(shape: Shape, sigma: f32, taps: usize) -> Shape {
+    let alpha = 1.0 - (1.0 - COVERED).powf(1.0 / taps as f32);
     let faded = faded(shape, alpha);
     Shape::Vec(
-        (0..TAPS)
+        (0..taps)
             .map(|index| {
                 let mut copy = faded.clone();
-                copy.translate(tap(index, sigma));
+                copy.translate(tap(index, taps, sigma));
                 copy
             })
             .collect(),
@@ -149,11 +188,11 @@ fn faded(shape: Shape, alpha: f32) -> Shape {
     }
 }
 
-/// The offset of copy `index`: on a golden-angle spiral whose radii follow a Gaussian of
+/// The offset of copy `index` of `taps`: on a golden-angle spiral whose radii follow a Gaussian of
 /// deviation `sigma`, so equal copies add up to a Gaussian blur.
-pub(crate) fn tap(index: usize, sigma: f32) -> Vec2 {
+pub(crate) fn tap(index: usize, taps: usize, sigma: f32) -> Vec2 {
     const GOLDEN_ANGLE: f32 = 2.399_963;
-    let share = (index as f32 + 0.5) / TAPS as f32;
+    let share = (index as f32 + 0.5) / taps as f32;
     let radius = sigma * (-2.0 * (1.0 - share).ln()).sqrt();
     let angle = index as f32 * GOLDEN_ANGLE;
     vec2(angle.cos(), angle.sin()) * radius
@@ -161,13 +200,15 @@ pub(crate) fn tap(index: usize, sigma: f32) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
+    use egui::Pos2;
+
     use super::*;
 
     // RC-LOADING-2.4: the copies spread as a Gaussian of the given deviation.
     #[test]
     fn taps_spread_as_a_gaussian() {
         let sigma = 4.0;
-        let offsets: Vec<Vec2> = (0..TAPS).map(|index| tap(index, sigma)).collect();
+        let offsets: Vec<Vec2> = (0..TAPS).map(|index| tap(index, TAPS, sigma)).collect();
         let mean = offsets.iter().fold(Vec2::ZERO, |sum, &o| sum + o) / TAPS as f32;
         assert!(mean.length() < sigma * 0.3, "mean {mean:?}");
         let variance = offsets.iter().map(|o| o.length_sq()).sum::<f32>() / TAPS as f32;
@@ -186,5 +227,41 @@ mod tests {
         let alpha = 1.0 - (1.0 - COVERED).powf(1.0 / TAPS as f32);
         let total = 1.0 - (1.0 - alpha).powf(TAPS as f32);
         assert!((total - COVERED).abs() < 1e-4);
+    }
+
+    // RC-LOADING-2.4: up to 200 covered shapes get 64 copies each, more of them 16.
+    #[test]
+    fn a_dense_region_draws_fewer_copies() {
+        for (labels, copies) in [(200, 64), (201, 16)] {
+            let ctx = Context::default();
+            let rect = Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0));
+            let layer = LayerId::background();
+            let mut drawn = Vec::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let painter = ui.ctx().layer_painter(layer).with_clip_rect(rect);
+                let dot = Rect::from_center_size(rect.center(), vec2(10.0, 10.0));
+                let first = painter.add(Shape::Noop);
+                for _ in 0..labels {
+                    painter.rect_filled(dot, 0.0, egui::Color32::RED);
+                }
+                blur_painted(ui.ctx(), layer, ShapeIdx(usize::MAX), rect, 4.0);
+                ui.ctx().graphics(|graphics| {
+                    drawn = graphics
+                        .get(layer)
+                        .into_iter()
+                        .flat_map(|list| list.all_entries().skip(first.0 + 1))
+                        .filter_map(|clipped| {
+                            if let Shape::Vec(copies) = &clipped.shape {
+                                Some(copies.len())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                });
+            });
+            output.textures_delta.clear();
+            assert_eq!(drawn, vec![copies; labels]);
+        }
     }
 }

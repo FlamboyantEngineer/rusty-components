@@ -189,6 +189,7 @@ mod state_machine_sequence;
 #[cfg(feature = "canvas")]
 mod state_machine_view;
 mod step_list_editor;
+mod support;
 #[cfg(feature = "data-views")]
 mod table;
 #[cfg(feature = "data-views")]

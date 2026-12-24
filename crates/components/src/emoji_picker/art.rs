@@ -127,6 +127,8 @@ mod images {
     #[cfg(feature = "color-emoji")]
     use twemoji_assets::png::PngTwemojiAsset;
 
+    use crate::common::memory;
+
     /// The URI scheme of the bundled images.
     pub const SCHEME: &str = "rusty-emoji://";
 
@@ -207,9 +209,9 @@ mod images {
     /// Adds the loader to `ctx` once.
     pub fn install(ctx: &Context) {
         let id = egui::Id::unique("rusty-components-emoji-images");
-        if ctx.data(|data| data.get_temp::<bool>(id)).is_none() {
+        if memory::load::<bool>(ctx, id).is_none() {
             ctx.add_image_loader(Arc::new(EmojiImages));
-            ctx.data_mut(|data| data.insert_temp(id, true));
+            memory::store(ctx, id, true);
         }
     }
 }

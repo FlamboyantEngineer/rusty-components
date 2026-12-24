@@ -12,6 +12,9 @@ use rusty_components::{
     MaskedTextField, PinInput, PinInputType, SwatchItem, SwatchSize, Textarea, ValidationStatus,
 };
 
+use super::drawing::painted_rects;
+use super::support::{Drive as _, key_event};
+
 #[derive(Default)]
 struct Pin {
     value: String,
@@ -51,8 +54,7 @@ fn cell(length: usize, position: usize) -> String {
 }
 
 fn focus_cell(harness: &mut Harness<'_, Pin>, length: usize, position: usize) {
-    harness.get_by_label(&cell(length, position)).click();
-    harness.run();
+    harness.click_label(&cell(length, position)).run();
     harness.run();
 }
 
@@ -126,16 +128,7 @@ fn overwriting_a_full_code_commits_without_completing() {
     assert_eq!(harness.state().value, "1934");
     assert_eq!(harness.state().commits, ["1934"]);
     assert_eq!(harness.state().completions.len(), 0, "no completion");
-    send(
-        &mut harness,
-        Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        },
-    );
+    send(&mut harness, key_event(Key::Enter, Modifiers::NONE));
     assert_eq!(harness.state().completions, ["1934"]);
 }
 
@@ -145,19 +138,15 @@ fn overwriting_a_full_code_commits_without_completing() {
 fn backspace_and_delete_keep_no_gap() {
     let mut harness = pin_harness("123", 4, |pin| pin);
     focus_cell(&mut harness, 4, 4);
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.press(Key::Backspace).run();
     harness.run();
     assert_eq!(harness.state().value, "12");
     assert!(is_focused(&harness, &cell(4, 3)));
-    harness.key_press(Key::ArrowLeft);
+    harness.press(Key::ArrowLeft).run();
     harness.run();
+    harness.press(Key::ArrowLeft).run();
     harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.press(Key::Delete).run();
     harness.run();
     assert_eq!(harness.state().value, "2");
     assert!(is_focused(&harness, &cell(4, 1)));
@@ -170,16 +159,13 @@ fn focus_never_passes_the_active_cell() {
     let mut harness = pin_harness("12", 6, |pin| pin);
     focus_cell(&mut harness, 6, 6);
     assert!(is_focused(&harness, &cell(6, 3)));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     harness.run();
     assert!(is_focused(&harness, &cell(6, 1)));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     harness.run();
     assert!(is_focused(&harness, &cell(6, 3)));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     harness.run();
     assert!(is_focused(&harness, &cell(6, 3)));
 }
@@ -207,15 +193,12 @@ fn paste_fills_from_the_cell() {
 fn select_all_acts_on_the_whole_code() {
     let mut harness = pin_harness("1234", 4, |pin| pin);
     focus_cell(&mut harness, 4, 3);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     type_text(&mut harness, "7");
     assert_eq!(harness.state().value, "7");
     assert!(is_focused(&harness, &cell(4, 2)));
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
+    harness.press(Key::Backspace).run();
     harness.run();
     assert_eq!(harness.state().value, "");
     assert!(is_focused(&harness, &cell(4, 1)));
@@ -234,8 +217,7 @@ fn partial_and_mismatched_codes_are_invalid() {
     );
     focus_cell(&mut harness, 4, 3);
     type_text(&mut harness, "3");
-    harness.get_by_label("Other").focus();
-    harness.run();
+    harness.focus_label("Other").run();
     harness.run();
     assert_eq!(harness.state().commits, ["123"]);
 
@@ -264,10 +246,8 @@ fn read_only_refuses_edits() {
     let mut harness = pin_harness("12", 4, |pin| pin.read_only(true));
     focus_cell(&mut harness, 4, 3);
     type_text(&mut harness, "5");
-    harness.key_press(Key::Backspace);
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::Backspace).run();
+    harness.press(Key::ArrowLeft).run();
     harness.run();
     assert_eq!(harness.state().value, "12");
     assert!(is_focused(&harness, &cell(4, 2)));
@@ -302,10 +282,7 @@ fn masked_harness(value: &str, mask: &'static str) -> Harness<'static, Masked> {
 }
 
 fn masked_text(harness: &Harness<'_, Masked>) -> Option<String> {
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .accesskit_node()
-        .value()
+    harness.value_of(Role::TextInput, "Phone")
 }
 
 fn masked_send(harness: &mut Harness<'_, Masked>, event: Event) {
@@ -319,10 +296,7 @@ fn masked_send(harness: &mut Harness<'_, Masked>, event: Event) {
 #[test]
 fn masked_typing_formats_the_raw_value() {
     let mut harness = masked_harness("", "(999) 999-9999");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Phone").run();
     for character in "555x1".chars() {
         masked_send(&mut harness, Event::Text(character.to_string()));
     }
@@ -332,8 +306,7 @@ fn masked_typing_formats_the_raw_value() {
         harness.state().message.as_deref(),
         Some("Enter the complete value.")
     );
-    harness.get_by_label("Other").focus();
-    harness.run();
+    harness.focus_label("Other").run();
     harness.run();
     assert_eq!(harness.state().commits, ["5551"]);
 }
@@ -342,10 +315,7 @@ fn masked_typing_formats_the_raw_value() {
 #[test]
 fn masked_upper_case_slots_rewrite_letters() {
     let mut harness = masked_harness("", "AAA-9999");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Phone").run();
     masked_send(&mut harness, Event::Paste("abc12".to_owned()));
     assert_eq!(harness.state().value, "ABC12");
     assert_eq!(masked_text(&harness).as_deref(), Some("ABC-12"));
@@ -355,20 +325,8 @@ fn masked_upper_case_slots_rewrite_letters() {
 #[test]
 fn masked_too_long_paste_is_refused() {
     let mut harness = masked_harness("5551234", "(999) 999-9999");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
-    masked_send(
-        &mut harness,
-        Event::Key {
-            key: Key::End,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        },
-    );
+    harness.focus(Role::TextInput, "Phone").run();
+    masked_send(&mut harness, key_event(Key::End, Modifiers::NONE));
     masked_send(&mut harness, Event::Paste("98765".to_owned()));
     assert_eq!(harness.state().value, "5551234");
     assert!(harness.state().refused);
@@ -382,31 +340,10 @@ fn masked_too_long_paste_is_refused() {
 #[test]
 fn masked_backspace_skips_separators() {
     let mut harness = masked_harness("5551", "(999) 999-9999");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
-    masked_send(
-        &mut harness,
-        Event::Key {
-            key: Key::End,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        },
-    );
+    harness.focus(Role::TextInput, "Phone").run();
+    masked_send(&mut harness, key_event(Key::End, Modifiers::NONE));
     for _ in 0..2 {
-        masked_send(
-            &mut harness,
-            Event::Key {
-                key: Key::Backspace,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            },
-        );
+        masked_send(&mut harness, key_event(Key::Backspace, Modifiers::NONE));
     }
     assert_eq!(harness.state().value, "55");
     assert_eq!(masked_text(&harness).as_deref(), Some("(55"));
@@ -468,8 +405,7 @@ fn swatch_picker_selects_every_spelling() {
             Some(true)
         );
     }
-    harness.get_by_label("Red").click();
-    harness.run();
+    harness.click_label("Red").run();
     assert_eq!(harness.state().1, ["#dc2626"]);
     assert_eq!(harness.state().0.as_deref(), Some("#dc2626"));
 }
@@ -480,14 +416,11 @@ fn swatch_picker_selects_every_spelling() {
 fn swatch_picker_arrows_skip_disabled() {
     let mut harness = swatch_harness(Some("#dc2626"));
     harness.run();
-    harness.get_by_label("Red").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus_label("Red").run();
+    harness.press(Key::ArrowRight).run();
     harness.run();
     assert!(harness.get_by_label("Blue").is_focused());
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().1, ["#2563eb"]);
 }
 
@@ -525,8 +458,7 @@ fn grid_press_chooses_a_size() {
         harness.get_by_label("Table size").accesskit_node().role(),
         Role::Grid
     );
-    harness.get_by_label("2 rows by 3 columns").click();
-    harness.run();
+    harness.click_label("2 rows by 3 columns").run();
     assert_eq!(harness.state().0, [GridSize::new(2, 3)]);
 }
 
@@ -536,23 +468,19 @@ fn grid_press_chooses_a_size() {
 fn grid_keys_move_grow_and_choose() {
     let mut harness = grid_harness();
     harness.run();
-    harness.get_by_label("1 row by 1 column").focus();
-    harness.run();
+    harness.focus_label("1 row by 1 column").run();
     for key in [Key::ArrowDown, Key::ArrowDown, Key::ArrowRight] {
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         harness.run();
     }
     assert_eq!(harness.state().1, GridSize::new(3, 2));
     assert!(harness.get_by_label("3 rows by 2 columns").is_focused());
     // Three rows previewed: a fourth shows.
-    assert!(harness.query_by_label("4 rows by 1 column").is_some());
-    harness.key_press(Key::End);
-    harness.run();
+    assert!(harness.shows_label("4 rows by 1 column"));
+    harness.press(Key::End).run();
     harness.run();
     assert_eq!(harness.state().1, GridSize::new(3, 6));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().0, [GridSize::new(3, 6)]);
 }
 
@@ -568,10 +496,7 @@ fn masked_composition_is_read_once() {
     };
     let commit = |text: &str| Event::Ime(egui::ImeEvent::Commit(text.to_owned()));
     let mut harness = masked_harness("", "aaaa-99");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Phone").run();
     masked_send(&mut harness, preedit("k"));
     masked_send(&mut harness, preedit("ka"));
     assert_eq!(masked_text(&harness).as_deref(), Some("ka"));
@@ -596,7 +521,7 @@ fn a_focused_cell_takes_an_on_screen_keyboard() {
     harness.run();
     assert!(harness.output().platform_output.ime.is_none());
     focus_cell(&mut harness, 4, 1);
-    let cell = harness.get_by_label("Character 1 of 4").rect();
+    let cell = harness.rect_of_label("Character 1 of 4");
     let ime = harness.output().platform_output.ime;
     assert_eq!(ime.map(|ime| ime.rect), Some(cell));
     assert_eq!(ime.map(|ime| ime.purpose), Some(egui::IMEPurpose::Normal));
@@ -661,10 +586,8 @@ fn a_grid_size_picker_starts_afresh_when_shown_again() {
         (true, GridSize::new(1, 1)),
     );
     harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().1, GridSize::new(2, 2));
     harness.state_mut().0 = false;
     harness.run_steps(4);
@@ -690,12 +613,8 @@ fn leaving_a_refused_composition_commits_the_value() {
         },
         ("kant".to_owned(), Vec::new()),
     );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run();
+    harness.focus(Role::TextInput, "Phone").run();
+    harness.press(Key::End).run();
     harness.event(Event::Text("7".to_owned()));
     harness.run();
     harness.event(Event::Ime(egui::ImeEvent::Preedit {
@@ -703,10 +622,7 @@ fn leaving_a_refused_composition_commits_the_value() {
         active_range_chars: None,
     }));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Elsewhere")
-        .focus();
-    harness.run();
+    harness.focus(Role::Button, "Elsewhere").run();
     let (value, commits) = harness.state();
     assert_eq!(value, "kant7");
     assert_eq!(commits, &["kant7"]);
@@ -739,17 +655,10 @@ fn pin_input_restores_the_committed_code() {
         pin.committed("123456").show_restore_button(true)
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Code")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Code").run();
     harness.run();
     assert_eq!(harness.state().value, "123456");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Restore Code")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Restore Code"));
 }
 
 /// The rectangles painted in the last frame: box, fill, stroke and corner radius.
@@ -793,7 +702,7 @@ fn swatch_sizes_draw_rounded_bordered_squares() {
             SwatchSize::Sm | SwatchSize::Md | SwatchSize::Lg => tokens.radius_sm,
             SwatchSize::Xl => tokens.radius,
         };
-        let swatch = harness.get_by_label("No color").rect();
+        let swatch = harness.rect_of_label("No color");
         assert!(
             (swatch.width() - side).abs() < 0.01 && (swatch.height() - side).abs() < 0.01,
             "{size:?}: {swatch:?}"
@@ -855,8 +764,8 @@ fn swatch_items_ring_on_hover_pick_and_focus() {
     );
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let red = harness.get_by_label("Red").rect();
-    let blue = harness.get_by_label("Blue").rect();
+    let red = harness.rect_of_label("Red");
+    let blue = harness.rect_of_label("Blue");
     assert!(
         (red.width() - 28.0).abs() < 0.01,
         "a 24 px swatch and 2 px of padding: {red:?}"
@@ -896,8 +805,7 @@ fn swatch_items_ring_on_hover_pick_and_focus() {
         ],
         "hover rings in the strong border color"
     );
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     let focus: Vec<(egui::Rect, egui::Stroke)> = swatch_rects(&harness)
         .into_iter()
         .filter(|rect| rect.2.color == theme.focus())
@@ -955,10 +863,7 @@ fn masked_incomplete_value_is_a_pattern_mismatch() {
         Checked::default(),
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Code")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Code").run();
     for character in "123".chars() {
         harness
             .input_mut()
@@ -1001,28 +906,9 @@ fn masked_incomplete_value_is_a_pattern_mismatch() {
         harness.state().seen.iter().any(|raw| raw == "123456"),
         "the rule ran on the whole code"
     );
-    harness.get_by_label("Other").focus();
-    harness.run();
+    harness.focus_label("Other").run();
     harness.run();
     assert_eq!(harness.state().commits, ["123456"]);
-}
-
-/// Every rectangle painted in the last frame, in painting order, inside shape lists too.
-fn painted_rects_in_order<S>(harness: &Harness<'_, S>) -> Vec<egui::epaint::RectShape> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-        if let egui::Shape::Rect(rect) = shape {
-            found.push(rect.clone());
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
 }
 
 // RC-PIN-INPUT-1.9: `separators` puts a decorative dash between groups of cells. Reference: cells
@@ -1039,7 +925,7 @@ fn pin_separators_draw_a_dash_between_groups() {
         let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
         let control = theme.tokens.control_height_md;
         let cells: Vec<egui::Rect> = (1..=6)
-            .map(|position| harness.get_by_label(&cell(6, position)).rect())
+            .map(|position| harness.rect_of_label(&cell(6, position)))
             .collect();
         let shadcn = flavor == rusty_theme::Flavor::Shadcn;
         let (size, gap, between, dash, color) = if shadcn {
@@ -1074,7 +960,7 @@ fn pin_separators_draw_a_dash_between_groups() {
                 index + 1
             );
         }
-        let dashes: Vec<egui::Rect> = painted_rects_in_order(&harness)
+        let dashes: Vec<egui::Rect> = painted_rects(&harness.output().shapes)
             .into_iter()
             .filter(|rect| rect.fill == color && rect.rect.height() < 3.0)
             .map(|rect| rect.rect)
@@ -1100,7 +986,7 @@ fn pin_separators_draw_a_dash_between_groups() {
             }) else {
                 panic!("a cell takes focus");
             };
-            let last = painted_rects_in_order(&harness)
+            let last = painted_rects(&harness.output().shapes)
                 .into_iter()
                 .rfind(|rect| rect.stroke.width > 0.0 && rect.rect.intersects(focused.shrink(3.0)))
                 .map(|rect| rect.rect);
@@ -1125,24 +1011,15 @@ fn showing_a_masked_value_keeps_it() {
         let mut harness = masked_harness(value, mask);
         harness.run();
         assert_eq!(harness.state().value, value, "shown");
-        harness
-            .get_by_role_and_label(Role::TextInput, "Phone")
-            .focus();
-        harness.run();
-        harness.get_by_label("Other").focus();
-        harness.run();
+        harness.focus(Role::TextInput, "Phone").run();
+        harness.focus_label("Other").run();
         harness.run();
         assert_eq!(harness.state().value, value, "visited");
         assert_eq!(harness.state().commits, Vec::<String>::new());
     }
     let mut harness = masked_harness("(555) 123-4567", "(999) 999-9999");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run();
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.focus(Role::TextInput, "Phone").run();
+    harness.press(Key::End).run();
+    harness.press(Key::Backspace).run();
     assert_eq!(harness.state().value, "555123456");
 }

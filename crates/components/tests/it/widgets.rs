@@ -13,58 +13,41 @@ use rusty_components::{
     Shortcut, SkeletonText, Switch, Tabs, ToggleButton, Tone, Wizard, WizardStep,
 };
 
-#[derive(Default)]
-struct Clicks {
-    count: u32,
+use super::drawing::{assert_painted, circles_in};
+use super::support::Drive as _;
+
+/// A harness whose state counts the clicks on `button`.
+fn clicks(button: fn() -> Button) -> Harness<'static, u32> {
+    Harness::new_ui_state(
+        move |ui, clicks: &mut u32| *clicks += u32::from(ui.add(button()).clicked()),
+        0,
+    )
 }
 
 // RC-BUTTON-1.1: a button reports a click, and is named by its label.
 #[test]
 fn button_reports_clicks() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut Clicks| {
-            if ui.add(Button::new("Save")).clicked() {
-                clicks.count += 1;
-            }
-        },
-        Clicks::default(),
-    );
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
-    assert_eq!(harness.state().count, 1);
+    let mut harness = clicks(|| Button::new("Save"));
+    harness.click(Role::Button, "Save").run();
+    assert_eq!(*harness.state(), 1);
 }
 
 // RC-BUTTON-1.5: a pending button ignores clicks.
 #[test]
 fn pending_button_ignores_clicks() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut Clicks| {
-            if ui.add(Button::new("Save").pending(true)).clicked() {
-                clicks.count += 1;
-            }
-        },
-        Clicks::default(),
-    );
-    harness.get_by_label("Save").click();
+    let mut harness = clicks(|| Button::new("Save").pending(true));
+    harness.click_label("Save");
     // The spinner keeps repainting, so step instead of running until the ui settles.
     harness.run_steps(4);
-    assert_eq!(harness.state().count, 0);
+    assert_eq!(*harness.state(), 0);
 }
 
 // RC-BUTTON-1.6: a disabled button ignores clicks.
 #[test]
 fn disabled_button_ignores_clicks() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut Clicks| {
-            if ui.add(Button::new("Save").enabled(false)).clicked() {
-                clicks.count += 1;
-            }
-        },
-        Clicks::default(),
-    );
-    harness.get_by_label("Save").click();
-    harness.run();
-    assert_eq!(harness.state().count, 0);
+    let mut harness = clicks(|| Button::new("Save").enabled(false));
+    harness.click_label("Save").run();
+    assert_eq!(*harness.state(), 0);
 }
 
 // RC-BUTTON-1.4: an icon-only button is named by its label.
@@ -85,11 +68,9 @@ fn toggle_button_flips() {
         },
         false,
     );
-    harness.get_by_label("Bold").click();
-    harness.run();
+    harness.click_label("Bold").run();
     assert!(*harness.state());
-    harness.get_by_label("Bold").click();
-    harness.run();
+    harness.click_label("Bold").run();
     assert!(!*harness.state());
 }
 
@@ -102,15 +83,10 @@ fn checkbox_flips_on_click_and_space() {
         },
         false,
     );
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Remember me")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Remember me").run();
     assert!(*harness.state());
-    harness.get_by_label("Remember me").focus();
-    harness.run();
-    harness.key_press(Key::Space);
-    harness.run();
+    harness.focus_label("Remember me").run();
+    harness.press(Key::Space).run();
     assert!(!*harness.state());
 }
 
@@ -123,8 +99,7 @@ fn switch_flips() {
         },
         false,
     );
-    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
-    harness.run();
+    harness.click(Role::Switch, "Wi-Fi").run();
     assert!(*harness.state());
 }
 
@@ -139,10 +114,7 @@ fn radio_picks_its_value() {
         },
         0,
     );
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Weekly")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Weekly").run();
     assert_eq!(*harness.state(), 2);
 }
 
@@ -158,16 +130,12 @@ fn segmented_choice_picks_by_click_and_arrows() {
         },
         0,
     );
-    harness.get_by_label("Board").click();
-    harness.run();
+    harness.click_label("Board").run();
     assert_eq!(*harness.state(), 1);
-    harness.get_by_label("Board").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus_label("Board").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(*harness.state(), 2);
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(*harness.state(), 0);
 }
 
@@ -183,13 +151,10 @@ fn tabs_select_by_click_and_arrows() {
         },
         0,
     );
-    harness.get_by_role_and_label(Role::Tab, "Issues").click();
-    harness.run();
+    harness.click(Role::Tab, "Issues").run();
     assert_eq!(*harness.state(), 1);
-    harness.get_by_label("Issues").focus();
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.focus_label("Issues").run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(*harness.state(), 0);
 }
 
@@ -212,15 +177,11 @@ fn dropdown_menu_opens_reports_and_closes() {
         },
         MenuState::default(),
     );
-    assert!(harness.query_by_label("Undo").is_none());
-    harness.get_by_label("Edit").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Undo")
-        .click();
-    harness.run();
+    assert!(!harness.shows_label("Undo"));
+    harness.click_label("Edit").run();
+    harness.click(Role::MenuItem, "Undo").run();
     assert_eq!(harness.state().chosen, Some("Undo"));
-    assert!(harness.query_by_label("Undo").is_none());
+    assert!(!harness.shows_label("Undo"));
 }
 
 // RC-MENU-1.2, 3.3: a tall submenu near the right edge flips to the left, keeps 8 px from the
@@ -246,16 +207,13 @@ fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
             },
             0,
         );
-    harness.get_by_label("View").click();
-    harness.run();
+    harness.click_label("View").run();
     harness
         .get_by_role_and_label(Role::MenuItem, "Go to page")
         .hover();
     harness.run();
-    let parent = harness.get_by_label("Go to page").rect();
-    let first = harness
-        .get_by_role_and_label(Role::MenuItem, "Page 1")
-        .rect();
+    let parent = harness.rect_of_label("Go to page");
+    let first = harness.rect_of(Role::MenuItem, "Page 1");
     assert!(first.right() <= parent.left());
     // The popup opens upward and its frame (4 px padding, 1 px border) stops 8 px below the
     // window's top edge, as `.ui-menu-popover` does.
@@ -269,7 +227,7 @@ fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
     last.click();
     harness.run();
     assert_eq!(*harness.state(), 60);
-    assert!(harness.query_by_label("Go to page").is_none());
+    assert!(!harness.shows_label("Go to page"));
 }
 
 // RC-MENU-1.2: a menu in a window taller than egui's 400 px default area fills the room below
@@ -285,16 +243,12 @@ fn long_menu_uses_the_whole_room_below_its_trigger() {
                 }
             });
         });
-    harness.get_by_label("Pages").click();
-    harness.run();
+    harness.click_label("Pages").run();
     let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
     last.scroll_to_me();
     harness.run();
     // The rows end above the frame's 4 px padding and 1 px border.
-    let bottom = harness
-        .get_by_role_and_label(Role::MenuItem, "Page 60")
-        .rect()
-        .bottom();
+    let bottom = harness.rect_of(Role::MenuItem, "Page 60").bottom();
     assert!(
         (bottom - (900.0 - 8.0 - 5.0)).abs() < 0.5,
         "rows end at {bottom}"
@@ -325,8 +279,7 @@ fn menu_chips_end_checks_and_info_text() {
             let _ = menu.add(MenuItem::new("Plain"));
         });
     });
-    harness.get_by_label("Effort").click();
-    harness.run();
+    harness.click_label("Effort").run();
     harness.get_by_role_and_label(Role::Label, "More effort takes longer.");
     let low = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Low");
     assert_eq!(low.accesskit_node().toggled(), Some(Toggled::False));
@@ -347,10 +300,7 @@ fn select_picks_an_option() {
     let _ = harness.get_by_role_and_label(Role::ComboBox, "Apple");
     harness.get_by_role(Role::ComboBox).click();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItemCheckBox, "Pear")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItemCheckBox, "Pear").run();
     assert_eq!(*harness.state(), "pear");
 }
 
@@ -394,21 +344,16 @@ fn tooltip_hides_on_press_and_escape() {
         let _save = ui.add(Button::new("Save").tooltip("Saves the draft"));
         let _other = ui.add(Button::new("Other"));
     });
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     harness.get_by_label("Saves the draft");
-    harness.key_press(Key::Enter);
-    harness.run();
-    assert!(harness.query_by_label("Saves the draft").is_none());
+    harness.press(Key::Enter).run();
+    assert!(!harness.shows_label("Saves the draft"));
 
-    harness.key_press(Key::Tab);
-    harness.run();
-    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
+    harness.press_with(egui::Modifiers::SHIFT, Key::Tab).run();
     harness.get_by_label("Saves the draft");
-    harness.key_press(Key::Escape);
-    harness.run();
-    assert!(harness.query_by_label("Saves the draft").is_none());
+    harness.press(Key::Escape).run();
+    assert!(!harness.shows_label("Saves the draft"));
 }
 
 // RC-PROGRESS-2.1: a measured bar shows its percentage above the track by default
@@ -477,8 +422,8 @@ fn checkboxes_in_a_row_keep_apart() {
         0.0,
     );
     let gap = *harness.state();
-    let left = |label: &str| harness.get_by_label(label).rect().left();
-    let right = |label: &str| harness.get_by_label(label).rect().right();
+    let left = |label: &str| harness.rect_of_label(label).left();
+    let right = |label: &str| harness.rect_of_label(label).right();
     let near = |actual: f32, expected: f32| (actual - expected).abs() < 0.01;
     assert!(near(left("Second") - right("First"), gap + 16.0));
     assert!(near(left("Third") - right("Second"), gap));
@@ -500,8 +445,8 @@ fn equal_segments_fill_a_column() {
         0.0,
     );
     let width = *harness.state();
-    let list = harness.get_by_label("List").rect();
-    let board = harness.get_by_label("Board").rect();
+    let list = harness.rect_of_label("List");
+    let board = harness.rect_of_label("Board");
     // Two equal segments inside the 1 px frame span the column.
     assert!((list.width() - board.width()).abs() < 0.01);
     assert!((board.right() - list.left() - (width - 2.0)).abs() < 0.5);
@@ -588,25 +533,6 @@ fn a_progress_bar_of_no_number_is_empty() {
     assert_eq!(bar.accesskit_node().numeric_value(), Some(0.0));
 }
 
-/// Where `text` is painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn assert_painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text == text => {
-                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("{text} is not painted"))
-}
-
 // RC-PROGRESS-2.5: a long label wraps in the room the percentage leaves, 8 px from it.
 #[test]
 fn a_long_progress_label_wraps_before_the_percentage() {
@@ -614,9 +540,7 @@ fn a_long_progress_label_wraps_before_the_percentage() {
     let harness = Harness::new_ui(|ui| {
         ui.add(ProgressBar::new(0.4).label(LABEL).width(150.0));
     });
-    let bar = harness
-        .get_by_role_and_label(Role::ProgressIndicator, LABEL)
-        .rect();
+    let bar = harness.rect_of(Role::ProgressIndicator, LABEL);
     let (label, value) = (
         assert_painted(&harness, LABEL),
         assert_painted(&harness, "40%"),
@@ -644,7 +568,7 @@ fn a_segmented_choice_is_one_tab_stop() {
     );
     let focused = |harness: &mut Harness<'_, Option<u8>>, role, label: &str| {
         harness.run();
-        harness.get_by_role_and_label(role, label).is_focused()
+        harness.has_focus(role, label)
     };
     harness.key_press(Key::Tab);
     assert!(focused(&mut harness, Role::RadioButton, "Part 2"));
@@ -918,19 +842,14 @@ fn tabs_home_end_and_wrapping() {
         1,
     );
     harness.run();
-    harness.get_by_label("Issues").focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run();
+    harness.focus_label("Issues").run();
+    harness.press(Key::End).run();
     assert_eq!(*harness.state(), 2);
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(*harness.state(), 0, "the arrow wraps to the first");
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(*harness.state(), 2, "and back to the last");
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(*harness.state(), 0);
 }
 
@@ -985,9 +904,7 @@ fn icon_only_segments() {
         0,
     );
     harness.run();
-    let board = harness
-        .get_by_role_and_label(Role::RadioButton, "Board")
-        .rect();
+    let board = harness.rect_of(Role::RadioButton, "Board");
     assert!((board.width() - board.height()).abs() < 0.5, "{board:?}");
     harness
         .get_by_role_and_label(Role::RadioButton, "Board")
@@ -1188,24 +1105,6 @@ fn button_groups_space_or_attach() {
     assert!(last.ne > 0 && last.se > 0 && last.nw == 0 && last.sw == 0);
 }
 
-/// The circles drawn in `fill`: their centers and radii.
-fn filled_circles<S>(harness: &Harness<'_, S>, fill: egui::Color32) -> Vec<(egui::Pos2, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.fill == fill
-            {
-                Some((circle.center, circle.radius))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 const FRUIT: [&str; 3] = ["Apple", "Banana", "Cherry"];
 
 fn fruit_group(
@@ -1239,11 +1138,7 @@ fn choice_groups_lay_out_and_size_their_choices() {
     let rects = |harness: &Harness<'_, Option<usize>>| -> Vec<egui::Rect> {
         FRUIT
             .iter()
-            .map(|fruit| {
-                harness
-                    .get_by_role_and_label(Role::RadioButton, fruit)
-                    .rect()
-            })
+            .map(|fruit| harness.rect_of(Role::RadioButton, fruit))
             .collect()
     };
     let column = rects(&fruit_group(ChoiceOrientation::Vertical, Size::Md));
@@ -1260,7 +1155,7 @@ fn choice_groups_lay_out_and_size_their_choices() {
         let harness = fruit_group(ChoiceOrientation::Vertical, size);
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
         let tokens = theme.tokens;
-        let rings = filled_circles(&harness, theme.canvas());
+        let rings = circles_in(&harness, theme.canvas());
         assert_eq!(rings.len(), FRUIT.len(), "{size:?}: a ring each");
         for (_, radius) in rings {
             assert!(
@@ -1268,9 +1163,7 @@ fn choice_groups_lay_out_and_size_their_choices() {
                 "{size:?}: ring {radius}"
             );
         }
-        let apple = harness
-            .get_by_role_and_label(Role::RadioButton, "Apple")
-            .rect();
+        let apple = harness.rect_of(Role::RadioButton, "Apple");
         assert!(
             apple.height() >= size.control_height(tokens) - 0.01,
             "{size:?}: row {apple:?}"
@@ -1298,13 +1191,11 @@ fn a_radio_alone_thickens_its_ring() {
     harness
         .ctx
         .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Apple")
-        .click();
+    harness.click(Role::RadioButton, "Apple");
     let mut inner = Vec::new();
     for _ in 0..30 {
         harness.step();
-        let dots = filled_circles(&harness, theme.on_fill());
+        let dots = circles_in(&harness, theme.on_fill());
         inner.extend(dots.into_iter().map(|(_, radius)| radius));
     }
     assert_eq!(*harness.state(), 1);
@@ -1328,14 +1219,12 @@ fn a_picked_ring_thickens() {
     harness
         .ctx
         .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Apple")
-        .click();
+    harness.click(Role::RadioButton, "Apple");
     let mut inner = Vec::new();
     for _ in 0..30 {
         harness.step();
         inner.extend(
-            filled_circles(&harness, theme.on_fill())
+            circles_in(&harness, theme.on_fill())
                 .into_iter()
                 .map(|(_, radius)| radius),
         );
@@ -1354,4 +1243,191 @@ fn a_picked_ring_thickens() {
             .any(|radius| *radius < side / 2.0 - 1.0 - 0.01 && *radius > rest + 0.01),
         "passes between: {inner:?}"
     );
+}
+
+/// The outer width of every circle painted in `color`, filled or as a ring.
+fn circle_widths<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<f32> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape {
+                if circle.fill == color {
+                    Some(circle.radius * 2.0)
+                } else if circle.stroke.color == color && circle.stroke.width > 0.0 {
+                    // egui strokes a circle outside its radius.
+                    Some((circle.radius + circle.stroke.width) * 2.0)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-CHOICE-1.2: a picked radio's disc and an unpicked one's ring are both as wide as the mark, at
+// every size.
+#[test]
+fn a_radio_is_as_wide_picked_as_not() {
+    use rusty_components::Size;
+    for size in Size::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            let mut fruit = 0;
+            ui.add(Radio::new(&mut fruit, 0, "Apple").size(size));
+            ui.add(Radio::new(&mut fruit, 1, "Banana").size(size));
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let side = size.mark_size(theme.tokens);
+        assert_eq!(circle_widths(&harness, theme.accent()), [side], "{size:?}");
+        let ring = circle_widths(&harness, theme.border_strong());
+        assert_eq!(ring, [side], "{size:?}");
+    }
+}
+
+/// The rectangles painted within `track`, in order.
+fn track_shapes<S>(harness: &Harness<'_, S>, track: egui::Rect) -> Vec<egui::epaint::RectShape> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && track.contains_rect(rect.rect)
+            {
+                Some(rect.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SWITCH-1.2: a disabled track is one see-through shape, so its edge is no darker than its fill.
+#[test]
+fn a_disabled_switch_has_no_darker_edge() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add_enabled(false, Switch::new(&mut true, "Alerts"));
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let row = harness.get_by_role_and_label(Role::Switch, "Alerts").rect();
+    let shapes = track_shapes(&harness, row.shrink2(egui::vec2(0.0, 2.0)));
+    assert_eq!(shapes.len(), 1, "no edge over the fill: {shapes:?}");
+    assert_eq!(shapes[0].stroke.color, shapes[0].fill);
+    assert!(shapes[0].fill.a() < theme.accent().a(), "{shapes:?}");
+}
+
+/// The lines painted in `color`: the points of each.
+fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Path(path) = &clipped.shape
+                && path.stroke.color == egui::epaint::ColorMode::Solid(color)
+            {
+                Some(path.points.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SWITCH-1.3: a read-only switch is edged in dashes that follow its rounded ends, with a gap
+// between them and the fill of one that is on.
+#[test]
+fn a_read_only_switch_dashes_along_its_pill() {
+    use rusty_components::{BooleanField, BooleanVariant, Size};
+    for size in Size::ALL {
+        for on in [false, true] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let _ = BooleanField::new("Alerts", &mut Some(on))
+                    .variant(BooleanVariant::Switch)
+                    .size(size)
+                    .read_only(true)
+                    .show(ui);
+            });
+            harness.run();
+            let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+            let (edge, fill) = if on {
+                (theme.accent(), theme.accent())
+            } else {
+                (theme.border_strong(), theme.surface())
+            };
+            let dashes = lines_in(&harness, edge);
+            assert!(dashes.len() >= 8, "{size:?} {on}: {} dashes", dashes.len());
+            let points: Vec<egui::Pos2> = dashes.iter().flatten().copied().collect();
+            let middle = egui::Rect::from_points(&points);
+            let radius = middle.height() / 2.0;
+            for point in &points {
+                let core = point
+                    .x
+                    .clamp(middle.left() + radius, middle.right() - radius);
+                let away = point.distance(egui::pos2(core, middle.center().y));
+                assert!(
+                    (away - radius).abs() < 0.2,
+                    "{size:?} {on}: {point:?} is on the pill {middle:?}"
+                );
+            }
+            // Each dash is followed by a gap as long as itself.
+            let first = dashes[0].last().copied().unwrap_or_default();
+            let gap = first.distance(dashes[1][0]);
+            assert!((2.0..4.0).contains(&gap), "{size:?} {on}: a gap of {gap}");
+            let track = track_shapes(&harness, middle.expand(1.0));
+            assert_eq!(track.len(), 1, "{size:?} {on}: {track:?}");
+            assert_eq!(track[0].fill, fill);
+            let inside = track[0].rect.left() - middle.left();
+            assert_eq!(
+                inside > 1.0,
+                on,
+                "{size:?} {on}: the fill starts {inside} in"
+            );
+        }
+    }
+}
+
+// RC-CAROUSEL-1.3: the current thumbnail, and it alone, stands over an accent bar as wide as it,
+// which moves with the choice.
+#[test]
+fn an_accent_bar_marks_the_current_thumbnail() {
+    let mut harness = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _ = Carousel::new("views", "Views", 3)
+                .index(index)
+                .thumbnails(|_, _| {})
+                .show(ui, |ui, _| {
+                    ui.label("View");
+                });
+        },
+        0,
+    );
+    harness.run();
+    let accent = rusty_components::Theme::of_ctx(&harness.ctx).accent();
+    for slide in ["Slide 1", "Slide 3"] {
+        harness.get_by_role_and_label(Role::Button, slide).click();
+        harness.run();
+        let picture = harness.get_by_role_and_label(Role::Button, slide).rect();
+        let shapes = &harness.output().shapes;
+        let bars: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(bar) = &clipped.shape
+                    && bar.fill == accent
+                {
+                    Some(bar.rect)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(bars.len(), 1, "{slide}: {bars:?}");
+        assert_eq!(bars[0].x_range(), picture.x_range(), "{slide}");
+        assert!(bars[0].top() > picture.bottom(), "{slide}: under it");
+    }
 }

@@ -12,9 +12,13 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::part::slice_part;
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Placement, PlacementAlign,
-    common::press::pressed_within,
+    common::{press::pressed_within, setters},
     overlay::{Float, height_left},
     picker::popup_frame,
     strings,
@@ -46,39 +50,22 @@ impl Completion {
         }
     }
 
-    /// A short explanation beside the label.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// What the completion is, shown as a tag tinted by it.
-    #[must_use]
-    pub fn kind(mut self, kind: impl Into<String>) -> Self {
-        self.kind = Some(kind.into());
-        self
-    }
-
-    /// Documentation shown while the completion is active.
-    #[must_use]
-    pub fn documentation(mut self, documentation: impl Into<String>) -> Self {
-        self.documentation = Some(documentation.into());
-        self
-    }
-
-    /// The text inserted instead of the label.
-    #[must_use]
-    pub fn insert_text(mut self, text: impl Into<String>) -> Self {
-        self.insert_text = Some(text.into());
-        self
-    }
-
-    /// The group the completion shows under.
-    #[must_use]
-    pub fn group(mut self, group: impl Into<String>) -> Self {
-        self.group = Some(group.into());
-        self
+    setters! {
+        /// A short explanation beside the label.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// What the completion is, shown as a tag tinted by it.
+        #[must_use]
+        kind(kind: impl Into<String>) = Some(kind.into());
+        /// Documentation shown while the completion is active.
+        #[must_use]
+        documentation(documentation: impl Into<String>) = Some(documentation.into());
+        /// The text inserted instead of the label.
+        #[must_use]
+        insert_text(text: impl Into<String>) = Some(text.into());
+        /// The group the completion shows under.
+        #[must_use]
+        group(group: impl Into<String>) = Some(group.into());
     }
 
     /// What the completion inserts: its `insert_text`, or else its label.
@@ -105,11 +92,9 @@ fn is_word_start(label: &[char], index: usize) -> bool {
 fn gaps_from(lower: &[char], query: &[char], first: usize) -> Option<usize> {
     let mut gaps = 0;
     let mut at = first + 1;
-    for character in query.get(1..).unwrap_or_default() {
+    for character in slice_part(query, 1..) {
         let found = at
-            + lower
-                .get(at..)
-                .unwrap_or_default()
+            + slice_part(lower, at..)
                 .iter()
                 .position(|c| c == character)?;
         if found > at {
@@ -163,7 +148,7 @@ pub fn match_completions<'c>(completions: &'c [Completion], query: &str) -> Vec<
             score_completion(&completion.label, query).map(|score| (score, completion))
         })
         .collect();
-    scored.sort_by_key(|(score, _)| *score);
+    scored.order_by_key(|(score, _)| *score);
     scored
         .into_iter()
         .map(|(_, completion)| completion)
@@ -300,40 +285,19 @@ impl<'a> CompletionList<'a> {
         }
     }
 
-    /// The active option, drawn on the selected fill.
-    pub fn active(mut self, active: Option<usize>) -> Self {
-        self.active = active;
-        self
-    }
-
-    /// Names the listbox; "Suggestions" by default.
-    pub fn label(mut self, label: &'a str) -> Self {
-        self.label = Some(label);
-        self
-    }
-
-    /// `false` keeps the list below the anchor even when there is more room above it.
-    pub fn flip(mut self, flip: bool) -> Self {
-        self.flip = flip;
-        self
-    }
-
-    /// What shows instead of the options while there are none; without it the list stays closed.
-    pub fn empty_state(mut self, text: &'a str) -> Self {
-        self.empty_state = Some(text);
-        self
-    }
-
-    /// A line after the options, such as a match count and key hints.
-    pub fn footer(mut self, text: &'a str) -> Self {
-        self.footer = Some(text);
-        self
-    }
-
-    /// Scrolls the active option into view within the list, as after an arrow key.
-    pub fn scroll_to_active(mut self, scroll: bool) -> Self {
-        self.scroll_to_active = scroll;
-        self
+    setters! {
+        /// The active option, drawn on the selected fill.
+        active(active: Option<usize>) = active;
+        /// Names the listbox; "Suggestions" by default.
+        label(label: &'a str) = Some(label);
+        /// `false` keeps the list below the anchor even when there is more room above it.
+        flip(flip: bool) = flip;
+        /// What shows instead of the options while there are none; without it the list stays closed.
+        empty_state(text: &'a str) = Some(text);
+        /// A line after the options, such as a match count and key hints.
+        footer(text: &'a str) = Some(text);
+        /// Scrolls the active option into view within the list, as after an arrow key.
+        scroll_to_active(scroll: bool) = scroll;
     }
 
     /// Draws the list for the text `text_id`, which keeps focus and has option `active` as its
@@ -348,7 +312,7 @@ impl<'a> CompletionList<'a> {
         let list_id = self.id;
         let row = completion_option_id(list_id, *active);
         let shown = self.active(Some(*active)).show(ui.ctx());
-        ui.ctx().accesskit_node_builder(text_id, |node| {
+        accesskit_node(ui.ctx(), text_id, &mut |node| {
             node.set_active_descendant(row.accesskit_id());
             node.push_controlled(list_id.accesskit_id());
         });
@@ -450,7 +414,7 @@ impl<'a> CompletionList<'a> {
             })
             .response;
         let status = ui.interact(response.rect, self.id, Sense::hover());
-        status.widget_info(|| WidgetInfo::labeled(Role::Status, true, text));
+        status.describe(&|| WidgetInfo::labeled(Role::Status, true, text));
     }
 
     /// The listbox (`max-height: 240px; padding: 3px`). Answers the option the pointer moved
@@ -486,10 +450,10 @@ impl<'a> CompletionList<'a> {
                                 Some(description) => format!("{} {description}", item.label),
                                 None => item.label.clone(),
                             };
-                            response.widget_info(|| {
+                            response.describe(&|| {
                                 WidgetInfo::labeled(Role::ListBoxOption, true, &name)
                             });
-                            ui.ctx().accesskit_node_builder(response.id, |node| {
+                            accesskit_node(ui.ctx(), response.id, &mut |node| {
                                 node.set_selected(active);
                             });
                             if response.hovered() && moved && !active {
@@ -505,9 +469,9 @@ impl<'a> CompletionList<'a> {
                     });
             });
         let label = self.label.unwrap_or(strings::SUGGESTIONS).to_owned();
-        ui.ctx().accesskit_node_builder(self.id, |node| {
+        accesskit_node(ui.ctx(), self.id, &mut |node| {
             node.set_role(Role::ListBox);
-            node.set_label(label);
+            node.set_label(label.as_str());
         });
         ui.interact(scroll.inner_rect, self.id, Sense::hover());
         (hovered, action)
@@ -704,7 +668,7 @@ fn group_heading(ui: &mut Ui, theme: &Theme, text: &str, after_group: bool) {
         galley,
         theme.muted(),
     );
-    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    response.describe(&|| WidgetInfo::labeled(Role::Heading, true, text));
 }
 
 /// The documentation or footer line: `padding: 4px 9px`, a rule above, small muted type.

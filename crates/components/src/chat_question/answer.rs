@@ -5,6 +5,8 @@ use egui::{Frame, Id, Margin, Pos2, Rect, Shape, Stroke, Ui, Vec2, accesskit::Ro
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::rove::{Group, focus_clicked};
 use crate::{
     Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
@@ -144,7 +146,7 @@ fn answer_field(
     // The Enter that ends an input method composition is the input method's.
     let composing_id = response.id.with("composing");
     let focused = response.has_focus() || response.lost_focus();
-    let was_composing = ui.data(|d| d.get_temp(composing_id)).unwrap_or(false);
+    let was_composing = memory::load(ui.ctx(), composing_id).unwrap_or(false);
     let mut composing = was_composing;
     let rule = CommitRule {
         plain_enter: true,
@@ -152,7 +154,7 @@ fn answer_field(
     };
     let enter = commit_keys(ui, focused, &mut composing, rule).enter && editable;
     if composing != was_composing {
-        ui.data_mut(|d| d.insert_temp(composing_id, composing));
+        memory::store(ui.ctx(), composing_id, composing);
     }
     if enter {
         response.request_focus();
@@ -289,7 +291,7 @@ fn rows(
             let row_id = group_id.with(index);
             let is_chosen = chosen(draft, value);
             let tab_stop = !single || index == stop;
-            let last_rect: Option<Rect> = ui.data(|data| data.get_temp(row_id));
+            let last_rect: Option<Rect> = memory::load(ui.ctx(), row_id);
             let background = ui.painter().add(Shape::Noop);
             let divider = ui.painter().add(Shape::Noop);
             // The row reaches INSET past the text either side; the label column leaves MARK at
@@ -349,7 +351,7 @@ fn rows(
                 pos2(left - INSET, content.response.rect.min.y),
                 pos2(left + row_width + INSET, content.response.rect.max.y),
             );
-            ui.data_mut(|data| data.insert_temp(row_id, rect));
+            memory::store(ui.ctx(), row_id, rect);
             if last_rect != Some(rect) {
                 crate::common::lay_out_again(ui.ctx(), last_rect.is_none(), "an answer measured");
             }
@@ -374,9 +376,8 @@ fn rows(
                 }
                 ui.painter().set(background, Shape::Vec(shapes));
             } else if index > 0 {
-                let previous_marked: bool = ui
-                    .data(|data| data.get_temp(group_id.with(("marked", index - 1))))
-                    .unwrap_or(false);
+                let previous_marked: bool =
+                    memory::load(ui.ctx(), group_id.with(("marked", index - 1))).unwrap_or(false);
                 if !previous_marked {
                     ui.painter().set(
                         divider,
@@ -388,7 +389,7 @@ fn rows(
                     );
                 }
             }
-            ui.data_mut(|data| data.insert_temp(group_id.with(("marked", index)), fill.is_some()));
+            memory::store(ui.ctx(), group_id.with(("marked", index)), fill.is_some());
             let mark = Rect::from_center_size(
                 Pos2::new(rect.max.x - 12.0 - 8.0, rect.center().y),
                 Vec2::splat(16.0),
@@ -415,7 +416,7 @@ fn rows(
                 Role::CheckBox
             };
             crate::common::access::info_selected(&response, role, true, is_chosen, &name);
-            ui.ctx().accesskit_node_builder(row_id, |node| {
+            accesskit_node(ui.ctx(), row_id, &mut |node| {
                 node.set_role(role);
                 node.set_toggled(if is_chosen {
                     egui::accesskit::Toggled::True

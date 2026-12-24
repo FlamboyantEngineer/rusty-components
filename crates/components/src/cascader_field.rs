@@ -8,6 +8,12 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::keys::removal_pressed;
+use crate::common::memory;
+use crate::common::part::slice_part;
+use crate::fit::one_line_job;
 use crate::{
     Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
     common::{
@@ -15,6 +21,7 @@ use crate::{
         memory::{keep_drawn, recall_drawn},
         near_view,
         press::pressed_within,
+        setters,
     },
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
@@ -63,22 +70,13 @@ impl CascaderOption {
         }
     }
 
-    /// Muted text under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A decorative icon before the label.
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Disables the option.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// Muted text under the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A decorative icon before the label.
+        icon(icon: Glyph) = Some(icon);
+        /// Disables the option.
+        disabled(disabled: bool) = disabled;
     }
 
     /// Makes the option a branch holding `children`.
@@ -87,16 +85,11 @@ impl CascaderOption {
         self
     }
 
-    /// Makes the option a branch whose children load when it first opens.
-    pub fn has_children(mut self, has_children: bool) -> Self {
-        self.has_children = has_children;
-        self
-    }
-
-    /// Marks the children's load as failed.
-    pub fn load_failed(mut self, failed: bool) -> Self {
-        self.load_failed = failed;
-        self
+    setters! {
+        /// Makes the option a branch whose children load when it first opens.
+        has_children(has_children: bool) = has_children;
+        /// Marks the children's load as failed.
+        load_failed(failed: bool) = failed;
     }
 
     /// Whether the option opens a level.
@@ -222,16 +215,11 @@ impl<'a> CascaderField<'a> {
 
     field_option_setters!(no_restore);
 
-    /// The top-level options.
-    pub fn options(mut self, options: &'a [CascaderOption]) -> Self {
-        self.items = options;
-        self
-    }
-
-    /// The trigger's text without a value; "Select an option" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The top-level options.
+        options(options: &'a [CascaderOption]) => items = options;
+        /// The trigger's text without a value; "Select an option" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// Adds a caller's error message.
@@ -246,14 +234,7 @@ impl<'a> CascaderField<'a> {
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (outcome, report)
         });
         let outcome = response.inner;
@@ -313,7 +294,7 @@ impl<'a> CascaderField<'a> {
         memory.typeahead = Typeahead::default();
         match &*self.value {
             Some(path) if !path.is_empty() => {
-                memory.active = path.get(..path.len() - 1).unwrap_or_default().to_vec();
+                memory.active = slice_part(path, ..path.len() - 1).to_vec();
                 memory.pending = Some(Pending {
                     path: path.clone(),
                     into: false,
@@ -399,13 +380,9 @@ impl<'a> CascaderField<'a> {
                 );
             }
         }
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
-        job.wrap.overflow_character = Some('…');
-        let natural = ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size().x;
+        let natural = one_line_job(ui, job.clone(), f32::INFINITY).size().x;
         let width = (natural + 18.0).max(192.0).min(ui.available_width());
-        job.wrap.max_width = width - 18.0;
-        let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let text = one_line_job(ui, job, width - 18.0);
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
@@ -424,7 +401,7 @@ impl<'a> CascaderField<'a> {
         } else {
             segments.join(&separator)
         };
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
             info.current_text_value = Some(current.clone());
             info
@@ -439,15 +416,15 @@ impl<'a> CascaderField<'a> {
             }
         }
         // Delete or Backspace clears an optional value (RC-CASCADER-FIELD-1.3).
-        if trigger.has_focus() && !memory.open {
-            let clear = ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            });
-            if clear && !self.options.required && editable && self.value.is_some() {
-                *self.value = None;
-                outcome.changed = true;
-            }
+        if trigger.has_focus()
+            && !memory.open
+            && removal_pressed(ui)
+            && !self.options.required
+            && editable
+            && self.value.is_some()
+        {
+            *self.value = None;
+            outcome.changed = true;
         }
         if memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
             memory.open = false;
@@ -529,14 +506,14 @@ impl<'a> CascaderField<'a> {
         );
         ui.allocate_rect(trigger_rect, Sense::hover());
         let expanded = memory.open;
-        ui.ctx().accesskit_node_builder(trigger_id, |node| {
+        accesskit_node(ui.ctx(), trigger_id, &mut |node| {
             node.set_expanded(expanded);
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
         outcome.response = trigger;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         (outcome, validation, actual)
     }
 
@@ -565,7 +542,7 @@ impl<'a> CascaderField<'a> {
             .take(branches)
             .find(|(_, option)| option.children.is_none())
         {
-            let path = pending.path.get(..=level).unwrap_or_default().to_vec();
+            let path = slice_part(&pending.path, ..=level).to_vec();
             if waiting.has_children && !memory.requested.contains(&path) {
                 memory.requested.push(path.clone());
                 outcome.load_requested.push(path);
@@ -625,7 +602,7 @@ impl<'a> CascaderField<'a> {
         let levels = self.levels(&memory.active);
         for (level, kind) in levels.iter().enumerate() {
             if matches!(kind, Level::Loading) {
-                let path = memory.active.get(..level).unwrap_or_default().to_vec();
+                let path = slice_part(&memory.active, ..level).to_vec();
                 if !memory.requested.contains(&path) {
                     memory.requested.push(path.clone());
                     outcome.load_requested.push(path);
@@ -656,7 +633,7 @@ impl<'a> CascaderField<'a> {
                             let name = if level == 0 {
                                 self.options.label.clone()
                             } else {
-                                walk(self.items, memory.active.get(..level).unwrap_or_default())
+                                walk(self.items, slice_part(&memory.active, ..level))
                                     .last()
                                     .map_or_else(String::new, |option| option.label.clone())
                             };
@@ -710,11 +687,11 @@ impl<'a> CascaderField<'a> {
                                                                 );
                                                                 if button.clicked() {
                                                                     retry = Some(
-                                                                        memory
-                                                                            .active
-                                                                            .get(..level)
-                                                                            .unwrap_or_default()
-                                                                            .to_vec(),
+                                                                        slice_part(
+                                                                            &memory.active,
+                                                                            ..level,
+                                                                        )
+                                                                        .to_vec(),
                                                                     );
                                                                 }
                                                             }
@@ -725,7 +702,7 @@ impl<'a> CascaderField<'a> {
                                 )
                                 .response;
                             let list_id = id.with(("listbox", level));
-                            ui.ctx().accesskit_node_builder(list_id, |node| {
+                            accesskit_node(ui.ctx(), list_id, &mut |node| {
                                 node.set_role(Role::ListBox);
                                 node.set_label(name.clone());
                             });
@@ -822,11 +799,8 @@ impl<'a> CascaderField<'a> {
             let active = memory.active.get(level) == Some(&option.id);
             let chosen_leaf = self.value.as_ref().is_some_and(|path| {
                 path.len() == level + 1
-                    && path.get(..level).unwrap_or_default()
-                        == memory
-                            .active
-                            .get(..level.min(memory.active.len()))
-                            .unwrap_or_default()
+                    && slice_part(path, ..level)
+                        == slice_part(&memory.active, ..level.min(memory.active.len()))
                     && path.get(level) == Some(&option.id)
             });
             let row_id = id.with(("option", level, option.id.as_str()));
@@ -862,11 +836,8 @@ impl<'a> CascaderField<'a> {
                 if option.is_branch() {
                     *moves = Some(Move::Open(level, option.id.clone(), false));
                 } else {
-                    let mut path = memory
-                        .active
-                        .get(..level.min(memory.active.len()))
-                        .unwrap_or_default()
-                        .to_vec();
+                    let mut path =
+                        slice_part(&memory.active, ..level.min(memory.active.len())).to_vec();
                     path.push(option.id.clone());
                     *chosen = Some(path);
                 }

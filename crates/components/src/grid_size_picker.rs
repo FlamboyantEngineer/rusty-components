@@ -7,8 +7,11 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
-    common::{focus_visible, rove::focus_clicked},
+    common::{focus_visible, rove::focus_clicked, setters},
     strings,
 };
 
@@ -149,16 +152,11 @@ impl GridSizePicker {
         self
     }
 
-    /// Leaves the grid out of the tab order and ignores presses and keys.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Focuses the first cell each time the picker comes to show.
-    pub fn auto_focus(mut self, auto_focus: bool) -> Self {
-        self.auto_focus = auto_focus;
-        self
+    setters! {
+        /// Leaves the grid out of the tab order and ignores presses and keys.
+        enabled(enabled: bool) = enabled;
+        /// Focuses the first cell each time the picker comes to show.
+        auto_focus(auto_focus: bool) = auto_focus;
     }
 
     /// Names the picker's kept state; its label by default.
@@ -180,8 +178,7 @@ impl GridSizePicker {
         let first = GridSize::new(1, 1);
         // One that was away starts afresh (RC-GRID-SIZE-PICKER-1.3).
         let pass = ui.ctx().cumulative_pass_nr();
-        let mut memory = ui
-            .data(|data| data.get_temp::<Memory>(id))
+        let mut memory = memory::load::<Memory>(ui.ctx(), id)
             .filter(|memory| memory.pass + 1 >= pass)
             .unwrap_or(Memory {
                 preview: first,
@@ -241,9 +238,9 @@ impl GridSizePicker {
         let grid_rect = Rect::from_min_size(rect.min + vec2(pad, pad), grid_size);
         let response = ui.interact(grid_rect, id, Sense::hover());
         let label = self.label;
-        ui.ctx().accesskit_node_builder(id, |node| {
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::Grid);
-            node.set_label(label);
+            node.set_label(label.as_str());
             node.set_row_count(shown.rows);
             node.set_column_count(shown.columns);
             if !enabled {
@@ -277,7 +274,7 @@ impl GridSizePicker {
                 };
                 let cell_response = ui.interact(cell_rect, cell_id(size), sense);
                 let name = strings::grid_size_cell(row, column);
-                cell_response.widget_info(|| WidgetInfo::labeled(Role::Cell, enabled, &name));
+                cell_response.describe(&|| WidgetInfo::labeled(Role::Cell, enabled, &name));
                 if enabled {
                     if cell_response.hovered() {
                         memory.preview = size;
@@ -334,7 +331,7 @@ impl GridSizePicker {
             theme.muted(),
         );
         let preview = memory.preview;
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         GridSizeResponse {
             response,
             selected,

@@ -9,6 +9,8 @@ use rusty_components::{
 };
 use serde_json::json;
 
+use super::support::Drive as _;
+
 /// Two records of one value each, one of them shown, and what the field over them reported.
 struct Records<T> {
     values: [T; 2],
@@ -54,20 +56,13 @@ fn assert_another_record_is_no_edit<T: Clone + PartialEq + std::fmt::Debug + 'st
     show: Show<T>,
 ) {
     let mut harness = records(values.clone(), show);
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Second").run();
     assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Restore Field")
-            .is_none(),
+        !harness.shows(Role::Button, "Restore Field"),
         "another record is no edit"
     );
-    harness.get_by_role_and_label(role, label).focus();
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "First").focus();
-    harness.run();
+    harness.focus(role, label).run();
+    harness.focus(Role::Button, "First").run();
     harness.run();
     assert_eq!(harness.state().commits, [], "leaving commits nothing");
     assert_eq!(harness.state().values, *values, "both records stand");
@@ -176,21 +171,12 @@ fn a_number_field_takes_another_records_number_as_committed() {
 #[test]
 fn restore_puts_back_the_shown_records_text() {
     let mut harness = records(["alpha", "beta"].map(str::to_owned), code_field);
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Field")
-        .focus();
-    harness.run();
+    harness.click(Role::Button, "Second").run();
+    harness.focus(Role::MultilineTextInput, "Field").run();
     harness.event(Event::Text("x".to_owned()));
     harness.run();
     assert_ne!(harness.state().values[1], "beta");
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Field")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Field").run();
     assert_eq!(harness.state().values, ["alpha", "beta"]);
 }
 
@@ -235,21 +221,11 @@ fn the_keyboard_reaches_the_rich_text_restore_button() {
     text.type_text("x");
     harness.run();
     assert_ne!(harness.state().values[0], document("alpha"));
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits, [], "still inside the field");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Restore Field")
-            .is_focused()
-    );
-    harness.key_press(Key::Enter);
-    harness.run();
+    assert!(harness.has_focus(Role::Button, "Restore Field"));
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().values[0], document("alpha"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Field")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::MultilineTextInput, "Field"));
 }

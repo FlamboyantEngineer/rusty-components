@@ -3,12 +3,14 @@
 
 use crate::drawing::{assert_draws_glyph, outline, painted_text, painted_texts};
 use egui::{Color32, Event, Pos2, Rect, Role, Shape, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::Harness;
 use rusty_components::{
     Button, Dialog, DialogAction, Drawer, DropdownMenu, Glyph, HoverCard, Popover, ToastContent,
     ToastList, ToastOptions, ToastQueue, Tone, TooltipVariant, tooltip_with,
 };
 use rusty_theme::{Theme, Weight};
+
+use super::support::Drive as _;
 
 fn sized<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     let mut harness = Harness::builder()
@@ -71,8 +73,7 @@ fn tooltip_variants_draw_their_colors() {
             let _tip = tooltip_with(save, "Saves the draft", variant);
         });
         rusty_theme::install_fonts(&harness.ctx);
-        harness.key_press(egui::Key::Tab);
-        harness.run_steps(4);
+        harness.press(egui::Key::Tab).run_steps(4);
         let theme = Theme::of_ctx(&harness.ctx);
         let text = painted_text(&harness, "Saves the draft");
         let shapes = &harness.output().shapes;
@@ -115,16 +116,13 @@ fn menus_draw_a_padded_frame_of_full_rows() {
             let _redo = menu.item("Redo the last change");
         });
     });
-    harness.get_by_role_and_label(Role::Button, "Edit").click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Edit").run_steps(4);
     let theme = Theme::of_ctx(&harness.ctx);
     let (frame, stroke) = raised_panel(&harness);
     assert_eq!(stroke.color, theme.border());
     assert!((stroke.width - 1.0).abs() < 0.01);
-    let undo = harness.get_by_role_and_label(Role::MenuItem, "Undo").rect();
-    let redo = harness
-        .get_by_role_and_label(Role::MenuItem, "Redo the last change")
-        .rect();
+    let undo = harness.rect_of(Role::MenuItem, "Undo");
+    let redo = harness.rect_of(Role::MenuItem, "Redo the last change");
     assert!(
         near(redo.top() - undo.bottom(), 1.0),
         "1 px apart: {undo:?} {redo:?}"
@@ -154,10 +152,7 @@ fn hover_card(arrow: bool) -> Harness<'static, ()> {
                 });
         });
     });
-    let at = harness
-        .get_by_role_and_label(Role::Button, "Ana Lopez")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Button, "Ana Lopez").center();
     harness.event(Event::PointerMoved(at));
     harness.run_steps(20);
     harness
@@ -207,9 +202,7 @@ fn arrow_tip<S>(harness: &Harness<'_, S>, color: Color32) -> Option<(Pos2, [Pos2
 #[test]
 fn hover_cards_sit_under_their_trigger_with_an_arrow() {
     let plain = hover_card(false);
-    let trigger = plain
-        .get_by_role_and_label(Role::Button, "Ana Lopez")
-        .rect();
+    let trigger = plain.rect_of(Role::Button, "Ana Lopez");
     let (panel, _) = raised_panel(&plain);
     assert!(
         near(panel.top() - trigger.bottom(), 8.0),
@@ -251,11 +244,10 @@ fn popover_arrows_point_at_the_trigger_clear_of_corners() {
                 ui.label("Pick the columns to show in the table below.");
             });
     });
-    harness.get_by_role_and_label(Role::Button, "F").click();
-    harness.run_steps(6);
+    harness.click(Role::Button, "F").run_steps(6);
     let theme = Theme::of_ctx(&harness.ctx);
     let (panel, _) = raised_panel(&harness);
-    let trigger = harness.get_by_role_and_label(Role::Button, "F").rect();
+    let trigger = harness.rect_of(Role::Button, "F");
     let Some((tip, [a, _])) = arrow_tip(&harness, theme.border()) else {
         panic!("an arrow");
     };
@@ -337,18 +329,14 @@ fn dialogs_pad_their_header_body_and_footer() {
         title.format.font_id,
         theme.font(tokens.font_size_lg, Weight::Strong)
     );
-    let note = harness
-        .get_by_role_and_label(Role::Button, "Add a note")
-        .rect();
+    let note = harness.rect_of(Role::Button, "Add a note");
     assert!(
         near(note.top() - title.rect.bottom(), 8.0 + 4.0),
         "the body under the header: {note:?}"
     );
     assert!(near(note.left() - panel.left(), 16.0));
-    let send = harness
-        .get_by_role_and_label(Role::Button, "Send invites")
-        .rect();
-    let cancel = harness.get_by_role_and_label(Role::Button, "Cancel").rect();
+    let send = harness.rect_of(Role::Button, "Send invites");
+    let cancel = harness.rect_of(Role::Button, "Cancel");
     assert!(
         near(panel.right() - send.right(), 16.0),
         "at the end: {send:?}"
@@ -385,9 +373,7 @@ fn tall_dialog_bodies_scroll_between_header_and_footer() {
     let (panel, _) = raised_panel(&harness);
     assert!(panel.height() <= 700.0 - 32.0 + 0.5, "{panel:?}");
     let title = painted_text(&harness, "Invite people").rect;
-    let send = harness
-        .get_by_role_and_label(Role::Button, "Send invites")
-        .rect();
+    let send = harness.rect_of(Role::Button, "Send invites");
     assert!(
         panel.contains_rect(title) && panel.contains_rect(send),
         "both in view"
@@ -397,8 +383,8 @@ fn tall_dialog_bodies_scroll_between_header_and_footer() {
         .any(|painted| painted.text == "Guest 79");
     assert!(!last, "the end of the body is scrolled away");
     let column = invite_harness(2, true);
-    let first = column.get_by_label("Guest 0").rect();
-    let second = column.get_by_label("Guest 1").rect();
+    let first = column.rect_of_label("Guest 0");
+    let second = column.rect_of_label("Guest 1");
     assert!(
         near(second.top() - first.bottom(), 12.0),
         "{first:?} {second:?}"
@@ -449,12 +435,9 @@ fn opening_overlays_fade_in() {
     harness.run_steps(2);
     for (open, text) in [(true, "Filter results"), (false, "Invite people")] {
         if open {
-            harness
-                .get_by_role_and_label(Role::Button, "Filters")
-                .click();
+            harness.click(Role::Button, "Filters");
         } else {
-            harness.key_press(egui::Key::Escape);
-            harness.run_steps(10);
+            harness.press(egui::Key::Escape).run_steps(10);
             *harness.state_mut() = true;
         }
         let mut alphas = Vec::new();
@@ -529,10 +512,8 @@ fn toasts_draw_a_tinted_card() {
         near(title.left() - card.left(), 1.0 + 12.0 + icon + 8.0),
         "{card:?} {title:?}"
     );
-    let dismiss = harness
-        .get_by_role_and_label(Role::Button, "Dismiss")
-        .rect();
-    let undo = harness.get_by_role_and_label(Role::Button, "Undo").rect();
+    let dismiss = harness.rect_of(Role::Button, "Dismiss");
+    let undo = harness.rect_of(Role::Button, "Undo");
     assert!(
         near(card.right() - dismiss.right(), 1.0 + 10.0),
         "{card:?} {dismiss:?}"
@@ -635,21 +616,21 @@ fn drawers_pad_their_header_body_and_footer() {
         "the inner (start) side has a border: {lines:?} {panel:?}"
     );
     let title = painted_text(&harness, "Details").rect;
-    let close = harness.get_by_role_and_label(Role::Button, "Close").rect();
+    let close = harness.rect_of(Role::Button, "Close");
     assert!(
         near(title.left() - panel.left(), 16.0),
         "{title:?} {panel:?}"
     );
     assert!(near(panel.right() - close.right(), 16.0), "{close:?}");
     assert!(near(close.top() - panel.top(), 16.0), "{close:?}");
-    let inside = harness.get_by_role_and_label(Role::Button, "Inside").rect();
+    let inside = harness.rect_of(Role::Button, "Inside");
     assert!(near(inside.left() - panel.left(), 16.0), "{inside:?}");
     let header = title.bottom().max(close.bottom());
     assert!(
         near(inside.top() - header, 8.0 + 8.0),
         "the header's 8 and the body's 8: {inside:?} {title:?} {close:?}"
     );
-    let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    let save = harness.rect_of(Role::Button, "Save");
     assert!(near(panel.right() - save.right(), 16.0), "{save:?}");
     assert!(near(panel.bottom() - save.bottom(), 12.0), "{save:?}");
     assert!(

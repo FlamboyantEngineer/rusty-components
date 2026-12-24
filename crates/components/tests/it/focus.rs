@@ -10,6 +10,8 @@ use rusty_components::{
     TextField, Theme, ToolbarRow,
 };
 
+use super::support::{Drive as _, wheel_event};
+
 fn focused(harness: &Harness<'_, impl Sized>) -> Option<(String, Rect)> {
     harness
         .query_by(|node| node.is_focused() && node.label().is_some())
@@ -40,8 +42,7 @@ fn a_dialog_scrolls_to_the_field_that_takes_focus() {
     harness.run();
     let mut seen = Vec::new();
     for _ in 0..16 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         if let Some((label, rect)) = focused(&harness)
             && label.starts_with('f')
         {
@@ -87,8 +88,7 @@ fn a_scroll_region_scrolls_to_what_takes_focus() {
     let mut count = 0;
     for (modifiers, steps) in [(Modifiers::NONE, 44), (Modifiers::SHIFT, 40)] {
         for _ in 0..steps {
-            harness.key_press_modifiers(modifiers, Key::Tab);
-            harness.run();
+            harness.press_with(modifiers, Key::Tab).run();
             if let Some((label, rect)) = focused(&harness)
                 && label != "Page"
             {
@@ -128,8 +128,7 @@ fn a_page_scrolls_to_the_link_that_takes_focus() {
     let mut seen = Vec::new();
     for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
         for _ in 0..8 {
-            harness.key_press_modifiers(modifiers, Key::Tab);
-            harness.run();
+            harness.press_with(modifiers, Key::Tab).run();
             if let Some((label, rect)) = focused(&harness) {
                 assert!(
                     egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 300.0))
@@ -201,10 +200,8 @@ fn a_page_stays_at_its_top_when_a_field_takes_focus_as_it_opens() {
             let field = harness.get_by_role_and_label(Role::MultilineTextInput, "End");
             assert!(field.is_focused());
             assert!(field.rect().top() > 800.0, "{:?}", field.rect());
-            harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
-            harness.run();
-            harness.key_press(Key::Tab);
-            harness.run();
+            harness.press_with(Modifiers::SHIFT, Key::Tab).run();
+            harness.press(Key::Tab).run();
             let field = harness.get_by_role_and_label(Role::MultilineTextInput, "End");
             assert!(field.is_focused());
             assert!(field.rect().bottom() <= 300.0, "{:?}", field.rect());
@@ -219,8 +216,7 @@ fn a_field_added_by_a_press_scrolls_into_view() {
     for asks_after in [false, true] {
         let mut harness = page_with_a_focused_end(asks_after);
         harness.run();
-        harness.get_by_label("Add").click();
-        harness.run();
+        harness.click_label("Add").run();
         let field = harness.get_by_role_and_label(Role::MultilineTextInput, "End");
         assert!(field.is_focused());
         assert!(field.rect().bottom() <= 300.0, "{:?}", field.rect());
@@ -245,9 +241,7 @@ fn a_press_does_not_move_the_control_it_focuses() {
             String::new(),
         );
     harness.run();
-    let before = harness
-        .get_by_role_and_label(Role::TextInput, "Text")
-        .rect();
+    let before = harness.rect_of(Role::TextInput, "Text");
     let at = egui::pos2(before.center().x, before.top() + 4.0);
     assert!(
         before.bottom() > 108.0 && before.top() < 104.0,
@@ -258,17 +252,8 @@ fn a_press_does_not_move_the_control_it_focuses() {
     harness.run();
     harness.drop_at(at);
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Text")
-            .is_focused()
-    );
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Text")
-            .rect(),
-        before
-    );
+    assert!(harness.has_focus(Role::TextInput, "Text"));
+    assert_eq!(harness.rect_of(Role::TextInput, "Text"), before);
 }
 
 /// A toolbar of every kind of control between two buttons.
@@ -300,8 +285,7 @@ fn toolbar() -> Harness<'static, (String, i32)> {
 fn walk<S>(harness: &mut Harness<'_, S>, keys: &[(Modifiers, Key)]) -> Vec<String> {
     let mut seen = Vec::new();
     for (modifiers, key) in keys {
-        harness.key_press_modifiers(*modifiers, *key);
-        harness.run_steps(4);
+        harness.press_with(*modifiers, *key).run_steps(4);
         seen.push(focused(harness).map(|(label, _)| label).unwrap_or_default());
     }
     seen
@@ -334,7 +318,7 @@ fn a_toolbar_is_one_tab_stop() {
 fn a_toolbar_shows_the_ring_of_the_control_with_focus() {
     let mut harness = toolbar();
     let ring = |harness: &Harness<'_, (String, i32)>, name: &str| {
-        let around = harness.get_by_label(name).rect().expand(6.0);
+        let around = harness.rect_of_label(name).expand(6.0);
         let color = Theme::of_ctx(&harness.ctx).focus();
         harness.output().shapes.iter().any(|shape| {
             matches!(&shape.shape, egui::Shape::Rect(rect)
@@ -426,8 +410,7 @@ fn assert_keeps_focus(
     harness.run();
     assert!(scroller(&harness, name, role).is_focused(), "{name}");
     for key in keys {
-        harness.key_press(*key);
-        harness.run();
+        harness.press(*key).run();
         let kept = scroller(&harness, name, role).is_focused();
         assert!(kept, "{name} lost the focus to {key:?}");
     }
@@ -490,8 +473,7 @@ fn arrows_that_scroll_leave_the_focus() {
 
 fn tabbed_to<S>(harness: &mut Harness<'_, S>, label: &str) -> Rect {
     for _ in 0..6 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         if focused(harness).is_some_and(|(name, _)| name == label) {
             break;
         }
@@ -603,12 +585,10 @@ fn assert_page_follows(name: &str, widget: impl Fn(&mut egui::Ui) + 'static, key
                 });
         });
     harness.run();
-    harness.get_by_label("above").focus();
-    harness.run();
+    harness.focus_label("above").run();
     let mut seen = Vec::new();
     for key in std::iter::once(&Key::Tab).chain(keys) {
-        harness.key_press(*key);
-        harness.run();
+        harness.press(*key).run();
         let Some((label, rect)) = focused_place(&harness) else {
             continue;
         };
@@ -709,16 +689,9 @@ fn a_page_scrolls_to_the_emoji_that_takes_focus() {
     for key in [Key::ArrowDown, Key::ArrowDown, Key::ArrowRight] {
         // The reader scrolls the page away in between.
         harness.event(egui::Event::PointerMoved(egui::pos2(20.0, 20.0)));
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(0.0, 500.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(wheel_event(vec2(0.0, 500.0)));
         harness.run();
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         let (label, rect) = focused_place(&harness).expect("an active emoji");
         assert!(
             rect.top() >= -0.5 && rect.center().y <= 68.0,
@@ -746,8 +719,7 @@ fn a_list_after_the_focused_control_does_not_move_the_page() {
         });
     harness.run();
     for index in 0..8 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         let (label, rect) = focused(&harness).expect("a focused button");
         assert_eq!(label, format!("b{index}"));
         assert!(
@@ -785,8 +757,7 @@ fn assert_rings_follow(name: &str, keys: &[Key], show: impl FnMut(&mut egui::Ui)
     assert_eq!(rings(&harness), [], "{name} before a key");
     let mut last = Rect::NOTHING;
     for key in [Key::Tab].iter().chain(keys) {
-        harness.key_press(*key);
-        harness.run();
+        harness.press(*key).run();
         let ring = rings(&harness);
         assert_eq!(ring.len(), 1, "{name} after {key:?}: {ring:?}");
         assert_ne!(ring[0], last, "{name} after {key:?}: the ring moves");
@@ -857,18 +828,15 @@ fn assert_only_a_bare_key_moves(
         .build_ui(show);
     harness.run();
     for _ in 0..tabs {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
     }
     let (first, _) = focused(&harness).expect("the group takes focus");
     for modifiers in [Modifiers::COMMAND, Modifiers::ALT, Modifiers::SHIFT] {
-        harness.key_press_modifiers(modifiers, key);
-        harness.run();
+        harness.press_with(modifiers, key).run();
         let (now, _) = focused(&harness).expect("the focus stays in the group");
         assert_eq!(now, first, "{name} with {modifiers:?}");
     }
-    harness.key_press(key);
-    harness.run();
+    harness.press(key).run();
     let (now, _) = focused(&harness).expect("the focus stays in the group");
     assert_ne!(now, first, "{name} moves with the key alone");
 }
@@ -927,19 +895,16 @@ fn assert_a_click_keeps_focus(
     // The focus stands in the group already, or on nothing.
     for tabs in [0, 2] {
         for _ in 0..tabs {
-            harness.key_press(Key::Tab);
-            harness.run();
+            harness.press(Key::Tab).run();
         }
-        harness.get_by_role_and_label(item.0, item.1).click();
-        harness.run();
+        harness.click(item.0, item.1).run();
         // The border of a box under the pointer has the color of the ring.
         harness.hover_at(egui::pos2(590.0, 390.0));
         harness.run();
         let place = focused(&harness).map(|(label, _)| label);
         assert_eq!(place.as_deref(), Some(item.1), "after {tabs} Tabs");
         assert_eq!(rings(&harness), [], "a click shows no ring on {}", item.1);
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         let place = focused(&harness).map(|(label, _)| label);
         assert_eq!(place.as_deref(), Some(next), "{key:?} after the click");
         harness.ctx.memory_mut(|memory| {
@@ -999,8 +964,7 @@ fn a_click_on_a_plain_button_takes_no_focus() {
     );
     harness.run();
     for name in ["Save", "Done"] {
-        harness.get_by_label(name).click();
-        harness.run();
+        harness.click_label(name).run();
         assert_eq!(focused(&harness), None, "{name}");
     }
     assert!(*harness.state());

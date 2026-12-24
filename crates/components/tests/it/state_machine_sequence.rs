@@ -2,7 +2,7 @@
 //! by role and label. The harness state owns the states, the transitions and the selections, as
 //! an owner does, and logs what the sequence reports.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, accesskit::Toggled, vec2};
+use egui::{Key, Modifiers, Role, accesskit::Toggled, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -10,6 +10,8 @@ use egui_kittest::{
 use rusty_components::{
     SequenceMenuTarget, StateMachineSequence, StateMachineState, StateMachineTransition, Tone,
 };
+
+use super::support::{Drive as _, right_click};
 
 struct Owner {
     states: Vec<StateMachineState>,
@@ -98,37 +100,11 @@ fn sequence(owner: Owner) -> Harness<'static, Owner> {
 }
 
 fn toggled(harness: &Harness<'_, Owner>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .toggled()
-        == Some(Toggled::True)
-}
-
-fn focused(harness: &Harness<'_, Owner>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .is_focused()
+    harness.toggled(Role::Button, label) == Some(Toggled::True)
 }
 
 fn take_log(harness: &mut Harness<'_, Owner>) -> Vec<String> {
     std::mem::take(&mut harness.state_mut().log)
-}
-
-fn right_click(harness: &mut Harness<'_, Owner>, at: Pos2) {
-    harness.event(Event::PointerMoved(at));
-    harness.run();
-    for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        harness.run();
-    }
-    harness.run();
 }
 
 #[test]
@@ -138,7 +114,7 @@ fn rc_state_machine_view_4_1_places_states_in_caller_order_on_one_row() {
     harness.get_by_role_and_label(Role::Group, "Flow");
     let rects: Vec<egui::Rect> = ["Draft", "Review", "Ready", "Done"]
         .iter()
-        .map(|label| harness.get_by_role_and_label(Role::Button, label).rect())
+        .map(|label| harness.rect_of(Role::Button, label))
         .collect();
     for pair in rects.windows(2) {
         assert!((pair[0].top() - pair[1].top()).abs() < 0.5, "one row");
@@ -153,31 +129,26 @@ fn rc_state_machine_view_4_3_named_transitions_alone_are_buttons() {
     for label in ["submit", "approve", "ship", "rework"] {
         harness.get_by_role_and_label(Role::Button, label);
     }
-    assert!(harness.query_by_label("unnamed").is_none());
+    assert!(!harness.shows_label("unnamed"));
 }
 
 #[test]
 fn rc_state_machine_view_5_1_activates_on_every_press_and_selects_apart() {
     let mut harness = sequence(owner());
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Draft").click();
-    harness.run();
+    harness.click(Role::Button, "Draft").run();
     assert_eq!(
         take_log(&mut harness),
         ["select Some(\"draft\")", "activate draft"]
     );
     assert!(toggled(&harness, "Draft"));
-    harness.get_by_role_and_label(Role::Button, "Draft").click();
-    harness.run();
+    harness.click(Role::Button, "Draft").run();
     assert_eq!(
         take_log(&mut harness),
         ["activate draft"],
         "already selected"
     );
-    harness
-        .get_by_role_and_label(Role::Button, "submit")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "submit").run();
     assert_eq!(
         take_log(&mut harness),
         [
@@ -190,21 +161,18 @@ fn rc_state_machine_view_5_1_activates_on_every_press_and_selects_apart() {
     // Enter and Space on the focused state activate it too.
     let mut harness = sequence(owner());
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(
         take_log(&mut harness),
         Vec::<String>::new(),
         "focus never selects"
     );
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(
         take_log(&mut harness),
         ["select Some(\"review\")", "activate review"]
     );
-    harness.key_press(Key::Space);
-    harness.run();
+    harness.press(Key::Space).run();
     assert_eq!(take_log(&mut harness), ["activate review"]);
 }
 
@@ -215,8 +183,7 @@ fn rc_state_machine_view_5_1_highlights_follow_the_owner_which_may_decline() {
     start.selected = Some(String::from("review"));
     let mut harness = sequence(start);
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Draft").click();
-    harness.run();
+    harness.click(Role::Button, "Draft").run();
     harness.run();
     assert_eq!(
         take_log(&mut harness),
@@ -233,8 +200,7 @@ fn rc_state_machine_view_5_1_holds_its_own_selection_from_the_default() {
     let mut harness = sequence(start);
     harness.run();
     assert!(toggled(&harness, "Ready"), "the default selection");
-    harness.get_by_role_and_label(Role::Button, "Draft").click();
-    harness.run();
+    harness.click(Role::Button, "Draft").run();
     harness.run();
     assert!(toggled(&harness, "Draft"));
     assert!(!toggled(&harness, "Ready"));
@@ -248,47 +214,48 @@ fn rc_state_machine_view_5_2_one_tab_stop_moved_by_arrows_home_and_end() {
     let mut harness = sequence(start);
     harness.run();
     // No focus yet and no selection: the current state holds the tab stop.
-    harness.key_press(Key::Tab);
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Button, "Review"));
+    harness.press(Key::ArrowRight).run();
     harness.run();
-    assert!(focused(&harness, "Review"));
-    harness.key_press(Key::ArrowRight);
+    assert!(
+        harness.has_focus(Role::Button, "Done"),
+        "the disabled state is skipped"
+    );
+    harness.press(Key::ArrowRight).run();
     harness.run();
+    assert!(harness.has_focus(Role::Button, "Done"), "no wrapping");
+    harness.press(Key::Home).run();
     harness.run();
-    assert!(focused(&harness, "Done"), "the disabled state is skipped");
-    harness.key_press(Key::ArrowRight);
+    assert!(harness.has_focus(Role::Button, "Draft"));
+    harness.press(Key::End).run();
     harness.run();
-    harness.run();
-    assert!(focused(&harness, "Done"), "no wrapping");
-    harness.key_press(Key::Home);
-    harness.run();
-    harness.run();
-    assert!(focused(&harness, "Draft"));
-    harness.key_press(Key::End);
-    harness.run();
-    harness.run();
-    assert!(focused(&harness, "Done"));
+    assert!(harness.has_focus(Role::Button, "Done"));
     assert_eq!(
         take_log(&mut harness),
         Vec::<String>::new(),
         "focus never selects"
     );
     // The next Tab leaves the row for the first transition label.
-    harness.key_press(Key::Tab);
-    harness.run();
-    assert!(!focused(&harness, "Draft") && !focused(&harness, "Review"));
+    harness.press(Key::Tab).run();
+    assert!(
+        !harness.has_focus(Role::Button, "Draft") && !harness.has_focus(Role::Button, "Review")
+    );
 }
 
 #[test]
 fn rc_state_machine_view_5_2_focus_recovers_when_the_focused_state_goes() {
     let mut harness = sequence(owner());
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
-    assert!(focused(&harness, "Review"));
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Button, "Review"));
     harness.state_mut().states.remove(1);
     harness.run();
     harness.run();
-    assert!(focused(&harness, "Ready"), "the next neighbour");
+    assert!(
+        harness.has_focus(Role::Button, "Ready"),
+        "the next neighbour"
+    );
     harness.state_mut().states.clear();
     harness.run();
     harness.run();
@@ -335,20 +302,18 @@ fn rc_state_machine_view_5_3_leaves_a_selection_ahead_of_its_data_alone() {
 fn rc_state_machine_view_5_4_context_menus_by_pointer_and_keyboard() {
     let mut harness = sequence(owner());
     harness.run();
-    let draft = harness.get_by_role_and_label(Role::Button, "Draft").rect();
+    let draft = harness.rect_of(Role::Button, "Draft");
     right_click(&mut harness, draft.center());
-    let label = harness.get_by_role_and_label(Role::Button, "rework").rect();
+    let label = harness.rect_of(Role::Button, "rework");
     right_click(&mut harness, label.center());
-    let group = harness.get_by_role_and_label(Role::Group, "Flow").rect();
+    let group = harness.rect_of(Role::Group, "Flow");
     right_click(
         &mut harness,
         egui::pos2(group.right() - 4.0, draft.bottom() + 4.0),
     );
     // The state holding the tab stop takes the keyboard request.
-    harness.key_press(Key::Tab);
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
+    harness.press(Key::Tab).run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
     let log = take_log(&mut harness);
     assert!(log.contains(&String::from("menu draft false")), "{log:?}");
     assert!(
@@ -416,8 +381,7 @@ fn rc_state_machine_view_6_4_an_empty_sequence_shows_a_focusable_note() {
     );
     note.focus();
     harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
     assert_eq!(take_log(&mut harness), ["menu background true"]);
     harness
         .state_mut()
@@ -434,15 +398,12 @@ fn rc_state_machine_view_6_4_an_empty_sequence_shows_a_focusable_note() {
 fn rc_state_machine_view_4_5_a_longer_label_lays_the_row_out_again() {
     let mut harness = sequence(owner());
     harness.run();
-    let rect = |harness: &Harness<'_, Owner>, label: &str| {
-        harness.get_by_role_and_label(Role::Button, label).rect()
-    };
+    let rect = |harness: &Harness<'_, Owner>, label: &str| harness.rect_of(Role::Button, label);
     let review = rect(&harness, "Review");
     let done = rect(&harness, "Done");
-    harness.get_by_role_and_label(Role::Button, "Draft").click();
-    harness.run();
+    harness.click(Role::Button, "Draft").run();
     assert!(toggled(&harness, "Draft"));
-    assert!(focused(&harness, "Draft"));
+    assert!(harness.has_focus(Role::Button, "Draft"));
     let long = "Review by everyone who signed up for it this week";
     if let Some(state) = harness.state_mut().states.get_mut(1) {
         state.label = long.to_owned();
@@ -459,7 +420,7 @@ fn rc_state_machine_view_4_5_a_longer_label_lays_the_row_out_again() {
         "later states move over: {done:?} {moved:?}"
     );
     assert!(toggled(&harness, "Draft"), "the selection stays");
-    assert!(focused(&harness, "Draft"), "focus stays");
+    assert!(harness.has_focus(Role::Button, "Draft"), "focus stays");
 }
 
 // RC-STATE-MACHINE-VIEW-4.4: the selected transition's label takes the selected fill; one leaving
@@ -474,10 +435,7 @@ fn rc_state_machine_view_4_4_marks_the_selected_and_the_outgoing_labels() {
         });
         harness.run();
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-        let place = harness
-            .get_by_role_and_label(Role::Button, "submit")
-            .rect()
-            .center();
+        let place = harness.rect_of(Role::Button, "submit").center();
         let shapes = harness.output().shapes.iter();
         let marks = shapes.filter_map(|clipped| {
             if let egui::Shape::Rect(rect) = &clipped.shape
@@ -511,11 +469,9 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
             ("Review", "menu review true"),
             ("rework", "menu transition rework true"),
         ] {
-            harness.get_by_role_and_label(Role::Button, name).focus();
-            harness.run();
+            harness.focus(Role::Button, name).run();
             take_log(&mut harness);
-            harness.key_press_modifiers(modifiers, key);
-            harness.run();
+            harness.press_with(modifiers, key).run();
             let log = take_log(&mut harness);
             assert!(log.contains(&logged.to_owned()), "{key:?} {name}: {log:?}");
         }
@@ -523,12 +479,8 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
         empty.states.clear();
         let mut harness = sequence(empty);
         harness.run();
-        harness
-            .get_by_role_and_label(Role::Note, "Flow states")
-            .focus();
-        harness.run();
-        harness.key_press_modifiers(modifiers, key);
-        harness.run();
+        harness.focus(Role::Note, "Flow states").run();
+        harness.press_with(modifiers, key).run();
         assert_eq!(take_log(&mut harness), ["menu background true"], "{key:?}");
     }
 }
@@ -543,22 +495,16 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_nothing_else() {
         ("Review", "menu review true"),
         ("rework", "menu transition rework true"),
     ] {
-        harness.get_by_role_and_label(Role::Button, label).focus();
-        harness.run();
-        harness.key_press(Key::Menu);
-        harness.run();
+        harness.focus(Role::Button, label).run();
+        harness.press(Key::Menu).run();
         assert_eq!(take_log(&mut harness), [asked]);
     }
     let mut start = owner();
     start.states.clear();
     let mut harness = sequence(start);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Note, "Flow states")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Menu);
-    harness.run();
+    harness.focus(Role::Note, "Flow states").run();
+    harness.press(Key::Menu).run();
     assert_eq!(take_log(&mut harness), ["menu background true"]);
 }
 

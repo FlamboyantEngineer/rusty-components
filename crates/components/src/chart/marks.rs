@@ -4,6 +4,8 @@
 use std::hash::Hash;
 
 use crate::common::access;
+use crate::common::access::Describe as _;
+use crate::common::sort::OrderOnce as _;
 use egui::{
     Color32, EventFilter, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Role, Sense, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -206,7 +208,7 @@ fn rows(marks: &[Mark<'_>]) -> Vec<Vec<usize>> {
     rows.into_iter()
         .map(|(_, mut members)| {
             let along = |at: &usize| marks.get(*at).map_or(f64::NAN, |mark| mark.along);
-            members.sort_by(|a, b| along(a).total_cmp(&along(b)));
+            members.order_by(|a, b| along(a).total_cmp(&along(b)));
             members
         })
         .collect()
@@ -467,7 +469,7 @@ fn tooltip(ui: &Ui, chart: Id, mark: &Mark<'_>, tip: &Tip) {
                 ui.scope_id().with(("tooltip-text", &name)),
                 Sense::hover(),
             )
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
+            .describe(&|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
             ui.painter().galley(at, galley, tint);
         };
         let mut top = rect.min.y;

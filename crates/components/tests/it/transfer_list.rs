@@ -13,6 +13,8 @@ use rusty_components::{
     transfer_count_text,
 };
 
+use super::support::{Drive as _, focused_label};
+
 fn items() -> Vec<TransferItem> {
     ["Apple", "Banana", "Cherry", "Crème", "Date"]
         .into_iter()
@@ -108,13 +110,9 @@ fn sides_list_items_in_order_with_counts() {
 fn move_selected_moves_and_announces() {
     let mut harness = harness(&[], |list| list);
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "Cherry").click();
-    harness.run();
+    harness.click(Role::Row, "Cherry").run();
     harness.get_by_label("5 items, 1 selected");
-    harness
-        .get_by_role_and_label(Role::Button, "Move selected to Chosen")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Move selected to Chosen").run();
     harness.run();
     assert_eq!(harness.state().value, ["cherry"]);
     assert_eq!(harness.state().moves, [(1, TransferSide::Available)]);
@@ -132,22 +130,10 @@ fn move_selected_moves_and_announces() {
 fn move_all_follows_item_order() {
     let mut harness = harness(&["date"], |list| list.disabled_keys(["banana"]));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Move all to Chosen")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Move all to Chosen").run();
     assert_eq!(harness.state().value, ["date", "apple", "cherry", "crème"]);
-    harness
-        .get_by_role_and_label(Role::Button, "Move all to Available")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Move all to Available").run();
     assert_eq!(harness.state().value, Vec::<String>::new());
-}
-
-fn focused(harness: &Harness<'_, Lab>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 // RC-TRANSFER-LIST-2.3: a row that Enter moves across leaves the focus in its list, on the row that
@@ -170,16 +156,13 @@ fn a_moved_row_leaves_the_focus_in_its_list() {
     ] {
         let mut harness = harness(value, |list| list);
         harness.run();
-        harness.get_by_role_and_label(Role::Row, from).focus();
-        harness.run();
+        harness.focus(Role::Row, from).run();
         for next in rest {
-            harness.key_press(Key::Enter);
-            harness.run();
-            assert_eq!(focused(&harness).as_deref(), Some(*next));
+            harness.press(Key::Enter).run();
+            assert_eq!(focused_label(&harness).as_deref(), Some(*next));
         }
-        harness.key_press(Key::Enter);
-        harness.run();
-        assert_eq!(focused(&harness).as_deref(), Some(filter));
+        harness.press(Key::Enter).run();
+        assert_eq!(focused_label(&harness).as_deref(), Some(filter));
     }
 }
 
@@ -188,10 +171,8 @@ fn a_moved_row_leaves_the_focus_in_its_list() {
 fn enter_moves_the_focused_row() {
     let mut harness = harness(&["apple"], |list| list);
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "Apple").focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::Row, "Apple").run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, Vec::<String>::new());
     assert_eq!(harness.state().moves, [(1, TransferSide::Chosen)]);
 }
@@ -202,19 +183,14 @@ fn enter_moves_the_focused_row() {
 fn filter_ignores_case_and_accents() {
     let mut harness = harness(&[], |list| list);
     harness.run();
+    harness.focus(Role::SearchInput, "Filter Available").run();
     harness
-        .get_by_role_and_label(Role::SearchInput, "Filter Available")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Filter Available")
-        .type_text("CREME");
-    harness.run();
+        .type_in(Role::SearchInput, "Filter Available", "CREME")
+        .run();
     assert_eq!(rows_of(&harness, TransferSide::Available), ["Crème"]);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Filter Available")
-        .type_text(" zzz");
-    harness.run();
+        .type_in(Role::SearchInput, "Filter Available", " zzz")
+        .run();
     assert_eq!(
         rows_of(&harness, TransferSide::Available),
         Vec::<String>::new()
@@ -227,10 +203,8 @@ fn filter_ignores_case_and_accents() {
 fn select_all_takes_shown_movable_rows() {
     let mut harness = harness(&[], |list| list.disabled_keys(["date"]));
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "Apple").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.focus(Role::Row, "Apple").run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     harness.get_by_label("5 items, 4 selected");
 }
 
@@ -241,12 +215,8 @@ fn reorder_buttons_step_the_selection() {
     harness.run();
     let up = harness.get_by_role_and_label(Role::Button, "Move up");
     assert!(up.accesskit_node().is_disabled());
-    harness.get_by_role_and_label(Role::Row, "Cherry").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Move up")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "Cherry").run();
+    harness.click(Role::Button, "Move up").run();
     assert_eq!(harness.state().value, ["apple", "cherry", "banana"]);
     assert_eq!(harness.state().moves, Vec::<(usize, TransferSide)>::new());
 }
@@ -258,8 +228,7 @@ fn disabled_list_moves_nothing() {
     harness.run();
     let button = harness.get_by_role_and_label(Role::Button, "Move all to Chosen");
     assert!(button.accesskit_node().is_disabled());
-    harness.get_by_role_and_label(Role::Row, "Apple").click();
-    harness.run();
+    harness.click(Role::Row, "Apple").run();
     assert_eq!(harness.state().value, ["apple"]);
     assert_eq!(harness.state().changes, 0);
 }
@@ -307,8 +276,7 @@ fn a_repeated_id_waits_for_the_next_change() {
         .unwrap()
         .focus();
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().changes, 1);
     assert_eq!(harness.state().value, keys(&["apple", "banana"]));
 }
@@ -346,27 +314,18 @@ fn long_sides_draw_only_the_rows_in_view() {
     let mut large = many(150, |list| list);
     assert!(rows(&large) < 60, "only those in view: {}", rows(&large));
     large.get_by_label("150 items");
-    large.get_by_role_and_label(Role::Row, "Item 000").focus();
-    large.run();
-    large.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    large.run();
+    large.focus(Role::Row, "Item 000").run();
+    large.press_with(Modifiers::COMMAND, Key::A).run();
     large.get_by_label("150 items, 150 selected");
-    large
-        .get_by_role_and_label(Role::Button, "Move selected to Chosen")
-        .click();
-    large.run();
+    large.click(Role::Button, "Move selected to Chosen").run();
     large.run();
     assert_eq!(large.state().value.len(), 150, "the undrawn rows moved too");
     assert_eq!(large.state().value.last().map(String::as_str), Some("k149"));
     let mut filtered = many(150, |list| list);
+    filtered.focus(Role::SearchInput, "Filter Available").run();
     filtered
-        .get_by_role_and_label(Role::SearchInput, "Filter Available")
-        .focus();
-    filtered.run();
-    filtered
-        .get_by_role_and_label(Role::SearchInput, "Filter Available")
-        .type_text("149");
-    filtered.run();
+        .type_in(Role::SearchInput, "Filter Available", "149")
+        .run();
     assert_eq!(
         rows_of(&filtered, TransferSide::Available),
         ["Item 149"],

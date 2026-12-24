@@ -18,6 +18,8 @@ use rusty_components::{
     ToolCallData, ToolCallStatus, ToolGrouping, ToolReplaces,
 };
 
+use super::support::Drive as _;
+
 struct Host {
     parts: Vec<ChatPart>,
     streaming: bool,
@@ -90,14 +92,6 @@ fn reasoning(id: &str) -> ChatPart {
     })
 }
 
-fn expanded(harness: &Harness<'_, Host>, label: &str) -> Option<bool> {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .data()
-        .is_expanded()
-}
-
 // RC-CHAT-PARTS-1.1, RC-CHAT-PARTS-5.1, RC-CHAT-PARTS-5.2, RC-CHAT-PARTS-6.1: reasoning and calls
 // fold into a group summed up by its calls once it ends; text splits the run, and the group at the
 // end of a streaming message runs, open and labelled "Working…"; the reader's choice is kept by
@@ -130,15 +124,17 @@ fn folds_steps_into_groups() {
     let mut harness = harness(host);
     harness.run_steps(3);
     assert_eq!(
-        expanded(&harness, "Read a file, edited a file"),
+        harness.is_expanded(Role::Button, "Read a file, edited a file"),
         Some(false)
     );
     harness.get_by_role_and_label(Role::Paragraph, "Both files are in order.");
-    assert_eq!(expanded(&harness, "Working\u{2026}"), Some(true));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Working\u{2026}"),
+        Some(true)
+    );
     harness
-        .get_by_role_and_label(Role::Button, "Read a file, edited a file")
-        .click();
-    harness.run_steps(3);
+        .click(Role::Button, "Read a file, edited a file")
+        .run_steps(3);
     assert_eq!(harness.state().expansion.groups.get("r1"), Some(&true));
     assert_eq!(harness.state().changes, 1);
     harness.get_by_role_and_label(Role::Button, "Thought for 2 s");
@@ -168,10 +164,7 @@ fn opens_a_group_for_an_approval() {
     ]));
     harness.run_steps(3);
     assert_eq!(harness.state().expansion.groups.get("c1"), Some(&true));
-    harness
-        .get_by_role_and_label(Role::Button, "Approve")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Approve").run_steps(3);
     assert_eq!(
         harness.state().approved,
         vec![ChatRequestTarget {
@@ -180,15 +173,10 @@ fn opens_a_group_for_an_approval() {
         }]
     );
     harness
-        .get_by_role_and_label(Role::Button, "Read a file, 1 step not done")
-        .click();
-    harness.run_steps(3);
+        .click(Role::Button, "Read a file, 1 step not done")
+        .run_steps(3);
     assert_eq!(harness.state().expansion.groups.get("c1"), Some(&false));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Approve")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Approve"));
 }
 
 fn source(title: &str, url: Option<&str>) -> ChatSource {
@@ -223,18 +211,18 @@ fn cites_sources_across_parts() {
     harness.get_by_role_and_label(Role::Link, "Source 2: Wheat notes");
     harness.get_by_role_and_label(Role::Button, "Source 3: Field journal");
     harness.get_by_role_and_label(Role::Paragraph, "Rye keeps [1] and wheat [2, 3]; see [7].");
-    assert_eq!(expanded(&harness, "Sources (2)"), Some(false));
-    assert_eq!(expanded(&harness, "Sources (1)"), Some(false));
-    harness
-        .get_by_role_and_label(Role::Button, "Sources (2)")
-        .click();
-    harness.run_steps(3);
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Sources (2)"),
+        Some(false)
+    );
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Sources (1)"),
+        Some(false)
+    );
+    harness.click(Role::Button, "Sources (2)").run_steps(3);
     assert_eq!(harness.state().expansion.parts.get("s1"), Some(&true));
     harness.get_by_role_and_label(Role::ListItem, "Wheat notes");
-    harness
-        .get_by_role_and_label(Role::Button, "Sources (1)")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Sources (1)").run_steps(3);
     harness.get_by_role_and_label(Role::ListItem, "Field journal");
 }
 
@@ -250,25 +238,15 @@ fn opens_a_citation_card_on_press() {
         }),
     ]));
     harness.run_steps(3);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Field journal")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Dialog, "Field journal"));
     harness
-        .get_by_role_and_label(Role::Button, "Source 1: Field journal")
-        .click();
-    harness.run_steps(4);
+        .click(Role::Button, "Source 1: Field journal")
+        .run_steps(4);
     harness.get_by_role_and_label(Role::Dialog, "Field journal");
     harness.get_by_label("A short excerpt.");
     // The pointer still rests on the marker: the card stays closed all the same.
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(6);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Field journal")
-            .is_none()
-    );
+    harness.press(egui::Key::Escape).run_steps(6);
+    assert!(!harness.shows(Role::Dialog, "Field journal"));
 }
 
 fn mention(range: std::ops::Range<usize>, label: &str) -> MessageToken {
@@ -309,8 +287,7 @@ fn applies_fenced_code() {
         "Run this:\n\n```sh\necho ready\n```",
     )]));
     harness.run_steps(3);
-    harness.get_by_role_and_label(Role::Button, "Apply").click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Apply").run_steps(3);
     let applied = &harness.state().applied;
     assert_eq!(applied.len(), 1);
     assert_eq!(applied[0].code, "echo ready");
@@ -330,14 +307,8 @@ fn answers_a_question_part() {
         answers: Vec::new(),
     })]));
     harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Yes")
-        .click();
-    harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::Button, "Submit")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::RadioButton, "Yes").run_steps(3);
+    harness.click(Role::Button, "Submit").run_steps(3);
     assert_eq!(
         harness.state().answered,
         vec![ChatRequestTarget {
@@ -412,7 +383,7 @@ fn labels_an_inspection_group() {
     let mut harness = labelled(parts(ToolCallStatus::Running), true);
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::Button, "Inspecting\u{2026}");
-    assert!(harness.query_by_label("Working\u{2026}").is_none());
+    assert!(!harness.shows_label("Working\u{2026}"));
     assert_eq!(
         harness.state().groups,
         [ChatToolGroup {
@@ -474,8 +445,7 @@ fn two_messages_in_one_place_keep_apart() {
     harness.run_steps(3);
     let mut order = Vec::new();
     for _ in 0..3 {
-        harness.key_press(egui::Key::Tab);
-        harness.run_steps(2);
+        harness.press(egui::Key::Tab).run_steps(2);
         order.extend(
             harness
                 .query_by(|node| node.is_focused() && node.label().is_some())
@@ -697,10 +667,7 @@ fn links_of_the_hosts_own_are_reported() {
         );
     harness.run_steps(4);
     // An option's preview shows while the option is chosen.
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Yes")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::RadioButton, "Yes").run_steps(3);
     for name in [
         "text",
         "question",
@@ -709,8 +676,7 @@ fn links_of_the_hosts_own_are_reported() {
         "summary",
         "reasoning",
     ] {
-        harness.get_by_role_and_label(Role::Link, name).click();
-        harness.run_steps(2);
+        harness.click(Role::Link, name).run_steps(2);
         assert_eq!(
             std::mem::take(harness.state_mut()),
             [format!("#record={name}")]
@@ -899,11 +865,9 @@ fn files_retry_and_code_applies() {
         false,
     );
     harness.run_steps(3);
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Retry").run_steps(2);
     assert_eq!(harness.state().retried, ["a1"]);
-    harness.get_by_role_and_label(Role::Button, "Apply").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Apply").run_steps(2);
     let applied = &harness.state().applied;
     assert_eq!(applied.len(), 1);
     assert_eq!(applied[0].code, "fn main() {}");
@@ -935,7 +899,7 @@ fn renderers_and_custom_parts() {
     drawn.get_by_label("Custom poll");
     let mut plain = parts_with(parts(), false);
     plain.run_steps(3);
-    assert!(plain.query_by_label("Custom poll").is_none());
+    assert!(!plain.shows_label("Custom poll"));
     plain.get_by_role_and_label(Role::Paragraph, "Here it is.");
     // The call folds into a group; opened, its card draws the renderer's body.
     let group = plain
@@ -943,8 +907,7 @@ fn renderers_and_custom_parts() {
         .find(|button| button.accesskit_node().data().is_expanded() == Some(false))
         .map(|button| button.accesskit_node().label().unwrap_or_default());
     if let Some(group) = group {
-        plain.get_by_role_and_label(Role::Button, &group).click();
-        plain.run_steps(3);
+        plain.click(Role::Button, &group).run_steps(3);
     }
     let cards = plain
         .query_all_by_role(Role::Button)
@@ -952,8 +915,7 @@ fn renderers_and_custom_parts() {
         .map(|button| button.accesskit_node().label().unwrap_or_default())
         .collect::<Vec<_>>();
     for card in cards {
-        plain.get_by_role_and_label(Role::Button, &card).click();
-        plain.run_steps(3);
+        plain.click(Role::Button, &card).run_steps(3);
     }
     plain.get_by_label("Chart of c1");
 }
@@ -1109,7 +1071,11 @@ fn a_group_counts_the_calls_not_done_apart() {
         parts.push(ChatPart::text("That is all."));
         let mut harness = harness(host(parts));
         harness.run_steps(3);
-        assert_eq!(expanded(&harness, label), Some(false), "{label}");
+        assert_eq!(
+            harness.is_expanded(Role::Button, label),
+            Some(false),
+            "{label}"
+        );
     }
 }
 
@@ -1164,8 +1130,7 @@ fn plain_references_and_citations_are_reported() {
         ("Open icon", "#open=icon"),
         ("Source 1: Guide", "https://a.example/x"),
     ] {
-        harness.get_by_role_and_label(Role::Link, name).click();
-        harness.run_steps(3);
+        harness.click(Role::Link, name).run_steps(3);
         assert_eq!(std::mem::take(harness.state_mut()), [href], "{name}");
     }
 }
@@ -1221,10 +1186,7 @@ fn rc_chat_sources_2_1_the_marker() {
     link.hover();
     harness.run_steps(2);
     assert!(underline(&harness), "underlined on hover");
-    harness
-        .get_by_role_and_label(Role::Link, "Source 1: Grain storage")
-        .click();
-    harness.step();
+    harness.click(Role::Link, "Source 1: Grain storage").step();
     let opened: Vec<String> = harness
         .output()
         .platform_output

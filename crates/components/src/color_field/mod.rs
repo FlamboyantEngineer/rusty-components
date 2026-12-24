@@ -1,7 +1,6 @@
 //! Color field: a swatch-and-text trigger that opens a color picker, or a swatch button beside a
 //! text input to type a color into (`specs/COLOR-FIELD.md`, after ui-components' `ColorField`).
 
-mod names;
 mod picker;
 mod value;
 
@@ -11,7 +10,11 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::keys::removal_pressed;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     color_swatch::paint_swatch,
@@ -174,35 +177,18 @@ impl<'a> ColorField<'a> {
         self
     }
 
-    /// The format the trigger and the picker's inputs use, owned by the caller: a pick on the
-    /// format choice reports `format_changed` and changes nothing until the caller passes it.
-    pub fn format(mut self, format: ColorFormat) -> Self {
-        self.format = Some(format);
-        self
-    }
-
-    /// The format the field starts with while the caller does not own it; hex by default.
-    pub fn default_format(mut self, format: ColorFormat) -> Self {
-        self.default_format = format;
-        self
-    }
-
-    /// The format the value is stored in; lowercase hex by default (RC-COLOR-FIELD-2.5).
-    pub fn value_format(mut self, format: ColorFormat) -> Self {
-        self.value_format = format;
-        self
-    }
-
-    /// Always offers opacity, and writes and stores the alpha even of an opaque color.
-    pub fn allows_transparency(mut self, allows: bool) -> Self {
-        self.allows_transparency = allows;
-        self
-    }
-
-    /// Draws a swatch button and a text input to type a color into (RC-COLOR-FIELD-4.1).
-    pub fn allows_typing(mut self, allows: bool) -> Self {
-        self.allows_typing = allows;
-        self
+    setters! {
+        /// The format the trigger and the picker's inputs use, owned by the caller: a pick on the
+        /// format choice reports `format_changed` and changes nothing until the caller passes it.
+        format(format: ColorFormat) = Some(format);
+        /// The format the field starts with while the caller does not own it; hex by default.
+        default_format(format: ColorFormat) = format;
+        /// The format the value is stored in; lowercase hex by default (RC-COLOR-FIELD-2.5).
+        value_format(format: ColorFormat) = format;
+        /// Always offers opacity, and writes and stores the alpha even of an opaque color.
+        allows_transparency(allows: bool) = allows;
+        /// Draws a swatch button and a text input to type a color into (RC-COLOR-FIELD-4.1).
+        allows_typing(allows: bool) = allows;
     }
 
     /// Preset colors the picker offers as swatches (RC-COLOR-FIELD-3.1).
@@ -229,14 +215,7 @@ impl<'a> ColorField<'a> {
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (outcome, report)
         });
         let outcome = response.inner;
@@ -314,7 +293,7 @@ impl<'a> ColorField<'a> {
         let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
         let label = self.options.label.clone();
         let current = shown.to_owned();
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
             info.current_text_value = Some(current.clone());
             info
@@ -372,7 +351,7 @@ impl<'a> ColorField<'a> {
             .value
             .as_deref()
             .and_then(parse_color)
-            .map(value::Rgba::color32);
+            .map(crate::color::Rgba::color32);
         let text = match (&*self.value, readable) {
             (Some(text), Some(_)) => display_text(text, format, self.allows_transparency),
             _ => String::new(),
@@ -417,16 +396,17 @@ impl<'a> ColorField<'a> {
         if opener.clicked() && editable {
             outcome.open_changed = Some(memory.toggle(readable, self.allows_transparency));
         }
-        if !self.allows_typing && trigger.has_focus() && !memory.open {
-            let clear = ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            });
-            if clear && !self.options.required && editable && self.value.is_some() {
-                *self.value = None;
-                outcome.changed = true;
-                outcome.committed = true;
-            }
+        if !self.allows_typing
+            && trigger.has_focus()
+            && !memory.open
+            && removal_pressed(ui)
+            && !self.options.required
+            && editable
+            && self.value.is_some()
+        {
+            *self.value = None;
+            outcome.changed = true;
+            outcome.committed = true;
         }
         if memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
             memory.open = false;
@@ -573,14 +553,14 @@ impl<'a> ColorField<'a> {
         }
         ui.allocate_rect(frame_rect, Sense::hover());
         let expanded = memory.open;
-        ui.ctx().accesskit_node_builder(opener.id, |node| {
+        accesskit_node(ui.ctx(), opener.id, &mut |node| {
             node.set_expanded(expanded);
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
         outcome.response = trigger;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         (outcome, validation, actual)
     }
 
@@ -612,7 +592,7 @@ impl<'a> ColorField<'a> {
             crate::common::click_sense(editable),
         );
         let name = strings::color_picker(&self.options.label);
-        button.widget_info(|| WidgetInfo::labeled(Role::Button, editable, &name));
+        button.describe(&|| WidgetInfo::labeled(Role::Button, editable, &name));
 
         // Escape puts back the value the typing started from and keeps focus. egui drops focus on
         // Escape before the pass, so it counts against the last pass's focus.
@@ -678,7 +658,7 @@ impl<'a> ColorField<'a> {
         };
         let response = look.show(&mut child, &mut text).response.response;
         let read_only = self.options.read_only;
-        ui.ctx().accesskit_node_builder(control_id, |node| {
+        accesskit_node(ui.ctx(), control_id, &mut |node| {
             if read_only {
                 node.set_read_only();
             }

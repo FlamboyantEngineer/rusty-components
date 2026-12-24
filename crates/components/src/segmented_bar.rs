@@ -10,8 +10,10 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::part::slice_part;
 use crate::common::{Tone, galley};
-use crate::progress::cubic_bezier;
+use crate::common::{memory, setters};
+use crate::motion::cubic_bezier;
 
 /// One part of the whole.
 #[derive(Clone, Debug, PartialEq)]
@@ -208,52 +210,23 @@ impl SegmentedBar {
         self
     }
 
-    /// The whole, when larger than the sum, leaving the rest of the track empty.
-    pub fn total(mut self, total: f64) -> Self {
-        self.total = Some(total);
-        self
-    }
-
-    /// Shows "N total" (the default) or hides it (RC-SEGMENTED-BAR-1.5).
-    pub fn show_total(mut self, show: bool) -> Self {
-        self.show_total = show;
-        self
-    }
-
-    /// Shows the legend; by default only assistive technology reads it (RC-SEGMENTED-BAR-1.4).
-    pub fn show_legend(mut self, show: bool) -> Self {
-        self.show_legend = show;
-        self
-    }
-
-    /// The size (RC-SEGMENTED-BAR-1.6).
-    pub fn size(mut self, size: BarSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Linear, donut or pie (RC-SEGMENTED-BAR-3.1).
-    pub fn shape(mut self, shape: SegmentShape) -> Self {
-        self.shape = shape;
-        self
-    }
-
-    /// Fills the segments in order, once, the first time the bar is seen (RC-SEGMENTED-BAR-4).
-    pub fn animated(mut self, animated: bool) -> Self {
-        self.animated = animated;
-        self
-    }
-
-    /// The bar's width; the available width by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Formats counts and the total, such as with a unit.
-    pub fn format(mut self, format: impl Fn(f64) -> String + 'static) -> Self {
-        self.format = Some(Box::new(format));
-        self
+    setters! {
+        /// The whole, when larger than the sum, leaving the rest of the track empty.
+        total(total: f64) = Some(total);
+        /// Shows "N total" (the default) or hides it (RC-SEGMENTED-BAR-1.5).
+        show_total(show: bool) = show;
+        /// Shows the legend; by default only assistive technology reads it (RC-SEGMENTED-BAR-1.4).
+        show_legend(show: bool) = show;
+        /// The size (RC-SEGMENTED-BAR-1.6).
+        size(size: BarSize) = size;
+        /// Linear, donut or pie (RC-SEGMENTED-BAR-3.1).
+        shape(shape: SegmentShape) = shape;
+        /// Fills the segments in order, once, the first time the bar is seen (RC-SEGMENTED-BAR-4).
+        animated(animated: bool) = animated;
+        /// The bar's width; the available width by default.
+        width(width: f32) = Some(width);
+        /// Formats counts and the total, such as with a unit.
+        format(format: impl Fn(f64) -> String + 'static) = Some(Box::new(format));
     }
 }
 
@@ -261,11 +234,11 @@ impl SegmentedBar {
 fn sweep(ui: &Ui, id: egui::Id, rect: Rect) -> f32 {
     let theme = Theme::of(ui);
     let now = ui.input(|input| input.time);
-    let started: Option<f64> = ui.ctx().data(|data| data.get_temp(id));
+    let started: Option<f64> = memory::load(ui.ctx(), id);
     let start = match started {
         Some(start) => start,
         None if ui.is_rect_visible(rect) => {
-            ui.ctx().data_mut(|data| data.insert_temp(id, now));
+            memory::store(ui.ctx(), id, now);
             now
         }
         None => return 0.0,
@@ -523,13 +496,7 @@ impl SegmentedBar {
                     let color = segment_fill(*tone, &theme);
                     clip.with_clip_rect(segment.intersect(clip.clip_rect()))
                         .rect_filled(track, corner, color);
-                    if index > 0
-                        && parts
-                            .get(..index)
-                            .unwrap_or_default()
-                            .iter()
-                            .any(|part| part.1 > 0.0)
-                    {
+                    if index > 0 && slice_part(&parts, ..index).iter().any(|part| part.1 > 0.0) {
                         // A separator inside the segment, at most a third of it wide.
                         let separator = (track.width() * share / 3.0).min(1.0);
                         clip.with_clip_rect(segment.intersect(clip.clip_rect()))

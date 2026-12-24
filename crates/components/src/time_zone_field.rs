@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use egui::{Id, Ui};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{
     PickerEntry, PickerOption, SelectField, SelectFieldResponse,
+    common::setters,
     field_value::{FieldOptions, field_option_setters},
     strings,
 };
@@ -118,7 +120,7 @@ pub fn time_zone_names() -> Vec<String> {
         })
         .collect();
     names.push("UTC".to_owned());
-    names.sort();
+    names.order_by(Ord::cmp);
     // An older name stays where the system's database lacks the newer one.
     let older: Vec<&str> = OLDER_NAMES
         .iter()
@@ -159,7 +161,7 @@ fn zone_options(zones: &[String], instant: Option<f64>) -> Vec<PickerOption> {
         .filter(|zone| jiff::tz::TimeZone::get(zone).is_ok())
         .map(|zone| (instant.and_then(|at| time_zone_offset(zone, at)), zone))
         .collect();
-    described.sort();
+    described.order_by(Ord::cmp);
     described.dedup_by(|a, b| a.1 == b.1);
     described
         .into_iter()
@@ -207,23 +209,14 @@ impl<'a> TimeZoneField<'a> {
         self
     }
 
-    /// The instant the offsets are read at, in seconds since 1970 (UTC), read to the quarter
-    /// hour; without one the options show their identifiers alone.
-    pub fn reference_time(mut self, instant: f64) -> Self {
-        self.reference = Some(instant);
-        self
-    }
-
-    /// The trigger's text without a value.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Adds a button that clears the zone.
-    pub fn clearable(mut self, clearable: bool) -> Self {
-        self.clearable = clearable;
-        self
+    setters! {
+        /// The instant the offsets are read at, in seconds since 1970 (UTC), read to the quarter
+        /// hour; without one the options show their identifiers alone.
+        reference_time(instant: f64) => reference = Some(instant);
+        /// The trigger's text without a value.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Adds a button that clears the zone.
+        clearable(clearable: bool) = clearable;
     }
 
     /// Adds a caller's error message.

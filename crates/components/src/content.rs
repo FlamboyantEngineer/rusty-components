@@ -6,9 +6,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::fit::one_line_job;
 use crate::{
     Glyph, TooltipExt as _,
-    common::{galley, row_scope},
+    common::{galley, row_scope, setters},
 };
 
 /// How a marker sets itself apart (`data-variant`).
@@ -56,16 +57,11 @@ impl Marker {
         }
     }
 
-    /// How it sets itself apart.
-    pub fn variant(mut self, variant: MarkerVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// A decorative glyph before the text.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// How it sets itself apart.
+        variant(variant: MarkerVariant) = variant;
+        /// A decorative glyph before the text.
+        glyph(glyph: Glyph) = Some(glyph);
     }
 }
 
@@ -178,53 +174,24 @@ impl Label {
         }
     }
 
-    /// A decorative glyph before the text.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// The glyph and gap size: `Sm` 12/4, `Md` 16/8 (the default), `Lg` 20/12.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = Some(size);
-        self
-    }
-
-    /// Keeps the text on one line and cuts it with an ellipsis; the full text shows in a
-    /// tooltip while it is cut (RC-LABEL-1.3).
-    pub fn truncate(mut self, truncate: bool) -> Self {
-        self.truncate = truncate;
-        self
-    }
-
-    /// Takes the row's free width.
-    pub fn grow(mut self, grow: bool) -> Self {
-        self.grow = grow;
-        self
-    }
-
-    /// Draws the glyph only; the text still names it.
-    pub fn hide_label(mut self, hide: bool) -> Self {
-        self.text_hidden = hide;
-        self
-    }
-
-    /// The text and glyph color; the text color by default.
-    pub fn color(mut self, color: egui::Color32) -> Self {
-        self.color = Some(color);
-        self
-    }
-
-    /// The type size; the body size by default.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size);
-        self
-    }
-
-    /// The type weight; regular by default.
-    pub fn weight(mut self, weight: Weight) -> Self {
-        self.weight = weight;
-        self
+    setters! {
+        /// A decorative glyph before the text.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// The glyph and gap size: `Sm` 12/4, `Md` 16/8 (the default), `Lg` 20/12.
+        size(size: Size) = Some(size);
+        /// Keeps the text on one line and cuts it with an ellipsis; the full text shows in a
+        /// tooltip while it is cut (RC-LABEL-1.3).
+        truncate(truncate: bool) = truncate;
+        /// Takes the row's free width.
+        grow(grow: bool) = grow;
+        /// Draws the glyph only; the text still names it.
+        hide_label(hide: bool) => text_hidden = hide;
+        /// The text and glyph color; the text color by default.
+        color(color: egui::Color32) = Some(color);
+        /// The type size; the body size by default.
+        font_size(size: f32) = Some(size);
+        /// The type weight; regular by default.
+        weight(weight: Weight) = weight;
     }
 
     fn icon_and_gap(&self, theme: &Theme) -> (f32, f32) {
@@ -266,9 +233,8 @@ impl Widget for Label {
         let text_room = (width - glyph_width - between).max(0.0);
         let cut = show_text && self.truncate && full.size().x > text_room + 0.5;
         let text = if cut {
-            let mut job = egui::text::LayoutJob::simple_singleline(self.text.clone(), font, color);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(text_room);
-            ui.fonts_mut(|fonts| fonts.layout_job(job))
+            let job = egui::text::LayoutJob::simple_singleline(self.text.clone(), font, color);
+            one_line_job(ui, job, text_room)
         } else {
             full
         };
@@ -361,16 +327,11 @@ impl MetaLine {
         }
     }
 
-    /// Names the line, which makes it a group (RC-META-LINE-1.6).
-    pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.name = Some(name.into());
-        self
-    }
-
-    /// The type size; the small size by default.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size);
-        self
+    setters! {
+        /// Names the line, which makes it a group (RC-META-LINE-1.6).
+        name(name: impl Into<String>) = Some(name.into());
+        /// The type size; the small size by default.
+        font_size(size: f32) = Some(size);
     }
 }
 

@@ -11,6 +11,8 @@ use rusty_components::{
     record_recent_character,
 };
 
+use super::support::{Drive as _, names_of};
+
 fn categories() -> Vec<CharacterCategory> {
     let set = |id: &str, label: &str, chars: &[(&str, &str)]| {
         CharacterCategory::new(
@@ -73,17 +75,11 @@ fn harness(columns: usize, recent: &[&str]) -> Harness<'static, Lab> {
 
 /// The names of the shown cells, in order.
 fn cells(harness: &Harness<'_, Lab>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::Row)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::Row)
 }
 
 fn headings(harness: &Harness<'_, Lab>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::RowHeader)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::RowHeader)
 }
 
 // RC-CHARACTER-GRID-1.1: a named group with a search, a grid of headed sections and named cells.
@@ -123,37 +119,28 @@ fn click_chooses_and_records_recent() {
 fn arrow_keys_move_between_cells() {
     let mut harness = harness(2, &[]);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "Section sign")
-        .focus();
-    harness.run();
+    harness.focus(Role::Row, "Section sign").run();
     let focused = |harness: &Harness<'_, Lab>| {
         harness
             .get_all_by_role(Role::Row)
             .find(|node| node.accesskit_node().is_focused())
             .and_then(|node| node.accesskit_node().label())
     };
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused(&harness).as_deref(), Some("Pilcrow sign"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     // Two to a row: Arrows' second row holds only "Plus-minus sign" in column 0.
     assert_eq!(focused(&harness).as_deref(), Some("Plus-minus sign"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused(&harness).as_deref(), Some("Euro sign"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(
         focused(&harness).as_deref(),
         Some("Latin small letter e with acute")
     );
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(focused(&harness).as_deref(), Some("Section sign"));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().chosen, ["§"]);
 }
 
@@ -164,23 +151,15 @@ fn search_narrows_and_enter_chooses_the_first() {
     let mut harness = harness(8, &[]);
     harness.run();
     let search = || Role::SearchInput;
+    harness.focus(search(), "Search characters").run();
     harness
-        .get_by_role_and_label(search(), "Search characters")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(search(), "Search characters")
-        .type_text("SIGN pound");
-    harness.run();
+        .type_in(search(), "Search characters", "SIGN pound")
+        .run();
     assert_eq!(cells(&harness), ["Pound sign"]);
     assert_eq!(headings(&harness), ["Currency"]);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().chosen, ["£"]);
-    harness
-        .get_by_role_and_label(search(), "Search characters")
-        .type_text("zzz");
-    harness.run();
+    harness.type_in(search(), "Search characters", "zzz").run();
     assert_eq!(cells(&harness), Vec::<String>::new());
     harness.get_by_role_and_label(Role::Status, "No results");
 }
@@ -241,10 +220,7 @@ fn recent_list_is_ordered_and_bounded() {
 fn typed_letters_move_to_a_name() {
     let mut harness = harness(2, &[]);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "Section sign")
-        .focus();
-    harness.run();
+    harness.focus(Role::Row, "Section sign").run();
     let focused = |harness: &Harness<'_, Lab>| {
         harness
             .get_all_by_role(Role::Row)
@@ -294,13 +270,7 @@ fn the_grid_draws_in_the_callers_face_and_columns() {
     let euro = crate::drawing::painted_text(&harness, "€");
     assert_eq!(euro.format.font_id.family, egui::FontFamily::Monospace);
     assert_eq!(euro.color, red);
-    let rows = |harness: &Harness<'_, Lab>, name: &str| {
-        harness
-            .get_by_role_and_label(Role::Row, name)
-            .rect()
-            .center()
-            .y
-    };
+    let rows = |harness: &Harness<'_, Lab>, name: &str| harness.rect_of(Role::Row, name).center().y;
     let (section, pilcrow, plus) = (
         rows(&harness, "Section sign"),
         rows(&harness, "Pilcrow sign"),
@@ -308,10 +278,7 @@ fn the_grid_draws_in_the_callers_face_and_columns() {
     );
     assert!((section - pilcrow).abs() < 0.5, "two to a row");
     assert!(plus > section + 10.0, "the third starts a row");
-    let at = harness
-        .get_by_role_and_label(Role::Row, "Euro sign")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Row, "Euro sign").center();
     harness.hover_at(at);
     harness.run();
     let previews: Vec<_> = crate::drawing::painted_texts(&harness)
@@ -326,16 +293,8 @@ fn the_grid_draws_in_the_callers_face_and_columns() {
     assert_eq!(preview.color, red);
 
     let plain = styled_harness(|grid| grid);
-    let first = plain
-        .get_by_role_and_label(Role::Row, "Section sign")
-        .rect()
-        .center()
-        .y;
-    let third = plain
-        .get_by_role_and_label(Role::Row, "Plus-minus sign")
-        .rect()
-        .center()
-        .y;
+    let first = plain.rect_of(Role::Row, "Section sign").center().y;
+    let third = plain.rect_of(Role::Row, "Plus-minus sign").center().y;
     assert!((first - third).abs() < 0.5, "8 to a row by default");
     let frame = plain
         .output()
@@ -358,9 +317,7 @@ fn the_grid_draws_in_the_callers_face_and_columns() {
         frame.corner_radius,
         rusty_theme::radius(theme.tokens.radius)
     );
-    let search = plain
-        .get_by_role_and_label(Role::SearchInput, "Search characters")
-        .rect();
+    let search = plain.rect_of(Role::SearchInput, "Search characters");
     assert!(
         search.left() - frame.rect.left() >= 8.0,
         "8 px padding inside the border: {search:?} {:?}",
@@ -374,28 +331,15 @@ fn the_grid_draws_in_the_callers_face_and_columns() {
 fn auto_focus_focuses_the_search_once() {
     let mut harness = styled_harness(|grid| grid.auto_focus(true));
     let search = || Role::SearchInput;
-    assert!(
-        harness
-            .get_by_role_and_label(search(), "Search characters")
-            .is_focused()
-    );
-    harness
-        .get_by_role_and_label(Role::Row, "Euro sign")
-        .click();
-    harness.run();
+    assert!(harness.has_focus(search(), "Search characters"));
+    harness.click(Role::Row, "Euro sign").run();
     assert_eq!(harness.state().chosen, ["€"]);
     assert!(
-        !harness
-            .get_by_role_and_label(search(), "Search characters")
-            .is_focused(),
+        !harness.has_focus(search(), "Search characters"),
         "a later frame leaves the focus where it is"
     );
     let plain = styled_harness(|grid| grid);
-    assert!(
-        !plain
-            .get_by_role_and_label(search(), "Search characters")
-            .is_focused()
-    );
+    assert!(!plain.has_focus(search(), "Search characters"));
 }
 
 // RC-CHARACTER-GRID-1.7: past 100 rows only the cells near the view exist, and keys and typed
@@ -439,15 +383,13 @@ fn a_long_grid_draws_the_cells_near_the_view() {
             .find(|node| node.accesskit_node().is_focused())
             .and_then(|node| node.accesskit_node().label())
     };
-    long.get_by_role_and_label(Role::Row, "Sign 0").focus();
-    long.run();
-    long.key_press(Key::End);
-    long.run();
+    long.focus(Role::Row, "Sign 0").run();
+    long.press(Key::End).run();
     assert_eq!(focused(&long).as_deref(), Some("Sign 807"));
     // The cells scroll in a view of six rows and a heading under the search box.
     let search = long.get_by_role(Role::SearchInput).rect().bottom();
     let view = search..=search + 300.0;
-    let last = long.get_by_role_and_label(Role::Row, "Sign 807").rect();
+    let last = long.rect_of(Role::Row, "Sign 807");
     assert!(
         view.contains(&last.top()) && view.contains(&last.bottom()),
         "{last:?} outside {view:?}"
@@ -455,7 +397,6 @@ fn a_long_grid_draws_the_cells_near_the_view() {
     long.event(egui::Event::Text("z".to_owned()));
     long.run();
     assert_eq!(focused(&long).as_deref(), Some("Zed 700"));
-    long.key_press(Key::Enter);
-    long.run();
+    long.press(Key::Enter).run();
     assert_eq!(long.state().chosen.len(), 1);
 }

@@ -34,9 +34,13 @@ use self::catalog::{
     resolve_emoji_keys, to_emoji_selection,
 };
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
-use crate::common::access::{accesskit_node, placed_at, widget_info};
+use crate::common::{
+    access::{accesskit_node, placed_at, widget_info},
+    setters,
+};
 use crate::common::{focus_visible, memory, paint_focus_inset};
 use crate::fit::Typeahead;
+use crate::fit::one_line_job;
 use crate::symbol_grid::{self, Vertical};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
@@ -182,7 +186,7 @@ fn draws_as_one(ui: &Ui, font: &FontId, text: &str, width: f32) -> bool {
 
 fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
     let key = Id::unique(("emoji-support", art, &font.family));
-    if let Some(known) = ui.data(|data| data.get_temp::<Support>(key)) {
+    if let Some(known) = memory::load::<Support>(ui.ctx(), key) {
         return known;
     }
     if art.is_color() {
@@ -197,7 +201,7 @@ fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
             tones: true,
             art,
         };
-        ui.data_mut(|data| data.insert_temp(key, known.clone()));
+        memory::store(ui.ctx(), key, known.clone());
         return known;
     }
     let one = art::drawn_text("\u{1F600}");
@@ -225,7 +229,7 @@ fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
         tones: draws_as_one(ui, font, &probe, width),
         art,
     };
-    ui.data_mut(|data| data.insert_temp(key, known.clone()));
+    memory::store(ui.ctx(), key, known.clone());
     known
 }
 
@@ -331,17 +335,12 @@ impl<'a> EmojiPicker<'a> {
         }
     }
 
-    /// Names the picker instead of "Emoji picker" (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Offers this set instead of the bundled English one (`loadEmoji`), such as one parsed
-    /// with [`catalog::parse_emoji_data`] from another language's data.
-    pub fn emoji(mut self, emoji: &'a [Arc<NativeEmoji>]) -> Self {
-        self.emoji = Some(emoji);
-        self
+    setters! {
+        /// Names the picker instead of "Emoji picker" (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
+        /// Offers this set instead of the bundled English one (`loadEmoji`), such as one parsed
+        /// with [`catalog::parse_emoji_data`] from another language's data.
+        emoji(emoji: &'a [Arc<NativeEmoji>]) = Some(emoji);
     }
 
     /// Adds image emoji under their own tab and to search results (`customEmoji`).
@@ -350,31 +349,18 @@ impl<'a> EmojiPicker<'a> {
         self
     }
 
-    /// The owner's recent emoji keys, most recent first (`recentEmoji`); a choice updates it
-    /// (`onRecentEmojiChange`). Without it the picker keeps its own list.
-    pub fn recent(mut self, recent: &'a mut Vec<String>) -> Self {
-        self.recent = Some(recent);
-        self
-    }
-
-    /// Keeps the picker's own recent list across runs in egui's persisted memory (`persistKey`;
-    /// needs the `persistence` feature, else the list lasts as long as the app).
-    pub fn persist(mut self, persist: bool) -> Self {
-        self.persist = persist;
-        self
-    }
-
-    /// The owner's skin tone (`skinTone`, `onSkinToneChange`). Without it the picker keeps its
-    /// own, starting at the default tone.
-    pub fn skin_tone(mut self, tone: &'a mut SkinTone) -> Self {
-        self.skin_tone = Some(tone);
-        self
-    }
-
-    /// Hides the skin tone choice, for a host that sets the tone elsewhere (`hideSkinTones`).
-    pub fn hide_skin_tones(mut self, hide: bool) -> Self {
-        self.hide_skin_tones = hide;
-        self
+    setters! {
+        /// The owner's recent emoji keys, most recent first (`recentEmoji`); a choice updates it
+        /// (`onRecentEmojiChange`). Without it the picker keeps its own list.
+        recent(recent: &'a mut Vec<String>) = Some(recent);
+        /// Keeps the picker's own recent list across runs in egui's persisted memory (`persistKey`;
+        /// needs the `persistence` feature, else the list lasts as long as the app).
+        persist(persist: bool) = persist;
+        /// The owner's skin tone (`skinTone`, `onSkinToneChange`). Without it the picker keeps its
+        /// own, starting at the default tone.
+        skin_tone(tone: &'a mut SkinTone) = Some(tone);
+        /// Hides the skin tone choice, for a host that sets the tone elsewhere (`hideSkinTones`).
+        hide_skin_tones(hide: bool) = hide;
     }
 
     /// The standard categories to offer, in this order (`categories`).
@@ -383,46 +369,23 @@ impl<'a> EmojiPicker<'a> {
         self
     }
 
-    /// Leaves out the standard emoji newer than this Emoji version (`emojiVersion`).
-    pub fn emoji_version(mut self, version: f32) -> Self {
-        self.filter.max_version = Some(version);
-        self
-    }
-
-    /// Keeps only the standard emoji for which `keep` returns `true` (`filterEmoji`).
-    pub fn filter_emoji(
-        mut self,
-        keep: impl Fn(&NativeEmoji) -> bool + Send + Sync + 'static,
-    ) -> Self {
-        self.filter.keep = Some(Arc::new(keep));
-        self
-    }
-
-    /// The family the emoji are drawn in; it decides which emoji are offered
-    /// (RC-EMOJI-PICKER-5.1). The proportional family by default.
-    pub fn font_family(mut self, family: FontFamily) -> Self {
-        self.font_family = Some(family);
-        self
-    }
-
-    /// How it draws the standard emoji (RC-EMOJI-PICKER-5.1): the system's color emoji font by
-    /// default, falling back per emoji to the bundled Twemoji images; [`EmojiArt::Font`] draws
-    /// the font's monochrome glyphs, offering only the emoji the font draws as one glyph.
-    pub fn art(mut self, art: EmojiArt) -> Self {
-        self.art = art;
-        self
-    }
-
-    /// Draws no border or ground, for a picker inside a popover or panel.
-    pub fn framed(mut self, framed: bool) -> Self {
-        self.framed = framed;
-        self
-    }
-
-    /// Focuses the search field each time the picker comes to show (`autoFocus`).
-    pub fn auto_focus(mut self, auto_focus: bool) -> Self {
-        self.auto_focus = auto_focus;
-        self
+    setters! {
+        /// Leaves out the standard emoji newer than this Emoji version (`emojiVersion`).
+        emoji_version(version: f32) => filter.max_version = Some(version);
+        /// Keeps only the standard emoji for which `keep` returns `true` (`filterEmoji`).
+        filter_emoji(keep: impl Fn(&NativeEmoji) -> bool + Send + Sync + 'static)
+            => filter.keep = Some(Arc::new(keep));
+        /// The family the emoji are drawn in; it decides which emoji are offered
+        /// (RC-EMOJI-PICKER-5.1). The proportional family by default.
+        font_family(family: FontFamily) = Some(family);
+        /// How it draws the standard emoji (RC-EMOJI-PICKER-5.1): the system's color emoji font by
+        /// default, falling back per emoji to the bundled Twemoji images; [`EmojiArt::Font`] draws
+        /// the font's monochrome glyphs, offering only the emoji the font draws as one glyph.
+        art(art: EmojiArt) = art;
+        /// Draws no border or ground, for a picker inside a popover or panel.
+        framed(framed: bool) = framed;
+        /// Focuses the search field each time the picker comes to show (`autoFocus`).
+        auto_focus(auto_focus: bool) = auto_focus;
     }
 
     /// Opens the picker in a popover from `trigger` (`EmojiPickerTrigger`): a click on the
@@ -1296,13 +1259,12 @@ fn paint_cell(
             let size = vec2(IMAGE_SIZE, IMAGE_SIZE);
             // A custom image that fails to load gives way to its `:shortcode:`.
             if image.load_for_size(ui.ctx(), size).is_err() {
-                let mut job = egui::text::LayoutJob::simple_singleline(
+                let job = egui::text::LayoutJob::simple_singleline(
                     format!(":{}:", emoji.shortcode),
                     theme.font(theme.tokens.font_size_xs, Weight::Regular),
                     theme.muted(),
                 );
-                job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 2.0);
-                let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                let text = one_line_job(ui, job, rect.width() - 2.0);
                 let at = Align2::CENTER_CENTER
                     .anchor_size(rect.center(), text.size())
                     .min;

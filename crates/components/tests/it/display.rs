@@ -12,6 +12,9 @@ use rusty_components::{
     SavePhase, SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone, format_meta_line,
 };
 
+use super::drawing::circles_in;
+use super::support::Drive as _;
+
 fn is_hidden(node: &Node<'_>) -> bool {
     node.accesskit_node().is_hidden()
 }
@@ -213,12 +216,8 @@ fn inline_error_reports_retry_and_actions() {
         },
         Events::default(),
     );
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Show details")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Retry").run();
+    harness.click(Role::Button, "Show details").run();
     assert_eq!(harness.state().log, ["retry", "details"]);
 }
 
@@ -243,10 +242,7 @@ fn banner_announces_and_dismisses() {
     let alert =
         harness.get_by_role_and_label(Role::Alert, "Offline Changes are kept until you reconnect.");
     assert_eq!(live(&alert), Live::Assertive);
-    harness
-        .get_by_role_and_label(Role::Button, "Dismiss")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Dismiss").run();
     assert_eq!(harness.state().log, ["dismissed"]);
 }
 
@@ -262,7 +258,7 @@ fn save_status_words_each_phase() {
     harness.run();
     harness.get_by_role(Role::Status);
     harness.get_by_label("Saving…");
-    assert!(harness.query_by_label("Retry").is_none());
+    assert!(!harness.shows_label("Retry"));
     *harness.state_mut() = SavePhase::Error;
     harness.run();
     harness.get_by_label("Not saved");
@@ -280,7 +276,7 @@ fn saved_label_leaves_on_schedule() {
     harness.run_steps(2);
     harness.get_by_label("Saved");
     harness.run_steps(20);
-    assert!(harness.query_by_label("Saved").is_none(), "the label left");
+    assert!(!harness.shows_label("Saved"), "the label left");
 }
 
 // RC-EMPTY-STATE-1.1, RC-EMPTY-STATE-1.4: the title is a heading one below the section's; a
@@ -354,7 +350,7 @@ fn collapsible_section_toggles_its_content() {
             );
     });
     harness.run_steps(2);
-    assert!(harness.query_by_label("Hidden option").is_none());
+    assert!(!harness.shows_label("Hidden option"));
     let trigger = harness.get_by_role_and_label(Role::Button, "Advanced");
     assert_eq!(expanded(&trigger), Some(false));
     trigger.click();
@@ -408,8 +404,7 @@ fn copy_button_copies_and_announces() {
         },
         Events::default(),
     );
-    harness.get_by_role_and_label(Role::Button, "Copy").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Copy").run_steps(2);
     assert_eq!(harness.state().log, ["copied"]);
     let status = harness.get_by_role_and_label(Role::Status, "Copied");
     assert_eq!(live(&status), Live::Polite);
@@ -456,9 +451,7 @@ fn empty_state_title_takes_a_css_line() {
     );
     harness.run();
     let line = *harness.state();
-    let title = harness
-        .get_by_role_and_label(Role::Heading, "No files yet")
-        .rect();
+    let title = harness.rect_of(Role::Heading, "No files yet");
     assert!((title.height() - line).abs() < 0.01, "{title:?} vs {line}");
 }
 
@@ -480,7 +473,7 @@ fn saved_label_leaves_at_once_with_reduced_motion() {
         let delay = harness.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         assert!(delay > std::time::Duration::ZERO, "it fades");
     }
-    assert!(harness.query_by_label("Saved").is_none(), "the label left");
+    assert!(!harness.shows_label("Saved"), "the label left");
 }
 
 // RC-INLINE-ERROR-1.4, RC-INLINE-ERROR-2.2: a pending message is a polite status whatever its
@@ -505,15 +498,9 @@ fn a_pending_message_is_polite_and_held_actions_do_nothing() {
     harness.run();
     let status = harness.get_by_role_and_label(Role::Status, "Saving the draft");
     assert_eq!(live(&status), Live::Polite);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Alert, "Saving the draft")
-            .is_none()
-    );
-    harness.get_by_label("Waiting").click();
-    harness.run();
-    harness.get_by_label("Open").click();
-    harness.run();
+    assert!(!harness.shows(Role::Alert, "Saving the draft"));
+    harness.click_label("Waiting").run();
+    harness.click_label("Open").run();
     assert!(harness.state().log.is_empty(), "{:?}", harness.state().log);
 }
 
@@ -566,13 +553,9 @@ fn empty_and_error_notices_are_plain_text() {
     harness.get_by_label("Files could not load");
     assert_eq!(harness.query_all_by_role(Role::Status).count(), 0);
     assert_eq!(harness.query_all_by_role(Role::Alert).count(), 0);
-    harness.key_press(egui::Key::Tab);
-    harness.run();
+    harness.press(egui::Key::Tab).run();
     assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "After")
-            .accesskit_node()
-            .is_focused(),
+        harness.has_focus(Role::Button, "After"),
         "the first Tab passes the notices"
     );
 }
@@ -608,10 +591,7 @@ fn a_copy_button_takes_its_name_and_can_be_disabled() {
     link.click();
     harness.run_steps(2);
     assert_eq!(harness.state().log, Vec::<String>::new());
-    harness
-        .get_by_role_and_label(Role::Button, "Copy the token")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Copy the token").run_steps(2);
     assert_eq!(harness.state().log, ["token"]);
 }
 
@@ -798,17 +778,15 @@ fn skeleton_content_keeps_its_state() {
         false,
     );
     harness.run();
-    harness.get_by_label("More").click();
-    harness.run();
+    harness.click_label("More").run();
     harness.get_by_label("Inside");
     *harness.state_mut() = true;
     harness.run();
     *harness.state_mut() = false;
     harness.run();
     harness.get_by_label("Inside");
-    harness.get_by_label("More").click();
-    harness.run();
-    assert!(harness.query_by_label("Inside").is_none(), "it still works");
+    harness.click_label("More").run();
+    assert!(!harness.shows_label("Inside"), "it still works");
 }
 
 // RC-EXPAND-TOGGLE-1.4, 1.8: a disabled toggle takes no press; a pending one refuses presses and
@@ -827,10 +805,7 @@ fn expand_toggle_disabled_and_pending() {
     assert!(details.accesskit_node().is_disabled());
     details.click();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "History Loading")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "History Loading").run();
     assert_eq!(*harness.state(), (false, false));
 }
 
@@ -908,11 +883,9 @@ fn section_header_actions_follow_or_drop_below() {
                 });
         });
         harness.run();
-        let title = harness
-            .get_by_role_and_label(Role::Heading, "Members")
-            .rect();
-        let invite = harness.get_by_role_and_label(Role::Button, "Invite").rect();
-        let export = harness.get_by_role_and_label(Role::Button, "Export").rect();
+        let title = harness.rect_of(Role::Heading, "Members");
+        let invite = harness.rect_of(Role::Button, "Invite");
+        let export = harness.rect_of(Role::Button, "Export");
         (title, invite, export)
     };
     let (title, invite, export) = header(600.0);
@@ -959,8 +932,7 @@ fn copy_button_never_reads_a_failed_copy() {
     let mut harness = Harness::new_ui(|ui| {
         let _copy = CopyButton::new("token-42").show(ui);
     });
-    harness.get_by_role_and_label(Role::Button, "Copy").click();
-    harness.step();
+    harness.click(Role::Button, "Copy").step();
     let copied = harness
         .output()
         .platform_output
@@ -970,7 +942,7 @@ fn copy_button_never_reads_a_failed_copy() {
     assert!(copied, "the clipboard took the value");
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Status, "Copied");
-    assert!(harness.query_by_label("Copy failed").is_none());
+    assert!(!harness.shows_label("Copy failed"));
 }
 
 // RC-META-LINE-1.2, RC-META-LINE-1.7: entries are joined by a space, a muted middot and a space,
@@ -1034,24 +1006,6 @@ fn meta_line_draws_muted_separators_and_small_labels() {
     );
 }
 
-/// The round avatar slots painted: their centre and radius.
-fn avatar_slots<S>(harness: &Harness<'_, S>, fill: egui::Color32) -> Vec<(egui::Pos2, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.fill == fill
-            {
-                Some((circle.center, circle.radius))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 // RC-MESSAGE-1.2: a group stacks messages 8 px apart; the avatar's initials sit in a 28 px round
 // surface slot at the content's bottom, 8 px away, on the start side (the end side for an end
 // message); without one the content takes the width; the header is a muted small medium line;
@@ -1086,7 +1040,7 @@ fn messages_place_their_avatar_header_and_footer() {
         });
     harness.run_steps(2);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let slots = avatar_slots(&harness, theme.surface());
+    let slots = circles_in(&harness, theme.surface());
     let [(ada, radius), (mine, _), _] = slots[..] else {
         panic!("three avatar slots: {slots:?}");
     };

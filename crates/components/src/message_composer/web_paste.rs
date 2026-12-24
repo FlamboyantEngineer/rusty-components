@@ -33,6 +33,8 @@ mod web {
         OffscreenCanvasRenderingContext2d,
     };
 
+    use crate::common::memory;
+
     /// A paste older than this when a composer looks is left alone: it went somewhere else.
     const FRESH: f64 = 1.0;
 
@@ -43,14 +45,11 @@ mod web {
     }
 
     pub(in super::super) fn install(ctx: &Context) {
-        if ctx
-            .data(|data| data.get_temp::<Queue>(queue_id()))
-            .is_some()
-        {
+        if memory::load::<Queue>(ctx, queue_id()).is_some() {
             return;
         }
         let queue = Queue::default();
-        ctx.data_mut(|data| data.insert_temp(queue_id(), Arc::clone(&queue)));
+        memory::store(ctx, queue_id(), Arc::clone(&queue));
         let Some(window) = web_sys::window() else {
             return;
         };
@@ -137,7 +136,7 @@ mod web {
     }
 
     pub(in super::super) fn take(ctx: &Context) -> Vec<Arc<ColorImage>> {
-        let Some(queue) = ctx.data(|data| data.get_temp::<Queue>(queue_id())) else {
+        let Some(queue) = memory::load::<Queue>(ctx, queue_id()) else {
             return Vec::new();
         };
         let now = ctx.input(|input| input.time);

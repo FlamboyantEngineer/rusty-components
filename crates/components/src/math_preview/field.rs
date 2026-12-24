@@ -9,11 +9,16 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use super::{DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathPreview, MathRenderer, MathStatus};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
 use crate::{
     TextField,
     common::{
         keys::{CommitRule, commit_keys, has_or_had_focus},
         memory::recall,
+        setters,
     },
     strings,
     text_field::TextFieldResponse,
@@ -107,77 +112,32 @@ impl<'a> MathField<'a> {
         }
     }
 
-    /// The committed source, which the caller controls (RC-FIELD value contract).
-    pub fn committed(mut self, committed: &'a str) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// Help text below the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Muted text shown while the source is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Previews the source inline (the default) or as display math, and sets the submit key.
-    pub fn display(mut self, display: MathDisplay) -> Self {
-        self.display = display;
-        self
-    }
-
-    /// Typesets with `renderer` instead of the default LaTeX renderer.
-    pub fn renderer(mut self, renderer: MathRenderer<'a>) -> Self {
-        self.renderer = Some(renderer);
-        self
-    }
-
-    /// The longest source previewed, in characters; 10000 by default.
-    pub fn max_length(mut self, max_length: usize) -> Self {
-        self.max_length = max_length;
-        self
-    }
-
-    /// Keeps the source selectable but refuses edits.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the field. `ui.add_enabled` does the same.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// The submit key commits and submits the source (`onSubmit`): inline math is then a
-    /// one-line editor whose Enter submits; display math submits on Ctrl or Cmd with Enter.
-    pub fn submits(mut self, submits: bool) -> Self {
-        self.submits = submits;
-        self
-    }
-
-    /// Escape restores a changed source, cancels and goes no further (`onCancel`).
-    pub fn cancels(mut self, cancels: bool) -> Self {
-        self.cancels = cancels;
-        self
-    }
-
-    /// Takes focus the first time it shows (`autoFocus`); otherwise it never takes it itself.
-    pub fn auto_focus(mut self, auto_focus: bool) -> Self {
-        self.auto_focus = auto_focus;
-        self
-    }
-
-    /// The field's width; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    setters! {
+        /// The committed source, which the caller controls (RC-FIELD value contract).
+        committed(committed: &'a str) = Some(committed);
+        /// Help text below the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Muted text shown while the source is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Previews the source inline (the default) or as display math, and sets the submit key.
+        display(display: MathDisplay) = display;
+        /// Typesets with `renderer` instead of the default LaTeX renderer.
+        renderer(renderer: MathRenderer<'a>) = Some(renderer);
+        /// The longest source previewed, in characters; 10000 by default.
+        max_length(max_length: usize) = max_length;
+        /// Keeps the source selectable but refuses edits.
+        read_only(read_only: bool) = read_only;
+        /// Disables the field. `ui.add_enabled` does the same.
+        enabled(enabled: bool) = enabled;
+        /// The submit key commits and submits the source (`onSubmit`): inline math is then a
+        /// one-line editor whose Enter submits; display math submits on Ctrl or Cmd with Enter.
+        submits(submits: bool) = submits;
+        /// Escape restores a changed source, cancels and goes no further (`onCancel`).
+        cancels(cancels: bool) = cancels;
+        /// Takes focus the first time it shows (`autoFocus`); otherwise it never takes it itself.
+        auto_focus(auto_focus: bool) = auto_focus;
+        /// The field's width; the space available by default.
+        width(width: f32) = Some(width);
     }
 
     /// Names the field's kept state; its label by default.
@@ -193,7 +153,7 @@ impl<'a> MathField<'a> {
             None => ui.make_persistent_id(("math-field", &self.label)),
         };
         let kept_id = id.with("kept");
-        let mut kept: Kept = ui.data(|data| data.get_temp(kept_id)).unwrap_or_default();
+        let mut kept: Kept = memory::load(ui.ctx(), kept_id).unwrap_or_default();
         let theme = Theme::of(ui);
         let focused = kept
             .control
@@ -273,7 +233,7 @@ impl<'a> MathField<'a> {
         }
         kept.focused_once = true;
         kept.control = Some(control);
-        ui.data_mut(|data| data.insert_temp(kept_id, kept));
+        memory::store(ui.ctx(), kept_id, kept);
         MathFieldResponse {
             response,
             changed,
@@ -319,7 +279,7 @@ fn preview(
             preview.show(ui)
         });
     let group = ui.interact(inner.response.rect, id.with("group"), Sense::hover());
-    group.widget_info(|| WidgetInfo::labeled(Role::Group, true, strings::MATH_PREVIEW));
+    group.describe(&|| WidgetInfo::labeled(Role::Group, true, strings::MATH_PREVIEW));
     let shown = inner.inner;
     let problem = (shown.status == MathStatus::Invalid).then(|| {
         if super::is_math_too_long(source, max_length) {
@@ -337,8 +297,8 @@ fn preview(
         Sense::hover(),
     );
     let text = problem.unwrap_or_default();
-    status.widget_info(|| WidgetInfo::labeled(Role::Status, true, &text));
-    ui.ctx().accesskit_node_builder(status_id, |node| {
+    status.describe(&|| WidgetInfo::labeled(Role::Status, true, &text));
+    accesskit_node(ui.ctx(), status_id, &mut |node| {
         node.set_live(accesskit::Live::Polite);
     });
     shown.status
@@ -374,7 +334,7 @@ fn latex_runs(
                     while is(at, u8::is_ascii_alphabetic) {
                         at += 1;
                     }
-                } else if let Some(c) = source.get(at..).unwrap_or_default().chars().next() {
+                } else if let Some(c) = str_part(source, at..).chars().next() {
                     at += c.len_utf8();
                 }
                 runs.push((start..at, keyword));
@@ -396,9 +356,7 @@ fn latex_runs(
                 runs.push((start..at, number));
             }
             _ => {
-                at += source
-                    .get(at..)
-                    .unwrap_or_default()
+                at += str_part(source, at..)
                     .chars()
                     .next()
                     .map_or(1, char::len_utf8);

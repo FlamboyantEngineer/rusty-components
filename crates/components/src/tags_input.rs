@@ -12,7 +12,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, selected_bytes, set_caret};
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
@@ -105,7 +108,7 @@ impl TagRules<'_> {
         let mut start = 0;
         let mut at = 0;
         while at < text.len() {
-            let rest = text.get(at..).unwrap_or_default();
+            let rest = str_part(text, at..);
             let found = if rest.starts_with("\r\n") {
                 Some(2)
             } else if rest.starts_with(['\r', '\n']) {
@@ -118,14 +121,14 @@ impl TagRules<'_> {
                     .map(String::len)
             };
             if let Some(length) = found {
-                parts.push(text.get(start..at).unwrap_or_default());
+                parts.push(str_part(text, start..at));
                 at += length;
                 start = at;
             } else {
                 at += rest.chars().next().map_or(1, char::len_utf8);
             }
         }
-        parts.push(text.get(start..).unwrap_or_default());
+        parts.push(str_part(text, start..));
         parts
     }
 
@@ -324,22 +327,13 @@ impl<'a> TagsInput<'a> {
 
     field_option_setters!();
 
-    /// The committed tags, which the caller controls: the field is dirty while the tags differ.
-    pub fn committed(mut self, committed: &'a [String]) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// The text typed in the input and not yet added, controlled (`inputValue`).
-    pub fn text(mut self, text: &'a mut String) -> Self {
-        self.text = Some(text);
-        self
-    }
-
-    /// A hint in the empty input.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The committed tags, which the caller controls: the field is dirty while the tags differ.
+        committed(committed: &'a [String]) = Some(committed);
+        /// The text typed in the input and not yet added, controlled (`inputValue`).
+        text(text: &'a mut String) = Some(text);
+        /// A hint in the empty input.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// The text that ends a tag besides Enter and a pasted line break; a comma by default.
@@ -348,41 +342,21 @@ impl<'a> TagsInput<'a> {
         self
     }
 
-    /// The most tags the field takes; a tag past it is refused.
-    pub fn max_values(mut self, max_values: usize) -> Self {
-        self.rules.max_values = Some(max_values);
-        self
-    }
-
-    /// Accepts a tag equal to one the field already holds.
-    pub fn allows_duplicates(mut self, allows: bool) -> Self {
-        self.rules.allows_duplicates = allows;
-        self
-    }
-
-    /// When two tags are duplicates; similar (case and accents aside) by default.
-    pub fn duplicate_match(mut self, duplicate_match: DuplicateMatch) -> Self {
-        self.rules.duplicate_match = duplicate_match;
-        self
-    }
-
-    /// Checks a tag before it is added: a returned message refuses it.
-    pub fn validate_tag(mut self, validate: impl Fn(&str) -> Option<String> + 'a) -> Self {
-        self.rules.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// Adds the typed text as tags when focus leaves the field.
-    pub fn add_on_blur(mut self, add_on_blur: bool) -> Self {
-        self.add_on_blur = add_on_blur;
-        self
-    }
-
-    /// Lets the reader edit a tag in place: Enter or F2 on a focused tag, or a double click
-    /// (RC-TAGS-INPUT-2).
-    pub fn allows_editing(mut self, allows: bool) -> Self {
-        self.allows_editing = allows;
-        self
+    setters! {
+        /// The most tags the field takes; a tag past it is refused.
+        max_values(max_values: usize) => rules.max_values = Some(max_values);
+        /// Accepts a tag equal to one the field already holds.
+        allows_duplicates(allows: bool) => rules.allows_duplicates = allows;
+        /// When two tags are duplicates; similar (case and accents aside) by default.
+        duplicate_match(duplicate_match: DuplicateMatch) => rules.duplicate_match = duplicate_match;
+        /// Checks a tag before it is added: a returned message refuses it.
+        validate_tag(validate: impl Fn(&str) -> Option<String> + 'a)
+            => rules.validate = Some(Box::new(validate));
+        /// Adds the typed text as tags when focus leaves the field.
+        add_on_blur(add_on_blur: bool) = add_on_blur;
+        /// Lets the reader edit a tag in place: Enter or F2 on a focused tag, or a double click
+        /// (RC-TAGS-INPUT-2).
+        allows_editing(allows: bool) = allows;
     }
 
     /// Draws the field and reports what happened.
@@ -452,10 +426,10 @@ impl<'a> TagsInput<'a> {
                     let Range { start, end } = selected_bytes(ui, input_id, text);
                     keys.entered = Some(format!(
                         "{}{pasted}{}",
-                        text.get(..start).unwrap_or_default(),
-                        text.get(end..).unwrap_or_default()
+                        str_part(text, ..start),
+                        str_part(text, end..)
                     ));
-                    keys.tail = Some(text.get(end..).unwrap_or_default().to_owned());
+                    keys.tail = Some(str_part(text, end..).to_owned());
                     drop_paste = true;
                 }
                 _ => {}
@@ -667,9 +641,8 @@ impl<'a> TagsInput<'a> {
             font: theme.font(tag_font, Weight::Regular),
         };
         let frame_slot = ui.painter().add(Shape::Noop);
-        let remembered: f32 = ui
-            .data(|data| data.get_temp(memory_id.with("height")))
-            .unwrap_or(control_height);
+        let remembered: f32 =
+            memory::load(ui.ctx(), memory_id.with("height")).unwrap_or(control_height);
         let frame_hit = ui.interact(
             Rect::from_min_size(top_left, vec2(width, remembered)),
             context.id.with("frame"),
@@ -733,7 +706,7 @@ impl<'a> TagsInput<'a> {
         if let Some(index) = focus_tag {
             if let Some(last) = tags.len().checked_sub(1) {
                 // Reached by a key: the tag shows its focus ring.
-                ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
+                memory::store(ui.ctx(), tags_id.with("keyed"), true);
                 ui.memory_mut(|m| m.request_focus(layout.tag_id(index.min(last))));
             } else {
                 focus_input = true;
@@ -779,7 +752,7 @@ impl<'a> TagsInput<'a> {
             top_left,
             pos2(top_left.x + width, bottom.max(top_left.y + control_height)),
         );
-        ui.data_mut(|data| data.insert_temp(memory_id.with("height"), frame_rect.height()));
+        memory::store(ui.ctx(), memory_id.with("height"), frame_rect.height());
         crate::common::reveal_focus_at(&input, frame_rect);
 
         // Typing a delimiter adds what comes before it as tags.
@@ -883,7 +856,7 @@ impl<'a> TagsInput<'a> {
             focus_within,
         ) || reveal;
         if reveal {
-            ui.data_mut(|data| data.insert_temp(context.id.with("shown"), (true, focus_within)));
+            memory::store(ui.ctx(), context.id.with("shown"), (true, focus_within));
         }
         let (validation, actual) = crate::form::split(
             shown,
@@ -921,9 +894,9 @@ impl<'a> TagsInput<'a> {
             Sense::hover(),
         );
         let label = strings::selected_values(&self.options.label);
-        ui.ctx().accesskit_node_builder(tags_id, |node| {
+        accesskit_node(ui.ctx(), tags_id, &mut |node| {
             node.set_role(accesskit::Role::Grid);
-            node.set_label(label);
+            node.set_label(label.as_str());
         });
 
         memory.input_focused = input_focused;
@@ -934,21 +907,14 @@ impl<'a> TagsInput<'a> {
             controlled.clone_from(&text);
         }
         memory.text = text;
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
 
         let mut response = input;
         if changed {
             response.mark_changed();
             ui.ctx().request_repaint();
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(input_id),
-            read_only: self.options.read_only,
-            actual,
-            focus_id: None,
-        };
+        let report = FieldReport::of(input_id, validation.clone(), self.options.read_only, actual);
         (
             TagsInputResponse {
                 response,

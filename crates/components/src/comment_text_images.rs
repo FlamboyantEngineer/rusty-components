@@ -9,6 +9,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::dashed_rect;
+use crate::common::memory;
 use crate::{
     CommentImageData, CommentImageSegment, CommentImageSize, MediaItem, MediaViewer,
     comment_text::MISSING_PAD, is_image_line, parse_comment_images, strings,
@@ -141,7 +142,7 @@ impl<'a> Gallery<'a> {
     /// Shows the viewer while it is open, paging through the images that load.
     pub(crate) fn show(self, ui: &Ui) {
         let memory_id = self.id.with("viewer");
-        let mut viewer: Viewer = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut viewer: Viewer = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         if let Some(index) = self.opened {
             viewer = Viewer {
                 key: index.to_string(),
@@ -171,7 +172,7 @@ impl<'a> Gallery<'a> {
                     .show(ui.ctx(), &mut viewer.open);
             }
         }
-        ui.data_mut(|d| d.insert_temp(memory_id, viewer));
+        memory::store(ui.ctx(), memory_id, viewer);
     }
 }
 

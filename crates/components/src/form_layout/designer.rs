@@ -7,8 +7,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use egui::{
-    Align, CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, RichText,
-    Sense, Shape, Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
+    CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, RichText, Sense,
+    Shape, Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -19,7 +19,12 @@ use super::tree::{
     remove_form_layout_node, validate_form_layout,
 };
 use super::{FormLayoutMode, arrange};
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
+use crate::fit::one_line_job;
 use crate::{
     Button, Glyph,
     common::{focus_visible, galley, paint_focus_halo},
@@ -241,40 +246,21 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         }
     }
 
-    /// The nodes the reader can add.
-    pub fn palette(mut self, palette: &'a [FormLayoutPaletteEntry<D>]) -> Self {
-        self.palette = palette;
-        self
-    }
-
-    /// Names the canvas; "Form layout" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Refuses every edit, drawing no palette, handles, Remove buttons or end slots; nodes stay
-    /// selectable (RC-FORM-LAYOUT-3.6).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// A disabled designer refuses edits as a read-only one does and disables the previews.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Draws the selected node's properties under the canvas. It edits a copy of the node and
-    /// returns whether it changed it; the node keeps its id, and a change that breaks a rule the
-    /// layout kept changes nothing (RC-FORM-LAYOUT-3.5).
-    pub fn inspector(
-        mut self,
-        inspector: impl FnMut(&mut Ui, &mut FormLayoutNode<D>) -> bool + 'a,
-    ) -> Self {
-        self.inspector = Some(Box::new(inspector));
-        self
+    setters! {
+        /// The nodes the reader can add.
+        palette(palette: &'a [FormLayoutPaletteEntry<D>]) = palette;
+        /// Names the canvas; "Form layout" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Refuses every edit, drawing no palette, handles, Remove buttons or end slots; nodes stay
+        /// selectable (RC-FORM-LAYOUT-3.6).
+        read_only(read_only: bool) = read_only;
+        /// A disabled designer refuses edits as a read-only one does and disables the previews.
+        enabled(enabled: bool) = enabled;
+        /// Draws the selected node's properties under the canvas. It edits a copy of the node and
+        /// returns whether it changed it; the node keeps its id, and a change that breaks a rule the
+        /// layout kept changes nothing (RC-FORM-LAYOUT-3.5).
+        inspector(inspector: impl FnMut(&mut Ui, &mut FormLayoutNode<D>) -> bool + 'a)
+            = Some(Box::new(inspector));
     }
 
     /// Names the designer's kept state, for several on one page.
@@ -290,7 +276,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         mut leaf: impl FnMut(&mut Ui, &FormLayoutNode<D>, FormLayoutMode),
     ) -> FormLayoutDesignerResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let announcer = Announcer::new(id.with("moves"));
         let editable = !self.read_only && self.enabled;
         // A drag let go while no designer drew is over (RC-FOCUS-3.3).
@@ -365,7 +351,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         for text in std::mem::take(&mut memory.said) {
             announcer.announce(ui.ctx(), text, Politeness::Polite);
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         FormLayoutDesignerResponse {
             response: inner.response,
             change,
@@ -1076,9 +1062,7 @@ impl Canvas<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let remove_width_id = id.with("remove-width");
-        let remove_width: f32 = ui
-            .data(|data| data.get_temp(remove_width_id))
-            .unwrap_or(28.0);
+        let remove_width: f32 = memory::load(ui.ctx(), remove_width_id).unwrap_or(28.0);
         ui.horizontal(|ui| {
             ui.set_min_height(28.0);
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -1103,17 +1087,15 @@ impl Canvas<'_> {
             let room = if can_edit { remove_width + 4.0 } else { 0.0 };
             let width = (ui.available_width() - room).max(0.0);
             let font = theme.font(tokens.font_size_sm, Weight::Regular);
-            let mut job = LayoutJob::simple_singleline(label.to_owned(), font, theme.muted());
-            job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-            job.halign = Align::LEFT;
-            let title = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let job = LayoutJob::simple_singleline(label.to_owned(), font, theme.muted());
+            let title = one_line_job(ui, job, width);
             let (rect, _) = ui.allocate_exact_size(vec2(width, title.size().y), Sense::hover());
             ui.painter().galley(rect.min, title, theme.muted());
             if can_edit {
                 let remove = ui.add(
                     Button::icon(Glyph::XMark, strings::form_layout_remove(label)).size(Size::Sm),
                 );
-                ui.data_mut(|data| data.insert_temp(remove_width_id, remove.rect.width()));
+                memory::store(ui.ctx(), remove_width_id, remove.rect.width());
                 if remove.clicked() {
                     self.actions.push(Action::Remove(node.id.clone()));
                 }

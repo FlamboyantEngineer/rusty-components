@@ -8,6 +8,7 @@ use rusty_theme::{Size, Weight};
 
 use super::event::{self, Drawn, EventShape, TimeText};
 use super::{AgendaRange, Run, layout};
+use crate::common::access::Describe as _;
 use crate::{Date, common::galley, date_time_field::day_name, strings};
 
 /// Draws the agenda of the focused day's week or month.
@@ -44,7 +45,7 @@ pub(super) fn show(
         Sense::hover(),
     );
     let name = title.to_owned();
-    group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+    group.describe(&|| WidgetInfo::labeled(Role::Group, true, &name));
     let previous_spacing = ui.spacing().item_spacing;
     ui.spacing_mut().item_spacing.y = 0.0;
     if listed.iter().all(|(_, events)| events.is_empty()) {
@@ -56,7 +57,7 @@ pub(super) fn show(
         );
         let (rect, response) =
             ui.allocate_exact_size(vec2(width, text.size().y + 48.0), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, strings::NO_EVENTS));
+        response.describe(&|| WidgetInfo::labeled(Role::Label, true, strings::NO_EVENTS));
         ui.painter()
             .galley(rect.center() - text.size() / 2.0, text, theme.muted());
     }
@@ -84,7 +85,7 @@ pub(super) fn show(
         };
         ui.painter()
             .galley(pos2(rect.min.x + 10.0, rect.min.y + 6.0), text, color);
-        heading.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &name));
+        heading.describe(&|| WidgetInfo::labeled(Role::Heading, true, &name));
         if let Some(note) = run.note(*day, false) {
             let text = galley(ui, &note, theme.font(tokens.font_size_xs, Weight::Regular));
             let (rect, _) =

@@ -10,6 +10,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
+use crate::common::part::slice_part;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Avatar, Badge, Button, CommentComposer, CommentComposerImagesResponse, CommentFormat,
     CommentImageData, CommentMention, CommentText, ConfirmDialog, ConfirmOutcome, DropdownMenu,
@@ -17,6 +20,13 @@ use crate::{
     MenuItem, RelativeTime, Spinner, Submission, Tone, Variant, menu_entries::show_entries,
     strings,
 };
+
+/// The bar that marks the selected thread, at the start of its padding: its thickness and how far
+/// in it starts.
+const MARK: f32 = 3.0;
+const MARK_INSET: f32 = 3.0;
+/// `.ui-comment-thread { padding: 10px }`: the bar ends as far from the card's corners.
+const PADDING: f32 = 10.0;
 
 /// Who wrote a comment: a name, and optionally the initials and color key of their avatar.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,18 +49,13 @@ impl CommentAuthor {
         }
     }
 
-    /// The avatar's initials.
-    #[must_use]
-    pub fn initials(mut self, initials: impl Into<String>) -> Self {
-        self.initials = Some(initials.into());
-        self
-    }
-
-    /// Picks the avatar's color slot.
-    #[must_use]
-    pub fn color_key(mut self, key: impl Into<String>) -> Self {
-        self.color_key = Some(key.into());
-        self
+    setters! {
+        /// The avatar's initials.
+        #[must_use]
+        initials(initials: impl Into<String>) = Some(initials.into());
+        /// Picks the avatar's color slot.
+        #[must_use]
+        color_key(key: impl Into<String>) = Some(key.into());
     }
 
     fn avatar(&self, size: Size) -> Avatar {
@@ -124,32 +129,19 @@ impl ThreadComment {
         }
     }
 
-    /// The host's tokens over the text as written (RC-COMMENT-THREAD-3.9).
-    #[must_use]
-    pub fn tokens(mut self, tokens: Vec<crate::MessageToken>) -> Self {
-        self.tokens = tokens;
-        self
-    }
-
-    /// When it was written.
-    #[must_use]
-    pub fn time(mut self, time: impl Into<String>) -> Self {
-        self.time = Some(time.into());
-        self
-    }
-
-    /// Marks it edited.
-    #[must_use]
-    pub fn edited(mut self, edited: bool) -> Self {
-        self.edited = edited;
-        self
-    }
-
-    /// How the text reads.
-    #[must_use]
-    pub fn format(mut self, format: CommentFormat) -> Self {
-        self.format = format;
-        self
+    setters! {
+        /// The host's tokens over the text as written (RC-COMMENT-THREAD-3.9).
+        #[must_use]
+        tokens(tokens: Vec<crate::MessageToken>) = tokens;
+        /// When it was written.
+        #[must_use]
+        time(time: impl Into<String>) = Some(time.into());
+        /// Marks it edited.
+        #[must_use]
+        edited(edited: bool) = edited;
+        /// How the text reads.
+        #[must_use]
+        format(format: CommentFormat) = format;
     }
 
     /// Offers Edit and Delete.
@@ -160,18 +152,13 @@ impl ThreadComment {
         self
     }
 
-    /// Whether Delete asks first.
-    #[must_use]
-    pub fn confirms_delete(mut self, confirms: bool) -> Self {
-        self.confirms_delete = Some(confirms);
-        self
-    }
-
-    /// The host's own menu entries.
-    #[must_use]
-    pub fn menu(mut self, entries: Vec<MenuEntry>) -> Self {
-        self.menu = entries;
-        self
+    setters! {
+        /// Whether Delete asks first.
+        #[must_use]
+        confirms_delete(confirms: bool) = Some(confirms);
+        /// The host's own menu entries.
+        #[must_use]
+        menu(entries: Vec<MenuEntry>) = entries;
     }
 
     fn has_menu(&self) -> bool {
@@ -462,26 +449,17 @@ impl<'a> CommentThread<'a> {
         }
     }
 
-    /// Shows the images comments name and lets the reply box and each comment's editor take
-    /// images (`images`, RC-COMMENT-THREAD-3.6): `resolve` gives the address a source loads
-    /// from, as [`CommentText::images`] and [`CommentComposer::images`] take it.
-    pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
-        self.images = Some(resolve);
-        self
-    }
-
-    /// Draws the reference tokens among each comment's [`ThreadComment::tokens`] as record chips
-    /// with what `resolve` returns, as [`crate::CommentText::references`] does
-    /// (RC-COMMENT-THREAD-3.9).
-    pub fn references(mut self, resolve: crate::MessageReferenceResolver<'a>) -> Self {
-        self.references = Some(resolve);
-        self
-    }
-
-    /// Where the uploads of the composers' pending images stand ([`CommentComposer::uploads`]).
-    pub fn uploads(mut self, uploads: &'a [ImageUpload]) -> Self {
-        self.uploads = uploads;
-        self
+    setters! {
+        /// Shows the images comments name and lets the reply box and each comment's editor take
+        /// images (`images`, RC-COMMENT-THREAD-3.6): `resolve` gives the address a source loads
+        /// from, as [`CommentText::images`] and [`CommentComposer::images`] take it.
+        images(resolve: ImageResolver<'a>) = Some(resolve);
+        /// Draws the reference tokens among each comment's [`ThreadComment::tokens`] as record chips
+        /// with what `resolve` returns, as [`crate::CommentText::references`] does
+        /// (RC-COMMENT-THREAD-3.9).
+        references(resolve: crate::MessageReferenceResolver<'a>) = Some(resolve);
+        /// Where the uploads of the composers' pending images stand ([`CommentComposer::uploads`]).
+        uploads(uploads: &'a [ImageUpload]) = uploads;
     }
 
     /// Puts `images` into the draft of composer `key` this frame
@@ -491,65 +469,28 @@ impl<'a> CommentThread<'a> {
         self
     }
 
-    /// Names the group; "Comment thread" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The text the thread is about, quoted in the header.
-    pub fn quote(mut self, quote: impl Into<String>) -> Self {
-        self.quote = Some(quote.into());
-        self
-    }
-
-    /// Whether the thread is resolved: a Resolved badge, and no composer (RC-COMMENT-THREAD-1.4).
-    pub fn resolved(mut self, resolved: bool) -> Self {
-        self.resolved = resolved;
-        self
-    }
-
-    /// Offers Resolve or Reopen; a press reports [`CommentThreadResponse::resolve`].
-    pub fn resolvable(mut self, resolvable: bool) -> Self {
-        self.resolvable = resolvable;
-        self
-    }
-
-    /// Holds Resolve or Reopen pending while the host changes the state.
-    pub fn resolve_pending(mut self, pending: bool) -> Self {
-        self.resolve_pending = pending;
-        self
-    }
-
-    /// Shows Resolve and Reopen as their glyph alone, named and with a tooltip.
-    pub fn resolve_icon_only(mut self, icon_only: bool) -> Self {
-        self.resolve_icon_only = icon_only;
-        self
-    }
-
-    /// Shows the Resolved chip as its glyph alone, named and with a tooltip
-    /// (RC-COMMENT-THREAD-1.11).
-    pub fn status_icon_only(mut self, icon_only: bool) -> Self {
-        self.status_icon_only = icon_only;
-        self
-    }
-
-    /// Offers Reopen as an entry of the header menu (RC-COMMENT-THREAD-1.16).
-    pub fn resolve_in_menu(mut self, in_menu: bool) -> Self {
-        self.resolve_in_menu = in_menu;
-        self
-    }
-
-    /// No composer, no resolve button and no comment menus (RC-COMMENT-THREAD-1.6).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// The thread whose anchor is current: raised, with the shared shadow.
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
+    setters! {
+        /// Names the group; "Comment thread" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// The text the thread is about, quoted in the header.
+        quote(quote: impl Into<String>) = Some(quote.into());
+        /// Whether the thread is resolved: a Resolved badge, and no composer (RC-COMMENT-THREAD-1.4).
+        resolved(resolved: bool) = resolved;
+        /// Offers Resolve or Reopen; a press reports [`CommentThreadResponse::resolve`].
+        resolvable(resolvable: bool) = resolvable;
+        /// Holds Resolve or Reopen pending while the host changes the state.
+        resolve_pending(pending: bool) = pending;
+        /// Shows Resolve and Reopen as their glyph alone, named and with a tooltip.
+        resolve_icon_only(icon_only: bool) = icon_only;
+        /// Shows the Resolved chip as its glyph alone, named and with a tooltip
+        /// (RC-COMMENT-THREAD-1.11).
+        status_icon_only(icon_only: bool) = icon_only;
+        /// Offers Reopen as an entry of the header menu (RC-COMMENT-THREAD-1.16).
+        resolve_in_menu(in_menu: bool) = in_menu;
+        /// No composer, no resolve button and no comment menus (RC-COMMENT-THREAD-1.6).
+        read_only(read_only: bool) = read_only;
+        /// The thread whose anchor is current: raised, with the shared shadow.
+        selected(selected: bool) = selected;
     }
 
     /// An error after the comments (RC-COMMENT-THREAD-1.7).
@@ -558,48 +499,23 @@ impl<'a> CommentThread<'a> {
         self
     }
 
-    /// Shows the opening comment and the latest `count` replies, with a button for the rest
-    /// (RC-COMMENT-THREAD-1.5).
-    pub fn visible_replies(mut self, count: usize) -> Self {
-        self.visible_replies = Some(count);
-        self
-    }
-
-    /// Indents every reply under the opening comment (RC-COMMENT-THREAD-1.10).
-    pub fn indent_replies(mut self, indent: bool) -> Self {
-        self.indent_replies = indent;
-        self
-    }
-
-    /// Rows after the comments (RC-COMMENT-THREAD-1.12).
-    pub fn activity(mut self, activity: &'a [ThreadActivity]) -> Self {
-        self.activity = activity;
-        self
-    }
-
-    /// The comment to point the reader at: tinted, revealed and scrolled to
-    /// (RC-COMMENT-THREAD-1.13).
-    pub fn highlighted(mut self, id: Option<&'a str>) -> Self {
-        self.highlighted = id;
-        self
-    }
-
-    /// Adds a close button at the header's end (RC-COMMENT-THREAD-1.14).
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = closable;
-        self
-    }
-
-    /// The thread's own menu entries, in a header menu (RC-COMMENT-THREAD-1.15).
-    pub fn menu(mut self, entries: Vec<MenuEntry>) -> Self {
-        self.menu = entries;
-        self
-    }
-
-    /// Moves the opening comment's menu into the header menu (RC-COMMENT-THREAD-1.15).
-    pub fn first_in_menu(mut self, first: bool) -> Self {
-        self.first_in_menu = first;
-        self
+    setters! {
+        /// Shows the opening comment and the latest `count` replies, with a button for the rest
+        /// (RC-COMMENT-THREAD-1.5).
+        visible_replies(count: usize) = Some(count);
+        /// Indents every reply under the opening comment (RC-COMMENT-THREAD-1.10).
+        indent_replies(indent: bool) = indent;
+        /// Rows after the comments (RC-COMMENT-THREAD-1.12).
+        activity(activity: &'a [ThreadActivity]) = activity;
+        /// The comment to point the reader at: tinted, revealed and scrolled to
+        /// (RC-COMMENT-THREAD-1.13).
+        highlighted(id: Option<&'a str>) = id;
+        /// Adds a close button at the header's end (RC-COMMENT-THREAD-1.14).
+        closable(closable: bool) = closable;
+        /// The thread's own menu entries, in a header menu (RC-COMMENT-THREAD-1.15).
+        menu(entries: Vec<MenuEntry>) = entries;
+        /// Moves the opening comment's menu into the header menu (RC-COMMENT-THREAD-1.15).
+        first_in_menu(first: bool) = first;
     }
 
     /// Who started a thread with no comments yet, and when (RC-COMMENT-THREAD-1.17).
@@ -608,118 +524,51 @@ impl<'a> CommentThread<'a> {
         self
     }
 
-    /// Draws a composer for the next reply (RC-COMMENT-THREAD-1.2).
-    pub fn reply(mut self, options: ReplyOptions) -> Self {
-        self.reply = Some(options);
-        self
-    }
-
-    /// Draws the host's own composer in place of the reply box, such as a message composer with
-    /// an emoji button, under the same line and while a reply box would show (`composer`,
-    /// RC-COMMENT-THREAD-1.21); the host posts what it sends.
-    pub fn composer(mut self, composer: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.composer = Some(Box::new(composer));
-        self
-    }
-
-    /// Adds an expand toggle that folds the body away (RC-COMMENT-THREAD-1.19).
-    pub fn collapsible(mut self, collapsible: bool) -> Self {
-        self.collapsible = collapsible;
-        self
-    }
-
-    /// The expanded state, controlled.
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// Whether an uncontrolled collapsible thread starts expanded; yes by default.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Whether Delete asks first, for comments that do not say; yes by default.
-    pub fn confirms_delete(mut self, confirms: bool) -> Self {
-        self.confirms_delete = confirms;
-        self
-    }
-
-    /// Lets `@` mention people in the reply box and the comment editors (RC-COMMENT-THREAD-3.1).
-    pub fn mentions(mut self, search: MentionSource<'a>) -> Self {
-        self.mentions = Some(search);
-        self
-    }
-
-    /// Whether Markdown comments typeset `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on
-    /// by default.
-    pub fn math(mut self, math: bool) -> Self {
-        self.math = math;
-        self
-    }
-
-    /// Typesets comment math with `renderer` instead of [`crate::render_latex_math`].
-    #[cfg(feature = "math")]
-    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
-        self.math_renderer = Some(renderer);
-        self
-    }
-
-    /// The card each mention chip in the comments opens (`renderCard`, RC-COMMENT-THREAD-3.4):
-    /// given no `Ui` it answers whether a mention has a card, given one it draws it.
-    pub fn mention_card(
-        mut self,
-        card: impl FnMut(Option<&mut Ui>, &CommentMention) -> bool + 'a,
-    ) -> Self {
-        self.mention_card = Some(Box::new(card));
-        self
-    }
-
-    /// Now, in seconds since 1970 UTC, which the comments' times read against.
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = now;
-        self
-    }
-
-    /// The reader's clock offset east of UTC, in minutes, which the comments' days and absolute
-    /// times read on; UTC by default (RC-COMMENT-THREAD-1.22).
-    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.utc_offset_minutes = minutes;
-        self
-    }
-
-    /// What Markdown images in Markdown comments draw
-    /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
-    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
-    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
-    pub fn markup_images(mut self, images: crate::MarkupImagePolicy) -> Self {
-        self.markup_images = images;
-        self
-    }
-
-    /// The width; the space available up to 440 by default (`max-width: 440px`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// The host's controls in the header, after the resolve button (`headerActions`).
-    pub fn header_actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.header_actions = Some(Box::new(actions));
-        self
-    }
-
-    /// Draws a comment's body in place of its text; return `false` to draw the text after all.
-    pub fn body(mut self, body: impl FnMut(&mut Ui, &ThreadComment) -> bool + 'a) -> Self {
-        self.body = Some(Box::new(body));
-        self
-    }
-
-    /// Draws a comment's reactions under its body, such as a reaction bar.
-    pub fn reactions(mut self, reactions: impl FnMut(&mut Ui, &ThreadComment) + 'a) -> Self {
-        self.reactions = Some(Box::new(reactions));
-        self
+    setters! {
+        /// Draws a composer for the next reply (RC-COMMENT-THREAD-1.2).
+        reply(options: ReplyOptions) = Some(options);
+        /// Draws the host's own composer in place of the reply box, such as a message composer with
+        /// an emoji button, under the same line and while a reply box would show (`composer`,
+        /// RC-COMMENT-THREAD-1.21); the host posts what it sends.
+        composer(composer: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(composer));
+        /// Adds an expand toggle that folds the body away (RC-COMMENT-THREAD-1.19).
+        collapsible(collapsible: bool) = collapsible;
+        /// The expanded state, controlled.
+        expanded(expanded: &'a mut bool) = Some(expanded);
+        /// Whether an uncontrolled collapsible thread starts expanded; yes by default.
+        default_expanded(expanded: bool) = expanded;
+        /// Whether Delete asks first, for comments that do not say; yes by default.
+        confirms_delete(confirms: bool) = confirms;
+        /// Lets `@` mention people in the reply box and the comment editors (RC-COMMENT-THREAD-3.1).
+        mentions(search: MentionSource<'a>) = Some(search);
+        /// Whether Markdown comments typeset `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on
+        /// by default.
+        math(math: bool) = math;
+        /// Typesets comment math with `renderer` instead of [`crate::render_latex_math`].
+        #[cfg(feature = "math")]
+        math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
+        /// The card each mention chip in the comments opens (`renderCard`, RC-COMMENT-THREAD-3.4):
+        /// given no `Ui` it answers whether a mention has a card, given one it draws it.
+        mention_card(card: impl FnMut(Option<&mut Ui>, &CommentMention) -> bool + 'a)
+            = Some(Box::new(card));
+        /// Now, in seconds since 1970 UTC, which the comments' times read against.
+        now(now: f64) = now;
+        /// The reader's clock offset east of UTC, in minutes, which the comments' days and absolute
+        /// times read on; UTC by default (RC-COMMENT-THREAD-1.22).
+        utc_offset_minutes(minutes: i32) = minutes;
+        /// What Markdown images in Markdown comments draw
+        /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
+        /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+        /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+        markup_images(images: crate::MarkupImagePolicy) = images;
+        /// The width; the space available up to 440 by default (`max-width: 440px`).
+        width(width: f32) = Some(width);
+        /// The host's controls in the header, after the resolve button (`headerActions`).
+        header_actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
+        /// Draws a comment's body in place of its text; return `false` to draw the text after all.
+        body(body: impl FnMut(&mut Ui, &ThreadComment) -> bool + 'a) = Some(Box::new(body));
+        /// Draws a comment's reactions under its body, such as a reaction bar.
+        reactions(reactions: impl FnMut(&mut Ui, &ThreadComment) + 'a) = Some(Box::new(reactions));
     }
 
     /// Draws the thread.
@@ -734,7 +583,7 @@ impl<'a> CommentThread<'a> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let mut out = CommentThreadResponse {
             response: ui.response(),
             replied: None,
@@ -815,6 +664,15 @@ impl<'a> CommentThread<'a> {
                         self.body_ui(ui, id, &mut memory, &mut out);
                     }
                 });
+                if self.selected {
+                    let card = shown.response.rect;
+                    let bar = Rect::from_min_max(
+                        egui::pos2(card.left() + MARK_INSET, card.top() + PADDING),
+                        egui::pos2(card.left() + MARK_INSET + MARK, card.bottom() - PADDING),
+                    );
+                    let round = rusty_theme::radius(MARK / 2.0);
+                    ui.painter().rect_filled(bar, round, theme.accent());
+                }
                 // Resolve, Retry and Cancel go once pressed; a control near them takes the focus.
                 crate::focus::recover(ui, id, shown.response.rect, None);
             })
@@ -837,7 +695,7 @@ impl<'a> CommentThread<'a> {
         if memory.opening.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         out
     }
 
@@ -1088,16 +946,12 @@ impl<'a> CommentThread<'a> {
             Some(limit) if !memory.show_all && comments.len().saturating_sub(1) > limit => {
                 let start = 1;
                 let end = comments.len() - limit;
-                let busy = comments
-                    .get(start..end)
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|c| {
-                        memory.editors.contains_key(&c.id)
-                            || memory.confirm.as_deref() == Some(c.id.as_str())
-                            || memory.deleting.as_deref() == Some(c.id.as_str())
-                            || self.highlighted == Some(c.id.as_str())
-                    });
+                let busy = slice_part(comments, start..end).iter().any(|c| {
+                    memory.editors.contains_key(&c.id)
+                        || memory.confirm.as_deref() == Some(c.id.as_str())
+                        || memory.deleting.as_deref() == Some(c.id.as_str())
+                        || self.highlighted == Some(c.id.as_str())
+                });
                 if busy {
                     memory.show_all = true;
                     None
@@ -1206,7 +1060,7 @@ impl<'a> CommentThread<'a> {
             let (rect, _) = ui.allocate_exact_size(vec2(0.0, 0.0), Sense::hover());
             let status_response = ui.interact(rect, id.with("activity-status"), Sense::hover());
             crate::common::access::info_labeled(&status_response, Role::Status, true, &status);
-            ui.ctx().accesskit_node_builder(status_response.id, |node| {
+            accesskit_node(ui.ctx(), status_response.id, &mut |node| {
                 node.set_live(accesskit::Live::Polite);
             });
         }

@@ -8,7 +8,6 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight, radius};
 
-use crate::button::{Button, Variant};
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
@@ -20,6 +19,10 @@ use crate::overlay::Edge;
 use crate::split::{Moves, describe_separator, paint_handle, resize};
 use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
+use crate::{
+    button::{Button, Variant},
+    common::setters,
+};
 
 /// The frame edge a [`DockPanel`] sits against.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -97,22 +100,13 @@ impl DockPane {
         }
     }
 
-    /// The icon on its tab and launcher.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// A count on its tab (capped at `9+`) and, above zero, on its launcher.
-    pub fn count(mut self, count: u32) -> Self {
-        self.count = count;
-        self
-    }
-
-    /// Refuses its tab and launcher.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// The icon on its tab and launcher.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// A count on its tab (capped at `9+`) and, above zero, on its launcher.
+        count(count: u32) = count;
+        /// Refuses its tab and launcher.
+        disabled(disabled: bool) = disabled;
     }
 
     /// The pane's id.
@@ -273,46 +267,21 @@ impl<'a> DockPanel<'a> {
         self
     }
 
-    /// The room the panel leaves the main content beside it, never below the smallest size.
-    pub fn min_main_size(mut self, size: f32) -> Self {
-        self.min_main_size = size;
-        self
-    }
-
-    /// Keeps the panel collapsed while the frame is smaller than this along its axis.
-    pub fn collapse_below(mut self, size: f32) -> Self {
-        self.collapse_below = size;
-        self
-    }
-
-    /// Shows the selected pane in a drawer while the frame is narrower than this.
-    pub fn overlay_below(mut self, width: f32) -> Self {
-        self.overlay_below = width;
-        self
-    }
-
-    /// Whether it starts expanded (true by default).
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Whether a drag on the collapsed separator expands it (true by default).
-    pub fn resizable_while_collapsed(mut self, resizable: bool) -> Self {
-        self.resizable_while_collapsed = resizable;
-        self
-    }
-
-    /// The signed-in person's menu at the panel's foot, in both states (RC-DOCK-PANEL-5).
-    pub fn user_menu(mut self, menu: DockUserMenu<'a>) -> Self {
-        self.user_menu = Some(menu);
-        self
-    }
-
-    /// Keeps the state across runs in egui's persisted memory (needs the `persistence` feature).
-    pub fn persist(mut self, persist: bool) -> Self {
-        self.persist = persist;
-        self
+    setters! {
+        /// The room the panel leaves the main content beside it, never below the smallest size.
+        min_main_size(size: f32) = size;
+        /// Keeps the panel collapsed while the frame is smaller than this along its axis.
+        collapse_below(size: f32) = size;
+        /// Shows the selected pane in a drawer while the frame is narrower than this.
+        overlay_below(width: f32) = width;
+        /// Whether it starts expanded (true by default).
+        default_expanded(expanded: bool) = expanded;
+        /// Whether a drag on the collapsed separator expands it (true by default).
+        resizable_while_collapsed(resizable: bool) = resizable;
+        /// The signed-in person's menu at the panel's foot, in both states (RC-DOCK-PANEL-5).
+        user_menu(menu: DockUserMenu<'a>) = Some(menu);
+        /// Keeps the state across runs in egui's persisted memory (needs the `persistence` feature).
+        persist(persist: bool) = persist;
     }
 
     /// The state the panel `id` keeps, if it has been shown.
@@ -833,7 +802,7 @@ impl<'a> DockPanel<'a> {
                 painter.rect_filled(rect, corner, theme.hover());
             }
             let color = if hovered { theme.text() } else { theme.muted() };
-            let color = if usable { color } else { theme.disabled(color) };
+            let color = theme.faded(color, usable);
             // Beside a side edge the launcher reads bottom to top: icon at the bottom, then the
             // label turned a quarter, then the count, which stay upright.
             let mut along = 8.0;
@@ -914,7 +883,7 @@ impl<'a> DockPanel<'a> {
         let drawn = state.size.clamp(self.min_size, max);
         let opens = id.with("opens");
         if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(opens, collapsed));
+            memory::store(ui.ctx(), opens, collapsed);
         }
         // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2: the
         // split's keys over a 200 px extent.
@@ -932,7 +901,7 @@ impl<'a> DockPanel<'a> {
         if response.dragged() {
             let travel = crate::common::drag::travel(&response).map_or(0.0, |travel| travel[axis]);
             if travel.abs() > 0.0 {
-                if ui.data(|data| data.get_temp(opens)).unwrap_or(collapsed) {
+                if memory::load(ui.ctx(), opens).unwrap_or(collapsed) {
                     state.expanded = true;
                 }
                 if let Some(next) = next
@@ -1056,7 +1025,7 @@ impl DockPaneUi<'_> {
     pub fn footer(&mut self, footer: impl FnOnce(&mut Ui)) {
         let theme = Theme::of(self.ui);
         let id = self.ui.scope_id().with("footer-height");
-        let height: f32 = self.ui.data(|data| data.get_temp(id)).unwrap_or(32.0);
+        let height: f32 = memory::load(self.ui.ctx(), id).unwrap_or(32.0);
         let pad = if self.drawer {
             vec2(0.0, 8.0)
         } else {

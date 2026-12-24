@@ -1,5 +1,6 @@
 //! Drawer (`specs/DRAWER.md`).
 
+use crate::common::{memory, setters};
 use crate::heading::{Heading, with_section_level};
 use egui::{
     Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
@@ -80,34 +81,17 @@ impl<'a> Drawer<'a> {
         }
     }
 
-    /// The title: a heading that names the drawer (RC-DRAWER-4.1).
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// The edge it rests against and slides in from (RC-DRAWER-1.2).
-    pub fn side(mut self, side: Edge) -> Self {
-        self.side = side;
-        self
-    }
-
-    /// Its width beside a side edge or its height against the top or bottom (RC-DRAWER-1.3).
-    pub fn size(mut self, size: DrawerSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Adds a close button at the end of the header.
-    pub fn show_close_button(mut self, show: bool) -> Self {
-        self.close_button = show;
-        self
-    }
-
-    /// The footer, after the body (RC-DRAWER-4.2).
-    pub fn footer(mut self, footer: impl FnOnce(&mut Ui, &mut Close) + 'a) -> Self {
-        self.footer = Some(Box::new(footer));
-        self
+    setters! {
+        /// The title: a heading that names the drawer (RC-DRAWER-4.1).
+        title(title: impl Into<String>) = Some(title.into());
+        /// The edge it rests against and slides in from (RC-DRAWER-1.2).
+        side(side: Edge) = side;
+        /// Its width beside a side edge or its height against the top or bottom (RC-DRAWER-1.3).
+        size(size: DrawerSize) = size;
+        /// Adds a close button at the end of the header.
+        show_close_button(show: bool) => close_button = show;
+        /// The footer, after the body (RC-DRAWER-4.2).
+        footer(footer: impl FnOnce(&mut Ui, &mut Close) + 'a) = Some(Box::new(footer));
     }
 
     /// Refuses Escape, outside presses and swiping, and disables the close button; the content
@@ -183,16 +167,14 @@ impl<'a> Drawer<'a> {
         let screen = ctx.content_rect();
         let side = self.side.physical();
         let rest = rest_rect(screen, side, self.size);
-        let mut drag = ctx
-            .data(|data| data.get_temp::<f32>(drag_id))
-            .unwrap_or(0.0);
+        let mut drag = memory::load::<f32>(ctx, drag_id).unwrap_or(0.0);
         // A swipe the host closed the drawer under never reports that it stopped.
         if *open
             && drag > 0.0
             && !ctx.input(|input| input.pointer.primary_down() || input.pointer.primary_released())
         {
             drag = 0.0;
-            ctx.data_mut(|data| data.insert_temp(drag_id, drag));
+            memory::store(ctx, drag_id, drag);
         }
         let travel = if side.is_horizontal() {
             rest.width()
@@ -235,13 +217,13 @@ impl<'a> Drawer<'a> {
                 if interactive && dismiss {
                     if swipe.dragged() {
                         let delta = swipe.drag_delta().dot(outward);
-                        ui.data_mut(|data| data.insert_temp(drag_id, (drag + delta).max(0.0)));
+                        memory::store(ui.ctx(), drag_id, (drag + delta).max(0.0));
                     }
                     if swipe.drag_stopped() {
                         // Released past a third of itself toward its edge: it leaves (RC-DRAWER-2.3).
                         swiped = drag > travel / 3.0;
                         if !swiped {
-                            ui.data_mut(|data| data.insert_temp(drag_id, 0.0_f32));
+                            memory::store(ui.ctx(), drag_id, 0.0_f32);
                         }
                     }
                 }
@@ -356,9 +338,7 @@ impl<'a> Drawer<'a> {
         }
         focus.anchor(ui, Role::Dialog, name, InitialFocus::Dialog);
         let footer_id = self.id.with("footer-height");
-        let footer_height = ui
-            .data(|data| data.get_temp::<f32>(footer_id))
-            .unwrap_or(0.0);
+        let footer_height = memory::load::<f32>(ui.ctx(), footer_id).unwrap_or(0.0);
         let body_height = (panel.bottom() - ui.cursor().min.y - footer_height).max(0.0);
         // `.ui-drawer__body`: padding 8px 16px 16px, scrolling.
         ScrollArea::vertical()
@@ -396,7 +376,7 @@ impl<'a> Drawer<'a> {
                     });
                 });
             let height = ui.min_rect().bottom() - top;
-            ui.data_mut(|data| data.insert_temp(footer_id, height));
+            memory::store(ui.ctx(), footer_id, height);
         }
     }
 }

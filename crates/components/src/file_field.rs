@@ -6,9 +6,12 @@ use std::collections::HashMap;
 use egui::{Align, Layout, Margin, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     Button, FileRejection, FileUpload, FileUploadItem, FileUploadVariant, FileVerdict, Glyph,
     Issue, MultipleFileBehavior, OfferedFile, PickResponse, Variant,
+    common::setters,
     field_value::{
         Control, FieldOptions, PickRules, Saved, field_option_setters, restore_button,
         show_pick_field,
@@ -46,28 +49,15 @@ impl FileFieldItem {
         }
     }
 
-    /// The size in bytes.
-    pub fn size(mut self, size: u64) -> Self {
-        self.size = Some(size);
-        self
-    }
-
-    /// The MIME type.
-    pub fn mime(mut self, mime: impl Into<String>) -> Self {
-        self.mime = Some(mime.into());
-        self
-    }
-
-    /// The thumbnail's image source.
-    pub fn preview(mut self, uri: impl Into<String>) -> Self {
-        self.preview = Some(uri.into());
-        self
-    }
-
-    /// Where the file downloads from.
-    pub fn download_url(mut self, url: impl Into<String>) -> Self {
-        self.download_url = Some(url.into());
-        self
+    setters! {
+        /// The size in bytes.
+        size(size: u64) = Some(size);
+        /// The MIME type.
+        mime(mime: impl Into<String>) = Some(mime.into());
+        /// The thumbnail's image source.
+        preview(uri: impl Into<String>) = Some(uri.into());
+        /// Where the file downloads from.
+        download_url(url: impl Into<String>) = Some(url.into());
     }
 
     fn listed(&self, added: bool) -> FileUploadItem {
@@ -214,17 +204,12 @@ impl<'a> FileField<'a> {
         self
     }
 
-    /// The most files the field holds, counting the value and the uploads; 1 by default without
-    /// [`FileField::allows_multiple`].
-    pub fn max_files(mut self, count: usize) -> Self {
-        self.max_files = Some(count);
-        self
-    }
-
-    /// Holds several files.
-    pub fn allows_multiple(mut self, multiple: bool) -> Self {
-        self.multiple = multiple;
-        self
+    setters! {
+        /// The most files the field holds, counting the value and the uploads; 1 by default without
+        /// [`FileField::allows_multiple`].
+        max_files(count: usize) = Some(count);
+        /// Holds several files.
+        allows_multiple(multiple: bool) => multiple = multiple;
     }
 
     /// Several files offered at once to a single-file field: the first only, or all refused.
@@ -254,34 +239,19 @@ impl<'a> FileField<'a> {
         self
     }
 
-    /// The owner's uploads in flight or failed, listed after the held files.
-    pub fn uploads(mut self, uploads: &'a [FileUploadItem]) -> Self {
-        self.uploads = uploads;
-        self
-    }
-
-    /// Lets the reader reorder the held files; each move commits the value.
-    pub fn allows_reordering(mut self, reordering: bool) -> Self {
-        self.reordering = reordering;
-        self
-    }
-
-    /// Leaves out the visible `Removed files` title; the group keeps it as its name.
-    pub fn hide_removed_label(mut self, hide: bool) -> Self {
-        self.hide_removed_label = hide;
-        self
-    }
-
-    /// Draws a held file's actions after its download link (`renderFileActions`).
-    pub fn file_actions(mut self, actions: impl Fn(&mut Ui, &FileFieldItem) -> bool + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
-    }
-
-    /// Draws a held file's preview in place of its thumbnail or glyph (`renderFilePreview`).
-    pub fn file_preview(mut self, preview: impl Fn(&mut Ui, &FileFieldItem) -> bool + 'a) -> Self {
-        self.preview = Some(Box::new(preview));
-        self
+    setters! {
+        /// The owner's uploads in flight or failed, listed after the held files.
+        uploads(uploads: &'a [FileUploadItem]) = uploads;
+        /// Lets the reader reorder the held files; each move commits the value.
+        allows_reordering(reordering: bool) => reordering = reordering;
+        /// Leaves out the visible `Removed files` title; the group keeps it as its name.
+        hide_removed_label(hide: bool) = hide;
+        /// Draws a held file's actions after its download link (`renderFileActions`).
+        file_actions(actions: impl Fn(&mut Ui, &FileFieldItem) -> bool + 'a)
+            => actions = Some(Box::new(actions));
+        /// Draws a held file's preview in place of its thumbnail or glyph (`renderFilePreview`).
+        file_preview(preview: impl Fn(&mut Ui, &FileFieldItem) -> bool + 'a)
+            => preview = Some(Box::new(preview));
     }
 
     /// Draws the field.
@@ -511,8 +481,9 @@ fn download_link(ui: &mut Ui, item: &FileFieldItem, url: &str) {
             .variant(Variant::Ghost)
             .size(Size::Sm),
     );
-    ui.ctx()
-        .accesskit_node_builder(link.id, |node| node.set_role(egui::accesskit::Role::Link));
+    accesskit_node(ui.ctx(), link.id, &mut |node| {
+        node.set_role(egui::accesskit::Role::Link);
+    });
     if link.clicked() {
         crate::common::press::open_link(ui.ctx(), url, true);
     }
@@ -625,7 +596,7 @@ fn removed_files<'r>(
             }
         },
     );
-    group.response.widget_info(|| {
+    group.response.describe(&|| {
         WidgetInfo::labeled(egui::accesskit::Role::Group, true, strings::REMOVED_FILES)
     });
     Restored {

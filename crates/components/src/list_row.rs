@@ -11,9 +11,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Glyph, Tone,
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, paint_focus_inset, setters},
     fit::{Arrows, Step, hold_arrows, nearest_remaining, one_line, step_pressed, step_target},
 };
 
@@ -106,36 +107,19 @@ impl<'a> ListRowContent<'a> {
         }
     }
 
-    /// The muted line under the title; an empty one draws nothing.
-    pub fn meta(mut self, meta: impl Into<Cow<'a, str>>) -> Self {
-        self.meta = meta.into();
-        self
-    }
-
-    /// What assistive technology reads for the meta line in place of its drawn text, as a count
-    /// drawn as digits is read as words (RC-LIST-ROW-2.4).
-    pub fn spoken_meta(mut self, spoken: impl Into<Cow<'a, str>>) -> Self {
-        self.spoken_meta = Some(spoken.into());
-        self
-    }
-
-    /// A glyph beside both lines, sized to the text; it takes precedence over `leading`
-    /// (RC-LIST-ROW-2.4).
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// Decorative media before the text.
-    pub fn leading(mut self, leading: Leading) -> Self {
-        self.leading = Some(leading);
-        self
-    }
-
-    /// How the leading media is framed (RC-LIST-ROW-2.12).
-    pub fn leading_variant(mut self, variant: LeadingVariant) -> Self {
-        self.leading_variant = variant;
-        self
+    setters! {
+        /// The muted line under the title; an empty one draws nothing.
+        meta(meta: impl Into<Cow<'a, str>>) = meta.into();
+        /// What assistive technology reads for the meta line in place of its drawn text, as a count
+        /// drawn as digits is read as words (RC-LIST-ROW-2.4).
+        spoken_meta(spoken: impl Into<Cow<'a, str>>) = Some(spoken.into());
+        /// A glyph beside both lines, sized to the text; it takes precedence over `leading`
+        /// (RC-LIST-ROW-2.4).
+        glyph(glyph: Glyph) = Some(glyph);
+        /// Decorative media before the text.
+        leading(leading: Leading) = Some(leading);
+        /// How the leading media is framed (RC-LIST-ROW-2.12).
+        leading_variant(variant: LeadingVariant) = variant;
     }
 
     /// `Xs`, `Sm` or `Md` (the default): the text size (RC-LIST-ROW-2.10).
@@ -390,16 +374,11 @@ impl<'a> ListRow<'a> {
         self
     }
 
-    /// Marks the current row (RC-LIST-ROW-2.5).
-    pub fn current(mut self, current: bool) -> Self {
-        self.current = current;
-        self
-    }
-
-    /// Disables the row (RC-LIST-ROW-2.6).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Marks the current row (RC-LIST-ROW-2.5).
+        current(current: bool) = current;
+        /// Disables the row (RC-LIST-ROW-2.6).
+        enabled(enabled: bool) = enabled;
     }
 
     /// `Danger` for semantic emphasis, such as an overdue item (RC-LIST-ROW-2.7).
@@ -420,16 +399,11 @@ impl<'a> ListRow<'a> {
         self
     }
 
-    /// A muted line before the primary control, across the row (RC-LIST-ROW-2.11).
-    pub fn header(mut self, header: impl Into<String>) -> Self {
-        self.header = header.into();
-        self
-    }
-
-    /// A muted line after the trailing controls, across the row (RC-LIST-ROW-2.11).
-    pub fn footer(mut self, footer: impl Into<String>) -> Self {
-        self.footer = footer.into();
-        self
+    setters! {
+        /// A muted line before the primary control, across the row (RC-LIST-ROW-2.11).
+        header(header: impl Into<String>) = header.into();
+        /// A muted line after the trailing controls, across the row (RC-LIST-ROW-2.11).
+        footer(footer: impl Into<String>) = footer.into();
     }
 
     fn kind(&self) -> Kind {
@@ -567,7 +541,7 @@ impl ListUi<'_> {
         }
         // Trailing controls take last frame's width; the primary control takes the rest.
         let trail_key = row_id.with("trail");
-        let trail_width: f32 = self.ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let trail_width: f32 = memory::load(self.ui.ctx(), trail_key).unwrap_or(0.0);
         let left = self.ui.cursor().min.x + inset;
         let right = left + width - 2.0 * inset;
         // .ui-list-row { gap: 4px 8px } .ui-list-row__trailing { padding-inline-end: 8px }
@@ -808,29 +782,20 @@ impl List {
         }
     }
 
-    /// The list's accessible name.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Draws dividers between rows (RC-LIST-ROW-1.6).
-    pub fn divided(mut self, divided: bool) -> Self {
-        self.divided = divided;
-        self
-    }
-
-    /// Marks the list busy while rows load (RC-LIST-ROW-1.6).
-    pub fn loading(mut self, loading: Option<ListLoading>) -> Self {
-        self.loading = loading;
-        self
+    setters! {
+        /// The list's accessible name.
+        label(label: impl Into<String>) = label.into();
+        /// Draws dividers between rows (RC-LIST-ROW-1.6).
+        divided(divided: bool) = divided;
+        /// Marks the list busy while rows load (RC-LIST-ROW-1.6).
+        loading(loading: Option<ListLoading>) = loading;
     }
 
     /// Moves focus to the first enabled row of the list keyed by `id_salt` in `ui`
     /// (`focusFirst`, RC-LIST-ROW-1.4); it lands when the list draws next.
     pub fn focus_first(ui: &Ui, id_salt: impl std::hash::Hash + std::fmt::Debug) {
         let id = ui.make_persistent_id(IdSalt::new(id_salt));
-        ui.data_mut(|data| data.insert_temp(id.with("focus first"), true));
+        memory::store(ui.ctx(), id.with("focus first"), true);
         ui.ctx().request_repaint();
     }
 
@@ -871,7 +836,7 @@ impl List {
         content: &mut dyn FnMut(&mut ListUi<'_>),
     ) -> ListResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
-        let memory: ListMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let memory: ListMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let focus_first: bool = ui
             .data_mut(|data| data.remove_temp::<bool>(id.with("focus first")))
             .unwrap_or(false);
@@ -988,7 +953,7 @@ impl List {
                 if !window_focused {
                     next.focused = None;
                 }
-                ui.data_mut(|data| data.insert_temp(id, next));
+                memory::store(ui.ctx(), id, next);
                 ((), pressed, aux_pressed, past_start)
             },
         );

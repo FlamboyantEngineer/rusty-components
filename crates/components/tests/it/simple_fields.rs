@@ -13,11 +13,11 @@ use rusty_components::{
     SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
+use super::support::{Drive as _, names_of, primary};
+
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {
-    harness.get_by_role_and_label(role, label).focus();
-    harness.run();
-    harness.get_by_role_and_label(role, label).type_text(text);
-    harness.run();
+    harness.focus(role, label).run();
+    harness.type_in(role, label, text).run();
 }
 
 // RC-TEXTAREA-1.1: the textarea is named by its label and Enter inserts a line break.
@@ -30,12 +30,10 @@ fn textarea_takes_line_breaks() {
         String::new(),
     );
     focus_and_type(&mut harness, Role::MultilineTextInput, "Notes", "one");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .type_text("two");
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Notes", "two")
+        .run();
     assert_eq!(harness.state(), "one\ntwo");
 }
 
@@ -56,18 +54,10 @@ fn input_group_addon_text_focuses_the_input() {
         String::new(),
     );
     harness.run();
-    harness.get_by_label("Price").click();
+    harness.click_label("Price").run();
     harness.run();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Amount")
-            .is_focused()
-    );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Amount")
-        .type_text("42");
-    harness.run();
+    assert!(harness.has_focus(Role::TextInput, "Amount"));
+    harness.type_in(Role::TextInput, "Amount", "42").run();
     assert_eq!(harness.state(), "42");
 }
 
@@ -106,22 +96,13 @@ fn inline_harness(value: &str) -> Harness<'static, Inline> {
 #[test]
 fn inline_enter_commits_once() {
     let mut harness = inline_harness("lake");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Caption")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::TextInput, "Caption").run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, ["lake"]);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Caption")
-        .type_text(" view ");
-    harness.run();
+    harness.type_in(Role::TextInput, "Caption", " view ").run();
     assert!(harness.state().dirty);
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits, ["lake", "lake view "]);
     // RC-INLINE-TEXT-FIELD-1.4: the draft takes the value the host stored.
     assert_eq!(harness.state().value, "lake view");
@@ -133,12 +114,10 @@ fn inline_enter_commits_once() {
 fn inline_escape_cancels() {
     let mut harness = inline_harness("lake");
     focus_and_type(&mut harness, Role::TextInput, "Caption", "!");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().cancels, 1);
     assert!(!harness.state().dirty);
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits.len(), 0, "nothing commits");
 }
 
@@ -147,8 +126,7 @@ fn inline_escape_cancels() {
 fn inline_leaving_commits_a_change() {
     let mut harness = inline_harness("lake");
     focus_and_type(&mut harness, Role::TextInput, "Caption", "s");
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits, ["lakes"]);
 }
 
@@ -192,18 +170,12 @@ fn search_harness(query: &str) -> Harness<'static, Search> {
 fn search_enter_submits_and_escape_clears() {
     let mut harness = search_harness("");
     focus_and_type(&mut harness, Role::SearchInput, "Search files", "notes");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().submitted, ["notes"]);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().query, "");
     assert_eq!(harness.state().cleared, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Search files")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::SearchInput, "Search files"));
 }
 
 // RC-SEARCH-FIELD-1.3: the clear button shows while the box holds text and empties it.
@@ -211,18 +183,11 @@ fn search_enter_submits_and_escape_clears() {
 fn search_clear_button_empties_the_query() {
     let mut harness = search_harness("report");
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Clear search")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Clear search").run();
     harness.run();
     assert_eq!(harness.state().query, "");
     assert_eq!(harness.state().cleared, 1);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Clear search")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Clear search"));
 }
 
 // RC-SEARCH-FIELD-2.2: `validate` marks the query invalid.
@@ -260,29 +225,20 @@ fn search_box_locks_when_read_only_or_disabled() {
         "{:?}",
         harness.state().1
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Clear search")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Button, "Clear search"));
     let locks: [BuildSearch; 2] = [
         |search| search.read_only(true),
         |search| search.enabled(false),
     ];
     for build in locks {
         let mut harness = built_search("report", build);
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, "Clear search")
-                .is_none()
-        );
+        assert!(!harness.shows(Role::Button, "Clear search"));
         let input = harness.get_by_role_and_label(Role::SearchInput, "Search files");
         input.click();
         harness.run();
         harness
-            .get_by_role_and_label(Role::SearchInput, "Search files")
-            .type_text("s");
-        harness.run();
+            .type_in(Role::SearchInput, "Search files", "s")
+            .run();
         assert_eq!(harness.state().0, "report");
     }
 }
@@ -309,7 +265,7 @@ fn search_size_sets_the_box_height() {
 #[test]
 fn search_label_layout_places_the_label() {
     let harness = built_search("", |search| search.description("By name or tag"));
-    assert!(harness.query_by_label("By name or tag").is_none());
+    assert!(!harness.shows_label("By name or tag"));
     assert!(
         harness
             .query_all_by_label("Search files")
@@ -320,9 +276,7 @@ fn search_label_layout_places_the_label() {
             .label_layout(SearchLabelLayout::LabelControl)
             .description("By name or tag")
     });
-    let input = harness
-        .get_by_role_and_label(Role::SearchInput, "Search files")
-        .rect();
+    let input = harness.rect_of(Role::SearchInput, "Search files");
     let label = harness
         .query_all_by_label("Search files")
         .find(|node| node.accesskit_node().role() != Role::SearchInput)
@@ -331,22 +285,18 @@ fn search_label_layout_places_the_label() {
         label.is_some_and(|label| label.bottom() <= input.top()),
         "{label:?} {input:?}"
     );
-    assert!(harness.get_by_label("By name or tag").rect().top() >= input.bottom());
+    assert!(harness.rect_of_label("By name or tag").top() >= input.bottom());
 }
 
 // RC-SEARCH-FIELD-2.3: a pending search shows "Loading" and stays editable.
 #[test]
 fn search_pending_shows_loading() {
     let mut harness = built_search("rep", |search| search.pending(true));
-    assert!(harness.query_by_label("Loading").is_some());
+    assert!(harness.shows_label("Loading"));
+    harness.focus(Role::SearchInput, "Search files").run();
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search files")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Search files")
-        .type_text("ort");
-    harness.run();
+        .type_in(Role::SearchInput, "Search files", "ort")
+        .run();
     assert_eq!(harness.state().0, "report");
 }
 
@@ -382,14 +332,8 @@ fn boolean_harness(
 #[test]
 fn boolean_checkbox_flips_and_commits() {
     let mut harness = boolean_harness(None, |field| field);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Notify")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Notify")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Notify").run();
+    harness.click(Role::CheckBox, "Notify").run();
     assert_eq!(harness.state().commits, [Some(true), Some(false)]);
 }
 
@@ -400,10 +344,7 @@ fn boolean_unset_cycle() {
         field.variant(BooleanVariant::Switch).allows_unset(true)
     });
     for _ in 0..3 {
-        harness
-            .get_by_role_and_label(Role::Switch, "Notify")
-            .click();
-        harness.run();
+        harness.click(Role::Switch, "Notify").run();
     }
     assert_eq!(harness.state().commits, [Some(true), Some(false), None]);
 }
@@ -411,18 +352,9 @@ fn boolean_unset_cycle() {
 /// How many rings the switch "Notify" draws inside its track while the pointer holds it.
 fn pressed_rings<S>(harness: &mut Harness<'_, S>) -> usize {
     harness.run();
-    let at = harness
-        .get_by_role_and_label(Role::Switch, "Notify")
-        .rect()
-        .left_center()
-        + egui::vec2(8.0, 0.0);
+    let at = harness.rect_of(Role::Switch, "Notify").left_center() + egui::vec2(8.0, 0.0);
     harness.event(egui::Event::PointerMoved(at));
-    harness.event(egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(primary(at, true));
     harness.run_steps(2);
     let focus = rusty_components::Theme::of_ctx(&harness.ctx).focus();
     let is_ring = |shape: &egui::Shape| {
@@ -458,10 +390,7 @@ fn boolean_required_checkbox_needs_true() {
     let mut harness = boolean_harness(Some(false), |field| field.required(true));
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Notify")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Notify").run();
     assert_eq!(harness.state().status, ValidationStatus::Valid);
 }
 
@@ -475,26 +404,16 @@ fn boolean_toggle_button_names_its_value() {
             .true_label("On")
             .false_label("Off")
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Off Notify")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Off Notify").run();
     assert_eq!(harness.state().commits, [Some(true)]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "On Notify")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Button, "On Notify"));
 }
 
 // RC-BOOLEAN-FIELD-2.3: read only refuses presses; a dirty field restores its committed value.
 #[test]
 fn boolean_read_only_and_restore() {
     let mut harness = boolean_harness(Some(true), |field| field.read_only(true));
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Notify")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Notify").run();
     assert_eq!(harness.state().commits.len(), 0, "nothing commits");
 
     let mut harness = boolean_harness(Some(true), |field| {
@@ -502,10 +421,7 @@ fn boolean_read_only_and_restore() {
     });
     harness.run();
     assert!(harness.state().dirty);
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Notify")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Notify").run();
     harness.run();
     assert_eq!(harness.state().value, Some(false));
     assert!(!harness.state().dirty);
@@ -547,10 +463,7 @@ fn plans_harness(
 #[test]
 fn choice_group_press_picks() {
     let mut harness = plans_harness(None, |group| group);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Team")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Team").run();
     assert_eq!(harness.state().commits, [Some("team")]);
     assert_eq!(
         harness
@@ -566,21 +479,12 @@ fn choice_group_press_picks() {
 #[test]
 fn choice_group_arrows_skip_disabled_and_wrap() {
     let mut harness = plans_harness(Some("basic"), |group| group);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Basic")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::RadioButton, "Basic").run();
+    harness.press(Key::ArrowDown).run();
     harness.run();
     assert_eq!(harness.state().value, Some("team"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::RadioButton, "Team")
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    assert!(harness.has_focus(Role::RadioButton, "Team"));
+    harness.press(Key::ArrowDown).run();
     harness.run();
     assert_eq!(harness.state().value, Some("basic"));
 }
@@ -594,10 +498,7 @@ fn choice_group_required_and_read_only() {
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
 
     let mut harness = plans_harness(Some("basic"), |group| group.read_only(true));
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Team")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Team").run();
     assert_eq!(harness.state().value, Some("basic"));
 }
 
@@ -616,20 +517,11 @@ fn multi_choice_select_all() {
         },
         vec!["anchovies"],
     );
-    harness
-        .get_by_role_and_label(Role::CheckBox, "All toppings")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "All toppings").run();
     assert_eq!(harness.state(), &vec!["anchovies", "olives", "onions"]);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "All toppings")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "All toppings").run();
     assert_eq!(harness.state(), &vec!["anchovies"]);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Onions")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Onions").run();
     assert_eq!(harness.state(), &vec!["anchovies", "onions"]);
 }
 
@@ -654,20 +546,12 @@ fn rating_field_picks_by_press_and_arrows() {
         },
         None,
     );
-    harness
-        .get_by_role_and_label(Role::RadioButton, "3 out of 5")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "3 out of 5").run();
     assert_eq!(*harness.state(), Some(3.0));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     harness.run();
     assert_eq!(*harness.state(), Some(3.5));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::RadioButton, "3.5 out of 5")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::RadioButton, "3.5 out of 5"));
 }
 
 // RC-RATING-FIELD-4.1: a rating is one image named by its score.
@@ -677,16 +561,8 @@ fn rating_is_one_image_named_by_its_score() {
         ui.add(Rating::new(Some(4.3)));
         ui.add(Rating::new(None));
     });
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Image, "4.3 out of 5")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Image, "No rating")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Image, "4.3 out of 5"));
+    assert!(harness.shows(Role::Image, "No rating"));
 }
 
 // RC-RATING-FIELD-1.3: drawing a field leaves the caller's stored average as it is; a pick
@@ -716,10 +592,7 @@ fn rating_field_keeps_a_stored_average_until_a_pick() {
         .click();
     harness.run();
     assert_eq!(*harness.state(), (Some(2.0), Some(12.0), 1));
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Score")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Score").run();
     assert_eq!(*harness.state(), (Some(4.3), Some(12.0), 2));
 }
 
@@ -752,8 +625,7 @@ fn a_button_above_an_inline_field_reads_the_typed_text() {
         ("lake".to_owned(), Vec::new(), 0),
     );
     focus_and_type(&mut harness, Role::TextInput, "Caption", "s");
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(harness.state().1, ["lakes"]);
     assert_eq!(harness.state().2, 1, "one commit for one edit");
 }
@@ -781,11 +653,7 @@ fn a_read_only_pick_field_offers_no_restore() {
     });
     harness.run();
     assert!(!harness.state().dirty);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Restore Notify")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Restore Notify"));
     assert_eq!(harness.state().value, Some(false));
 }
 
@@ -858,18 +726,9 @@ fn multi_choice_toggles_commit_and_required_needs_one() {
     );
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Tuesday")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Monday")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Sunday")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Tuesday").run();
+    harness.click(Role::CheckBox, "Monday").run();
+    harness.click(Role::CheckBox, "Sunday").run();
     assert_eq!(harness.state().commits, [vec!["tue"], vec!["tue", "mon"]]);
     assert_ne!(harness.state().status, ValidationStatus::Invalid);
 }
@@ -908,15 +767,9 @@ fn rating_field_is_a_group_of_max_radios() {
     let mut harness = rated(None, |field| field.max_value(3.0));
     harness.run();
     harness.get_by_role_and_label(Role::RadioGroup, "Score");
-    let names: Vec<_> = harness
-        .query_all_by_role(Role::RadioButton)
-        .map(|radio| radio.accesskit_node().label().unwrap_or_default())
-        .collect();
+    let names: Vec<_> = names_of(&harness, Role::RadioButton);
     assert_eq!(names, ["1 out of 3", "2 out of 3", "3 out of 3"]);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "2 out of 3")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "2 out of 3").run();
     assert_eq!(harness.state().value, Some(2.0));
     assert_eq!(harness.state().commits, [Some(2.0)]);
     let mut halves = rated(None, |field| field.max_value(2.0).step(RatingStep::Half));
@@ -946,16 +799,14 @@ fn rating_field_disabled_and_read_only() {
     // The keys reach the radios and pick nothing.
     let mut keyed = rated(Some(2.0), |field| field.read_only(true));
     keyed.run();
-    keyed.key_press(Key::Tab);
-    keyed.run();
+    keyed.press(Key::Tab).run();
     let focused = |harness: &Harness<'_, _>| {
         harness
             .query_by(|node| node.is_focused() && node.role() == Role::RadioButton)
             .and_then(|node| node.accesskit_node().label())
     };
     assert_eq!(focused(&keyed).as_deref(), Some("2 out of 5"));
-    keyed.key_press(Key::ArrowRight);
-    keyed.run();
+    keyed.press(Key::ArrowRight).run();
     assert!(
         focused(&keyed).is_some(),
         "an arrow keeps the focus in the group"
@@ -976,10 +827,7 @@ fn rating_field_required_dirty_and_restored() {
     });
     harness.run();
     assert!(harness.state().dirty);
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Score")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Score").run();
     assert_eq!(harness.state().value, Some(2.0));
     harness.run();
     assert!(!harness.state().dirty);
@@ -1088,10 +936,8 @@ fn keys_after(read_only: bool) -> Harness<'static, KeysAfter> {
 fn inline_field_consumes_its_keys() {
     let mut harness = keys_after(false);
     focus_and_type(&mut harness, Role::TextInput, "Caption", "!");
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().commits, ["lake!"]);
     assert_eq!(harness.state().cancels, 1);
     assert_eq!(
@@ -1107,10 +953,8 @@ fn inline_field_consumes_its_keys() {
 fn read_only_inline_field_changes_nothing() {
     let mut harness = keys_after(true);
     focus_and_type(&mut harness, Role::TextInput, "Caption", "!");
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::Escape).run();
     let field = harness.get_by_role_and_label(Role::TextInput, "Caption");
     assert!(field.accesskit_node().is_read_only());
     assert_eq!(field.accesskit_node().value().as_deref(), Some("lake"));
@@ -1124,28 +968,19 @@ fn read_only_inline_field_changes_nothing() {
 fn boolean_variants_choose_the_control() {
     let checkbox = boolean_harness(None, |field| field);
     assert_eq!(
-        checkbox
-            .get_by_role_and_label(Role::CheckBox, "Notify")
-            .accesskit_node()
-            .toggled(),
+        checkbox.toggled(Role::CheckBox, "Notify"),
         Some(egui::accesskit::Toggled::Mixed)
     );
     let switch = boolean_harness(Some(true), |field| field.variant(BooleanVariant::Switch));
     assert_eq!(
-        switch
-            .get_by_role_and_label(Role::Switch, "Notify")
-            .accesskit_node()
-            .toggled(),
+        switch.toggled(Role::Switch, "Notify"),
         Some(egui::accesskit::Toggled::True)
     );
     let mut segmented = boolean_harness(Some(false), |field| {
         field.variant(BooleanVariant::Segmented)
     });
     segmented.run();
-    let segments: Vec<String> = segmented
-        .query_all_by_role(Role::RadioButton)
-        .filter_map(|segment| segment.accesskit_node().label())
-        .collect();
+    let segments: Vec<String> = names_of(&segmented, Role::RadioButton);
     assert_eq!(segments, ["False", "True"]);
     let mut dropdown = boolean_harness(Some(true), |field| field.variant(BooleanVariant::Dropdown));
     dropdown.run();
@@ -1170,7 +1005,7 @@ fn boolean_labels_name_the_values() {
     named.run();
     named.get_by_label("Yes");
     named.get_by_label("No");
-    assert!(named.query_by_label("True").is_none());
+    assert!(!named.shows_label("True"));
     let mut unset = boolean_harness(None, |field| {
         field
             .variant(BooleanVariant::Switch)
@@ -1220,17 +1055,10 @@ fn boolean_toggle_keeps_its_width() {
     });
     harness.run();
     let before = harness
-        .get_by_role_and_label(Role::Button, "Absolutely not Notify")
-        .rect()
+        .rect_of(Role::Button, "Absolutely not Notify")
         .width();
-    harness
-        .get_by_role_and_label(Role::Button, "Absolutely not Notify")
-        .click();
-    harness.run();
-    let after = harness
-        .get_by_role_and_label(Role::Button, "Yes Notify")
-        .rect()
-        .width();
+    harness.click(Role::Button, "Absolutely not Notify").run();
+    let after = harness.rect_of(Role::Button, "Yes Notify").width();
     assert!((before - after).abs() < 0.01, "{before} then {after}");
 }
 
@@ -1355,13 +1183,8 @@ fn inline_text_field_borders_follow_hover_focus_and_draft() {
         around(&harness),
         [(rect, egui::Stroke::new(1.0, theme.border()))]
     );
-    harness.key_press(Key::Tab);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Caption")
-            .is_focused()
-    );
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::TextInput, "Caption"));
     assert_eq!(
         around(&harness),
         [
@@ -1392,6 +1215,11 @@ struct Painted {
     dashes: Vec<egui::Color32>,
 }
 
+/// Whether `path` is a dash of an edge: the check of a ticked box is a wider line.
+fn is_dash(path: &egui::epaint::PathShape) -> bool {
+    (path.stroke.width - 1.0).abs() < 0.1
+}
+
 fn painted(draw: impl FnMut(&mut egui::Ui) + 'static) -> (Painted, rusty_components::Theme) {
     let mut harness = Harness::new_ui(draw);
     harness.run();
@@ -1407,6 +1235,11 @@ fn painted(draw: impl FnMut(&mut egui::Ui) + 'static) -> (Painted, rusty_compone
             seen.borders.push(circle.stroke.color);
         } else if let egui::Shape::LineSegment { stroke, .. } = &clipped.shape {
             seen.dashes.push(stroke.color);
+        } else if let egui::Shape::Path(path) = &clipped.shape
+            && let egui::epaint::ColorMode::Solid(color) = path.stroke.color
+            && is_dash(path)
+        {
+            seen.dashes.push(color);
         }
     }
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
@@ -1478,6 +1311,10 @@ fn dash_ends(draw: impl FnMut(&mut egui::Ui) + 'static) -> Vec<egui::Pos2> {
             }
         } else if let egui::Shape::LineSegment { points, .. } = shape {
             ends.extend(points);
+        } else if let egui::Shape::Path(path) = shape
+            && is_dash(path)
+        {
+            ends.extend(&path.points);
         }
     }
     let mut harness = Harness::new_ui(draw);
@@ -1543,13 +1380,12 @@ fn a_read_only_boolean_dropdown_stays_closed() {
     assert!(combo.accesskit_node().data().is_read_only());
     combo.click();
     harness.run();
-    assert!(harness.query_by_label("False").is_none());
+    assert!(!harness.shows_label("False"));
     let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
     combo.focus();
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
-    assert!(harness.query_by_label("False").is_none());
+    harness.press(Key::Enter).run();
+    assert!(!harness.shows_label("False"));
     let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
     assert!(combo.is_focused());
 }
@@ -1595,8 +1431,7 @@ fn escape_in_an_unchanged_inline_field_closes_its_dialog() {
             field.type_text(typed);
         }
         harness.run();
-        harness.key_press(Key::Escape);
-        harness.run();
+        harness.press(Key::Escape).run();
         assert_eq!(*harness.state(), (open, 1), "typed {typed:?}");
     }
 }

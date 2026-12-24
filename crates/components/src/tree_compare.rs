@@ -16,10 +16,11 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::{access::Describe as _, setters};
 use crate::{
     Button, CompareTreeNode, ComparedTreeRow, Glyph, Switch, Tree, TreeChange, TreeChangeCounts,
     TreeComparison, TreeNode, TreeRowLabel, TreeState, Variant,
-    common::memory::memo,
+    common::memory::{self, memo},
     compare_trees_with,
     comparison::{Step, change_navigation, paint_filler},
     strings,
@@ -398,48 +399,23 @@ impl<'a> TreeCompare<'a> {
         self
     }
 
-    /// Names the tree; "Comparison" by default (RC-TREE-COMPARE-6.1).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Whether a node on both sides is unchanged; equal labels by default. Read when the trees
-    /// change (RC-TREE-COMPARE-1.1, 3.3).
-    pub fn is_equal(mut self, is_equal: TreeCompareEqual<'a>) -> Self {
-        self.is_equal = Some(is_equal);
-        self
-    }
-
-    /// Draws each cell's label (RC-TREE-COMPARE-2.1).
-    pub fn render_label(mut self, render: TreeCompareLabel<'a>) -> Self {
-        self.render_label = Some(render);
-        self
-    }
-
-    /// Holds the expanded rows (`expandedKeys`); without it the comparison keeps its own,
-    /// starting with every row above a difference (RC-TREE-COMPARE-3.1).
-    pub fn expanded(mut self, expanded: &'a mut BTreeSet<String>) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// Holds whether only differences show (`changesOnly`, RC-TREE-COMPARE-3.2).
-    pub fn changes_only(mut self, changes_only: &'a mut bool) -> Self {
-        self.changes_only = Some(changes_only);
-        self
-    }
-
-    /// The tree's greatest height before it scrolls.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = Some(height);
-        self
-    }
-
-    /// Whether the tree draws only the rows in view, as [`Tree::virtualized`] takes it.
-    pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
-        self.virtualized = virtualized;
-        self
+    setters! {
+        /// Names the tree; "Comparison" by default (RC-TREE-COMPARE-6.1).
+        label(label: impl Into<String>) = label.into();
+        /// Whether a node on both sides is unchanged; equal labels by default. Read when the trees
+        /// change (RC-TREE-COMPARE-1.1, 3.3).
+        is_equal(is_equal: TreeCompareEqual<'a>) = Some(is_equal);
+        /// Draws each cell's label (RC-TREE-COMPARE-2.1).
+        render_label(render: TreeCompareLabel<'a>) = Some(render);
+        /// Holds the expanded rows (`expandedKeys`); without it the comparison keeps its own,
+        /// starting with every row above a difference (RC-TREE-COMPARE-3.1).
+        expanded(expanded: &'a mut BTreeSet<String>) = Some(expanded);
+        /// Holds whether only differences show (`changesOnly`, RC-TREE-COMPARE-3.2).
+        changes_only(changes_only: &'a mut bool) = Some(changes_only);
+        /// The tree's greatest height before it scrolls.
+        max_height(height: f32) = Some(height);
+        /// Whether the tree draws only the rows in view, as [`Tree::virtualized`] takes it.
+        virtualized(virtualized: Option<bool>) = virtualized;
     }
 
     /// Draws the comparison.
@@ -594,7 +570,7 @@ impl<'a> TreeCompare<'a> {
         }
         let response = root.response;
         let current = memory.current.clone();
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         TreeCompareResponse {
             response,
             counts,
@@ -616,7 +592,7 @@ impl<'a> TreeCompare<'a> {
                 }),
             })
         });
-        let memory: Option<Memory> = ui.data(|data| data.get_temp(id));
+        let memory: Option<Memory> = memory::load(ui.ctx(), id);
         let memory = match memory {
             Some(memory) if memory.key == key => memory,
             last => Memory {
@@ -733,7 +709,7 @@ fn count_chip(ui: &mut Ui, theme: &Theme, text: &str, tone: Color32) {
     ui.painter()
         .galley(pos2(rect.left() + 8.0, top), galley, theme.text());
     let text = text.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    response.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
 }
 
 /// `.ui-tree-compare__row`: the left cell, the change marker and the right cell, each side

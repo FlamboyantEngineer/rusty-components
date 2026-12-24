@@ -13,6 +13,8 @@ use rusty_components::{
     PropertyScope, PropertySection, PropertyStrip, PropertyStripCell, Variant,
 };
 
+use super::support::Drive as _;
+
 /// A host of one panel: a layout section, a typography section with an overridden size in a
 /// group, and a card.
 #[derive(Default)]
@@ -98,19 +100,9 @@ fn harness(host: Host) -> Harness<'static, Host> {
         )
 }
 
-fn has(harness: &Harness<'_, Host>, role: Role, label: &str) -> bool {
-    harness.query_by_role_and_label(role, label).is_some()
-}
-
 fn type_query(harness: &mut Harness<'_, Host>, text: &str) {
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Filter Box")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Filter Box")
-        .type_text(text);
-    harness.run();
+    harness.focus(Role::SearchInput, "Filter Box").run();
+    harness.type_in(Role::SearchInput, "Filter Box", text).run();
 }
 
 // RC-PROPERTY-PANEL-1.1, RC-PROPERTY-PANEL-4.1: the panel is a region named by its label with a
@@ -118,13 +110,13 @@ fn type_query(harness: &mut Harness<'_, Host>, text: &str) {
 #[test]
 fn the_panel_names_its_region_search_box_and_rows() {
     let harness = harness(Host::default());
-    assert!(has(&harness, Role::Region, "Box"));
-    assert!(has(&harness, Role::SearchInput, "Filter Box"));
+    assert!(harness.shows(Role::Region, "Box"));
+    assert!(harness.shows(Role::SearchInput, "Filter Box"));
     for label in ["Width", "Height", "Size"] {
-        assert!(has(&harness, Role::Group, label), "{label}");
-        assert!(has(&harness, Role::TextInput, label), "{label}");
+        assert!(harness.shows(Role::Group, label), "{label}");
+        assert!(harness.shows(Role::TextInput, label), "{label}");
     }
-    assert!(has(&harness, Role::Group, "Font"));
+    assert!(harness.shows(Role::Group, "Font"));
 }
 
 // RC-PROPERTY-PANEL-2.1, RC-PROPERTY-PANEL-2.2: a section's trigger is an expanded button named by
@@ -136,34 +128,20 @@ fn a_section_counts_its_properties_and_collapses() {
     assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(true));
     trigger.click();
     harness.run();
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Layout 2")
-            .accesskit_node()
-            .data()
-            .is_expanded(),
-        Some(false)
-    );
-    assert!(!has(&harness, Role::TextInput, "Width"));
+    assert_eq!(harness.is_expanded(Role::Button, "Layout 2"), Some(false));
+    assert!(!harness.shows(Role::TextInput, "Width"));
     // A card counts as one property of its section.
-    assert!(has(&harness, Role::Button, "Typography 2"));
+    assert!(harness.shows(Role::Button, "Typography 2"));
 }
 
 // RC-PROPERTY-PANEL-2.3: actions after a trigger never toggle the section.
 #[test]
 fn section_actions_do_not_toggle() {
     let mut harness = harness(Host::default());
-    harness
-        .get_by_role_and_label(Role::Button, "Reset typography")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Reset typography").run();
     assert_eq!(harness.state().actions, 1);
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Typography 2")
-            .accesskit_node()
-            .data()
-            .is_expanded(),
+        harness.is_expanded(Role::Button, "Typography 2"),
         Some(true)
     );
 }
@@ -176,19 +154,11 @@ fn an_accordion_opens_one_section_at_a_time() {
         accordion: true,
         ..Host::default()
     });
-    let expanded = |harness: &Harness<'_, Host>, name: &str| {
-        harness
-            .get_by_role_and_label(Role::Button, name)
-            .accesskit_node()
-            .data()
-            .is_expanded()
-    };
+    let expanded =
+        |harness: &Harness<'_, Host>, name: &str| harness.is_expanded(Role::Button, name);
     assert_eq!(expanded(&harness, "Layout 2"), Some(true));
     assert_eq!(expanded(&harness, "Typography 2"), Some(false));
-    harness
-        .get_by_role_and_label(Role::Button, "Typography 2")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Typography 2").run();
     assert_eq!(expanded(&harness, "Layout 2"), Some(false));
     assert_eq!(expanded(&harness, "Typography 2"), Some(true));
 }
@@ -198,12 +168,9 @@ fn an_accordion_opens_one_section_at_a_time() {
 #[test]
 fn a_card_opens_from_its_trigger() {
     let mut harness = harness(Host::default());
-    assert!(!has(&harness, Role::Group, "Blur"));
-    harness
-        .get_by_role_and_label(Role::Button, "Shadow 4 px")
-        .click();
-    harness.run();
-    assert!(has(&harness, Role::Group, "Blur"));
+    assert!(!harness.shows(Role::Group, "Blur"));
+    harness.click(Role::Button, "Shadow 4 px").run();
+    assert!(harness.shows(Role::Group, "Blur"));
 }
 
 // RC-PROPERTY-PANEL-4.2: an overridden row marks its section and offers a reset button; the
@@ -214,25 +181,20 @@ fn an_overridden_row_marks_its_section_and_resets() {
         overridden: true,
         ..Host::default()
     });
-    assert!(has(
-        &harness,
-        Role::Button,
-        "Typography Contains overridden values 2"
-    ));
-    assert!(has(&harness, Role::Image, "Contains overridden values"));
+    assert!(harness.shows(Role::Button, "Typography Contains overridden values 2"));
+    assert!(harness.shows(Role::Image, "Contains overridden values"));
     assert!(
         harness
             .query_all_by_role(Role::Label)
             .any(|node| node.accesskit_node().value().as_deref() == Some("Inherited 16 px Body"))
     );
     harness
-        .get_by_role_and_label(Role::Button, "Reset to inherited value")
-        .click();
-    harness.run();
+        .click(Role::Button, "Reset to inherited value")
+        .run();
     harness.run();
     assert_eq!(harness.state().resets, 1);
-    assert!(!has(&harness, Role::Button, "Reset to inherited value"));
-    assert!(has(&harness, Role::Button, "Typography 2"));
+    assert!(!harness.shows(Role::Button, "Reset to inherited value"));
+    assert!(harness.shows(Role::Button, "Typography 2"));
 }
 
 // RC-PROPERTY-PANEL-5.1: a query hides rows whose section, group, card, label and keywords miss a
@@ -243,18 +205,18 @@ fn a_query_filters_rows_and_sections() {
     type_query(&mut harness, "tall");
     assert_eq!(harness.state().query, "tall");
     assert!(harness.state().query_changes > 0);
-    assert!(has(&harness, Role::TextInput, "Height"));
-    assert!(!has(&harness, Role::TextInput, "Width"));
-    assert!(!has(&harness, Role::Button, "Typography 2"));
+    assert!(harness.shows(Role::TextInput, "Height"));
+    assert!(!harness.shows(Role::TextInput, "Width"));
+    assert!(!harness.shows(Role::Button, "Typography 2"));
 
     let mut harness = self::harness(Host {
         query: "font".to_owned(),
         ..Host::default()
     });
     harness.run();
-    assert!(has(&harness, Role::TextInput, "Size"));
-    assert!(!has(&harness, Role::Group, "Blur"));
-    assert!(!has(&harness, Role::TextInput, "Width"));
+    assert!(harness.shows(Role::TextInput, "Size"));
+    assert!(!harness.shows(Role::Group, "Blur"));
+    assert!(!harness.shows(Role::TextInput, "Width"));
 
     // A card matching the query opens.
     let mut harness = self::harness(Host {
@@ -262,8 +224,8 @@ fn a_query_filters_rows_and_sections() {
         ..Host::default()
     });
     harness.run();
-    assert!(has(&harness, Role::Group, "Blur"));
-    assert!(!has(&harness, Role::TextInput, "Size"));
+    assert!(harness.shows(Role::Group, "Blur"));
+    assert!(!harness.shows(Role::TextInput, "Size"));
 }
 
 // RC-PROPERTY-PANEL-5.2: the caller's filter replaces the term matching.
@@ -275,10 +237,10 @@ fn a_filter_replaces_the_term_matching() {
         ..Host::default()
     });
     harness.run();
-    assert!(!has(&harness, Role::TextInput, "Width"));
+    assert!(!harness.shows(Role::TextInput, "Width"));
     harness.state_mut().query = "Width".to_owned();
     harness.run();
-    assert!(has(&harness, Role::TextInput, "Width"));
+    assert!(harness.shows(Role::TextInput, "Width"));
 }
 
 // RC-PROPERTY-PANEL-5.3: a query nothing matches says so and offers to clear the filter, which
@@ -296,18 +258,11 @@ fn no_match_says_so_and_clears() {
             .any(|node| node.accesskit_node().value().as_deref()
                 == Some("No properties match “zzz”."))
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Clear filter")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Clear filter").run();
     harness.run();
     assert_eq!(harness.state().query, "");
-    assert!(has(&harness, Role::TextInput, "Width"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Filter Box")
-            .is_focused()
-    );
+    assert!(harness.shows(Role::TextInput, "Width"));
+    assert!(harness.has_focus(Role::SearchInput, "Filter Box"));
 }
 
 // RC-PROPERTY-PANEL-1.3: a disabled panel disables its rows' controls and keeps its triggers.
@@ -317,17 +272,9 @@ fn a_disabled_panel_keeps_its_triggers() {
         disabled: true,
         ..Host::default()
     });
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Width")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Layout 2")
-        .click();
-    harness.run();
-    assert!(!has(&harness, Role::TextInput, "Width"));
+    assert!(harness.is_disabled(Role::TextInput, "Width"));
+    harness.click(Role::Button, "Layout 2").run();
+    assert!(!harness.shows(Role::TextInput, "Width"));
 }
 
 // RC-PROPERTY-PANEL-4.3, RC-PROPERTY-PANEL-4.4: rows in a container share one label column, as
@@ -335,12 +282,7 @@ fn a_disabled_panel_keeps_its_triggers() {
 #[test]
 fn rows_share_a_label_column_and_stack_when_narrow() {
     let harness = harness(Host::default());
-    let left = |name: &str| {
-        harness
-            .get_by_role_and_label(Role::TextInput, name)
-            .rect()
-            .left()
-    };
+    let left = |name: &str| harness.rect_of(Role::TextInput, name).left();
     assert!((left("Width") - left("Height")).abs() < 0.5);
 
     let narrow = self::harness(Host {
@@ -351,9 +293,7 @@ fn rows_share_a_label_column_and_stack_when_narrow() {
         .query_all_by_role(Role::Label)
         .find(|node| node.accesskit_node().value().as_deref() == Some("Width"))
         .map_or_else(|| panic!("the Width label"), |node| node.rect());
-    let control = narrow
-        .get_by_role_and_label(Role::TextInput, "Width")
-        .rect();
+    let control = narrow.rect_of(Role::TextInput, "Width");
     assert!(label.bottom() <= control.top() + 0.5);
 }
 
@@ -378,19 +318,11 @@ fn a_scope_filters_without_a_panel_and_icon_groups_are_named() {
         String::new(),
     );
     assert!(has_any(&harness, Role::Group, "Alignment"));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Justify")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Button, "Justify"));
     *harness.state_mut() = "color".to_owned();
     harness.run();
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Justify")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Justify"));
     assert!(has_any(&harness, Role::Group, "Color"));
 }
 
@@ -454,24 +386,14 @@ fn a_strip_has_a_box_per_side() {
     assert!(has_any(&harness, Role::Group, "Margin"));
     for side in BoxSide::PHYSICAL {
         let name = format!("Margin {}", side.name().to_lowercase());
-        assert!(
-            harness
-                .query_by_role_and_label(Role::TextInput, &name)
-                .is_some(),
-            "{name}"
-        );
+        assert!(harness.shows(Role::TextInput, &name), "{name}");
     }
     let logical = strip(Strip {
         sides: FourSides::Logical,
         ..Strip::default()
     });
     for name in ["Margin top", "Margin bottom", "Margin start", "Margin end"] {
-        assert!(
-            logical
-                .query_by_role_and_label(Role::TextInput, name)
-                .is_some(),
-            "{name}"
-        );
+        assert!(logical.shows(Role::TextInput, name), "{name}");
     }
 }
 
@@ -485,20 +407,11 @@ fn linked_sides_take_one_edit() {
     harness.run();
     assert_eq!(harness.state().linked, [true, false]);
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Link top and bottom")
-            .accesskit_node()
-            .toggled(),
+        harness.toggled(Role::Button, "Link top and bottom"),
         Some(Toggled::True)
     );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Margin top")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Margin top")
-        .type_text("0");
-    harness.run();
+    harness.focus(Role::TextInput, "Margin top").run();
+    harness.type_in(Role::TextInput, "Margin top", "0").run();
     assert_eq!(harness.state().values, ["10", "10", "3", "4"]);
     assert!(harness.state().changes > 0);
 
@@ -507,19 +420,10 @@ fn linked_sides_take_one_edit() {
         link: Some(FourSideLink::All),
         ..Strip::default()
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Link all sides")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Link all sides").run();
     assert_eq!(harness.state().linked, [true, true]);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Margin left")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Margin left")
-        .type_text("5");
-    harness.run();
+    harness.focus(Role::TextInput, "Margin left").run();
+    harness.type_in(Role::TextInput, "Margin left", "5").run();
     assert_eq!(harness.state().values, ["35", "35", "35", "35"]);
 }
 
@@ -613,30 +517,26 @@ fn plain_panel(query: Option<&str>, hide: bool) -> Harness<'static, (Option<Stri
 fn the_query_is_the_callers_or_the_panels() {
     let harness = plain_panel(Some("gap"), false);
     assert!(harness.query_by_role(Role::SearchInput).is_none());
-    assert!(!has_in(&harness, Role::TextInput, "Width"));
+    assert!(!harness.shows(Role::TextInput, "Width"));
     harness.get_by_label("8");
     let mut harness = plain_panel(None, false);
     harness.get_by_role(Role::SearchInput).focus();
     harness.run();
     harness.get_by_role(Role::SearchInput).type_text("gap");
     harness.run();
-    assert!(!has_in(&harness, Role::TextInput, "Width"));
+    assert!(!harness.shows(Role::TextInput, "Width"));
     harness.get_by_label("8");
-}
-
-fn has_in<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> bool {
-    harness.query_by_role_and_label(role, label).is_some()
 }
 
 // RC-PROPERTY-PANEL-2.5: a hidden section draws nothing and its rows match no query.
 #[test]
 fn a_hidden_section_leaves_the_panel() {
     let harness = plain_panel(Some(""), true);
-    assert!(!has_in(&harness, Role::Button, "Spacing"));
-    assert!(harness.query_by_label("8").is_none());
+    assert!(!harness.shows(Role::Button, "Spacing"));
+    assert!(!harness.shows_label("8"));
     let harness = plain_panel(Some("gap"), true);
-    assert!(harness.query_by_label("8").is_none());
-    assert!(!has_in(&harness, Role::TextInput, "Width"));
+    assert!(!harness.shows_label("8"));
+    assert!(!harness.shows(Role::TextInput, "Width"));
 }
 
 // RC-PROPERTY-PANEL-3.1: a titled group is a group named by its title, its heading in capitals
@@ -646,9 +546,7 @@ fn a_titled_group_is_named_by_its_title() {
     let mut harness = harness(Host::default());
     harness.run();
     harness.get_by_role_and_label(Role::Group, "Font");
-    let size = harness
-        .get_by_role_and_label(Role::TextInput, "Size")
-        .rect();
+    let size = harness.rect_of(Role::TextInput, "Size");
     let heading = harness.output().shapes.iter().find_map(|clipped| {
         if let egui::Shape::Text(text) = &clipped.shape
             && text.galley.text() == "FONT"
@@ -699,24 +597,15 @@ fn box_strokes(harness: &Harness<'_, Strip>, at: egui::Pos2) -> (usize, usize) {
 fn linked_boxes_draw_a_dashed_border() {
     let mut harness = strip(Strip::default());
     harness.run();
-    let area = harness
-        .get_by_role_and_label(Role::TextInput, "Margin top")
-        .rect()
-        .center();
+    let area = harness.rect_of(Role::TextInput, "Margin top").center();
     let (dashes, solid) = box_strokes(&harness, area);
     assert_eq!(dashes, 0, "an unlinked box has no dashes");
     assert!(solid >= 1, "an unlinked box has a solid frame");
-    harness
-        .get_by_role_and_label(Role::Button, "Link top and bottom")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Link top and bottom").run();
     harness.run();
     let (dashes, _) = box_strokes(&harness, area);
     assert!(dashes >= 8, "a linked box is drawn in dashes: {dashes}");
-    let left = harness
-        .get_by_role_and_label(Role::TextInput, "Margin left")
-        .rect()
-        .center();
+    let left = harness.rect_of(Role::TextInput, "Margin left").center();
     assert_eq!(
         box_strokes(&harness, left).0,
         0,
@@ -730,17 +619,6 @@ fn linked_boxes_draw_a_dashed_border() {
 #[test]
 fn strip_cells_lay_letters_before_their_controls() {
     // A field's text area sits inside its frame: measure from the frame around it.
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::Rect>) {
-        if let egui::Shape::Rect(rect) = shape
-            && rect.stroke.width > 0.0
-        {
-            found.push(rect.rect);
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
     let mut harness = Harness::builder()
         .with_size(egui::vec2(260.0, 200.0))
         .build_ui_state(
@@ -762,12 +640,13 @@ fn strip_cells_lay_letters_before_their_controls() {
         );
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let mut frames = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut frames);
-    }
+    let frames: Vec<egui::Rect> = super::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .filter(|rect| rect.stroke.width > 0.0)
+        .map(|rect| rect.rect)
+        .collect();
     let input = |label: &str| {
-        let text = harness.get_by_role_and_label(Role::TextInput, label).rect();
+        let text = harness.rect_of(Role::TextInput, label);
         frames
             .iter()
             .copied()
@@ -790,10 +669,7 @@ fn strip_cells_lay_letters_before_their_controls() {
             painted.rect,
             input(label)
         );
-        assert!(
-            harness.query_by_label(text).is_none(),
-            "{text} is not read out"
-        );
+        assert!(!harness.shows_label(text), "{text} is not read out");
     }
     assert!(
         (letter("R").rect.left() - input("Top").right() - 8.0).abs() < 0.5,

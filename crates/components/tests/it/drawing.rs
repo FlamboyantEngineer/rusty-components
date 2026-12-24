@@ -1,7 +1,10 @@
 //! Readers of what egui painted, shared by the drawing tests: the outline of a glyph wherever it
 //! is drawn, and the painted text.
 
-use egui::{Color32, Pos2, Rect, Shape, Vec2, epaint::ClippedShape, epaint::ColorMode, pos2};
+use egui::{
+    Color32, Pos2, Rect, Shape, Vec2, epaint::ClippedShape, epaint::ColorMode, epaint::RectShape,
+    pos2,
+};
 use egui_kittest::Harness;
 use rusty_components::Glyph;
 
@@ -200,6 +203,65 @@ pub(crate) fn rings_in(shapes: &[ClippedShape], color: Color32) -> Vec<(Rect, f3
                 && ring.stroke.width > 0.0
             {
                 Some((ring.rect, ring.stroke.width))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Where the first run of `text` was painted in the last frame.
+#[track_caller]
+pub(crate) fn assert_painted<S>(harness: &Harness<'_, S>, text: &str) -> Rect {
+    let mut texts = painted_texts(harness).into_iter();
+    let found = texts.find(|painted| painted.text == text);
+    assert!(found.is_some(), "{text} is not painted");
+    found.map_or(Rect::NOTHING, |painted| painted.rect)
+}
+
+/// Every rectangle painted, in painting order, inside shape lists too.
+pub(crate) fn painted_rects(shapes: &[ClippedShape]) -> Vec<RectShape> {
+    fn walk(shape: &Shape, found: &mut Vec<RectShape>) {
+        if let Shape::Rect(rect) = shape {
+            found.push(rect.clone());
+        } else if let Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+/// The boxes of the rectangles filled with `color` in the last frame.
+pub(crate) fn fills_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<Rect> {
+    let shapes = harness.output().shapes.iter();
+    shapes
+        .filter_map(|clipped| {
+            if let Shape::Rect(rect) = &clipped.shape
+                && rect.fill == color
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// The center and radius of the circles filled with `color` in the last frame.
+pub(crate) fn circles_in<S>(harness: &Harness<'_, S>, color: Color32) -> Vec<(Pos2, f32)> {
+    let shapes = harness.output().shapes.iter();
+    shapes
+        .filter_map(|clipped| {
+            if let Shape::Circle(circle) = &clipped.shape
+                && circle.fill == color
+            {
+                Some((circle.center, circle.radius))
             } else {
                 None
             }

@@ -1,14 +1,13 @@
 //! Behaviour of relation columns, driven through their accessibility tree.
 
 use egui::{Key, Role};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     RelationColumns, RelationDirection, RelationItem, RelationPath, choose_relation,
     resolve_relation_columns,
 };
+
+use super::support::{Drive as _, names_of};
 
 const LINKS: [(&str, &str); 6] = [
     ("a", "b"),
@@ -55,10 +54,7 @@ fn harness() -> Harness<'static, Lab> {
 }
 
 fn columns(harness: &Harness<'_, Lab>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::Grid)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::Grid)
 }
 
 // RC-RELATION-COLUMNS-1.1, RC-RELATION-COLUMNS-3.1: the item's column between its upstream and
@@ -85,10 +81,7 @@ fn item_between_upstream_and_downstream() {
 fn choosing_opens_the_next_column() {
     let mut harness = harness();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "C, 1 downstream")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "C, 1 downstream").run();
     assert_eq!(harness.state().path.downstream, ["c"]);
     assert_eq!(
         columns(&harness),
@@ -99,15 +92,9 @@ fn choosing_opens_the_next_column() {
             "Downstream of C"
         ]
     );
-    harness
-        .get_by_role_and_label(Role::Row, "E, 0 downstream")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "E, 0 downstream").run();
     harness.get_by_label("No downstream items");
-    harness
-        .get_by_role_and_label(Role::Row, "D, 0 downstream")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "D, 0 downstream").run();
     assert_eq!(harness.state().path.downstream, ["d"]);
 }
 
@@ -120,12 +107,10 @@ fn trail_cuts_the_chain() {
         downstream: vec!["c".to_owned(), "e".to_owned()],
     };
     harness.run();
-    harness.get_by_role_and_label(Role::Link, "X").click();
-    harness.run();
+    harness.click(Role::Link, "X").run();
     assert_eq!(harness.state().path.upstream, ["x"]);
     assert_eq!(harness.state().path.downstream, ["c", "e"]);
-    harness.get_by_role_and_label(Role::Link, "B").click();
-    harness.run();
+    harness.click(Role::Link, "B").run();
     assert_eq!(harness.state().path, RelationPath::default());
 }
 
@@ -134,12 +119,8 @@ fn trail_cuts_the_chain() {
 fn enter_reports_an_action() {
     let mut harness = harness();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "D, 0 downstream")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::Row, "D, 0 downstream").run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, ["d"]);
 }
 
@@ -149,24 +130,11 @@ fn arrows_move_between_columns() {
     let mut harness = harness();
     harness.state_mut().path.downstream = vec!["d".to_owned()];
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "B").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Row, "D, 0 downstream")
-            .accesskit_node()
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Row, "B")
-            .accesskit_node()
-            .is_focused()
-    );
+    harness.focus(Role::Row, "B").run();
+    harness.press(Key::ArrowRight).run();
+    assert!(harness.has_focus(Role::Row, "D, 0 downstream"));
+    harness.press(Key::ArrowLeft).run();
+    assert!(harness.has_focus(Role::Row, "B"));
 }
 
 // RC-RELATION-COLUMNS-1.2, RC-RELATION-COLUMNS-1.3: the pure walk.

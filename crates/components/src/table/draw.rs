@@ -7,8 +7,8 @@ use std::{
 };
 
 use egui::{
-    Align, Color32, CornerRadius, Frame, Galley, Id, Key, Layout, Modifiers, Pos2, Rect, Response,
-    ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
+    Align, Color32, CornerRadius, FontId, Frame, Galley, Id, Key, Layout, Modifiers, Pos2, Rect,
+    Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
     text::{LayoutJob, TextFormat, TextWrapping},
     vec2,
 };
@@ -26,6 +26,10 @@ use super::{
     sizing::{ColumnWidth, Track, track_widths},
     tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
 };
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
@@ -333,7 +337,7 @@ pub(super) fn show<T>(
         if let Some(count) = page_count {
             // `.ui-table__pagination { align-self: flex-end }`: placed by last pass's width.
             let width_id = id.with("pagination-width");
-            let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+            let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
             ui.horizontal(|ui| {
                 ui.add_space((ui.available_width() - last).max(0.0));
                 // The page asked for stays the owner's; only the page shown is kept in range.
@@ -384,7 +388,7 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
     let order = crate::table::layout::ordered_columns(&ids, &state.layout);
     // At the toolbar's end, placed by last pass's width.
     let width_id = id.with("columns-menu-width");
-    let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+    let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
     ui.add_space((ui.available_width() - last).max(0.0));
     let mut changed = false;
     let (trigger, _) = DropdownMenu::new(strings::COLUMNS)
@@ -441,10 +445,7 @@ fn present<'a, T>(
             } else {
                 let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
-                (
-                    roots.get(start.min(end)..end).unwrap_or_default(),
-                    Some(pages),
-                )
+                (slice_part(roots, start.min(end)..end), Some(pages))
             }
         }
     };
@@ -1437,9 +1438,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             accesskit::Role::Grid
         };
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(role);
-            node.set_label(label);
+            node.set_label(label.as_str());
             node.set_row_count(rows);
             node.set_column_count(columns);
             if self.table.loading {
@@ -1741,7 +1742,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let theme = self.theme;
         let Some(node) = self.node(at) else {
             return;
         };
@@ -1769,20 +1769,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .get(self.row_header)
             .and_then(|column| column.text_of(row))
             .unwrap_or_default();
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
-        ui.ctx().accesskit_node_builder(id, |node| {
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             node.set_level(level);
         });
         // `.ui-table__detail-cell { padding: 12px 16px; background: var(--ref-surface) }`.
-        let painter = ui.painter();
-        painter.rect_filled(rect, self.round(rect), theme.surface());
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        self.paint_surface(ui, rect, rect.bottom() - 0.5);
         // The content stays in view while the grid scrolls sideways.
         let left = rect.left().max(self.origin.x + self.view.min.x);
         let right = rect.right().min(self.origin.x + self.view.max.x);
@@ -1811,10 +1805,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             crate::common::lay_out_again(ui.ctx(), known.is_none(), reason);
         }
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() && self.current != Some(spot) {
             self.next = Some(spot);
@@ -1850,7 +1841,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 strings::expand_row(name)
             };
-            response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &label));
+            response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, true, &label));
             let hovered = response.hovered();
             let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
             if hovered {
@@ -1965,16 +1956,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let response =
             crate::common::drag::primary(crate::common::press::once(ui.interact(rect, id, sense)));
         let label = format!("Drag {name}");
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
         let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
         if enabled && (response.hovered() || response.dragged()) {
             painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
         }
-        let color = if enabled {
-            theme.muted()
-        } else {
-            theme.disabled(theme.muted())
-        };
+        let color = theme.faded(theme.muted(), enabled);
         Glyph::GripVertical.paint(
             &painter,
             Rect::from_center_size(rect.center(), egui::Vec2::splat(tokens.icon_size_md)),
@@ -2173,16 +2160,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let text = match notice {
             Notice::Error(text) | Notice::Loading(text) | Notice::Empty(text) => text.clone(),
         };
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
-        ui.ctx().accesskit_node_builder(id, |node| {
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(1);
         });
         if is_current {
-            self.focus_spot(ui, &response, rect, Spot::default().with_row(1));
-            if response.has_focus() {
-                self.keys(ui, Spot::default().with_row(1));
-            }
+            self.hold_spot(ui, &response, rect, Spot::default().with_row(1));
         } else if response.clicked() {
             self.next = Some(Spot::default().with_row(1));
         }
@@ -2324,12 +2308,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .get(self.row_header)
             .and_then(|column| column.text_of(row))
             .unwrap_or_else(|| key.clone());
-        row_response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
+        row_response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
         let (level, expandable, expanded) = self.node(at).map_or((0, false, false), |node| {
             (node.level, node.expandable, node.expanded)
         });
         let nests = self.tree_lane.is_some();
-        ui.ctx().accesskit_node_builder(row_id, |node| {
+        accesskit_node(ui.ctx(), row_id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot_row);
             if nests {
@@ -2436,10 +2420,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 );
             }
             if is_current {
-                self.focus_spot(ui, &response, cell_rect, spot);
-                if response.has_focus() {
-                    self.keys(ui, spot);
-                }
+                self.hold_spot(ui, &response, cell_rect, spot);
             }
             if response.clicked() || response.double_clicked() {
                 let via = if response.has_focus() {
@@ -2470,10 +2451,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 lane: None,
                 part: Part::Cell,
             };
-            self.focus_spot(ui, &row_response, rect, spot);
-            if row_response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &row_response, rect, spot);
             if row_response.clicked() {
                 pressed = Some((spot, false, keyed(ui), false));
             }
@@ -2530,7 +2508,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Lane::Actions | Lane::Data(_) => (accesskit::Role::Cell, None),
         };
         // The name is read only when egui asks for it (a screen reader or an event).
-        response.widget_info(|| {
+        response.describe(&|| {
             let label = match kind {
                 Lane::Select => strings::SELECT_ROW.to_owned(),
                 Lane::Data(_) | Lane::Actions => self
@@ -2540,7 +2518,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
             WidgetInfo::labeled(role, !disabled, label)
         });
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(role);
             node.set_row_index(spot_row);
             node.set_column_index(lane);
@@ -2676,6 +2654,49 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// [`Self::focus_spot`], and the grid's keys while it has focus.
+    fn hold_spot(&mut self, ui: &Ui, response: &Response, rect: Rect, spot: Spot) {
+        self.focus_spot(ui, response, rect, spot);
+        if response.has_focus() {
+            self.keys(ui, spot);
+        }
+    }
+
+    /// Fills `rect` with the surface and draws a border line across it at `line`.
+    fn paint_surface(&self, ui: &Ui, rect: Rect, line: f32) {
+        let theme = self.theme;
+        let painter = ui.painter();
+        painter.rect_filled(rect, self.round(rect), theme.surface());
+        painter.hline(rect.x_range(), line, Stroke::new(1.0, theme.border()));
+    }
+
+    /// A cell of text in the summary row or a group's row, at row and lane `at`.
+    fn summary_cell(
+        &self,
+        ui: &Ui,
+        (id, cell): (Id, Rect),
+        (row, lane): (usize, usize),
+        align: ColumnAlign,
+        text: String,
+        font: &FontId,
+    ) {
+        let color = self.theme.text();
+        let node = ui.interact(cell, id, Sense::hover());
+        node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
+        accesskit_node(ui.ctx(), node.id, &mut |node| {
+            node.set_role(accesskit::Role::Cell);
+            node.set_row_index(row);
+            node.set_column_index(lane);
+        });
+        let inner = cell.shrink2(vec2(PADDING, 0.0));
+        let galley = ui.painter().layout_no_wrap(text, font.clone(), color);
+        let x = align.left(inner, galley.size().x);
+        let y = cell.center().y - galley.size().y / 2.0;
+        ui.painter()
+            .with_clip_rect(inner.intersect(ui.clip_rect()))
+            .galley(pos2(x, y), galley, color);
+    }
+
     /// Whether Escape at `spot` clears the selection: there is one, and nothing else to leave.
     fn escape_clears(&self, spot: Spot) -> bool {
         self.table.selection_mode != SelectionMode::None
@@ -2688,14 +2709,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn header_row(&mut self, ui: &Ui, rect: Rect) {
-        let theme = self.theme;
-        let painter = ui.painter();
-        painter.rect_filled(rect, self.round(rect), theme.surface());
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        self.paint_surface(ui, rect, rect.bottom() - 0.5);
         let groups = self.group_height();
         if groups > 0.0 {
             self.group_row(
@@ -2710,14 +2724,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 vec2(self.lane_width(lane), self.row_height - 1.0),
             );
             if self.lane_pin(lane).is_some() {
-                let painter = ui.painter();
                 let full = cell_rect.with_max_y(cell_rect.max.y + 1.0);
-                painter.rect_filled(full, self.round(full), theme.surface());
-                painter.hline(
-                    full.x_range(),
-                    full.bottom() - 0.5,
-                    Stroke::new(1.0, theme.border()),
-                );
+                self.paint_surface(ui, full, full.bottom() - 0.5);
             }
             self.header_cell(ui, lane, cell_rect);
         }
@@ -2756,23 +2764,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let line = Stroke::new(1.0, theme.border());
         for (at, &(group, first, count)) in order {
             let left = rect.left() + self.lane_left(first);
-            let width: f32 = self
-                .widths
-                .get(first..first + count)
-                .unwrap_or_default()
-                .iter()
-                .sum();
+            let width: f32 = slice_part(&self.widths, first..first + count).iter().sum();
             let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()));
-            let painter = ui.painter();
-            painter.rect_filled(cell, self.round(cell), theme.surface());
-            painter.hline(cell.x_range(), cell.bottom() - 0.5, line);
+            self.paint_surface(ui, cell, cell.bottom() - 0.5);
             // A border between a group and its neighbours.
             let previous = at
                 .checked_sub(1)
                 .and_then(|before| runs.get(before))
                 .map(|run| run.0);
             if previous.is_some() && (group.is_some() || previous.flatten().is_some()) {
-                painter.vline(cell.left() + 0.5, cell.y_range(), line);
+                ui.painter().vline(cell.left() + 0.5, cell.y_range(), line);
             }
             let Some(group) = group else {
                 continue;
@@ -2782,9 +2783,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
             let id = self.id.with(("group", group, first));
             let response = ui.interact(cell, id, Sense::hover());
-            response
-                .widget_info(|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
-            ui.ctx().accesskit_node_builder(id, |node| {
+            response.describe(&|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
+            accesskit_node(ui.ctx(), id, &mut |node| {
                 node.set_role(accesskit::Role::ColumnHeader);
                 node.set_column_index(first);
                 node.set_column_span(count);
@@ -2797,7 +2797,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 width - 2.0 * PADDING,
             );
             let size = galley.size();
-            painter.galley(cell.center() - size / 2.0, galley, theme.muted());
+            ui.painter()
+                .galley(cell.center() - size / 2.0, galley, theme.muted());
         }
     }
 
@@ -2853,8 +2854,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             (false, false)
         };
-        response.widget_info(|| WidgetInfo::labeled(role, true, &label));
-        ui.ctx().accesskit_node_builder(id, |node| {
+        response.describe(&|| WidgetInfo::labeled(role, true, &label));
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(role);
             node.set_row_index(0);
             node.set_column_index(lane);
@@ -2919,10 +2920,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
 
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() {
             let via = if response.has_focus() {
@@ -3045,7 +3043,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 Sense::CLICK
             },
         ));
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
         let filtered = self.state.filters.contains_key(&column_id);
         // A dialog left open with its page stays behind with it (RC-OVERLAY-3.6).
         let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str())
@@ -3071,10 +3069,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             color,
         );
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() {
             if self.current != Some(spot) {
@@ -3260,7 +3255,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
         let width = self.lane_width(lane);
         let name = strings::resize_column(&column.header);
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
         let declared = Track {
             width: column.width,
             min: column.min_width,

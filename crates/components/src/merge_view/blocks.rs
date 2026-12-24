@@ -2,6 +2,7 @@
 //! `merge-blocks.ts`, `merge-result.ts`): each side's numbered lines per chunk, conflicts
 //! numbered in order, and the result text from the conflicts' resolutions.
 
+use crate::common::part::str_part;
 use crate::{MergeChunk, MergeChunkKind, merge_three_way};
 
 /// How a conflict stands (`MergeConflictResolution`).
@@ -187,8 +188,8 @@ pub(crate) fn conflict_text(
 /// The first line break of a text, `\n` when it has none.
 fn line_break(text: &str) -> &'static str {
     match text.find(['\r', '\n']) {
-        Some(at) if text.get(at..).unwrap_or_default().starts_with("\r\n") => "\r\n",
-        Some(at) if text.get(at..).unwrap_or_default().starts_with('\r') => "\r",
+        Some(at) if str_part(text, at..).starts_with("\r\n") => "\r\n",
+        Some(at) if str_part(text, at..).starts_with('\r') => "\r",
         _ => "\n",
     }
 }

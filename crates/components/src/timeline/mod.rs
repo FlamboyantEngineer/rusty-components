@@ -19,7 +19,9 @@ use geometry::{
     supports,
 };
 
+use crate::common::access::accesskit_node;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
@@ -126,25 +128,16 @@ impl TimelineItem {
         }
     }
 
-    /// The share done, 0 to 1.
-    #[must_use]
-    pub fn progress(mut self, progress: f32) -> Self {
-        self.progress = Some(progress);
-        self
-    }
-
-    /// The item's tone.
-    #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Never moves or resizes.
-    #[must_use]
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
+    setters! {
+        /// The share done, 0 to 1.
+        #[must_use]
+        progress(progress: f32) = Some(progress);
+        /// The item's tone.
+        #[must_use]
+        tone(tone: Tone) = tone;
+        /// Never moves or resizes.
+        #[must_use]
+        read_only(read_only: bool) = read_only;
     }
 
     /// The first and last days as drawn: a milestone's single day, a bar's end never before its
@@ -332,16 +325,11 @@ impl<'a> Timeline<'a> {
         }
     }
 
-    /// The dependencies between items.
-    pub fn dependencies(mut self, dependencies: &'a [TimelineDependency]) -> Self {
-        self.dependencies = dependencies;
-        self
-    }
-
-    /// The zoom level; weeks by default.
-    pub fn scale(mut self, scale: TimelineScale) -> Self {
-        self.scale = scale;
-        self
+    setters! {
+        /// The dependencies between items.
+        dependencies(dependencies: &'a [TimelineDependency]) = dependencies;
+        /// The zoom level; weeks by default.
+        scale(scale: TimelineScale) = scale;
     }
 
     /// The days shown, both included; the items' days widened by default.
@@ -381,25 +369,14 @@ impl<'a> Timeline<'a> {
         self
     }
 
-    /// Items move and resize by pointer and keyboard (`onItemChange`, RC-TIMELINE-2.1).
-    pub fn editable(mut self, editable: bool) -> Self {
-        self.editable = editable;
-        self
-    }
-
-    /// Decides which items may move and which bars may resize (RC-TIMELINE-2.3).
-    pub fn can_change(
-        mut self,
-        check: impl Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a,
-    ) -> Self {
-        self.can_change = Some(Box::new(check));
-        self
-    }
-
-    /// Shows the chart (the default) or the items as a table (`view`, RC-TIMELINE-3.1).
-    pub fn view(mut self, view: TimelineView) -> Self {
-        self.view = view;
-        self
+    setters! {
+        /// Items move and resize by pointer and keyboard (`onItemChange`, RC-TIMELINE-2.1).
+        editable(editable: bool) = editable;
+        /// Decides which items may move and which bars may resize (RC-TIMELINE-2.3).
+        can_change(check: impl Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a)
+            = Some(Box::new(check));
+        /// Shows the chart (the default) or the items as a table (`view`, RC-TIMELINE-3.1).
+        view(view: TimelineView) = view;
     }
 
     /// The days an arrow key moves a focused item to, a unit each, or with Shift its end
@@ -717,7 +694,7 @@ impl<'a> Timeline<'a> {
                         .is_some_and(|selection| selection.contains(&item.id));
                     let conflict = conflicts.contains(item.id.as_str());
                     let label = &item.label;
-                    response.widget_info(|| {
+                    response.describe(&|| {
                         if selecting {
                             WidgetInfo::selected(Role::Button, true, selected, label)
                         } else {
@@ -725,7 +702,7 @@ impl<'a> Timeline<'a> {
                         }
                     });
                     // The description is built only for a screen reader (RC-TIMELINE-4).
-                    ui.ctx().accesskit_node_builder(item_id, |node| {
+                    accesskit_node(ui.ctx(), item_id, &mut |node| {
                         let before =
                             before.get_or_init(|| predecessors(self.items, self.dependencies));
                         node.set_description(describe(
@@ -878,7 +855,7 @@ impl<'a> Timeline<'a> {
         );
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
             response,
@@ -1153,17 +1130,20 @@ fn paint_item(
             if dragging {
                 painter.add(rusty_theme::shadow(theme).as_shape(rect, radius));
             }
-            // Selection deepens the item's own tone (`[data-selected]`), a milestone's too.
-            let ground = if selected {
-                tokens.tint_strong
+            // Selection deepens the item's own tone (`[data-selected]`), a milestone's too, and
+            // the part that is done with it, so progress still reads.
+            let (ground, done) = if selected {
+                (tokens.tint_strong, tokens.tint_solid)
             } else {
-                tokens.tint_subtle
+                (tokens.tint_subtle, tokens.tint_strong)
             };
+            let done_fill = Theme::mix(canvas, fill, done);
             painter.rect_filled(rect, radius, Theme::mix(canvas, fill, ground));
-            if let Some(progress) = item.shown_progress() {
-                let done =
-                    Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()));
-                painter.rect_filled(done, radius, Theme::mix(canvas, fill, tokens.tint_strong));
+            let done = item.shown_progress().map(|progress| {
+                Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()))
+            });
+            if let Some(done) = done {
+                painter.rect_filled(done, radius, done_fill);
             }
             let border = if conflict {
                 tokens.danger.color()
@@ -1174,11 +1154,20 @@ fn paint_item(
             // `padding: 0 8px`, the label cut at the bar's end.
             let galley =
                 crate::fit::one_line(ui, &item.label, font, theme.text(), rect.width() - 16.0).0;
-            ui.painter_at(rect).galley(
-                pos2(rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0),
-                galley,
-                theme.text(),
-            );
+            let at = pos2(rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0);
+            let ink = crate::common::better_ink(done_fill, theme.text(), canvas);
+            match done {
+                // A deep part takes the ink that reads on it, the rest of the label its own.
+                Some(done) if ink != theme.text() => {
+                    let ahead = Rect::from_min_max(done.right_top(), rect.max);
+                    let on_done = ui.painter_at(done);
+                    on_done.galley_with_override_text_color(at, galley.clone(), ink);
+                    ui.painter_at(ahead).galley(at, galley, theme.text());
+                }
+                Some(_) | None => {
+                    ui.painter_at(rect).galley(at, galley, theme.text());
+                }
+            }
         }
         TimelineItemKind::Milestone => {
             let center = rect.center();

@@ -2,7 +2,7 @@
 //! combobox is editable (RC-COMBOBOX-3.1, RC-COMBOBOX-3.5; `labs/reference/tag-group.css`).
 
 use egui::{
-    Id, Key, Modifiers, Rect, Sense, Ui, Vec2, WidgetInfo,
+    Id, Rect, Sense, Ui, Vec2, WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -10,6 +10,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
+use crate::common::keys::removal_pressed;
 use crate::{
     Glyph, TagGroupSize, Tone,
     common::{focus_visible, paint_focus_halo},
@@ -70,7 +72,7 @@ pub(crate) fn chips(
         let natural = pad + icon_room + text.size().x + end;
         let width = natural.min(max);
         let (rect, chip) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        chip.widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
+        chip.describe(&|| WidgetInfo::labeled(Role::Label, true, label));
         let look = TagState {
             tone: Tone::Neutral,
             usable: true,
@@ -110,16 +112,12 @@ pub(crate) fn chips(
                 Sense::click(),
             );
             let name = strings::remove_item(label);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            response.describe(&|| WidgetInfo::labeled(Role::Button, true, &name));
             paint_remove(&painter, &response, &theme);
             if focus_visible(&response) {
                 paint_focus_halo(ui.painter(), button, rusty_theme::radius(8.0), &theme);
             }
-            let keyed = response.has_focus()
-                && ui.input_mut(|input| {
-                    input.consume_key(Modifiers::NONE, Key::Delete)
-                        || input.consume_key(Modifiers::NONE, Key::Backspace)
-                });
+            let keyed = response.has_focus() && removal_pressed(ui);
             if response.clicked() || keyed {
                 if response.has_focus() {
                     ui.memory_mut(|memory| memory.request_focus(input_id));

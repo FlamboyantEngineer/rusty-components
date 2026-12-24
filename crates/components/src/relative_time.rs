@@ -4,6 +4,7 @@
 use egui::{Response, Role, Sense, Ui, Widget, WidgetInfo};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::{part::str_part, setters};
 use crate::{Date, TooltipExt as _, common::galley};
 
 /// A parsed ISO 8601 value: a calendar date, or a date and time on the local clock or at an
@@ -74,10 +75,7 @@ fn parse(text: &str) -> Option<Value> {
     } else if let Some(at) = rest.rfind(['+', '-']) {
         let (clock, zone) = rest.split_at(at);
         let sign = if zone.starts_with('-') { -1 } else { 1 };
-        (
-            clock,
-            Some(sign * parse_offset(zone.get(1..).unwrap_or_default())?),
-        )
+        (clock, Some(sign * parse_offset(str_part(zone, 1..))?))
     } else if zoned {
         return None;
     } else {
@@ -403,25 +401,16 @@ impl RelativeTime {
         self
     }
 
-    /// What a missing or unreadable value shows; nothing by default (RC-RELATIVE-TIME-1.4).
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = placeholder.into();
-        self
-    }
-
-    /// `true` (the default) upper-cases the first letter of relative words and the placeholder,
-    /// as at the start of a label; `false` gives relative words their mid-sentence form
-    /// (`yesterday`, `in 2 hours`). An absolute date is never re-cased (RC-RELATIVE-TIME-1.5).
-    pub fn capitalize(mut self, capitalize: bool) -> Self {
-        self.capitalize = capitalize;
-        self
-    }
-
-    /// `false` drops the absolute-date tooltip, where a surrounding control already shows the
-    /// time (RC-RELATIVE-TIME-3.2).
-    pub fn show_tooltip(mut self, show: bool) -> Self {
-        self.tooltip = show;
-        self
+    setters! {
+        /// What a missing or unreadable value shows; nothing by default (RC-RELATIVE-TIME-1.4).
+        placeholder(placeholder: impl Into<String>) = placeholder.into();
+        /// `true` (the default) upper-cases the first letter of relative words and the placeholder,
+        /// as at the start of a label; `false` gives relative words their mid-sentence form
+        /// (`yesterday`, `in 2 hours`). An absolute date is never re-cased (RC-RELATIVE-TIME-1.5).
+        capitalize(capitalize: bool) = capitalize;
+        /// `false` drops the absolute-date tooltip, where a surrounding control already shows the
+        /// time (RC-RELATIVE-TIME-3.2).
+        show_tooltip(show: bool) => tooltip = show;
     }
 
     /// The type size; the body size by default.

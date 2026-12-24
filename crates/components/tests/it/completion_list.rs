@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{Completion, CompletionList};
 
+use super::support::{Drive as _, names_of};
+
 #[derive(Default)]
 struct Shown {
     items: Vec<Completion>,
@@ -64,15 +66,8 @@ fn options_are_named_and_one_is_active() {
         active: Some(1),
         ..Shown::default()
     });
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Suggestions")
-            .is_some()
-    );
-    let names: Vec<String> = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .map(|node| node.accesskit_node().label().unwrap_or_default())
-        .collect();
+    assert!(harness.shows(Role::ListBox, "Suggestions"));
+    let names: Vec<String> = names_of(&harness, Role::ListBoxOption);
     assert_eq!(names, ["Lyon France", "Lille France", "sum", "count"]);
     let lille = harness.get_by_role_and_label(Role::ListBoxOption, "Lille France");
     assert_eq!(lille.accesskit_node().is_selected(), Some(true));
@@ -90,8 +85,8 @@ fn documentation_and_footer() {
         footer: Some("4 matches"),
         ..Shown::default()
     });
-    assert!(harness.query_by_label("A city in the north.").is_some());
-    assert!(harness.query_by_label("4 matches").is_some());
+    assert!(harness.shows_label("A city in the north."));
+    assert!(harness.shows_label("4 matches"));
 }
 
 // RC-COMPLETION-LIST-1.6: neighbours of one group show under its heading.
@@ -101,11 +96,7 @@ fn groups_have_headings() {
         items: sample(),
         ..Shown::default()
     });
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Heading, "Functions")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Heading, "Functions"));
 }
 
 // RC-COMPLETION-LIST-1.4: without items the empty state shows in a status; without one the list
@@ -116,11 +107,7 @@ fn empty_state_or_nothing() {
         empty: Some("No matches"),
         ..Shown::default()
     });
-    assert!(
-        harness_with
-            .query_by_role_and_label(Role::Status, "No matches")
-            .is_some()
-    );
+    assert!(harness_with.shows(Role::Status, "No matches"));
     let harness_without = harness(Shown::default());
     assert!(harness_without.query_by_role(Role::ListBox).is_none());
     assert!(harness_without.query_by_role(Role::Status).is_none());
@@ -144,10 +131,7 @@ fn pointer_activates_and_presses() {
         .hover();
     harness.run();
     assert_eq!(harness.state().active, Some(2));
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "count")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "count").run();
     assert_eq!(harness.state().pressed, [3]);
 }
 
@@ -192,10 +176,8 @@ fn rc_completion_list_1_1_floats_at_the_caret() {
     );
     // The options sit inside the panel's padding, within its 120 to 420 px.
     assert!((100.0..=420.0).contains(&list.width()), "{list:?}");
-    below.get_by_role_and_label(Role::Button, "Before").focus();
-    below.run_steps(2);
-    below.key_press(egui::Key::Tab);
-    below.run_steps(2);
+    below.focus(Role::Button, "Before").run_steps(2);
+    below.press(egui::Key::Tab).run_steps(2);
     assert!(
         below
             .query_all_by_role(Role::ListBoxOption)

@@ -1,6 +1,7 @@
 //! A table over rows of any type as the same table over row numbers, so that the pipeline and the
 //! drawing (`draw`, `order`, `group`, `tree`) are compiled once and not again for every row type.
 
+use crate::common::part::slice_part;
 use std::ops::Range;
 
 use egui::Ui;
@@ -138,7 +139,7 @@ pub(super) fn show<T>(
         .collect();
     let numbered = Table {
         label: table.label,
-        rows: rows.numbers.get(..table.rows.len()).unwrap_or_default(),
+        rows: slice_part(&rows.numbers, ..table.rows.len()),
         columns: &columns,
         key: rows.numbered(&table.key),
         size: table.size,
@@ -181,7 +182,7 @@ pub(super) fn show<T>(
         child_rows: table.child_rows.is_some().then(|| -> ChildRows<'_, usize> {
             Box::new(|at| {
                 let nested = rows.nested.get(*at).cloned().unwrap_or_default();
-                rows.numbers.get(nested).unwrap_or_default()
+                slice_part(&rows.numbers, nested)
             })
         }),
         has_detail: table.has_detail.as_ref().map(|read| rows.numbered(read)),

@@ -31,7 +31,10 @@ pub use parse::{
     MarkdownTable, parse_markdown,
 };
 
+use crate::common::access::accesskit_node;
+use crate::common::part::{slice_part, str_part};
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access::Describe as _, setters};
 use crate::prose_table::{CellAt, Part, TableCells};
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
@@ -42,7 +45,7 @@ use crate::{
         TokenPiece, list_text_tokens, restore_token_labels, split_token_markers, token_format,
         token_label, write_token_source,
     },
-    common::memory::memo,
+    common::memory::{self, memo},
     inline_links::{InlineLink, interact_links_with},
     message_reference::{
         ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
@@ -211,46 +214,25 @@ impl<'a> Markdown<'a> {
         self
     }
 
-    /// Draws the reference tokens among [`Markdown::tokens`] as record chips with what `resolve`
-    /// returns, in the flow of the text (RC-MARKDOWN-2.15, RC-CHAT-PARTS-2.4).
-    pub fn references(mut self, resolve: MessageReferenceResolver<'a>) -> Self {
-        self.references = Some(resolve);
-        self
-    }
-
-    /// Draws `tokens`, byte ranges of a text source, as pills (RC-MARKDOWN-2.15,
-    /// RC-CHAT-PARTS-2.3).
-    pub fn tokens(mut self, tokens: &'a [MessageToken]) -> Self {
-        self.tokens = tokens;
-        self
-    }
-
-    /// Prefixes the headings' ids in [`MarkdownResponse::document`], so two documents of a page
-    /// keep theirs apart. A link of the document scrolls to a heading by `#slug` or by its
-    /// prefixed id (RC-MARKDOWN-2.2).
-    pub fn heading_id_prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.heading_id_prefix = prefix.into();
-        self
-    }
-
-    /// How images show (RC-MARKDOWN-2.14).
-    pub fn images(mut self, images: MarkupImagePolicy) -> Self {
-        self.images = images;
-        self
-    }
-
-    /// Draws the `[n]` markers in its text as citations of `sources`, the first source being
-    /// `[1]`, as ui-components' `createCitationOverride` (RC-CHAT-SOURCES-3). Markers of unknown
-    /// numbers, in code or in a link stay text.
-    pub fn citations(mut self, sources: &'a [ChatSource]) -> Self {
-        self.citations = sources;
-        self
-    }
-
-    /// Draws blocks in place of the widget's own drawing (RC-MARKDOWN-2.8).
-    pub fn render_block(mut self, render: MarkdownRenderBlock<'a>) -> Self {
-        self.render_block = Some(render);
-        self
+    setters! {
+        /// Draws the reference tokens among [`Markdown::tokens`] as record chips with what `resolve`
+        /// returns, in the flow of the text (RC-MARKDOWN-2.15, RC-CHAT-PARTS-2.4).
+        references(resolve: MessageReferenceResolver<'a>) = Some(resolve);
+        /// Draws `tokens`, byte ranges of a text source, as pills (RC-MARKDOWN-2.15,
+        /// RC-CHAT-PARTS-2.3).
+        tokens(tokens: &'a [MessageToken]) = tokens;
+        /// Prefixes the headings' ids in [`MarkdownResponse::document`], so two documents of a page
+        /// keep theirs apart. A link of the document scrolls to a heading by `#slug` or by its
+        /// prefixed id (RC-MARKDOWN-2.2).
+        heading_id_prefix(prefix: impl Into<String>) = prefix.into();
+        /// How images show (RC-MARKDOWN-2.14).
+        images(images: MarkupImagePolicy) = images;
+        /// Draws the `[n]` markers in its text as citations of `sources`, the first source being
+        /// `[1]`, as ui-components' `createCitationOverride` (RC-CHAT-SOURCES-3). Markers of unknown
+        /// numbers, in code or in a link stay text.
+        citations(sources: &'a [ChatSource]) = sources;
+        /// Draws blocks in place of the widget's own drawing (RC-MARKDOWN-2.8).
+        render_block(render: MarkdownRenderBlock<'a>) = Some(render);
     }
 
     /// Draws the document.
@@ -269,7 +251,7 @@ impl<'a> Markdown<'a> {
             MarkdownSource::Document(_) | MarkdownSource::Shared(_) => Vec::new(),
         };
         let document = self.document(ui, id, &listed);
-        let mut state: State = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: State = memory::load(ui.ctx(), id).unwrap_or_default();
         let pills = listed
             .iter()
             .map(|token| (token_label(token), token.kind))
@@ -320,7 +302,7 @@ impl<'a> Markdown<'a> {
         }
         if scroll_to.is_some() || state.scroll_to.is_some() {
             state.scroll_to = scroll_to;
-            ui.data_mut(|data| data.insert_temp(id, state));
+            memory::store(ui.ctx(), id, state);
         }
         MarkdownResponse {
             response: inner.response,
@@ -370,9 +352,7 @@ impl<'a> Markdown<'a> {
                         // is as the source writes it.
                         let written: Vec<String> = listed
                             .iter()
-                            .map(|token| {
-                                text.get(token.range.clone()).unwrap_or_default().to_owned()
-                            })
+                            .map(|token| str_part(text, token.range.clone()).to_owned())
                             .collect();
                         parse_markdown_with(&write_token_source(text, listed), &|literal| {
                             restore_token_labels(literal, &written)
@@ -515,13 +495,12 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             };
             let response = draw_inlines(ui, context, children, size, 1.25, base);
             // The label is built only when the accessibility tree asks for it.
-            response.widget_info(|| {
+            response.describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills);
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_level(level));
+            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
             if context.scroll_to.as_deref() == Some(id.as_str()) {
                 ui.scroll_to_rect(response.rect, Some(Align::Min));
                 context.scroll_to = None;
@@ -536,7 +515,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 1.6,
                 InlineStyle::default(),
             );
-            response.widget_info(|| {
+            response.describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills)
                     .replace('\n', " ");
                 WidgetInfo::labeled(Role::Paragraph, true, label)
@@ -611,7 +590,7 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
                     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
                     ui.painter().galley(rect.min, galley, theme.text());
-                    response.widget_info(|| {
+                    response.describe(&|| {
                         let mut info = WidgetInfo::labeled(Role::Code, true, "");
                         info.current_text_value = Some(code.to_owned());
                         info
@@ -665,7 +644,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             // `.ui-markdown__task`: a read-only checkbox labelled by the first paragraph.
             let label = match blocks.first() {
                 Some(MarkdownBlock::Paragraph(children)) => {
-                    blocks = blocks.get(1..).unwrap_or_default();
+                    blocks = slice_part(blocks, 1..);
                     restore_pill_text(markdown_plain_text(children), &context.pills)
                         .replace('\n', " ")
                 }
@@ -679,8 +658,11 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                     .layout(Layout::left_to_right(Align::Center)),
             );
             let response = row.add(Checkbox::new(&mut shown, label));
-            row.ctx()
-                .accesskit_node_builder(response.id, egui::accesskit::Node::set_read_only);
+            accesskit_node(
+                row.ctx(),
+                response.id,
+                &mut egui::accesskit::Node::set_read_only,
+            );
             let used = row.min_rect();
             drop(row);
             item_ui.allocate_exact_size(vec2(1.0, used.height()), Sense::hover());
@@ -1206,13 +1188,10 @@ fn layout_inlines(
                                 ));
                                 for section in &chip.job.sections {
                                     run.piece.job.append(
-                                        chip.job
-                                            .text
-                                            .get(
-                                                section.byte_range.start.0
-                                                    ..section.byte_range.end.0,
-                                            )
-                                            .unwrap_or_default(),
+                                        str_part(
+                                            &chip.job.text,
+                                            section.byte_range.start.0..section.byte_range.end.0,
+                                        ),
                                         section.leading_space,
                                         section.format.clone(),
                                     );

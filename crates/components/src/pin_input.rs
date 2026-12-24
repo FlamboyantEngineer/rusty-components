@@ -9,9 +9,14 @@ use egui::{
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Issue, Validation, Validity,
     ascii_digits::to_ascii_digits,
+    common::setters,
     field::{FieldContext, FieldReport, FrameState, frame_parts},
     field_value::{
         Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
@@ -137,30 +142,17 @@ impl<'a> PinInput<'a> {
 
     field_option_setters!();
 
-    /// The committed value, which the caller controls: the field is dirty while the value
-    /// differs from it, and restore puts it back. Without it, the first value is the committed
-    /// one and each commit becomes the next.
-    pub fn committed(mut self, committed: &'a str) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// The characters a cell takes; digits by default.
-    pub fn kind(mut self, kind: PinInputType) -> Self {
-        self.kind = kind;
-        self
-    }
-
-    /// Hides the characters, as a password input does (RC-PIN-INPUT-1.4).
-    pub fn concealed(mut self, concealed: bool) -> Self {
-        self.concealed = concealed;
-        self
-    }
-
-    /// The hint in each empty cell.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The committed value, which the caller controls: the field is dirty while the value
+        /// differs from it, and restore puts it back. Without it, the first value is the committed
+        /// one and each commit becomes the next.
+        committed(committed: &'a str) = Some(committed);
+        /// The characters a cell takes; digits by default.
+        kind(kind: PinInputType) = kind;
+        /// Hides the characters, as a password input does (RC-PIN-INPUT-1.4).
+        concealed(concealed: bool) = concealed;
+        /// The hint in each empty cell.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// Cell counts after which a decorative dash sits between the cells, such as `[3]` for a code
@@ -340,7 +332,7 @@ impl<'a> PinInput<'a> {
             focus_within,
         );
         let (validation, actual) = crate::form::split(shown, decide(edit.value, true));
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
 
         let mut response = group;
         if edit.changed {
@@ -348,13 +340,9 @@ impl<'a> PinInput<'a> {
             ui.ctx().request_repaint();
         }
         let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(group_id),
-            read_only: self.options.read_only,
-            actual,
             // The group takes no focus; its active cell does.
             focus_id: Some(cell_id(group_id, active_cell(edit.value, shape.length))),
+            ..FieldReport::of(group_id, validation.clone(), self.options.read_only, actual)
         };
         (
             PinInputResponse {
@@ -644,8 +632,9 @@ fn draw_cells(
         + dashes as f32 * dash;
     let (rect, _) = ui.allocate_exact_size(vec2(width, cell.y), Sense::hover());
     let group = ui.interact(rect, group_id, Sense::hover());
-    ui.ctx()
-        .accesskit_node_builder(group_id, |node| node.set_role(accesskit::Role::Group));
+    accesskit_node(ui.ctx(), group_id, &mut |node| {
+        node.set_role(accesskit::Role::Group);
+    });
 
     let chars: Vec<char> = value.chars().collect();
     let active = active_cell(value, shape.length);
@@ -689,9 +678,9 @@ fn draw_cells(
             Role::TextInput
         };
         crate::common::reveal_focus(&response);
-        response.widget_info(|| WidgetInfo::labeled(role, look.enabled, &name));
+        response.describe(&|| WidgetInfo::labeled(role, look.enabled, &name));
         let held = chars.get(index).copied();
-        ui.ctx().accesskit_node_builder(id, |node| {
+        accesskit_node(ui.ctx(), id, &mut |node| {
             if let Some(held) = held
                 && !look.concealed
             {
@@ -735,7 +724,7 @@ fn draw_cells(
             }
         }
     }
-    cells.sort_by_key(|cell| cell.4);
+    cells.order_by_key(|cell| cell.4);
     let mut rings = Vec::new();
     let mut bodies = Vec::new();
     for (cell_rect, start, end, held, has_focus) in cells {

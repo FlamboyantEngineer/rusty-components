@@ -10,6 +10,8 @@ mod status_line;
 use egui::{Id, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
+use crate::common::memory;
+use crate::common::{access::accesskit_node, setters};
 use crate::{AnimatedGlyph, Glyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
 
 pub use plan::{ChatPlan, ChatPlanStep, PlanStepStatus};
@@ -174,7 +176,7 @@ impl Expansion<'_> {
             default_expanded,
             automatic,
         } = self;
-        let mut kept: Kept = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut own = kept.choice;
         let choice = own.follow(choice, default_expanded);
         let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
@@ -186,7 +188,7 @@ impl Expansion<'_> {
                 Trace::new().show(ui, |trace| {
                     trace.collapsible_with(line, &mut open, |ui| {
                         let node = ui.unique_id();
-                        ui.ctx().accesskit_node_builder(node, |node| {
+                        accesskit_node(ui.ctx(), node, &mut |node| {
                             node.set_role(Role::Group);
                             node.set_label(label);
                             if busy {
@@ -200,15 +202,16 @@ impl Expansion<'_> {
             })
             .inner;
         let expanded = shown.expanded;
-        ui.ctx()
-            .accesskit_node_builder(shown.trigger.id, |node| node.set_expanded(expanded));
+        accesskit_node(ui.ctx(), shown.trigger.id, &mut |node| {
+            node.set_expanded(expanded);
+        });
         let toggled = (open != before).then_some(open);
         if let Some(open) = toggled {
             *choice = Some(open);
         }
         kept.panel = panel_rect;
         kept.choice = own;
-        ui.data_mut(|data| data.insert_temp(id, kept));
+        memory::store(ui.ctx(), id, kept);
         ActivityResponse {
             trigger: shown.trigger,
             expanded: shown.expanded,
@@ -289,32 +292,19 @@ impl<'a> ChatReasoning<'a> {
         self
     }
 
-    /// How long it took, in milliseconds, once complete.
-    pub fn duration_ms(mut self, duration: Option<u64>) -> Self {
-        self.duration_ms = duration;
-        self
-    }
-
-    /// Markdown (the default) or plain text.
-    pub fn format(mut self, format: ReasoningFormat) -> Self {
-        self.format = format;
-        self
-    }
-
-    /// What Markdown images in the reasoning draw
-    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
-    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
-    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
-    pub fn images(mut self, images: crate::MarkupImagePolicy) -> Self {
-        self.images = images;
-        self
-    }
-
-    /// Shows a busy indicator after the label while it streams (off by default; the label
-    /// shimmers).
-    pub fn show_spinner(mut self, show: bool) -> Self {
-        self.show_spinner = show;
-        self
+    setters! {
+        /// How long it took, in milliseconds, once complete.
+        duration_ms(duration: Option<u64>) = duration;
+        /// Markdown (the default) or plain text.
+        format(format: ReasoningFormat) = format;
+        /// What Markdown images in the reasoning draw
+        /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+        /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+        /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+        images(images: crate::MarkupImagePolicy) = images;
+        /// Shows a busy indicator after the label while it streams (off by default; the label
+        /// shimmers).
+        show_spinner(show: bool) = show;
     }
 
     expansion_options!();
@@ -424,17 +414,12 @@ impl<'a> ChatSteps<'a> {
         }
     }
 
-    /// The kind of the latest running tool call: while the group runs, its busy indicator is that
-    /// kind's animated glyph in place of the spinner (`runningKind`, RC-GLYPH-3.4).
-    pub fn running_kind(mut self, kind: Option<ChatToolKind>) -> Self {
-        self.running_kind = kind;
-        self
-    }
-
-    /// Unless false, the running kind's animated glyph replaces the spinner (`animatesGlyph`).
-    pub fn animates_glyph(mut self, animates: bool) -> Self {
-        self.animates_glyph = animates;
-        self
+    setters! {
+        /// The kind of the latest running tool call: while the group runs, its busy indicator is that
+        /// kind's animated glyph in place of the spinner (`runningKind`, RC-GLYPH-3.4).
+        running_kind(kind: Option<ChatToolKind>) = kind;
+        /// Unless false, the running kind's animated glyph replaces the spinner (`animatesGlyph`).
+        animates_glyph(animates: bool) = animates;
     }
 
     /// Labels the run once it ended, in place of the summary of its actions (`completeLabel`,
@@ -444,19 +429,14 @@ impl<'a> ChatSteps<'a> {
         self
     }
 
-    /// The kind whose glyph leads the line, in place of the first action's (`glyphKind`,
-    /// RC-CHAT-ACTIVITY-2.6): animated while the run goes on, with no busy indicator after the
-    /// label, and still once it ended. Where the glyph cannot move (`animates_glyph` false,
-    /// reduced motion) it stays still and the busy indicator stays after the label.
-    pub fn glyph_kind(mut self, kind: Option<ChatToolKind>) -> Self {
-        self.glyph_kind = kind;
-        self
-    }
-
-    /// The run goes on: open and busy.
-    pub fn running(mut self, running: bool) -> Self {
-        self.running = running;
-        self
+    setters! {
+        /// The kind whose glyph leads the line, in place of the first action's (`glyphKind`,
+        /// RC-CHAT-ACTIVITY-2.6): animated while the run goes on, with no busy indicator after the
+        /// label, and still once it ended. Where the glyph cannot move (`animates_glyph` false,
+        /// reduced motion) it stays still and the busy indicator stays after the label.
+        glyph_kind(kind: Option<ChatToolKind>) = kind;
+        /// The run goes on: open and busy.
+        running(running: bool) = running;
     }
 
     /// What the run is doing now; labels it while it runs.
@@ -465,24 +445,15 @@ impl<'a> ChatSteps<'a> {
         self
     }
 
-    /// How long the run took; labels a run that ended without actions.
-    pub fn duration_ms(mut self, duration: Option<u64>) -> Self {
-        self.duration_ms = duration;
-        self
-    }
-
-    /// What the run did, by kind of tool call in order. A kind with the count 0 is not told; the
-    /// first one's glyph still leads the line.
-    pub fn actions(mut self, actions: &'a [StepsAction]) -> Self {
-        self.actions = actions;
-        self
-    }
-
-    /// How many tool calls did not succeed, told after the actions (`undoneCount`,
-    /// RC-CHAT-ACTIVITY-2.3).
-    pub fn undone_count(mut self, count: usize) -> Self {
-        self.undone_count = count;
-        self
+    setters! {
+        /// How long the run took; labels a run that ended without actions.
+        duration_ms(duration: Option<u64>) = duration;
+        /// What the run did, by kind of tool call in order. A kind with the count 0 is not told; the
+        /// first one's glyph still leads the line.
+        actions(actions: &'a [StepsAction]) = actions;
+        /// How many tool calls did not succeed, told after the actions (`undoneCount`,
+        /// RC-CHAT-ACTIVITY-2.3).
+        undone_count(count: usize) = count;
     }
 
     expansion_options!();

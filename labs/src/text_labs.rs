@@ -219,7 +219,7 @@ const DISPLAY_MATH: &[(&str, &str)] = &[
     ),
     (
         "Colors",
-        r"\color{red} a + b \color{black} = \textcolor{blue}{c} \quad \colorbox{yellow}{note}",
+        r"\textcolor{red}{a + b} = \textcolor{#2f81f7}{c} \quad \colorbox{yellow}{note}",
     ),
 ];
 

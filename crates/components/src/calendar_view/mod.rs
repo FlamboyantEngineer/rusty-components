@@ -12,9 +12,13 @@ use std::collections::HashMap;
 use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, accesskit::Live, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::memory;
 use crate::{
-    Button, Date, Glyph, MenuEntry, SegmentedChoice, Tone, common::live_region,
-    date_time_field::day_name, strings,
+    Button, Date, Glyph, MenuEntry, SegmentedChoice, Tone,
+    common::{live_region, setters},
+    date_time_field::day_name,
+    strings,
 };
 use event::{Drawn, EventShape};
 use layout::{Part, Placed};
@@ -114,18 +118,13 @@ impl CalendarEvent {
         Self::timed(id, title, start, end)
     }
 
-    /// The event's tone.
-    #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Never changes.
-    #[must_use]
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
+    setters! {
+        /// The event's tone.
+        #[must_use]
+        tone(tone: Tone) = tone;
+        /// Never changes.
+        #[must_use]
+        read_only(read_only: bool) = read_only;
     }
 }
 
@@ -356,50 +355,23 @@ impl<'a> CalendarView<'a> {
         self
     }
 
-    /// The period an agenda lists.
-    pub fn agenda_range(mut self, range: AgendaRange) -> Self {
-        self.agenda_range = range;
-        self
-    }
-
-    /// Lists every day of the agenda's period, those without events under their heading
-    /// (`agendaEmptyDays="show"`).
-    pub fn agenda_empty_days(mut self, show: bool) -> Self {
-        self.agenda_empty_days = show;
-        self
-    }
-
-    /// Lets the reader change events by drag, key and the Edit entry (`onEventChange` given).
-    pub fn editable(mut self, editable: bool) -> Self {
-        self.editable = editable;
-        self
-    }
-
-    /// What dragging an event does.
-    pub fn drag_mode(mut self, mode: CalendarDragMode) -> Self {
-        self.drag_mode = mode;
-        self
-    }
-
-    /// Decides each change the reader may make (`canChangeEvent`).
-    pub fn can_change(
-        mut self,
-        can_change: impl Fn(&CalendarEvent, CalendarChangeKind) -> bool + 'a,
-    ) -> Self {
-        self.can_change = Some(Box::new(can_change));
-        self
-    }
-
-    /// The entries of every event's menu (`eventMenu`, `[Edit]` by default); none keeps no menu.
-    pub fn menu(mut self, entries: Vec<CalendarMenuEntry>) -> Self {
-        self.menu = entries;
-        self
-    }
-
-    /// A short note drawn in every day cell before its events (`renderDay`).
-    pub fn day_note(mut self, note: impl Fn(&CalendarDay<'_>) -> Option<String> + 'a) -> Self {
-        self.day_note = Some(Box::new(note));
-        self
+    setters! {
+        /// The period an agenda lists.
+        agenda_range(range: AgendaRange) = range;
+        /// Lists every day of the agenda's period, those without events under their heading
+        /// (`agendaEmptyDays="show"`).
+        agenda_empty_days(show: bool) = show;
+        /// Lets the reader change events by drag, key and the Edit entry (`onEventChange` given).
+        editable(editable: bool) = editable;
+        /// What dragging an event does.
+        drag_mode(mode: CalendarDragMode) = mode;
+        /// Decides each change the reader may make (`canChangeEvent`).
+        can_change(can_change: impl Fn(&CalendarEvent, CalendarChangeKind) -> bool + 'a)
+            = Some(Box::new(can_change));
+        /// The entries of every event's menu (`eventMenu`, `[Edit]` by default); none keeps no menu.
+        menu(entries: Vec<CalendarMenuEntry>) = entries;
+        /// A short note drawn in every day cell before its events (`renderDay`).
+        day_note(note: impl Fn(&CalendarDay<'_>) -> Option<String> + 'a) = Some(Box::new(note));
     }
 
     /// Shows the calendar.
@@ -518,7 +490,7 @@ impl<'a> CalendarView<'a> {
         let rect = Rect::from_min_max(start, ui.min_rect().max);
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         let Run {
             mut memory,
             cells,
@@ -618,9 +590,7 @@ fn toolbar(
         let galley = crate::common::galley(ui, title, font);
         // The title takes the room the choice of view leaves, as measured last pass.
         let views_width = if views.len() > 1 {
-            ui.data(|data| data.get_temp::<f32>(views_key))
-                .unwrap_or(220.0)
-                + 4.0
+            memory::load::<f32>(ui.ctx(), views_key).unwrap_or(220.0) + 4.0
         } else {
             0.0
         };
@@ -633,7 +603,7 @@ fn toolbar(
             theme.text(),
         );
         let text = title.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        response.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
         live_region(ui, response.id, Role::Status, Live::Polite);
         if views.len() > 1 {
             let mut current = *chosen;
@@ -643,7 +613,7 @@ fn toolbar(
                     .size(Size::Sm),
             );
             let measured = choice.rect.width();
-            ui.data_mut(|data| data.insert_temp(views_key, measured));
+            memory::store(ui.ctx(), views_key, measured);
             *chosen = current;
         }
     });

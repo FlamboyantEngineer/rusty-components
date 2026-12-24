@@ -14,6 +14,8 @@ use rusty_components::{
     ChatQuestionStatus, QuestionRequest, QuestionSelection,
 };
 
+use super::support::Drive as _;
+
 struct Host {
     data: ChatQuestionData,
     answerable: bool,
@@ -73,11 +75,7 @@ fn harness(data: ChatQuestionData, answerable: bool) -> Harness<'static, Host> {
 }
 
 fn chosen(harness: &Harness<'_, Host>, role: Role, label: &str) -> Option<Toggled> {
-    harness
-        .get_by_role_and_label(role, label)
-        .accesskit_node()
-        .data()
-        .toggled()
+    harness.toggled(role, label)
 }
 
 // RC-CHAT-QUESTION-1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 3.4: the card is named by its first question;
@@ -93,33 +91,20 @@ fn answers_question_by_question() {
     harness.get_by_role_and_label(Role::Label, "Question 1 of 2");
     harness.get_by_role_and_label(Role::RadioGroup, "Which loaf?");
     harness.get_by_role_and_label(Role::RadioButton, "Wheat Recommended");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Submit")
-            .is_none()
-    );
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run_steps(3);
+    assert!(!harness.shows(Role::Button, "Submit"));
+    harness.click(Role::Button, "Next").run_steps(3);
     harness.get_by_role_and_label(Role::RadioGroup, "Which loaf?");
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Rye")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::RadioButton, "Rye").run_steps(3);
     assert_eq!(
         chosen(&harness, Role::RadioButton, "Rye"),
         Some(Toggled::True)
     );
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Next").run_steps(3);
     harness.get_by_role_and_label(Role::Label, "Question 2 of 2");
     harness
-        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
-        .type_text("  Friday  ");
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Submit")
-        .click();
-    harness.run_steps(3);
+        .type_in(Role::TextInput, "When should it be ready?", "  Friday  ")
+        .run_steps(2);
+    harness.click(Role::Button, "Submit").run_steps(3);
     assert_eq!(
         harness.state().submitted,
         vec![vec![
@@ -143,20 +128,14 @@ fn answers_question_by_question() {
 fn walks_radios_and_answers_other() {
     let mut harness = harness(loaves(), true);
     harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Rye")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(3);
+    harness.focus(Role::RadioButton, "Rye").run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(3);
     assert_eq!(
         chosen(&harness, Role::RadioButton, "Wheat Recommended"),
         Some(Toggled::True)
     );
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(3);
+    harness.press(Key::ArrowUp).run_steps(2);
+    harness.press(Key::ArrowUp).run_steps(3);
     assert_eq!(
         chosen(&harness, Role::RadioButton, "Other"),
         Some(Toggled::True)
@@ -165,18 +144,11 @@ fn walks_radios_and_answers_other() {
         chosen(&harness, Role::RadioButton, "Rye"),
         Some(Toggled::False)
     );
+    harness.click(Role::TextInput, "Other answer").run_steps(2);
     harness
-        .get_by_role_and_label(Role::TextInput, "Other answer")
-        .click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Other answer")
-        .type_text("Oat");
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Tab, "Question 2")
-        .click();
-    harness.run_steps(3);
+        .type_in(Role::TextInput, "Other answer", "Oat")
+        .run_steps(2);
+    harness.click(Role::Tab, "Question 2").run_steps(3);
     harness.get_by_role_and_label(Role::TextInput, "When should it be ready?");
     let tab = harness.get_by_role_and_label(Role::Tab, "Bread");
     assert_eq!(tab.accesskit_node().data().description(), Some("Answered"));
@@ -191,19 +163,13 @@ fn shows_refusals_and_read_only_cards() {
     harness.get_by_label("The answers could not be sent. Try again.");
     let mut read_only = self::harness(loaves(), false);
     read_only.run_steps(3);
-    read_only
-        .get_by_role_and_label(Role::RadioButton, "Rye")
-        .click();
-    read_only.run_steps(3);
+    read_only.click(Role::RadioButton, "Rye").run_steps(3);
     assert_eq!(
         chosen(&read_only, Role::RadioButton, "Rye"),
         Some(Toggled::False)
     );
     read_only.get_by_role_and_label(Role::Button, "Next");
-    read_only
-        .get_by_role_and_label(Role::Button, "Dismiss")
-        .click();
-    read_only.run_steps(2);
+    read_only.click(Role::Button, "Dismiss").run_steps(2);
     assert_eq!(read_only.state().dismissed, 1);
 }
 
@@ -224,11 +190,7 @@ fn sums_up_answers() {
     harness.state_mut().data.status = ChatQuestionStatus::Dismissed;
     harness.run_steps(3);
     harness.get_by_label("Dismissed");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListItem, "Rye")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::ListItem, "Rye"));
 }
 
 // RC-LAYOUT-4.1
@@ -241,12 +203,8 @@ fn stands_in_its_place_from_the_first_frame() {
 }
 
 fn type_answer(harness: &mut Harness<'_, Host>, name: &str, text: &str) {
-    harness.get_by_role_and_label(Role::TextInput, name).focus();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::TextInput, name)
-        .type_text(text);
-    harness.run_steps(2);
+    harness.focus(Role::TextInput, name).run_steps(2);
+    harness.type_in(Role::TextInput, name, text).run_steps(2);
 }
 
 // RC-CHAT-QUESTION-2.4, 2.5: Enter in an answer field goes on to the next question, submits from
@@ -259,34 +217,26 @@ fn enter_goes_on_from_an_answer_field() {
     let mut harness = harness(data, true);
     harness.run_steps(3);
     let when = "When should it be ready?";
-    harness.get_by_role_and_label(Role::TextInput, when).focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.focus(Role::TextInput, when).run_steps(2);
+    harness.press(Key::Enter).run_steps(3);
     harness.get_by_label_contains("A value is required.");
     type_answer(&mut harness, when, "Friday");
     harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
         text: "k".into(),
         active_range_chars: None,
     }));
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     harness.get_by_role_and_label(Role::Label, "Question 1 of 2");
     harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
         text: String::new(),
         active_range_chars: None,
     }));
     harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     harness.get_by_role_and_label(Role::Label, "Question 2 of 2");
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Other")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::RadioButton, "Other").run_steps(3);
     type_answer(&mut harness, "Other answer", "Oat");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     let answers = harness.state().submitted.first().expect("submitted");
     assert_eq!(answers[0].other_text.as_deref(), Some("Friday"));
     assert_eq!(answers[1].other_text.as_deref(), Some("Oat"));
@@ -353,9 +303,7 @@ fn the_card_starts_at_the_top_of_a_row() {
                 }
             });
         harness.run_steps(3);
-        harness
-            .get_by_role_and_label(Role::Group, "2 questions: Which loaf?")
-            .rect()
+        harness.rect_of(Role::Group, "2 questions: Which loaf?")
     };
     assert!((card(true).top() - card(false).top()).abs() < 0.5);
 }
@@ -366,51 +314,34 @@ fn the_card_starts_at_the_top_of_a_row() {
 fn a_pending_request_holds_the_card() {
     let mut harness = harness(loaves(), true);
     harness.run_steps(3);
+    harness.click(Role::RadioButton, "Rye").run_steps(3);
+    harness.click(Role::Button, "Next").run_steps(3);
     harness
-        .get_by_role_and_label(Role::RadioButton, "Rye")
-        .click();
-    harness.run_steps(3);
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
-        .type_text("Friday");
-    harness.run_steps(2);
+        .type_in(Role::TextInput, "When should it be ready?", "Friday")
+        .run_steps(2);
 
     harness.state_mut().request = QuestionRequest::Pending;
     harness.run_steps(3);
     for name in ["Back", "Dismiss"] {
         assert!(
-            harness
-                .get_by_role_and_label(Role::Button, name)
-                .accesskit_node()
-                .is_disabled(),
+            harness.is_disabled(Role::Button, name),
             "{name} is unavailable"
         );
     }
-    harness
-        .get_by_role_and_label(Role::Button, "Dismiss")
-        .click();
-    harness
-        .get_by_role_and_label(Role::Button, "Submit")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Dismiss");
+    harness.click(Role::Button, "Submit").run_steps(3);
     assert_eq!(harness.state().dismissed, 0);
     assert_eq!(
         harness.state().submitted,
         Vec::<Vec<ChatQuestionAnswer>>::new()
     );
     harness
-        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
-        .type_text(" morning");
-    harness.run_steps(2);
+        .type_in(Role::TextInput, "When should it be ready?", " morning")
+        .run_steps(2);
 
     harness.state_mut().request = QuestionRequest::Idle;
     harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::Button, "Submit")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Submit").run_steps(3);
     let [answers] = &harness.state().submitted[..] else {
         panic!("one submission: {:?}", harness.state().submitted);
     };
@@ -450,28 +381,18 @@ fn rc_chat_question_1_3_multiple_choice_is_checkboxes() {
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::Group, "Which toppings?");
     assert_eq!(harness.query_all_by_role(Role::RadioButton).count(), 0);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Seeds")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::CheckBox, "Seeds").run_steps(3);
     assert_eq!(
         chosen(&harness, Role::CheckBox, "Seeds"),
         Some(Toggled::True)
     );
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Seeds")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Tab);
-    harness.run_steps(2);
+    harness.focus(Role::CheckBox, "Seeds").run_steps(2);
+    harness.press(Key::Tab).run_steps(2);
     assert!(
-        harness
-            .get_by_role_and_label(Role::CheckBox, "Oats")
-            .is_focused(),
+        harness.has_focus(Role::CheckBox, "Oats"),
         "each option is a Tab stop"
     );
-    harness.key_press(Key::Space);
-    harness.run_steps(3);
+    harness.press(Key::Space).run_steps(3);
     assert_eq!(
         chosen(&harness, Role::CheckBox, "Oats"),
         Some(Toggled::True)
@@ -481,8 +402,7 @@ fn rc_chat_question_1_3_multiple_choice_is_checkboxes() {
         Some(Toggled::True),
         "both held"
     );
-    harness.key_press(Key::Space);
-    harness.run_steps(3);
+    harness.press(Key::Space).run_steps(3);
     assert_eq!(
         chosen(&harness, Role::CheckBox, "Oats"),
         Some(Toggled::False)
@@ -532,24 +452,14 @@ fn rc_chat_question_1_6_previews_follow_focus_and_width() {
     let mut harness = harness(previewed(), true);
     harness.run_steps(3);
     assert!(
-        harness.query_by_label("Preview of Rich").is_none(),
+        !harness.shows_label("Preview of Rich"),
         "nothing to preview yet"
     );
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Plain")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(3);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::RadioButton, "Rich")
-            .is_focused()
-    );
-    let preview = harness.get_by_label("Preview of Rich").rect();
-    let options = harness
-        .get_by_role_and_label(Role::RadioButton, "Plain")
-        .rect();
+    harness.focus(Role::RadioButton, "Plain").run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(3);
+    assert!(harness.has_focus(Role::RadioButton, "Rich"));
+    let preview = harness.rect_of_label("Preview of Rich");
+    let options = harness.rect_of(Role::RadioButton, "Plain");
     assert!(
         preview.left() > options.right(),
         "beside on a wide card: {options:?} {preview:?}"
@@ -561,12 +471,8 @@ fn rc_chat_question_1_6_previews_follow_focus_and_width() {
             .any(|text| text.text.contains("crumb")),
         "the preview's Markdown"
     );
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(3);
-    assert!(
-        harness.query_by_label("Preview of Rich").is_none(),
-        "Plain has none"
-    );
+    harness.press(Key::ArrowUp).run_steps(3);
+    assert!(!harness.shows_label("Preview of Rich"), "Plain has none");
 
     let mut narrow = Harness::builder()
         .with_size(egui::vec2(420.0, 800.0))
@@ -578,14 +484,9 @@ fn rc_chat_question_1_6_previews_follow_focus_and_width() {
             previewed(),
         );
     narrow.run_steps(3);
-    narrow
-        .get_by_role_and_label(Role::RadioButton, "Rich")
-        .click();
-    narrow.run_steps(3);
-    let preview = narrow.get_by_label("Preview of Rich").rect();
-    let options = narrow
-        .get_by_role_and_label(Role::RadioButton, "Rich")
-        .rect();
+    narrow.click(Role::RadioButton, "Rich").run_steps(3);
+    let preview = narrow.rect_of_label("Preview of Rich");
+    let options = narrow.rect_of(Role::RadioButton, "Rich");
     assert!(
         preview.top() >= options.bottom(),
         "the chosen option's preview, under the options of a narrow card: {options:?} {preview:?}"
@@ -598,10 +499,8 @@ fn rc_chat_question_1_6_previews_follow_focus_and_width() {
 fn rc_chat_question_2_3_dismiss_ends_the_actions() {
     let mut harness = harness(one_question(toppings()), true);
     harness.run_steps(3);
-    let submit = harness.get_by_role_and_label(Role::Button, "Submit").rect();
-    let dismiss = harness
-        .get_by_role_and_label(Role::Button, "Dismiss")
-        .rect();
+    let submit = harness.rect_of(Role::Button, "Submit");
+    let dismiss = harness.rect_of(Role::Button, "Dismiss");
     assert!(
         dismiss.left() > submit.right(),
         "last: {submit:?} {dismiss:?}"
@@ -618,18 +517,11 @@ fn rc_chat_question_2_3_dismiss_ends_the_actions() {
                 && (stroke.width == 0.0 || stroke.color == egui::Color32::TRANSPARENT)),
         "no fill or border at rest"
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Dismiss")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Dismiss").run_steps(2);
     assert_eq!(harness.state().dismissed, 1);
     harness.state_mut().dismissible = false;
     harness.run_steps(2);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Dismiss")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Dismiss"));
 }
 
 // RC-CHAT-QUESTION-2.6: when the card leaves pending with focus inside it, focus moves to the
@@ -638,16 +530,11 @@ fn rc_chat_question_2_3_dismiss_ends_the_actions() {
 fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
     let mut harness = harness(one_question(toppings()), true);
     harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Seeds")
-        .focus();
-    harness.run_steps(2);
+    harness.focus(Role::CheckBox, "Seeds").run_steps(2);
     harness.state_mut().data.status = ChatQuestionStatus::Answered;
     harness.run_steps(4);
     assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Question: Which toppings?")
-            .is_focused(),
+        harness.has_focus(Role::Group, "Question: Which toppings?"),
         "the card holds focus"
     );
 }

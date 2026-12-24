@@ -6,6 +6,8 @@ mod pairing;
 
 use std::collections::HashMap;
 
+use crate::common::sort::OrderOnce as _;
+use crate::common::{part::slice_part, setters};
 use crate::diff::{DiffKind, DiffWork, WordDiffHunk, diff_sequences, diff_words};
 use pairing::{MAX_PAIRING_WORK, pair_similar};
 
@@ -154,18 +156,13 @@ impl DocumentBlock {
         Self::new(DocumentBlockType::Code, text)
     }
 
-    /// Sets the block's id.
-    #[must_use]
-    pub fn id(mut self, id: impl Into<BlockId>) -> Self {
-        self.id = Some(id.into());
-        self
-    }
-
-    /// Sets the heading level or list depth.
-    #[must_use]
-    pub fn level(mut self, level: u32) -> Self {
-        self.level = Some(level);
-        self
+    setters! {
+        /// Sets the block's id.
+        #[must_use]
+        id(id: impl Into<BlockId>) = Some(id.into());
+        /// Sets the heading level or list depth.
+        #[must_use]
+        level(level: u32) = Some(level);
     }
 
     /// Adds an inline mark.
@@ -436,7 +433,7 @@ fn have_same_marks(old_block: &DocumentBlock, new_block: &DocumentBlock) -> bool
             .filter(|mark| mark.end > mark.start)
             .map(|mark| (mark.kind, mark.start, mark.end, mark.href.clone()))
             .collect();
-        marks.sort();
+        marks.order_by(Ord::cmp);
         marks
     };
     normalize(old_block) == normalize(new_block)
@@ -541,10 +538,10 @@ fn run_rows(alignment: &mut Alignment<'_>, run: &ChangeRun, rows: &mut Vec<Compa
         .map(|&(old_offset, new_offset)| (old_offset, new_offset, true))
         .chain([(run.deleted.len(), run.inserted.len(), false)]);
     for (old_end, new_end, paired) in ends {
-        for &index in run.deleted.get(deleted..old_end).unwrap_or_default() {
+        for &index in slice_part(&run.deleted, deleted..old_end) {
             rows.extend(old_row(alignment, index));
         }
-        for &index in run.inserted.get(inserted..new_end).unwrap_or_default() {
+        for &index in slice_part(&run.inserted, inserted..new_end) {
             rows.extend(new_row(alignment, index));
         }
         deleted = old_end;

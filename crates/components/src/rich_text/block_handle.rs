@@ -8,13 +8,14 @@ use rusty_theme::{Size, Theme};
 
 use super::engine::BlockId;
 use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wrap_items};
-use crate::button::Button;
+use crate::common::memory;
 use crate::common::{
     drag,
     layer::{in_layer, latest_pos, painter_over, pointer_over},
 };
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
+use crate::{button::Button, common::setters};
 
 /// `blockActions`: labels a block's menu button.
 const BLOCK_ACTIONS: &str = "Block actions";
@@ -92,16 +93,11 @@ impl BlockHandle {
         }
     }
 
-    /// Whether the handle has the grip, and dragging (RC-RICH-TEXT-EDITOR-9.4); on by default.
-    pub fn grip(mut self, grip: bool) -> Self {
-        self.grip = grip;
-        self
-    }
-
-    /// Whether the handle has the menu button; on by default.
-    pub fn menu(mut self, menu: bool) -> Self {
-        self.menu = menu;
-        self
+    setters! {
+        /// Whether the handle has the grip, and dragging (RC-RICH-TEXT-EDITOR-9.4); on by default.
+        grip(grip: bool) = grip;
+        /// Whether the handle has the menu button; on by default.
+        menu(menu: bool) = menu;
     }
 
     /// The gutter the surface keeps for these controls (`data-gutter`):
@@ -123,9 +119,9 @@ impl BlockHandle {
         };
         controller.keep_gutter(gutter);
         let memory_id = controller.content().with("block-handle");
-        let memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let memory = self.place(ui, controller, memory_id, memory);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
     }
 
     /// Draws the handle beside its block, if it has one; answers what to keep.

@@ -26,7 +26,8 @@ pub use transport::{
 };
 
 use crate::{
-    AttachmentData, ChatMessageData, ChatQueuedMessage, ComposerMessage, chat_prompts, strings,
+    AttachmentData, ChatMessageData, ChatQueuedMessage, ComposerMessage, chat_prompts,
+    common::setters, strings,
 };
 use reply::Requests;
 use run::{LastRun, Run};
@@ -253,29 +254,22 @@ impl ChatController {
         self
     }
 
-    /// Uploads the files the reader attaches (`upload`); without it, the reader cannot attach
-    /// files.
-    #[must_use]
-    pub fn upload(mut self, upload: impl FnMut(ChatFile, ChatUploadContext) + 'static) -> Self {
-        self.upload_fn = Some(Box::new(upload));
-        self
-    }
-
-    /// The wall clock that dates the messages the controller adds and times reasoning and tool
-    /// calls (the provider's `getNow`); `jiff::Timestamp::now` by default. On the web without
-    /// a clock of jiff's, give one.
-    #[must_use]
-    pub fn clock(mut self, clock: impl Fn() -> jiff::Timestamp + 'static) -> Self {
-        self.clock = Box::new(clock);
-        self
-    }
-
-    /// Receives the tools the reader always allows when Always allow adds one
-    /// (`onAlwaysAllowedChange`).
-    #[must_use]
-    pub fn on_always_allowed_change(mut self, change: impl FnMut(&[String]) + 'static) -> Self {
-        self.on_allowed_change = Some(Box::new(change));
-        self
+    setters! {
+        /// Uploads the files the reader attaches (`upload`); without it, the reader cannot attach
+        /// files.
+        #[must_use]
+        upload(upload: impl FnMut(ChatFile, ChatUploadContext) + 'static)
+            => upload_fn = Some(Box::new(upload));
+        /// The wall clock that dates the messages the controller adds and times reasoning and tool
+        /// calls (the provider's `getNow`); `jiff::Timestamp::now` by default. On the web without
+        /// a clock of jiff's, give one.
+        #[must_use]
+        clock(clock: impl Fn() -> jiff::Timestamp + 'static) = Box::new(clock);
+        /// Receives the tools the reader always allows when Always allow adds one
+        /// (`onAlwaysAllowedChange`).
+        #[must_use]
+        on_always_allowed_change(change: impl FnMut(&[String]) + 'static)
+            => on_allowed_change = Some(Box::new(change));
     }
 
     /// Holds the tools the reader always allows (`alwaysAllowed`, controlled), or `None` to

@@ -1,6 +1,6 @@
 //! State (digital) channels: named states drawn as steps or labelled segments (RC-CHART-17).
 
-use crate::Tone;
+use crate::{Tone, common::setters};
 
 /// One named state of a state channel, such as `ON`, `Idle` or `Hi-Z`.
 #[must_use]
@@ -21,17 +21,12 @@ impl ChannelState {
         }
     }
 
-    /// Draws the state in a tone's color instead of the channel's.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = Some(tone);
-        self
-    }
-
-    /// Marks a floating state (high impedance, Hi-Z): dashed at mid-height as a step, a bare
-    /// middle line as a segment.
-    pub fn floating(mut self, floating: bool) -> Self {
-        self.floating = floating;
-        self
+    setters! {
+        /// Draws the state in a tone's color instead of the channel's.
+        tone(tone: Tone) = Some(tone);
+        /// Marks a floating state (high impedance, Hi-Z): dashed at mid-height as a step, a bare
+        /// middle line as a segment.
+        floating(floating: bool) = floating;
     }
 }
 
@@ -128,17 +123,12 @@ impl SampleMark {
         }
     }
 
-    /// Draws every point in a tone's color.
-    pub fn tone(mut self, tone: crate::Tone) -> Self {
-        self.tone = Some(tone);
-        self
-    }
-
-    /// Draws every point in a color the host chose, such as one of its own series colors; wins
-    /// over a tone.
-    pub fn color(mut self, color: egui::Color32) -> Self {
-        self.color = Some(color);
-        self
+    setters! {
+        /// Draws every point in a tone's color.
+        tone(tone: crate::Tone) = Some(tone);
+        /// Draws every point in a color the host chose, such as one of its own series colors; wins
+        /// over a tone.
+        color(color: egui::Color32) = Some(color);
     }
 }
 

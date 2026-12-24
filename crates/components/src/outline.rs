@@ -1,6 +1,7 @@
 //! The outline of a document's headings and outline numbers (`specs/OUTLINE.md`).
 
 use crate::common::{flag, set_flag};
+use crate::common::{memory, setters};
 use crate::fit::{Arrows, Typeahead, TypeaheadFold, step_pressed, step_target};
 use std::collections::HashMap;
 
@@ -13,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     ExpandToggle,
     common::{focus_visible, paint_focus_inset},
-    feedback::{EmptyState, EmptyVariant},
+    feedback::EmptyState,
 };
 
 /// ui-components' outline pauses half a second (RC-OUTLINE-5.1).
@@ -275,23 +276,14 @@ impl<'a> Outline<'a> {
         }
     }
 
-    /// The outline's accessible name (RC-OUTLINE-1.1).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Controls the current heading: the outline shows what `current` holds and writes the
-    /// heading it makes current back to it (RC-OUTLINE-2.1).
-    pub fn current(mut self, current: &'a mut Option<String>) -> Self {
-        self.current = Some(current);
-        self
-    }
-
-    /// The heading current at first, when the outline holds the current heading itself.
-    pub fn default_current(mut self, id: impl Into<String>) -> Self {
-        self.default_current = Some(id.into());
-        self
+    setters! {
+        /// The outline's accessible name (RC-OUTLINE-1.1).
+        label(label: impl Into<String>) = label.into();
+        /// Controls the current heading: the outline shows what `current` holds and writes the
+        /// heading it makes current back to it (RC-OUTLINE-2.1).
+        current(current: &'a mut Option<String>) = Some(current);
+        /// The heading current at first, when the outline holds the current heading itself.
+        default_current(id: impl Into<String>) = Some(id.into());
     }
 
     /// The heading scroll tracking finds this frame, from [`crate::scroll_spy`] over the
@@ -302,28 +294,15 @@ impl<'a> Outline<'a> {
         self
     }
 
-    /// Starts each link with the entry's outline number (RC-OUTLINE-1.3).
-    pub fn numbered(mut self, options: NumberOptions) -> Self {
-        self.numbers = Some(options);
-        self
-    }
-
-    /// Collapses entries whose heading is `level` or deeper at first (RC-OUTLINE-4.2).
-    pub fn collapse_below_level(mut self, level: u8) -> Self {
-        self.collapse_below_level = Some(level);
-        self
-    }
-
-    /// Marks the outline busy, with a loading notice while it has no headings (RC-OUTLINE-1.4).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// The notice of an outline without headings (RC-OUTLINE-1.4).
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty = Some(text.into());
-        self
+    setters! {
+        /// Starts each link with the entry's outline number (RC-OUTLINE-1.3).
+        numbered(options: NumberOptions) => numbers = Some(options);
+        /// Collapses entries whose heading is `level` or deeper at first (RC-OUTLINE-4.2).
+        collapse_below_level(level: u8) = Some(level);
+        /// Marks the outline busy, with a loading notice while it has no headings (RC-OUTLINE-1.4).
+        loading(loading: bool) = loading;
+        /// The notice of an outline without headings (RC-OUTLINE-1.4).
+        empty_text(text: impl Into<String>) => empty = Some(text.into());
     }
 
     fn expanded(&self, state: &OutlineState, heading: &OutlineHeading) -> bool {
@@ -336,7 +315,7 @@ impl<'a> Outline<'a> {
     /// Shows the outline.
     pub fn show(mut self, ui: &mut Ui) -> OutlineResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut state: OutlineState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: OutlineState = memory::load(ui.ctx(), id).unwrap_or_default();
         let headings = self.headings;
         // Forget toggles of headings that left (RC-OUTLINE-4.2).
         if !state.toggled.is_empty() {
@@ -388,7 +367,7 @@ impl<'a> Outline<'a> {
         let drawn = crate::common::column(ui, outer.width(), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
             if headings.is_empty() {
-                self.show_empty(ui);
+                EmptyState::show_small(ui, self.loading, self.empty.as_deref());
                 return (None, None);
             }
             self.show_entries(ui, id, &mut state, current.as_deref(), &theme)
@@ -414,25 +393,12 @@ impl<'a> Outline<'a> {
                 node.set_busy();
             }
         });
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         OutlineResponse {
             response,
             followed,
             current_change,
             expanded_change,
-        }
-    }
-
-    fn show_empty(&self, ui: &mut Ui) {
-        if self.loading {
-            EmptyState::new("Loading")
-                .variant(EmptyVariant::Loading)
-                .size(Size::Sm)
-                .show(ui, |_| {});
-        } else if let Some(empty) = &self.empty {
-            EmptyState::new(empty.as_str())
-                .size(Size::Sm)
-                .show(ui, |_| {});
         }
     }
 

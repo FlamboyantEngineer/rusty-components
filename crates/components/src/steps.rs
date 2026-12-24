@@ -7,7 +7,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{focus_visible, galley, paint_focus_halo},
+    common::{focus_visible, galley, paint_focus_halo, setters},
 };
 
 /// Where a step stands (`data-status`).
@@ -81,22 +81,13 @@ impl Step {
         self
     }
 
-    /// Shows "Optional" after the label.
-    pub fn optional(mut self, optional: bool) -> Self {
-        self.optional = optional;
-        self
-    }
-
-    /// A glyph in place of the number while the step is upcoming or current.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// Whether a step that could be returned to can be pressed.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Shows "Optional" after the label.
+        optional(optional: bool) = optional;
+        /// A glyph in place of the number while the step is upcoming or current.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// Whether a step that could be returned to can be pressed.
+        enabled(enabled: bool) = enabled;
     }
 }
 
@@ -139,48 +130,23 @@ impl Steps {
         }
     }
 
-    /// The current step, by id: steps before it are complete and steps after it upcoming unless
-    /// they have a status of their own.
-    pub fn current(mut self, id: impl Into<String>) -> Self {
-        self.current = Some(id.into());
-        self
-    }
-
-    /// Every step complete, none current (RC-STEPS-1.2).
-    pub fn complete(mut self, complete: bool) -> Self {
-        self.complete = complete;
-        self
-    }
-
-    /// Steps under one another instead of side by side.
-    pub fn vertical(mut self, vertical: bool) -> Self {
-        self.vertical = vertical;
-        self
-    }
-
-    /// Markers and connectors only, with the current step's label (or "Completed") under them.
-    pub fn compact(mut self, compact: bool) -> Self {
-        self.compact = compact;
-        self
-    }
-
-    /// Makes settled steps other than the current one buttons that report their id
-    /// (RC-STEPS-2.1).
-    pub fn pressable(mut self, pressable: bool) -> Self {
-        self.pressable = pressable;
-        self
-    }
-
-    /// Whether any step can be pressed (RC-STEPS-2.1).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// The list's name; "Steps" by default.
-    pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.name = name.into();
-        self
+    setters! {
+        /// The current step, by id: steps before it are complete and steps after it upcoming unless
+        /// they have a status of their own.
+        current(id: impl Into<String>) = Some(id.into());
+        /// Every step complete, none current (RC-STEPS-1.2).
+        complete(complete: bool) = complete;
+        /// Steps under one another instead of side by side.
+        vertical(vertical: bool) = vertical;
+        /// Markers and connectors only, with the current step's label (or "Completed") under them.
+        compact(compact: bool) = compact;
+        /// Makes settled steps other than the current one buttons that report their id
+        /// (RC-STEPS-2.1).
+        pressable(pressable: bool) = pressable;
+        /// Whether any step can be pressed (RC-STEPS-2.1).
+        enabled(enabled: bool) = enabled;
+        /// The list's name; "Steps" by default.
+        name(name: impl Into<String>) = name.into();
     }
 
     /// Where the current step is; none once the list is complete.

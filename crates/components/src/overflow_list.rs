@@ -7,6 +7,7 @@ use rusty_theme::Size;
 
 use crate::{
     Button, DropdownMenu, Glyph, Menu, MenuItem, Variant,
+    common::setters,
     fit::{Widths, kept_items},
 };
 
@@ -136,29 +137,16 @@ impl OverflowList {
         }
     }
 
-    /// The end hidden items leave from (RC-OVERFLOW-LIST-1.2).
-    pub fn collapse_from(mut self, collapse_from: CollapseFrom) -> Self {
-        self.collapse_from = collapse_from;
-        self
-    }
-
-    /// Each item's priority, by position: a lower priority is hidden first, and items of the
-    /// same priority leave from the collapsing end (RC-OVERFLOW-LIST-1.5). Missing ones are 0.
-    pub fn priorities(mut self, priorities: impl Into<Vec<i32>>) -> Self {
-        self.priorities = priorities.into();
-        self
-    }
-
-    /// Keeps this many items, the first in keep order, however little room there is.
-    pub fn min_visible(mut self, min_visible: usize) -> Self {
-        self.min_visible = min_visible;
-        self
-    }
-
-    /// The gap between items, and between the last kept item and the indicator.
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap;
-        self
+    setters! {
+        /// The end hidden items leave from (RC-OVERFLOW-LIST-1.2).
+        collapse_from(collapse_from: CollapseFrom) = collapse_from;
+        /// Each item's priority, by position: a lower priority is hidden first, and items of the
+        /// same priority leave from the collapsing end (RC-OVERFLOW-LIST-1.5). Missing ones are 0.
+        priorities(priorities: impl Into<Vec<i32>>) = priorities.into();
+        /// Keeps this many items, the first in keep order, however little room there is.
+        min_visible(min_visible: usize) = min_visible;
+        /// The gap between items, and between the last kept item and the indicator.
+        gap(gap: f32) = gap;
     }
 
     /// How wide the row is with every item, for an owner that shares its room with it. Measures the

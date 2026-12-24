@@ -18,6 +18,8 @@ use rusty_components::{
 #[cfg(feature = "rich-text")]
 use rusty_components::{RichTextDocument, RichTextEditor};
 
+use super::support::Drive as _;
+
 /// A host of one form: a required name, a code of at least three characters and a read-only
 /// account that is invalid but never blocks.
 #[derive(Default)]
@@ -99,14 +101,8 @@ fn shows_invalid(harness: &Harness<'_, Host>, label: &str) -> bool {
 }
 
 fn type_into(harness: &mut Harness<'_, Host>, label: &str, text: &str) {
-    harness
-        .get_by_role_and_label(Role::TextInput, label)
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, label)
-        .type_text(text);
-    harness.run();
+    harness.focus(Role::TextInput, label).run();
+    harness.type_in(Role::TextInput, label, text).run();
 }
 
 // RC-FORM-1.2, RC-FORM-1.4: fields show nothing until the first submit, which blocks on the
@@ -121,15 +117,10 @@ fn a_submit_blocks_and_focuses_the_first_invalid_field() {
     assert!(!shows_invalid(&harness, "Code"));
     assert_eq!(harness.state().blockers, ["Name", "Code"]);
 
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(harness.state().submitted, 0);
     assert_eq!(harness.state().blocked, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Name")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Name"));
     assert!(shows_invalid(&harness, "Name"));
     assert!(shows_invalid(&harness, "Code"));
 }
@@ -141,8 +132,7 @@ fn a_valid_form_submits_and_read_only_fields_never_block() {
     let mut harness = harness(Host::default());
     type_into(&mut harness, "Name", "Sam");
     type_into(&mut harness, "Code", "abc");
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(harness.state().submitted, 1);
     assert_eq!(harness.state().blocked, 0);
     assert_eq!(harness.state().blockers, Vec::<String>::new());
@@ -156,21 +146,15 @@ fn enter_in_a_text_field_submits() {
         ..Host::default()
     });
     type_into(&mut harness, "Name", "Sam");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().submitted, 1);
 
     let mut harness = harness_with_code("ab");
     type_into(&mut harness, "Name", "Sam");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().submitted, 0);
     assert_eq!(harness.state().blocked, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Code")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Code"));
 }
 
 fn harness_with_code(code: &str) -> Harness<'static, Host> {
@@ -185,15 +169,13 @@ fn harness_with_code(code: &str) -> Harness<'static, Host> {
 #[test]
 fn a_check_validates_without_submitting() {
     let mut harness = harness(Host::default());
-    harness.get_by_role_and_label(Role::Button, "Check").click();
-    harness.run();
+    harness.click(Role::Button, "Check").run();
     assert_eq!(harness.state().submitted, 0);
     assert_eq!(harness.state().blocked, 1);
     assert!(shows_invalid(&harness, "Name"));
 
     type_into(&mut harness, "Name", "Sam");
-    harness.get_by_role_and_label(Role::Button, "Check").click();
-    harness.run();
+    harness.click(Role::Button, "Check").run();
     assert_eq!(harness.state().submitted, 0);
     assert_eq!(harness.state().blocked, 1);
 }
@@ -231,9 +213,8 @@ fn the_problem_list_follows_its_form() {
         code: "ab".to_owned(),
         ..Host::default()
     });
-    assert!(harness.query_by_label("No problems").is_some());
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    assert!(harness.shows_label("No problems"));
+    harness.click(Role::Button, "Save").run();
     harness.run();
     assert_eq!(
         harness.state().problems,
@@ -245,16 +226,11 @@ fn the_problem_list_follows_its_form() {
     );
     // A read-only field lists the problem it shows, though it never blocks.
     assert_eq!(harness.state().blockers, ["Name", "Code"]);
-    assert!(harness.query_by_label("3 errors").is_some());
+    assert!(harness.shows_label("3 errors"));
     harness
-        .get_by_role_and_label(Role::Button, "Error: Code Use at least 3 characters.")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Code")
-            .is_focused()
-    );
+        .click(Role::Button, "Error: Code Use at least 3 characters.")
+        .run();
+    assert!(harness.has_focus(Role::TextInput, "Code"));
     assert_eq!(harness.state().chosen.as_deref(), Some("1-0"));
 }
 
@@ -295,20 +271,15 @@ fn the_summary_counts_and_actions_report() {
         Problem::new("c", "Empty cell.").severity(Severity::Warning),
     ];
     let harness = list_harness(problems.clone(), false);
-    assert!(harness.query_by_label("1 error, 2 warnings").is_some());
-    assert!(harness.query_by_label("Checks").is_some());
+    assert!(harness.shows_label("1 error, 2 warnings"));
+    assert!(harness.shows_label("Checks"));
     assert_eq!(harness.query_all_by_role(Role::Button).count(), 0);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListItem, "Warning: Long line.")
-            .is_some()
-    );
+    assert!(harness.shows(Role::ListItem, "Warning: Long line."));
 
     let mut harness = list_harness(problems, true);
     harness
-        .get_by_role_and_label(Role::Button, "Error: Title Missing title.")
-        .click();
-    harness.run();
+        .click(Role::Button, "Error: Title Missing title.")
+        .run();
     assert_eq!(harness.state().chosen, ["a"]);
 }
 
@@ -352,16 +323,8 @@ fn first_in_view(harness: &Harness<'_, (String, Option<f32>)>) -> bool {
 fn a_blocked_submit_scrolls_to_the_field_it_focuses() {
     let mut harness = long_form(false);
     harness.run_steps(5);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "First")
-            .rect()
-            .max
-            .y
-            < 0.0
-    );
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run_steps(60);
+    assert!(harness.rect_of(Role::TextInput, "First").max.y < 0.0);
+    harness.click(Role::Button, "Save").run_steps(60);
     assert!(first_in_view(&harness));
 }
 
@@ -369,8 +332,7 @@ fn a_blocked_submit_scrolls_to_the_field_it_focuses() {
 #[test]
 fn a_chosen_problem_scrolls_to_its_field() {
     let mut harness = long_form(true);
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run_steps(60);
+    harness.click(Role::Button, "Save").run_steps(60);
     harness.state_mut().1 = Some(5000.0);
     harness.run_steps(5);
     assert!(!first_in_view(&harness));
@@ -405,28 +367,16 @@ fn a_pending_form_submits_once() {
         },
         (String::new(), false, 0),
     );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Name").run();
     for _ in 0..3 {
-        harness.key_press(Key::Enter);
-        harness.run();
-        harness
-            .get_by_role_and_label(Role::TextInput, "Name")
-            .focus();
-        harness.run();
+        harness.press(Key::Enter).run();
+        harness.focus(Role::TextInput, "Name").run();
     }
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(harness.state().2, 1);
     harness.state_mut().1 = false;
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::TextInput, "Name").run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().2, 2);
 }
 
@@ -511,8 +461,7 @@ fn a_field_in_a_collapsed_section_blocks_and_shows() {
     for kind in FOLDED {
         let mut harness = folded_form(kind);
         harness.run();
-        harness.get_by_role_and_label(Role::Button, "Save").click();
-        harness.run_steps(60);
+        harness.click(Role::Button, "Save").run_steps(60);
         assert_eq!(
             (harness.state().submitted, harness.state().blocked),
             (0, 1),
@@ -522,8 +471,7 @@ fn a_field_in_a_collapsed_section_blocks_and_shows() {
         assert!(needed.is_focused(), "{kind:?}");
         needed.type_text("Yes");
         harness.run_steps(5);
-        harness.get_by_role_and_label(Role::Button, "Save").click();
-        harness.run_steps(60);
+        harness.click(Role::Button, "Save").run_steps(60);
         assert_eq!(
             (harness.state().submitted, harness.state().blocked),
             (1, 1),
@@ -540,8 +488,7 @@ fn a_collapsed_section_opens_only_for_the_first_blocker() {
         let mut harness = folded_form(kind);
         harness.state_mut().needed = "Yes".to_owned();
         harness.run();
-        harness.get_by_role_and_label(Role::Button, "Save").click();
-        harness.run_steps(60);
+        harness.click(Role::Button, "Save").run_steps(60);
         assert_eq!(harness.state().submitted, 1, "{kind:?}");
         let more = harness.get_by_role_and_label(Role::Button, "More");
         assert_eq!(
@@ -553,15 +500,9 @@ fn a_collapsed_section_opens_only_for_the_first_blocker() {
         let mut harness = folded_form(kind);
         harness.state_mut().first = "ab".to_owned();
         harness.run();
-        harness.get_by_role_and_label(Role::Button, "Save").click();
-        harness.run_steps(60);
+        harness.click(Role::Button, "Save").run_steps(60);
         assert_eq!(harness.state().blocked, 1, "{kind:?}");
-        assert!(
-            harness
-                .get_by_role_and_label(Role::TextInput, "First")
-                .is_focused(),
-            "{kind:?}"
-        );
+        assert!(harness.has_focus(Role::TextInput, "First"), "{kind:?}");
         let more = harness.get_by_role_and_label(Role::Button, "More");
         assert_eq!(
             more.accesskit_node().data().is_expanded(),
@@ -623,19 +564,16 @@ fn invalid(harness: &Harness<'_, Contact>, role: Role, label: &str) -> bool {
 fn a_form_started_over_shows_no_errors() {
     let mut harness = contact_form();
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Add").click();
-    harness.run();
+    harness.click(Role::Button, "Add").run();
     assert!(invalid(&harness, Role::TextInput, "Name"));
     harness.state_mut().name = "Ann".to_owned();
     harness.state_mut().choice = Some(true);
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Add").click();
-    harness.run();
+    harness.click(Role::Button, "Add").run();
     assert_eq!(harness.state().saved, 1);
     assert!(!invalid(&harness, Role::TextInput, "Name"));
     assert!(!invalid(&harness, Role::CheckBox, "Agree"));
-    harness.get_by_role_and_label(Role::Button, "Add").click();
-    harness.run();
+    harness.click(Role::Button, "Add").run();
     assert_eq!(harness.state().saved, 1);
     assert!(invalid(&harness, Role::TextInput, "Name"));
 }
@@ -646,23 +584,12 @@ fn a_reset_drops_text_a_field_could_not_read() {
     let mut harness = contact_form();
     harness.state_mut().level = Some(Decimal::from(1));
     harness.run();
-    let level = |harness: &Harness<'_, Contact>| {
-        harness
-            .get_by_role_and_label(Role::TextInput, "Level")
-            .value()
-    };
-    harness
-        .get_by_role_and_label(Role::TextInput, "Level")
-        .focus();
-    harness.run();
+    let level = |harness: &Harness<'_, Contact>| harness.value_of(Role::TextInput, "Level");
+    harness.focus(Role::TextInput, "Level").run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Level")
-        .type_text("abc");
-    harness.run();
+    harness.type_in(Role::TextInput, "Level", "abc").run();
     assert_eq!(level(&harness).as_deref(), Some("abc"));
-    harness.get_by_role_and_label(Role::Button, "Reset").click();
-    harness.run();
+    harness.click(Role::Button, "Reset").run();
     assert_eq!(level(&harness).as_deref(), Some("1"));
 }
 
@@ -691,8 +618,7 @@ fn fields_in_a_row_stay_level() {
         let tops: Vec<f32> = (0..4)
             .map(|index| {
                 harness
-                    .get_by_role_and_label(Role::TextInput, &format!("Field {index}"))
-                    .rect()
+                    .rect_of(Role::TextInput, &format!("Field {index}"))
                     .min
                     .y
             })
@@ -734,10 +660,8 @@ fn enter_on_a_checkbox_submits_the_form() {
     .into_iter()
     .enumerate()
     {
-        harness.get_by_role_and_label(role, label).focus();
-        harness.run();
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.focus(role, label).run();
+        harness.press(Key::Enter).run();
         let state = harness.state();
         assert_eq!(state.2, index as u32 + 1, "{label} submits");
         let on = [
@@ -747,8 +671,7 @@ fn enter_on_a_checkbox_submits_the_form() {
             state.1[1] == Some(true),
         ];
         assert!(!on[index], "{label} keeps its value");
-        harness.key_press(Key::Space);
-        harness.run();
+        harness.press(Key::Space).run();
         let state = harness.state();
         let on = [
             state.0[0],
@@ -794,11 +717,9 @@ fn enter_on_a_choice_submits_the_form() {
     .into_iter()
     .enumerate()
     {
-        harness.get_by_role_and_label(role, label).focus();
-        harness.run();
+        harness.focus(role, label).run();
         let before = harness.state().clone();
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::Enter).run();
         let entered = harness.state().clone();
         assert_eq!(entered.4, index as u32 + 1, "{label} submits");
         assert_eq!(
@@ -806,8 +727,7 @@ fn enter_on_a_choice_submits_the_form() {
             (before.0, before.1, &before.2, before.3),
             "{label} keeps its value"
         );
-        harness.key_press(Key::Space);
-        harness.run();
+        harness.press(Key::Space).run();
         assert_eq!(harness.state().4, index as u32 + 1);
     }
     let (plain, one, many, rating, _) = harness.state();
@@ -816,8 +736,7 @@ fn enter_on_a_choice_submits_the_form() {
 }
 
 fn press_label(harness: &mut Harness<'_, impl Sized>, label: &str) {
-    harness.get_by_role_and_label(Role::Label, label).click();
-    harness.run();
+    harness.click(Role::Label, label).run();
 }
 
 // RC-FIELD-1.10: pressing a field's label focuses its control.
@@ -832,19 +751,10 @@ fn pressing_a_label_focuses_the_control() {
     });
     for label in ["Name", "Level"] {
         press_label(&mut harness, label);
-        assert!(
-            harness
-                .get_by_role_and_label(Role::TextInput, label)
-                .is_focused(),
-            "{label}"
-        );
+        assert!(harness.has_focus(Role::TextInput, label), "{label}");
     }
     press_label(&mut harness, "Locked");
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::TextInput, "Locked")
-            .is_focused()
-    );
+    assert!(!harness.has_focus(Role::TextInput, "Locked"));
 }
 
 // RC-BOOLEAN-FIELD-1.4: pressing the label works the checkbox or switch, unless it is locked.
@@ -886,8 +796,7 @@ fn focus_after_blocked(field: impl Fn(&mut egui::Ui) + 'static) -> Option<String
         });
         assert!(!response.submitted, "the field blocks the submit");
     });
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Save").run_steps(4);
     harness
         .query_all_by(|node| node.is_focused() && node.label().is_some())
         .find_map(|node| node.accesskit_node().label())
@@ -1021,10 +930,8 @@ fn submits_on_enter(field: impl Fn(&mut egui::Ui) + 'static) -> u32 {
         0,
     );
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Tab).run();
+    harness.press(Key::Enter).run();
     *harness.state()
 }
 
@@ -1062,8 +969,7 @@ fn enter_that_adds_a_tag_does_not_submit() {
     input.focus();
     input.type_text("draft");
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
 }
 
@@ -1136,8 +1042,7 @@ fn an_overlay_inside_a_form_keeps_its_fields_apart() {
     );
     harness.state_mut().open = false;
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(
         harness.state().submitted,
         1,
@@ -1162,8 +1067,7 @@ fn submit_with(draw: fn(&mut egui::Ui)) -> (bool, bool, bool) {
         (false, false),
     );
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     let label = harness.query_all_by_label("Field");
     let dimmed = label
         .filter(|node| node.accesskit_node().role() == Role::Label)
@@ -1296,8 +1200,7 @@ fn number_and_rich_text_fields_wait_for_the_submit() {
     assert_eq!(*harness.state(), ["Amount", "Notes"]);
     assert_eq!(marked(&harness), [false, false]);
     assert_eq!(messages(&harness), 0);
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(marked(&harness), [true, true]);
     assert_eq!(messages(&harness), 2);
 }
@@ -1317,21 +1220,13 @@ fn a_reset_drops_the_refusal_of_a_masked_paste() {
         },
         String::new(),
     );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Phone")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Phone").run();
     harness.event(egui::Event::Paste("123456789012345678".to_owned()));
     harness.run();
     harness.get_by_label("Too long for this format. Nothing was pasted.");
-    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.click(Role::Button, "Clear").run();
     harness.run();
-    harness.run();
-    assert!(
-        harness
-            .query_by_label("Too long for this format. Nothing was pasted.")
-            .is_none()
-    );
+    assert!(!harness.shows_label("Too long for this format. Nothing was pasted."));
 }
 
 // RC-PROBLEM-LIST-1.5: past 100 problems, one out of view keeps its room only and is not laid out
@@ -1417,15 +1312,10 @@ fn tab_walks_through_a_long_problem_list() {
             });
         });
     for _ in 0..30 {
-        harness.key_press(egui::Key::Tab);
-        harness.run();
+        harness.press(egui::Key::Tab).run();
     }
     let last = harness.get_by_role_and_label(Role::Button, "Error: Row 29 has no amount");
     assert!(last.is_focused());
     assert!(last.rect().bottom() <= 200.0, "{:?}", last.rect());
-    assert!(
-        harness
-            .query_by_label("Error: Row 0 has no amount")
-            .is_none()
-    );
+    assert!(!harness.shows_label("Error: Row 0 has no amount"));
 }

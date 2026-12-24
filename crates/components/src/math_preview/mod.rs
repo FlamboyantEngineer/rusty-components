@@ -19,11 +19,12 @@ pub use field::{MathField, MathFieldResponse};
 pub use latex::render_latex_math;
 pub use markup::{MathElement, MathNode, math_markup, sanitize_math_markup};
 
+use crate::common::access::Describe as _;
 use crate::{
     common::{
         focus_visible,
         memory::{load, memo, recall, remember, store},
-        paint_focus_inset,
+        paint_focus_inset, setters,
     },
     sideways_scroll::scroll_sideways,
     strings,
@@ -133,10 +134,13 @@ pub(crate) fn lay_out(
         [Arc::as_ptr(math).addr(), Arc::as_ptr(&probe).addr()],
         [size.to_bits(), ui.ctx().pixels_per_point().to_bits()],
         bold,
-        [colors.text, colors.danger],
+        [colors.text, colors.canvas, colors.danger],
     );
+    let probes = ui.ctx().missing_glyph_policy() == egui::MissingGlyphPolicy::Tofu;
     memo(ui.ctx(), id, &inputs, || KeptLayout {
-        laid: Arc::new(ui.fonts_mut(|fonts| layout_math(fonts, math, size, bold.clone(), colors))),
+        laid: ui.fonts_mut(|fonts| {
+            Arc::new(layout_math(fonts, math, size, bold.clone(), colors, probes))
+        }),
         _math: Arc::clone(math),
         _probe: Arc::clone(&probe),
     })
@@ -205,22 +209,13 @@ impl<'a> MathPreview<'a> {
         }
     }
 
-    /// Inline (the default) or display math.
-    pub fn display(mut self, display: MathDisplay) -> Self {
-        self.display = display;
-        self
-    }
-
-    /// Typesets with `renderer` instead of [`render_latex_math`].
-    pub fn renderer(mut self, renderer: MathRenderer<'a>) -> Self {
-        self.renderer = Some(renderer);
-        self
-    }
-
-    /// The longest source typeset, in characters; 10000 by default.
-    pub fn max_length(mut self, max_length: usize) -> Self {
-        self.max_length = max_length;
-        self
+    setters! {
+        /// Inline (the default) or display math.
+        display(display: MathDisplay) = display;
+        /// Typesets with `renderer` instead of [`render_latex_math`].
+        renderer(renderer: MathRenderer<'a>) = Some(renderer);
+        /// The longest source typeset, in characters; 10000 by default.
+        max_length(max_length: usize) = max_length;
     }
 
     /// Names the preview's kept state; its place by default.
@@ -330,6 +325,7 @@ impl<'a> MathPreview<'a> {
         let bold = theme.font(size, Weight::Strong).family;
         let colors = MathColors {
             text: ui.visuals().text_color(),
+            canvas: theme.canvas(),
             danger: tokens.danger.color(),
         };
         let laid = lay_out(ui, id.with("laid"), math, size, &bold, colors);
@@ -355,7 +351,7 @@ impl<'a> MathPreview<'a> {
         } else {
             0.0
         };
-        response.widget_info(|| WidgetInfo::labeled(Role::Math, true, self.source));
+        response.describe(&|| WidgetInfo::labeled(Role::Math, true, self.source));
         let left = if display && !overflowing {
             area.left() + (room - laid.width) / 2.0
         } else {
@@ -424,6 +420,7 @@ mod tests {
             let size = theme.tokens.font_size_md * 1.1;
             let colors = MathColors {
                 text: ui.visuals().text_color(),
+                canvas: theme.canvas(),
                 danger: theme.tokens.danger.color(),
             };
             // Asking as the preview does answers what it kept.

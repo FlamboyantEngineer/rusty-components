@@ -9,6 +9,8 @@ use rusty_components::{
     Attribution, AttributionSegment, CardTrigger, Person, parse_attribution_template,
 };
 
+use super::support::Drive as _;
+
 /// Noon, Dec 14, 2026 UTC.
 const NOW: f64 = 1_797_249_600.0;
 
@@ -153,9 +155,8 @@ fn hover_card_opens_on_focus() {
             .show(ui);
     });
     harness.run();
-    assert!(harness.query_by_label("Field research").is_none());
-    harness.key_press(egui::Key::Tab);
-    harness.run();
+    assert!(!harness.shows_label("Field research"));
+    harness.press(egui::Key::Tab).run();
     // Egui's clock advances by the harness step: past the 600 ms opening delay.
     harness.run_steps(10);
     harness.get_by_label("Field research");

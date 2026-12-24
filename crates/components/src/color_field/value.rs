@@ -2,8 +2,7 @@
 //! and edited in, and the conversions between RGB, HSL and HSB (after ui-components'
 //! `color-values.ts` and React Aria's color classes).
 
-use super::names::CSS_COLOR_NAMES;
-use crate::swatch_color::SwatchColor;
+use crate::color::Rgba;
 
 /// How a color is written and edited (RC-COLOR-FIELD-3): hex, RGB, HSL or HSB; alpha follows
 /// from the color and transparency, not from the format.
@@ -121,27 +120,8 @@ pub(super) struct Hsba {
     pub alpha: f64,
 }
 
-/// A color in RGB, each channel from 0 to 255, alpha from 0 to 1.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Rgba {
-    pub red: f64,
-    pub green: f64,
-    pub blue: f64,
-    pub alpha: f64,
-}
-
 impl Rgba {
-    pub fn color32(self) -> egui::Color32 {
-        let channel = |value: f64| value.round().clamp(0.0, 255.0) as u8;
-        egui::Color32::from_rgba_unmultiplied(
-            channel(self.red),
-            channel(self.green),
-            channel(self.blue),
-            channel(self.alpha * 255.0),
-        )
-    }
-
-    pub fn to_hsba(self) -> Hsba {
+    pub(super) fn to_hsba(self) -> Hsba {
         let [red, green, blue] = [self.red, self.green, self.blue].map(|value| value / 255.0);
         let max = red.max(green).max(blue);
         let min = red.min(green).min(blue);
@@ -173,17 +153,7 @@ fn hue_of(red: f64, green: f64, blue: f64, max: f64, delta: f64) -> f64 {
 impl Hsba {
     /// RGB with each channel rounded to a whole number, as React Aria converts it.
     pub fn to_rgba(self) -> Rgba {
-        let (s, v) = (self.saturation / 100.0, self.brightness / 100.0);
-        let f = |n: f64| {
-            let k = (n + self.hue / 60.0) % 6.0;
-            ((v - s * v * k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0).round()
-        };
-        Rgba {
-            red: f(5.0),
-            green: f(3.0),
-            blue: f(1.0),
-            alpha: self.alpha,
-        }
+        Rgba::from_hsb(self.hue, self.saturation, self.brightness, self.alpha).rounded()
     }
 
     /// Hue, saturation and lightness, the last two from 0 to 100.
@@ -331,26 +301,9 @@ pub(super) fn parse_color(text: &str) -> Option<Rgba> {
         return None;
     }
     let lower = text.to_ascii_lowercase();
-    if let Ok(at) = CSS_COLOR_NAMES.binary_search_by(|(name, _)| (*name).cmp(lower.as_str())) {
-        return CSS_COLOR_NAMES.get(at).and_then(|(_, hex)| parse_hex(hex));
-    }
-    parse_function(&lower).or_else(|| parse_hex(lower.strip_prefix('#').unwrap_or(&lower)))
-}
-
-/// Three, four, six or eight hex digits.
-fn parse_hex(digits: &str) -> Option<Rgba> {
-    let SwatchColor {
-        red,
-        green,
-        blue,
-        alpha,
-    } = SwatchColor::from_hex(digits)?;
-    Some(Rgba {
-        red,
-        green,
-        blue,
-        alpha,
-    })
+    Rgba::named(&lower)
+        .or_else(|| parse_function(&lower))
+        .or_else(|| Rgba::from_hex(lower.strip_prefix('#').unwrap_or(&lower)))
 }
 
 /// `rgb(…)`, `hsl(…)` or `hsb(…)`, each with or without `a`, in lower case.
@@ -415,32 +368,12 @@ fn parse_function(text: &str) -> Option<Rgba> {
         number(text.strip_suffix('%').unwrap_or(text)).map(|value| value.clamp(0.0, 100.0))
     };
     let (first, second) = (percent(b)?, percent(c)?);
-    let hsba = if space == "hsl" {
-        Hsba::from_hsl(hue, first, second, alpha)
+    // Without rounding, so the color converts back to the same text.
+    Some(if space == "hsl" {
+        Rgba::from_hsl(hue, first, second, alpha)
     } else {
-        Hsba {
-            hue,
-            saturation: first,
-            brightness: second,
-            alpha,
-        }
-    };
-    Some(exact_rgba(hsba))
-}
-
-/// RGB without rounding, so a color read from HSL or HSB text converts back to the same text.
-fn exact_rgba(color: Hsba) -> Rgba {
-    let (s, v) = (color.saturation / 100.0, color.brightness / 100.0);
-    let f = |n: f64| {
-        let k = (n + color.hue / 60.0) % 6.0;
-        (v - s * v * k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0
-    };
-    Rgba {
-        red: f(5.0),
-        green: f(3.0),
-        blue: f(1.0),
-        alpha: color.alpha,
-    }
+        Rgba::from_hsb(hue, first, second, alpha)
+    })
 }
 
 /// Reads a color text as the picker edits it: HSB, with the hue the text names when it is HSL

@@ -7,10 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::accesskit::Role;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
     ApprovalDecision, AttachmentData, AttachmentStatus, ChatController, ChatControllerReaction,
@@ -20,6 +17,8 @@ use rusty_components::{
     ChatSendOptions, ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext,
     ChatUploadResult, ToolCallEvent, ToolCallStatus, is_awaiting_reader,
 };
+
+use super::support::Drive as _;
 
 /// 2026-03-02 10:05 UTC, in milliseconds.
 const START: i64 = 1_772_445_900_000;
@@ -698,9 +697,8 @@ fn rc_chat_controller_3_5_pasted_pixels_follow_the_upload_pipeline() {
     let mut harness = harness();
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     let pixels = Arc::new(egui::ColorImage::filled([2, 1], egui::Color32::RED));
     harness.event(egui::Event::PasteImage(Arc::clone(&pixels)));
     harness.run_steps(3);
@@ -727,8 +725,7 @@ fn rc_chat_controller_3_5_pasted_pixels_follow_the_upload_pipeline() {
         harness.state().fixture.controller.attachments()[0].status,
         Some(AttachmentStatus::Complete)
     );
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    harness.press(egui::Key::Enter).run_steps(3);
     let sent = &harness.state().fixture.controller.messages()[0];
     let ChatPart::Files(files) = &sent.parts[0] else {
         panic!("expected the uploaded image");
@@ -743,9 +740,8 @@ fn rc_chat_controller_3_6_pasted_pictures_show_their_thumbnail_at_once() {
     let mut harness = harness();
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     let pixels = Arc::new(egui::ColorImage::filled([40, 30], egui::Color32::RED));
     harness.event(egui::Event::PasteImage(pixels));
     harness.run_steps(2);
@@ -763,8 +759,7 @@ fn rc_chat_controller_3_6_pasted_pictures_show_their_thumbnail_at_once() {
     let upload = harness.state().fixture.uploads.borrow()[0].1.clone();
     upload.complete(ChatUploadResult::default());
     harness.run_steps(3);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    harness.press(egui::Key::Enter).run_steps(3);
     assert_eq!(
         harness.state().fixture.controller.attachments().len(),
         0,
@@ -778,15 +773,12 @@ fn rc_chat_controller_3_4_a_chat_sends_through_the_controller() {
     let mut harness = harness();
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Plan a walk");
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .type_in(Role::MultilineTextInput, "Message", "Plan a walk")
+        .run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().fixture.calls.borrow().len(), 1);
     let stream = harness.state().fixture.stream(0);
     stream.emit(delta("Start at the lake."));
@@ -794,13 +786,11 @@ fn rc_chat_controller_3_4_a_chat_sends_through_the_controller() {
     harness.run_steps(3);
     harness.get_by_label("Start at the lake.");
     // Retry shows on the failed reply and runs the turn again.
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Retry").run_steps(2);
     assert_eq!(harness.state().fixture.calls.borrow().len(), 2);
     assert!(harness.state().fixture.controller.is_pending());
     // Stop ends it.
-    harness.get_by_role_and_label(Role::Button, "Stop").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Stop").run_steps(2);
     assert!(!harness.state().fixture.controller.is_pending());
     assert_eq!(harness.state().fixture.last().status, ChatStatus::Cancelled);
 }
@@ -815,10 +805,7 @@ fn rc_chat_controller_3_4_approvals_in_the_chat() {
     stream.emit(call("c1", "delete_file"));
     stream.emit(approval("c1", true));
     harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::Button, "Approve")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Approve").run_steps(2);
     assert!(matches!(
         waiter.try_take(),
         Some(Ok(ChatReaderResponse::Approval {
@@ -862,19 +849,16 @@ fn rc_chat_controller_3_4_a_queued_edit_in_the_chat_holds_the_queue() {
     harness.state_mut().fixture.send("Edit me");
     harness.run_steps(3);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::ArrowUp);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(egui::Key::ArrowUp).run_steps(2);
     harness.get_by_label("Editing a queued message");
     let stream = harness.state().fixture.stream(0);
     stream.emit(ChatStreamEvent::Finish);
     harness.run_steps(2);
     // The edited message waits for its edit.
     assert_eq!(harness.state().fixture.calls.borrow().len(), 1);
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(2);
+    harness.press(egui::Key::Escape).run_steps(2);
     assert_eq!(harness.state().fixture.calls.borrow().len(), 2);
     assert_eq!(text_of(&harness.state().fixture.sent(1)[2]), "Edit me");
 }
@@ -885,15 +869,12 @@ fn rc_chat_controller_3_4_a_send_while_a_reply_runs_is_queued() {
     harness.state_mut().fixture.send("First");
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Second");
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .type_in(Role::MultilineTextInput, "Message", "Second")
+        .run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     let fixture = &harness.state().fixture;
     assert_eq!(fixture.calls.borrow().len(), 1);
     assert!(fixture.controller.is_pending());
@@ -1005,22 +986,18 @@ fn rc_chat_1_2_a_draft_ends_with_its_session() {
     harness.run_steps(2);
     let value = |harness: &Harness<'_, Host>| {
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .accesskit_node()
-            .value()
+            .value_of(Role::MultilineTextInput, "Message")
             .unwrap_or_default()
     };
     for named in [false, true] {
         harness.state_mut().unnamed = !named;
         harness.run_steps(2);
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .click();
-        harness.run_steps(2);
+            .click(Role::MultilineTextInput, "Message")
+            .run_steps(2);
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .type_text("Words for A");
-        harness.run_steps(2);
+            .type_in(Role::MultilineTextInput, "Message", "Words for A")
+            .run_steps(2);
         assert_eq!(value(&harness), "Words for A");
         let state = harness.state_mut();
         state.fixture.controller.reset_conversation(Vec::new());

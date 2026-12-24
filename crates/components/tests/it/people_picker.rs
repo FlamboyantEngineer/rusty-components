@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{PeoplePicker, PickerPerson};
 
+use super::support::{Drive as _, names_of};
+
 fn directory() -> Vec<PickerPerson> {
     vec![
         PickerPerson::new("u1", "Ada Park").description("ada@example.com"),
@@ -65,20 +67,9 @@ fn picker(multiple: bool, one: Option<&str>, many: &[&str]) -> Harness<'static, 
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "People")
-        .focus();
+    harness.focus(Role::ComboBox, "People").run();
+    harness.press(Key::ArrowDown).run();
     harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.run();
-}
-
-fn options(harness: &Harness<'_, State>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
 }
 
 /// RC-PEOPLE-PICKER-3.2, RC-PEOPLE-PICKER-3.3: before a search the list starts with the current
@@ -88,7 +79,7 @@ fn lists_you_and_recent_people_before_a_search() {
     let mut harness = picker(false, None, &[]);
     open(&mut harness);
     assert_eq!(
-        options(&harness),
+        names_of(&harness, Role::ListBoxOption),
         [
             "Ada Park (you) ada@example.com",
             "Chloe Ng Research",
@@ -103,35 +94,24 @@ fn lists_you_and_recent_people_before_a_search() {
 #[test]
 fn searches_as_the_reader_types() {
     let mut harness = picker(false, None, &[]);
-    harness
-        .get_by_role_and_label(Role::ComboBox, "People")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::ComboBox, "People")
-        .type_text("ch");
-    harness.run();
+    harness.focus(Role::ComboBox, "People").run();
+    harness.type_in(Role::ComboBox, "People", "ch").run();
     harness.run();
     assert_eq!(harness.state().asked.last().map(String::as_str), Some("ch"));
     assert_eq!(
-        options(&harness),
+        names_of(&harness, Role::ListBoxOption),
         ["Chloe Ng Research", "Chris Vale Account inactive"]
     );
     let disabled =
         harness.get_by_role_and_label(Role::ListBoxOption, "Chris Vale Account inactive");
     assert!(disabled.accesskit_node().is_disabled());
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Chloe Ng Research")
-        .click();
-    harness.run();
+        .click(Role::ListBoxOption, "Chloe Ng Research")
+        .run();
     harness.run();
     assert_eq!(harness.state().one.as_deref(), Some("u3"));
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::ComboBox, "People")
-            .accesskit_node()
-            .value()
-            .as_deref(),
+        harness.value_of(Role::ComboBox, "People").as_deref(),
         Some("Chloe Ng")
     );
 }
@@ -144,21 +124,14 @@ fn multiple_people_as_chips() {
     // Ben is known from no source yet: the chip shows the id.
     harness.get_by_label("u2");
     let input = |harness: &mut Harness<'_, State>, text: &str| {
-        harness
-            .get_by_role_and_label(Role::ComboBox, "People")
-            .type_text(text);
-        harness.run();
+        harness.type_in(Role::ComboBox, "People", text).run();
         harness.run();
     };
-    harness
-        .get_by_role_and_label(Role::ComboBox, "People")
-        .focus();
-    harness.run();
+    harness.focus(Role::ComboBox, "People").run();
     input(&mut harness, "ada");
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Ada Park (you) ada@example.com")
-        .click();
-    harness.run();
+        .click(Role::ListBoxOption, "Ada Park (you) ada@example.com")
+        .run();
     harness.run();
     assert_eq!(harness.state().many, ["u2", "u1"]);
     harness.get_by_label("Ada Park");
@@ -226,9 +199,7 @@ fn groups_draw_their_glyph_and_italic_name() {
     let mut harness = picker(true, None, &["g1"]);
     harness.run();
     harness.run();
-    let chip = harness
-        .get_by_role_and_label(Role::Label, "Design team")
-        .rect();
+    let chip = harness.rect_of(Role::Label, "Design team");
     let painted = crate::drawing::painted_texts(&harness);
     let on_chip = painted
         .iter()
@@ -272,9 +243,7 @@ fn groups_draw_their_glyph_and_italic_name() {
     // The glyph takes 60% of the avatar: 16 px on a chip, 24 px on a row of a medium picker.
     assert_group_glyph(&harness, chip, 16.0 * 0.6, "the chip");
     open(&mut harness);
-    let row = harness
-        .get_by_role_and_label(Role::ListBoxOption, "Design team 6 members")
-        .rect();
+    let row = harness.rect_of(Role::ListBoxOption, "Design team 6 members");
     let in_row = crate::drawing::painted_texts(&harness)
         .into_iter()
         .find(|text| text.text == "Design team" && row.contains_rect(text.rect));

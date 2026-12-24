@@ -2,42 +2,12 @@
 
 use std::sync::Arc;
 
-use egui::{
-    ColorImage, Context, Key, Role,
-    accesskit::Toggled,
-    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
-    vec2,
-};
+use egui::{Key, Role, accesskit::Toggled, vec2};
 use egui_kittest::{Harness, kittest::NodeT as _, kittest::Queryable as _};
 
 use rusty_components::{Hotspot, HotspotRect, ImageHotspots, ImageStatus, Tone};
 
-/// Serves `test://ok` as a 400 by 200 picture; every other `test://` address fails.
-struct TestImages;
-
-impl ImageLoader for TestImages {
-    fn id(&self) -> &'static str {
-        "hotspot-test-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        match uri {
-            "test://ok" => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([400, 200], egui::Color32::BLUE)),
-            }),
-            other if other.starts_with("test://") => Err(LoadError::Loading("missing".to_owned())),
-            _ => Err(LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
+use super::support::{Drive as _, TestImages, wheel_event};
 
 struct Host {
     source: String,
@@ -96,15 +66,12 @@ fn sample() -> Vec<Hotspot> {
 // a press reports the hotspot's key and changes nothing itself.
 #[test]
 fn hotspots_report_presses() {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.run();
     assert_eq!(harness.state().status, ImageStatus::Loaded);
     harness.get_by_role_and_label(Role::Group, "Card");
     harness.get_by_role_and_label(Role::Image, "A test card");
-    harness
-        .get_by_role_and_label(Role::Button, "Left half")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Left half").run();
     assert_eq!(harness.state().actions, vec!["left".to_owned()]);
     let corner = harness.get_by_role_and_label(Role::Button, "Top right");
     assert_eq!(corner.accesskit_node().toggled(), Some(Toggled::True));
@@ -116,7 +83,7 @@ fn hotspots_report_presses() {
 // by its message.
 #[test]
 fn disabled_hotspots_refuse_presses() {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.run();
     let locked = harness.get_by_role_and_label(Role::Button, "Bottom right");
     assert!(locked.accesskit_node().is_disabled());
@@ -126,13 +93,8 @@ fn disabled_hotspots_refuse_presses() {
     );
     locked.focus();
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Bottom right")
-            .is_focused()
-    );
-    harness.key_press(Key::Enter);
-    harness.run();
+    assert!(harness.has_focus(Role::Button, "Bottom right"));
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, Vec::<String>::new());
 }
 
@@ -140,40 +102,27 @@ fn disabled_hotspots_refuse_presses() {
 // share of the image.
 #[test]
 fn zoom_scales_hotspots_with_the_image() {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.run();
-    let before = harness
-        .get_by_role_and_label(Role::Button, "Left half")
-        .rect();
-    harness.get_by_role_and_label(Role::Group, "Card").focus();
-    harness.run();
-    harness.key_press(Key::Equals);
-    harness.run();
+    let before = harness.rect_of(Role::Button, "Left half");
+    harness.focus(Role::Group, "Card").run();
+    harness.press(Key::Equals).run();
     assert!(harness.state().zoom > 100.0);
     let zoomed = harness.state().zoom;
-    let after = harness
-        .get_by_role_and_label(Role::Button, "Left half")
-        .rect();
+    let after = harness.rect_of(Role::Button, "Left half");
     let ratio = after.height() / before.height();
     assert!(
         (f64::from(ratio) - zoomed / 100.0).abs() < 0.02,
         "ratio {ratio}"
     );
     // The point at the viewport's centre stays there: the image's middle.
-    let viewport = harness.get_by_role_and_label(Role::Group, "Card").rect();
+    let viewport = harness.rect_of(Role::Group, "Card");
     assert!((after.max.x - viewport.center().x).abs() < 1.0);
-    harness.key_press(Key::Minus);
-    harness.run();
+    harness.press(Key::Minus).run();
     assert!((harness.state().zoom - 100.0).abs() < f64::EPSILON);
-    harness
-        .get_by_role_and_label(Role::Button, "Zoom in")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Zoom in").run();
     assert!((harness.state().zoom - zoomed).abs() < f64::EPSILON);
-    harness
-        .get_by_role_and_label(Role::Button, "Reset zoom")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Reset zoom").run();
     assert!((harness.state().zoom - 100.0).abs() < f64::EPSILON);
 }
 
@@ -237,8 +186,7 @@ fn two_images_zoom_apart() {
     sliders[0].focus();
     drop(sliders);
     harness.run_steps(3);
-    harness.key_press(egui::Key::ArrowRight);
-    harness.run_steps(3);
+    harness.press(egui::Key::ArrowRight).run_steps(3);
     assert_eq!(*harness.state(), (125.0, 100.0));
 }
 
@@ -258,7 +206,7 @@ fn a_viewport_without_a_usable_height_keeps_its_own() {
                     .show(ui);
             });
         harness.run_steps(3);
-        let viewport = harness.get_by_role_and_label(Role::Group, "Card").rect();
+        let viewport = harness.rect_of(Role::Group, "Card");
         assert!(
             (viewport.height() - 320.0).abs() < 1.0,
             "{height}: {viewport:?}"
@@ -268,13 +216,10 @@ fn a_viewport_without_a_usable_height_keeps_its_own() {
 
 /// The zoom after `events` over the image, from 100%, with the wheel zooming.
 fn zoom_after(events: Vec<egui::Event>) -> f64 {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.state_mut().wheel = true;
     harness.run();
-    let at = harness
-        .get_by_role_and_label(Role::Image, "A test card")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Image, "A test card").center();
     harness.hover_at(at);
     harness.run();
     for event in events {
@@ -321,23 +266,15 @@ fn far_hotspots() -> Vec<Hotspot> {
 // hotspot larger than it already fills it.
 #[test]
 fn a_focused_hotspot_is_brought_into_view() {
-    let mut harness = harness("test://ok", far_hotspots());
+    let mut harness = harness("test://400x200", far_hotspots());
     harness.state_mut().zoom = 400.0;
     harness.run();
-    let view = harness.get_by_role_and_label(Role::Group, "Card").rect();
-    let rect = |harness: &Harness<'_, Host>, label: &str| {
-        harness.get_by_role_and_label(Role::Button, label).rect()
-    };
-    harness.get_by_role_and_label(Role::Group, "Card").focus();
-    harness.run();
+    let view = harness.rect_of(Role::Group, "Card");
+    let rect = |harness: &Harness<'_, Host>, label: &str| harness.rect_of(Role::Button, label);
+    harness.focus(Role::Group, "Card").run();
     for label in ["First", "Wide", "Last"] {
-        harness.key_press(Key::Tab);
-        harness.run();
-        assert!(
-            harness
-                .get_by_role_and_label(Role::Button, label)
-                .is_focused()
-        );
+        harness.press(Key::Tab).run();
+        assert!(harness.has_focus(Role::Button, label));
         let at = rect(&harness, label);
         assert!(view.y_range().contains(at.center().y), "{label} at {at:?}");
         if label == "Wide" {
@@ -346,8 +283,7 @@ fn a_focused_hotspot_is_brought_into_view() {
             assert!(view.expand(0.5).contains_rect(at), "{label} at {at:?}");
         }
     }
-    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
-    harness.run();
+    harness.press_with(egui::Modifiers::SHIFT, Key::Tab).run();
     let wide = rect(&harness, "Wide");
     assert!(view.y_range().contains(wide.center().y));
 }
@@ -355,21 +291,14 @@ fn a_focused_hotspot_is_brought_into_view() {
 // RC-IMAGE-HOTSPOTS-1.2: the zoom keys work from a focused hotspot too.
 #[test]
 fn zoom_keys_work_on_a_focused_hotspot() {
-    let mut harness = harness("test://ok", far_hotspots());
+    let mut harness = harness("test://400x200", far_hotspots());
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Last").focus();
-    harness.run();
-    harness.key_press(Key::Equals);
-    harness.run();
+    harness.focus(Role::Button, "Last").run();
+    harness.press(Key::Equals).run();
     assert!(harness.state().zoom > 100.0);
-    harness.key_press(Key::Minus);
-    harness.run();
+    harness.press(Key::Minus).run();
     assert!((harness.state().zoom - 100.0).abs() < f64::EPSILON);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Last")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Last"));
 }
 
 // RC-IMAGE-HOTSPOTS-1.2: the wheel scrolls the zoomed image to its edge, then the page around it.
@@ -383,7 +312,7 @@ fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
                 let mut zoom = 300.0;
                 let page = egui::ScrollArea::both().show(ui, |ui| {
                     ui.set_width(1200.0);
-                    ImageHotspots::new("test://ok", "A test card", vec2(400.0, 200.0), &[])
+                    ImageHotspots::new("test://400x200", "A test card", vec2(400.0, 200.0), &[])
                         .label("Card")
                         .zoom(&mut zoom)
                         .show(ui);
@@ -401,13 +330,7 @@ fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
     let start = image(&harness);
     harness.event(egui::Event::PointerMoved(egui::pos2(300.0, 200.0)));
     let mut wheel = |delta: egui::Vec2| {
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta,
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(wheel_event(delta));
         harness.run();
         (image(&harness), *harness.state())
     };
@@ -429,18 +352,18 @@ fn only_the_primary_button_pans_the_zoomed_image() {
         "zoomed image",
         || {
             let spot = Hotspot::new("a", "Pump", [40.0, 40.0, 20.0, 20.0]);
-            let mut harness = harness("test://ok", vec![spot]);
+            let mut harness = harness("test://400x200", vec![spot]);
             harness.state_mut().zoom = 400.0;
             harness.run_steps(4);
             harness
         },
         |harness| {
-            let card = harness.get_by_role_and_label(Role::Group, "Card").rect();
+            let card = harness.rect_of(Role::Group, "Card");
             let from = card.center() + vec2(0.0, 60.0);
             (from, from + vec2(50.0, 20.0))
         },
         |harness| {
-            let spot = harness.get_by_role_and_label(Role::Button, "Pump").rect();
+            let spot = harness.rect_of(Role::Button, "Pump");
             format!("{:.0?}", spot.center())
         },
     );

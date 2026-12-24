@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, paint_focus_inset},
@@ -85,7 +86,7 @@ impl Pane {
         // `.ui-text-diff__marker { padding: 0 4px }`, content `padding: 0 12px 0 4px`.
         let content = marker + metrics.char_width + 8.0 + 4.0;
         let response = ui.interact(rect, id, Sense::FOCUSABLE);
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, name));
         let max_offset = (drawn + 12.0 - (rect.right() - content)).max(0.0);
         let offset = scroll_sideways(ui, &response, id.with("x"), max_offset);
         if response.has_focus() {
@@ -177,7 +178,7 @@ pub(crate) fn code_line(
         .with_clip_rect(view.intersect(ui.clip_rect()))
         .galley(pos2(pane.content - pane.offset, top), text, theme.text());
     let row = ui.interact(cell, line.id, line.sense);
-    row.widget_info(|| {
+    row.describe(&|| {
         let mut info = WidgetInfo::labeled(Role::Row, true, line.label);
         info.current_text_value = Some(line.value.to_owned());
         info

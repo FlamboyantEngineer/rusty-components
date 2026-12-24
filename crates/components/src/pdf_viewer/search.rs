@@ -1,11 +1,12 @@
 //! The find: every occurrence of a query in the pages' text, in page order, as ui-components'
 //! `pdf-search.ts` finds it (RC-PDF-VIEWER-5.1, 5.7).
 
-use unicode_general_category::{GeneralCategory, get_general_category};
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::is_combining_mark;
 
 use super::text::PageText;
+use crate::common::letters::is_mark;
+use crate::common::part::slice_part;
 
 /// How the find matches the query (RC-PDF-VIEWER-5.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,14 +108,7 @@ fn compile(query: &str, ignore_accents: bool) -> Vec<Atom> {
 /// A letter, mark, digit or underscore: on either side of a match it makes the match part of a
 /// longer word.
 fn is_word(character: char) -> bool {
-    character.is_alphanumeric()
-        || character == '_'
-        || matches!(
-            get_general_category(character),
-            GeneralCategory::NonspacingMark
-                | GeneralCategory::SpacingMark
-                | GeneralCategory::EnclosingMark
-        )
+    character.is_alphanumeric() || character == '_' || is_mark(character)
 }
 
 struct Matcher<'q> {
@@ -173,9 +167,7 @@ impl Matcher<'_> {
                     })?
                 }
                 Atom::Space => {
-                    let spaces = hay
-                        .get(at.min(hay.len())..)
-                        .unwrap_or_default()
+                    let spaces = slice_part(hay, at.min(hay.len())..)
                         .iter()
                         .take_while(|c| c.is_whitespace())
                         .count();

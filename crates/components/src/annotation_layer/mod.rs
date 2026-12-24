@@ -11,7 +11,11 @@ use std::ops::Range;
 use egui::{Align, Galley, IdSalt, Layout, Pos2, Rect, Response, Sense, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::Theme;
 
-use crate::common::layer::{in_layer, on_top};
+use crate::common::memory;
+use crate::common::{
+    layer::{in_layer, on_top},
+    setters,
+};
 
 pub use margin::{
     AnnotationCardState, AnnotationMargin, AnnotationMarkerState, AnnotationPresentation,
@@ -214,16 +218,11 @@ impl<'a> AnnotationLayer<'a> {
         }
     }
 
-    /// The current annotation, held by the owner (`currentKey`); `None` for none.
-    pub fn current(mut self, current: &'a mut Option<String>) -> Self {
-        self.current = Some(current);
-        self
-    }
-
-    /// The annotation current at first, while the layer holds it (`defaultCurrentKey`).
-    pub fn default_current(mut self, id: impl Into<String>) -> Self {
-        self.default_current = Some(id.into());
-        self
+    setters! {
+        /// The current annotation, held by the owner (`currentKey`); `None` for none.
+        current(current: &'a mut Option<String>) = Some(current);
+        /// The annotation current at first, while the layer holds it (`defaultCurrentKey`).
+        default_current(id: impl Into<String>) = Some(id.into());
     }
 
     /// Shows the content alone, with the marks over it.
@@ -267,13 +266,10 @@ impl<'a> AnnotationLayer<'a> {
     ) -> AnnotationLayerResponse<R> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: Memory =
-            ui.ctx()
-                .data(|data| data.get_temp(id))
-                .unwrap_or_else(|| Memory {
-                    current: self.default_current.clone(),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_else(|| Memory {
+            current: self.default_current.clone(),
+            ..Memory::default()
+        });
         let owned = self.current.is_none();
         let mut current = match &self.current {
             Some(current) => (**current).clone(),
@@ -376,7 +372,7 @@ impl<'a> AnnotationLayer<'a> {
         if let Some(held) = self.current {
             held.clone_from(&current);
         }
-        ui.ctx().data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         AnnotationLayerResponse {
             response,
             inner,

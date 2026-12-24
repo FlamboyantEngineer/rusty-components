@@ -7,6 +7,11 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
+use crate::common::sort::OrderOnce as _;
+use crate::common::text_edit::char_to_byte;
 use crate::{
     Announcer, Button, CommentImageData, CommentTextSegment, Glyph, ImageResolver, InlineError,
     MentionCandidate, Variant,
@@ -14,13 +19,14 @@ use crate::{
         CommentComposerImagesResponse, DroppedImage, ImageUpload, Pictures, image_list,
         image_tokens, insert_image_line, pending_ids, rewrite_image, takes_file,
     },
+    common::setters,
     completion::{Answer, composing_key, set_caret, spaced},
     composer_drafts::{load_draft, store_draft},
     field::FrameState,
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
-    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret, unquoted_runs},
+    token_text::{Token, TokenLook, repair_announced, snap_caret, unquoted_runs},
 };
 
 /// Where a submitted comment or message stands, as the host reports it the frames after
@@ -184,74 +190,33 @@ impl<'a> CommentComposer<'a> {
         }
     }
 
-    /// The draft, controlled: the composer edits `value` and never keeps or stores its own.
-    pub fn value(mut self, value: &'a mut String) -> Self {
-        self.value = Some(value);
-        self
-    }
-
-    /// The draft a new composer starts with, uncontrolled. Empty by default.
-    pub fn default_value(mut self, value: impl Into<String>) -> Self {
-        self.default_value = value.into();
-        self
-    }
-
-    /// Names the text box; "Add a comment" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// A hint shown while the draft is empty; the label by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The submit button's label; "Comment" by default.
-    pub fn submit_label(mut self, label: impl Into<String>) -> Self {
-        self.submit_label = Some(label.into());
-        self
-    }
-
-    /// Keeps an uncontrolled draft in egui's persisted memory under the composer's id, across
-    /// runs (`persistKey`; needs the `persistence` feature, else the draft lasts as long as the
-    /// app).
-    pub fn persist(mut self, persist: bool) -> Self {
-        self.persist = persist;
-        self
-    }
-
-    /// Where the last submitted comment stands (RC-COMMENT-COMPOSER-1.3).
-    pub fn submission(mut self, submission: Submission) -> Self {
-        self.submission = submission;
-        self
-    }
-
-    /// Whether a failed submit shows the built-in "could not be completed" alert; turn it off
-    /// when the host reports the cause itself (`onSubmitError`). On by default.
-    pub fn failure_alert(mut self, alert: bool) -> Self {
-        self.failure_alert = alert;
-        self
-    }
-
-    /// Shows Cancel even while the draft is empty, for a composer the host closes on cancel
-    /// (`onCancel`).
-    pub fn cancellable(mut self, cancellable: bool) -> Self {
-        self.cancellable = cancellable;
-        self
-    }
-
-    /// Refuses typing, submitting and cancelling (`isDisabled`).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Focuses the text box when the composer first shows.
-    pub fn auto_focus(mut self, auto_focus: bool) -> Self {
-        self.auto_focus = auto_focus;
-        self
+    setters! {
+        /// The draft, controlled: the composer edits `value` and never keeps or stores its own.
+        value(value: &'a mut String) = Some(value);
+        /// The draft a new composer starts with, uncontrolled. Empty by default.
+        default_value(value: impl Into<String>) = value.into();
+        /// Names the text box; "Add a comment" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// A hint shown while the draft is empty; the label by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The submit button's label; "Comment" by default.
+        submit_label(label: impl Into<String>) = Some(label.into());
+        /// Keeps an uncontrolled draft in egui's persisted memory under the composer's id, across
+        /// runs (`persistKey`; needs the `persistence` feature, else the draft lasts as long as the
+        /// app).
+        persist(persist: bool) = persist;
+        /// Where the last submitted comment stands (RC-COMMENT-COMPOSER-1.3).
+        submission(submission: Submission) = submission;
+        /// Whether a failed submit shows the built-in "could not be completed" alert; turn it off
+        /// when the host reports the cause itself (`onSubmitError`). On by default.
+        failure_alert(alert: bool) = alert;
+        /// Shows Cancel even while the draft is empty, for a composer the host closes on cancel
+        /// (`onCancel`).
+        cancellable(cancellable: bool) = cancellable;
+        /// Refuses typing, submitting and cancelling (`isDisabled`).
+        enabled(enabled: bool) = enabled;
+        /// Focuses the text box when the composer first shows.
+        auto_focus(auto_focus: bool) = auto_focus;
     }
 
     /// The rows the text box shows at least; it grows with its text from there. 2 by default.
@@ -260,48 +225,27 @@ impl<'a> CommentComposer<'a> {
         self
     }
 
-    /// Shows the buttons only while focus is in the composer, the draft is not blank or a submit
-    /// is pending (RC-COMMENT-COMPOSER-1.8).
-    pub fn actions_on_focus(mut self, on_focus: bool) -> Self {
-        self.actions_on_focus = on_focus;
-        self
-    }
-
-    /// Lets `@` mention people from the host's `search` (RC-COMMENT-COMPOSER-2.1).
-    pub fn mentions(mut self, search: MentionSource<'a>) -> Self {
-        self.mentions = Some(search);
-        self
-    }
-
-    /// Lets the reader add images (RC-COMMENT-COMPOSER-3.2): an add-image button, image files
-    /// dropped on the composer, and each image of the draft shown and edited in a list below the
-    /// text box. `resolve` gives the address a stored image's source loads from (`resolve`,
-    /// RC-COMMENT-COMPOSER-3.5); the host stores files and reports their uploads with
-    /// [`CommentComposer::uploads`].
-    pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
-        self.images = Some(resolve);
-        self
-    }
-
-    /// Where the uploads of the draft's pending images stand, by the ids their sources name
-    /// (RC-COMMENT-COMPOSER-3.3). A stored upload's source replaces its pending one in the draft.
-    pub fn uploads(mut self, uploads: &'a [ImageUpload]) -> Self {
-        self.uploads = uploads;
-        self
-    }
-
-    /// Puts `images` into the draft this frame, on a line of their own at the caret: the files
-    /// the host's chooser answered [`CommentComposerImagesResponse::add_image`] with, each under
-    /// a [`crate::pending_image_source`] until stored, or images the host already keeps.
-    pub fn insert_images(mut self, images: Vec<CommentImageData>) -> Self {
-        self.insert = images;
-        self
-    }
-
-    /// The width; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    setters! {
+        /// Shows the buttons only while focus is in the composer, the draft is not blank or a submit
+        /// is pending (RC-COMMENT-COMPOSER-1.8).
+        actions_on_focus(on_focus: bool) = on_focus;
+        /// Lets `@` mention people from the host's `search` (RC-COMMENT-COMPOSER-2.1).
+        mentions(search: MentionSource<'a>) = Some(search);
+        /// Lets the reader add images (RC-COMMENT-COMPOSER-3.2): an add-image button, image files
+        /// dropped on the composer, and each image of the draft shown and edited in a list below the
+        /// text box. `resolve` gives the address a stored image's source loads from (`resolve`,
+        /// RC-COMMENT-COMPOSER-3.5); the host stores files and reports their uploads with
+        /// [`CommentComposer::uploads`].
+        images(resolve: ImageResolver<'a>) = Some(resolve);
+        /// Where the uploads of the draft's pending images stand, by the ids their sources name
+        /// (RC-COMMENT-COMPOSER-3.3). A stored upload's source replaces its pending one in the draft.
+        uploads(uploads: &'a [ImageUpload]) = uploads;
+        /// Puts `images` into the draft this frame, on a line of their own at the caret: the files
+        /// the host's chooser answered [`CommentComposerImagesResponse::add_image`] with, each under
+        /// a [`crate::pending_image_source`] until stored, or images the host already keeps.
+        insert_images(images: Vec<CommentImageData>) => insert = images;
+        /// The width; the space available by default.
+        width(width: f32) = Some(width);
     }
 
     /// Draws the composer.
@@ -313,7 +257,7 @@ impl<'a> CommentComposer<'a> {
         let submit_id = id.with("submit");
         let list_id = id.with("list");
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let theme = Theme::of(ui);
 
@@ -519,7 +463,7 @@ impl<'a> CommentComposer<'a> {
                 // The suggestion list (RC-COMMENT-COMPOSER-2.1).
                 let caret = selection
                     .filter(|range| range.primary.index == range.secondary.index)
-                    .map(|range| byte_index(&draft, range.primary.index.0));
+                    .map(|range| char_to_byte(&draft, range.primary.index.0));
                 crate::completion::hold_dismissal(
                     &mut memory.dismissed,
                     dismiss_list,
@@ -588,7 +532,7 @@ impl<'a> CommentComposer<'a> {
                     && let Ok(token) = crate::serialize_mention(&candidate)
                 {
                     let after = at + token.len() + 1;
-                    let inserted = spaced(token, draft.get(caret..).unwrap_or_default());
+                    let inserted = spaced(token, str_part(&draft, caret..));
                     draft.replace_range(at..caret, &inserted);
                     set_caret(ui, control_id, &draft, after);
                     memory.active = None;
@@ -602,7 +546,7 @@ impl<'a> CommentComposer<'a> {
                 crate::completion::describe(
                     ui.ctx(),
                     control_id,
-                    field_label.clone(),
+                    &field_label,
                     mentions_on,
                     list_shown,
                     active_row,
@@ -709,7 +653,7 @@ impl<'a> CommentComposer<'a> {
                     button_ids.push(submit.id);
                     submit_pressed =
                         submit.clicked() && can_submit_now(enabled, pending, has_text && !blocked);
-                    ui.ctx().accesskit_node_builder(submit.id, |node| {
+                    accesskit_node(ui.ctx(), submit.id, &mut |node| {
                         node.set_keyboard_shortcut(submit_keys.clone());
                     });
                     memory.actions_width = Some(child.min_rect().width());
@@ -786,7 +730,7 @@ impl<'a> CommentComposer<'a> {
         if changed {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         CommentComposerResponse {
             response: outer.inner,
             submitted,
@@ -856,7 +800,7 @@ impl<'a> CommentComposer<'a> {
         }
         let state = TextEditState::load(ui.ctx(), id.with("text")).unwrap_or_default();
         let caret = state.cursor.char_range().map_or(draft.len(), |range| {
-            byte_index(draft, range.primary.index.0)
+            char_to_byte(draft, range.primary.index.0)
         });
         let (text, after) = insert_image_line(draft, caret, &adding);
         *draft = text;
@@ -875,7 +819,7 @@ fn draft_tokens(text: &str, mentions: bool, pictures: Option<&Pictures<'_>>) -> 
                 image.range.start < mention.range.end && mention.range.start < image.range.end
             })
         }));
-        tokens.sort_by_key(|token| token.range.start);
+        tokens.order_by_key(|token| token.range.start);
     }
     tokens
 }
@@ -939,22 +883,18 @@ fn mention_tokens(text: &str) -> Vec<Token> {
 /// The `@` query at `caret`: the byte offset of its `@` and the text typed after it, when the
 /// `@` starts a line or follows a space and no quoting covers it (RC-COMMENT-COMPOSER-2.1).
 fn mention_query(text: &str, caret: usize) -> Option<(usize, String)> {
-    let line_start = text
-        .get(..caret)
-        .unwrap_or_default()
-        .rfind('\n')
-        .map_or(0, |i| i + 1);
-    let line = text.get(line_start..caret).unwrap_or_default();
+    let line_start = str_part(text, ..caret).rfind('\n').map_or(0, |i| i + 1);
+    let line = str_part(text, line_start..caret);
     // The last `@` that starts a word; a query may hold spaces (`@Ana Lo`).
     let mut found = None;
     for (i, _) in line.match_indices('@') {
-        let starts = i == 0 || line.get(..i).unwrap_or_default().ends_with([' ', '\t']);
+        let starts = i == 0 || str_part(line, ..i).ends_with([' ', '\t']);
         if starts {
             found = Some(i);
         }
     }
     let at = line_start + found?;
-    let query = text.get(at + 1..caret).unwrap_or_default();
+    let query = str_part(text, at + 1..caret);
     if query.contains(['[', ']', '(', ')', '@']) || query.starts_with(' ') {
         return None;
     }
@@ -999,7 +939,7 @@ mod tests {
         let shown: String = tokens[0]
             .shown
             .iter()
-            .map(|r| text.get(r.clone()).unwrap_or_default())
+            .map(|r| str_part(text, r.clone()))
             .collect();
         assert_eq!(shown, "A]b");
         assert_eq!(tokens[0].label, "A]b");

@@ -2,10 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{
-    ColorImage, Context, Role,
-    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
-};
+use egui::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -13,32 +10,7 @@ use egui_kittest::{
 
 use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, AttachmentStatus};
 
-/// Serves `test://ok` as a small picture; every other `test://` address fails.
-struct TestImages;
-
-impl ImageLoader for TestImages {
-    fn id(&self) -> &'static str {
-        "attachment-test-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        match uri {
-            "test://ok" => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([40, 30], egui::Color32::BLUE)),
-            }),
-            other if other.starts_with("test://") => Err(LoadError::Loading("missing".to_owned())),
-            _ => Err(LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
+use super::support::{Drive as _, TestImages};
 
 struct Host {
     files: Vec<AttachmentData>,
@@ -86,22 +58,12 @@ fn pdf(id: &str, name: &str) -> AttachmentData {
 fn lists_chips_with_their_controls() {
     let mut harness = harness(vec![pdf("a", "plan.pdf"), pdf("b", "notes.pdf")]);
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::List, "Attachments")
-            .is_some()
-    );
+    assert!(harness.shows(Role::List, "Attachments"));
     harness.get_by_label("plan.pdf");
     assert_eq!(harness.query_all_by_label("1.5 KB").count(), 2);
-    harness
-        .get_by_role_and_label(Role::Button, "Download notes.pdf")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Download notes.pdf").run();
     assert_eq!(harness.state().events[0].downloaded.as_deref(), Some("b"));
-    harness
-        .get_by_role_and_label(Role::Button, "Remove plan.pdf")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Remove plan.pdf").run();
     assert_eq!(harness.state().files.len(), 1);
 }
 
@@ -122,14 +84,9 @@ fn shows_progress_and_errors() {
     let mut harness = harness(vec![uploading, failed]);
     harness.run();
     harness.get_by_label("Uploading big.zip");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Download big.zip")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Download big.zip"));
     harness.get_by_label("bad.txt could not be uploaded.");
-    harness.get_by_label("Retry").click();
-    harness.run();
+    harness.click_label("Retry").run();
     assert_eq!(harness.state().events[0].retried.as_deref(), Some("f"));
 }
 
@@ -142,26 +99,18 @@ fn images_preview_and_fall_back_to_chips() {
         ..AttachmentData::new(id, name, "image/png")
     };
     let mut harness = harness(vec![
-        image("ok", "sky.png", "test://ok"),
+        image("ok", "sky.png", "test://40x30"),
         image("gone", "lost.png", "test://gone"),
         image("bad", "trick.png", "javascript:alert(1)"),
     ]);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "View sky.png")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "View sky.png").run();
     assert_eq!(harness.state().events[0].previewed.as_deref(), Some("ok"));
     // RC-ATTACHMENT-2.2: the preview opens the gallery's viewer on that image.
     harness.get_by_role_and_label(Role::Dialog, "sky.png");
-    harness.key_press(egui::Key::Escape);
-    harness.run();
+    harness.press(egui::Key::Escape).run();
     assert!(harness.query_by_role(Role::Dialog).is_none());
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "View lost.png")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "View lost.png"));
     harness.get_by_label("lost.png");
     harness.get_by_label("trick.png");
 }
@@ -176,24 +125,11 @@ fn keeps_focus_after_removal() {
         pdf("c", "c.pdf"),
     ]);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Remove b.pdf")
-        .focus();
-    harness.run();
-    harness.key_press(egui::Key::Enter);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Remove c.pdf")
-            .is_focused()
-    );
-    harness.key_press(egui::Key::Enter);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Remove a.pdf")
-            .is_focused()
-    );
+    harness.focus(Role::Button, "Remove b.pdf").run();
+    harness.press(egui::Key::Enter).run();
+    assert!(harness.has_focus(Role::Button, "Remove c.pdf"));
+    harness.press(egui::Key::Enter).run();
+    assert!(harness.has_focus(Role::Button, "Remove a.pdf"));
 }
 
 // RC-ATTACHMENT-2.1: a list wraps onto a new row when the next attachment would overflow.
@@ -204,14 +140,14 @@ fn wraps_rows_to_the_available_width() {
         ..AttachmentData::new(id, name, "image/png")
     };
     let mut harness = harness(vec![
-        image("a", "a.png", "test://ok"),
-        image("b", "b.png", "test://ok"),
-        image("c", "c.png", "test://ok"),
-        image("d", "d.png", "test://ok"),
+        image("a", "a.png", "test://40x30"),
+        image("b", "b.png", "test://40x30"),
+        image("c", "c.png", "test://40x30"),
+        image("d", "d.png", "test://40x30"),
         image("gone", "lost.png", "test://gone"),
     ]);
     harness.run();
-    let rect = |label: &str| harness.get_by_label(label).rect();
+    let rect = |label: &str| harness.rect_of_label(label);
     assert!(rect("View d.png").max.x <= 800.0);
     assert!(rect("View d.png").min.y > rect("View a.png").max.y);
     assert!(rect("lost.png").max.x <= 800.0);
@@ -244,9 +180,7 @@ fn download_opens_web_addresses_only() {
 
         let mut host = harness(vec![file(url)]);
         host.run();
-        host.get_by_role_and_label(Role::Button, "Download page.html")
-            .click();
-        host.run();
+        host.click(Role::Button, "Download page.html").run();
         assert_eq!(
             host.state().events[0].downloaded.as_deref(),
             Some("f"),
@@ -517,7 +451,7 @@ fn a_long_list_draws_the_attachments_in_view() {
             .map(|index| {
                 if index % 10 == 0 {
                     AttachmentData {
-                        url: Some("test://ok".to_owned()),
+                        url: Some("test://40x30".to_owned()),
                         ..AttachmentData::new(
                             format!("a{index}"),
                             format!("{index}.png"),
@@ -548,8 +482,6 @@ fn a_long_list_draws_the_attachments_in_view() {
     let height = |harness: &Harness<'_, Host>| harness.get_by_role(Role::List).rect().height();
     let ratio = height(&long) / height(&short);
     assert!((2.8..3.2).contains(&ratio), "{ratio}");
-    long.get_by_role_and_label(Role::Button, "View 0.png")
-        .click();
-    long.run_steps(4);
+    long.click(Role::Button, "View 0.png").run_steps(4);
     assert!(long.query_by_label_contains("of 30").is_some());
 }

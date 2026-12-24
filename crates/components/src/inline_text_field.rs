@@ -5,6 +5,7 @@ use std::fmt;
 
 use crate::common::keys::{CommitKeys, CommitRule, commit_keys};
 use crate::common::text_edit::BareText;
+use crate::common::{access::accesskit_node, setters};
 use egui::{IdSalt, Key, Margin, Modifiers, Response, Stroke, StrokeKind, Ui, vec2};
 use rusty_theme::{Theme, Weight};
 
@@ -85,17 +86,12 @@ impl<'a> InlineTextField<'a> {
         }
     }
 
-    /// A hint shown while the field is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Shows the text without letting it change; nothing commits or cancels
-    /// (RC-INLINE-TEXT-FIELD-1.6).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
+    setters! {
+        /// A hint shown while the field is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Shows the text without letting it change; nothing commits or cancels
+        /// (RC-INLINE-TEXT-FIELD-1.6).
+        read_only(read_only: bool) = read_only;
     }
 
     /// The width; the space available by default (`width: 100%`).
@@ -248,8 +244,8 @@ impl<'a> InlineTextField<'a> {
         ui.painter().set(background, egui::Shape::Vec(shapes));
         let label = self.label;
         let read_only = self.read_only;
-        ui.ctx().accesskit_node_builder(id, |node| {
-            node.set_label(label);
+        accesskit_node(ui.ctx(), id, &mut |node| {
+            node.set_label(label.as_str());
             if read_only {
                 node.set_read_only();
             }

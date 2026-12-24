@@ -1,6 +1,8 @@
 //! Tile layouts on a column grid: normalising, placing with push-down, and reflowing to fewer
 //! columns (`specs/DASHBOARD-GRID.md`, ui-components' `dashboard-layout.ts`).
 
+use crate::common::sort::OrderOnce as _;
+
 use std::collections::{HashMap, HashSet};
 
 /// Where a tile sits on a [`crate::DashboardGrid`], in whole columns and rows counted from 0
@@ -81,7 +83,7 @@ fn fit(item: &DashboardItem, columns: u32) -> DashboardItem {
 
 /// Reading order: by row, then column.
 fn by_position(items: &mut [DashboardItem]) {
-    items.sort_by_key(|item| (item.y, item.x));
+    items.order_by_key(|item| (item.y, item.x));
 }
 
 /// Settles items in order: each stays where it is unless it overlaps one settled before it, and

@@ -25,6 +25,8 @@ pub use model::{
 };
 use model::{complete_files, editable_text, has_written_text, read_message_text, to_excerpt};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     AppliedCode, AttachmentData, AttachmentList, ChatFeedback, ChatMessageData, ChatPartsExpansion,
     ChatQuestionAnswer, ChatQuote, ChatReactionChange, ChatRequestTarget, ChatSequenceItem,
@@ -32,7 +34,7 @@ use crate::{
     ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
     ComposerMessage, ComposerShortcuts, ComposerSuggestion, Denial, GroupOptions, GroupableMessage,
     MessageComposer, MessageToken, ScrollMode, StatusLineIcon, Submission, TimePlacement,
-    TokenKind, TranscriptEntry, TranscriptMessage, group_chat_messages, strings,
+    TokenKind, TranscriptEntry, TranscriptMessage, common::setters, group_chat_messages, strings,
 };
 
 /// The id of the steering option in the composer's menu.
@@ -672,47 +674,26 @@ impl<'a> Chat<'a> {
         }
     }
 
-    /// Starts the chat's view afresh whenever `key` changes, even when the conversation and its
-    /// message ids stay the same (`sessionKey`, RC-CHAT-1.10): the reply, edit and expansion
-    /// choices of the old one never carry over.
-    pub fn session(mut self, key: &'a str) -> Self {
-        self.session = Some(key);
-        self
-    }
-
-    /// Which failed messages offer Retry, with [`Chat::retries`] (`canRetry`, RC-CHAT-2.1); by
-    /// default every failed one.
-    pub fn can_retry(mut self, check: impl Fn(&ChatMessageData) -> bool + 'a) -> Self {
-        self.can_retry = Some(Box::new(check));
-        self
-    }
-
-    /// Ctrl+Enter sends at once while a reply runs, ahead of the queue (`onSendNow`).
-    pub fn sends_now(mut self, sends_now: bool) -> Self {
-        self.sends_now = sends_now;
-        self
-    }
-
-    /// A search button in the header opens a find bar over the conversation (`showSearch`,
-    /// RC-CHAT-5.3).
-    pub fn searchable(mut self, searchable: bool) -> Self {
-        self.searchable = searchable;
-        self
-    }
-
-    /// An AI settings button (the gear) in the header after the search; pressing it reports
-    /// [`ChatResponse::settings_opened`] (`onOpenSettings`, RC-CHAT-5.4).
-    pub fn settings_button(mut self, shown: bool) -> Self {
-        self.header_buttons.settings = shown;
-        self
-    }
-
-    /// A history button in the header after AI settings; pressing it reports
-    /// [`ChatResponse::history_opened`] (`onOpenHistory`, RC-CHAT-5.4). Use
-    /// [`Self::history_menu`] for the built-in dropdown.
-    pub fn history_button(mut self, shown: bool) -> Self {
-        self.header_buttons.history = shown;
-        self
+    setters! {
+        /// Starts the chat's view afresh whenever `key` changes, even when the conversation and its
+        /// message ids stay the same (`sessionKey`, RC-CHAT-1.10): the reply, edit and expansion
+        /// choices of the old one never carry over.
+        session(key: &'a str) = Some(key);
+        /// Which failed messages offer Retry, with [`Chat::retries`] (`canRetry`, RC-CHAT-2.1); by
+        /// default every failed one.
+        can_retry(check: impl Fn(&ChatMessageData) -> bool + 'a) = Some(Box::new(check));
+        /// Ctrl+Enter sends at once while a reply runs, ahead of the queue (`onSendNow`).
+        sends_now(sends_now: bool) = sends_now;
+        /// A search button in the header opens a find bar over the conversation (`showSearch`,
+        /// RC-CHAT-5.3).
+        searchable(searchable: bool) = searchable;
+        /// An AI settings button (the gear) in the header after the search; pressing it reports
+        /// [`ChatResponse::settings_opened`] (`onOpenSettings`, RC-CHAT-5.4).
+        settings_button(shown: bool) => header_buttons.settings = shown;
+        /// A history button in the header after AI settings; pressing it reports
+        /// [`ChatResponse::history_opened`] (`onOpenHistory`, RC-CHAT-5.4). Use
+        /// [`Self::history_menu`] for the built-in dropdown.
+        history_button(shown: bool) => header_buttons.history = shown;
     }
 
     /// Shows the history button with a searchable dropdown (RC-CHAT-5.5). Supply recent
@@ -726,166 +707,71 @@ impl<'a> Chat<'a> {
         self.history_button(true)
     }
 
-    /// A New chat button at the header's end; pressing it reports [`ChatResponse::new_chat`]
-    /// (`onNewChat`, RC-CHAT-5.4).
-    pub fn new_chat_button(mut self, shown: bool) -> Self {
-        self.header_buttons.new_chat = shown;
-        self
-    }
-
-    /// The messages waiting for the running reply to end (`queue`, RC-CHAT-4.5).
-    pub fn queue(mut self, queue: &'a [ChatQueuedMessage]) -> Self {
-        self.queue = queue;
-        self
-    }
-
-    /// The reader can edit, reorder and remove queued messages (`onQueueChange`).
-    pub fn queue_changes(mut self, changes: bool) -> Self {
-        self.queue_changes = changes;
-        self
-    }
-
-    /// Steer on queued messages (`onSteer`).
-    pub fn queue_steers(mut self, steers: bool) -> Self {
-        self.queue_steers = steers;
-        self
-    }
-
-    /// Steering during a reply, held by the host (`steersWhilePending`, RC-CHAT-4.7); the chat
-    /// holds the reader's choice without it.
-    pub fn steers_while_pending(mut self, steers: bool) -> Self {
-        self.steers_while_pending = Some(steers);
-        self
-    }
-
-    /// Sending with Ctrl+Enter only, held by the host (`sendsWithModifier`, RC-CHAT-4.7); the
-    /// chat holds the reader's choice without it.
-    pub fn sends_with_modifier(mut self, with_modifier: bool) -> Self {
-        self.sends_with_modifier = Some(with_modifier);
-        self
-    }
-
-    /// The composer's "+" menu ends with the sending options (`showSendOptions`).
-    pub fn show_send_options(mut self, show: bool) -> Self {
-        self.show_send_options = Some(show);
-        self
-    }
-
-    /// The composer's "+" menu lists the commands (`showCommandMenu`).
-    pub fn show_command_menu(mut self, show: bool) -> Self {
-        self.show_command_menu = Some(show);
-        self
-    }
-
-    /// The conversation shown (`conversationId`): the reply, the edit, the composer's draft and
-    /// the reader's open parts are its own (RC-CHAT-1.2).
-    pub fn conversation(mut self, id: &'a str) -> Self {
-        self.conversation = Some(id);
-        self
-    }
-
-    /// A ready-made kind of chat (RC-CHAT-1.6).
-    pub fn preset(mut self, preset: ChatPreset) -> Self {
-        self.preset = preset;
-        self
-    }
-
-    /// Whether this is an assistant chat; by default, one whose participants include an
-    /// assistant (RC-CHAT-1.3).
-    pub fn assistant(mut self, assistant: bool) -> Self {
-        self.assistant = Some(assistant);
-        self
-    }
-
-    /// The header's title (RC-CHAT-5.1).
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// The header's actions, after the title (RC-CHAT-5.1).
-    pub fn header_actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.header_actions = Some(Box::new(actions));
-        self
-    }
-
-    /// Whether the header shows the participants (`showHeaderIdentity`; true by default, false
-    /// under [`ChatPreset::Assistant`]).
-    pub fn show_header_identity(mut self, show: bool) -> Self {
-        self.show_header_identity = Some(show);
-        self
-    }
-
-    /// The transcript's accessible name; else the title, else "Conversation".
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The participants typing now (`typingIds`, RC-CHAT-3.1).
-    pub fn typing(mut self, ids: &'a [String]) -> Self {
-        self.typing = ids;
-        self
-    }
-
-    /// The last message each participant read, as (participant, message) (`readPositions`,
-    /// RC-CHAT-3.3).
-    pub fn read_positions(mut self, positions: &'a [(String, String)]) -> Self {
-        self.read_positions = positions;
-        self
-    }
-
-    /// The first message the reader has not seen (`firstUnreadId`).
-    pub fn first_unread(mut self, id: Option<&'a str>) -> Self {
-        self.first_unread = id;
-        self
-    }
-
-    /// Now, in seconds since 1970 (UTC), for the times and days (`getNow`). Give it on every
-    /// frame: without it no time reads as relative and no day as Today or Yesterday, as the chat
-    /// has no clock of its own. [`crate::ChatController::chat`] gives the controller's clock.
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
-    }
-
-    /// The reader's time zone, whose days the date separators follow; UTC by default.
-    pub fn time_zone(mut self, zone: jiff::tz::TimeZone) -> Self {
-        self.time_zone = zone;
-        self
-    }
-
-    /// The chat's height; the space left by default.
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
-    }
-
-    /// Draws only the messages near the view, as by default (`virtualized`, RC-CHAT-1.8); off,
-    /// every message draws every frame, at a cost that grows with the conversation.
-    pub fn virtualized(mut self, virtualized: bool) -> Self {
-        self.virtualized = virtualized;
-        self
-    }
-
-    /// The transcript's frame (`presentation`, RC-CHAT-1.11): embedded by default, drawing no
-    /// frame so the messages sit directly on the host's surface, or framed on its own canvas.
-    pub fn presentation(mut self, presentation: crate::TranscriptPresentation) -> Self {
-        self.display.presentation = presentation;
-        self
-    }
-
-    /// How the reader's messages show their delivery (`deliveryPresentation`, RC-CHAT-1.11): a
-    /// label by default, or faded while sending.
-    pub fn delivery_presentation(mut self, presentation: crate::DeliveryPresentation) -> Self {
-        self.display.delivery = presentation;
-        self
-    }
-
-    /// How the transcript scrolls: anchor in an assistant chat, follow otherwise.
-    pub fn scroll_mode(mut self, mode: ScrollMode) -> Self {
-        self.scroll_mode = Some(mode);
-        self
+    setters! {
+        /// A New chat button at the header's end; pressing it reports [`ChatResponse::new_chat`]
+        /// (`onNewChat`, RC-CHAT-5.4).
+        new_chat_button(shown: bool) => header_buttons.new_chat = shown;
+        /// The messages waiting for the running reply to end (`queue`, RC-CHAT-4.5).
+        queue(queue: &'a [ChatQueuedMessage]) = queue;
+        /// The reader can edit, reorder and remove queued messages (`onQueueChange`).
+        queue_changes(changes: bool) = changes;
+        /// Steer on queued messages (`onSteer`).
+        queue_steers(steers: bool) = steers;
+        /// Steering during a reply, held by the host (`steersWhilePending`, RC-CHAT-4.7); the chat
+        /// holds the reader's choice without it.
+        steers_while_pending(steers: bool) = Some(steers);
+        /// Sending with Ctrl+Enter only, held by the host (`sendsWithModifier`, RC-CHAT-4.7); the
+        /// chat holds the reader's choice without it.
+        sends_with_modifier(with_modifier: bool) = Some(with_modifier);
+        /// The composer's "+" menu ends with the sending options (`showSendOptions`).
+        show_send_options(show: bool) = Some(show);
+        /// The composer's "+" menu lists the commands (`showCommandMenu`).
+        show_command_menu(show: bool) = Some(show);
+        /// The conversation shown (`conversationId`): the reply, the edit, the composer's draft and
+        /// the reader's open parts are its own (RC-CHAT-1.2).
+        conversation(id: &'a str) = Some(id);
+        /// A ready-made kind of chat (RC-CHAT-1.6).
+        preset(preset: ChatPreset) = preset;
+        /// Whether this is an assistant chat; by default, one whose participants include an
+        /// assistant (RC-CHAT-1.3).
+        assistant(assistant: bool) = Some(assistant);
+        /// The header's title (RC-CHAT-5.1).
+        title(title: impl Into<String>) = Some(title.into());
+        /// The header's actions, after the title (RC-CHAT-5.1).
+        header_actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
+        /// Whether the header shows the participants (`showHeaderIdentity`; true by default, false
+        /// under [`ChatPreset::Assistant`]).
+        show_header_identity(show: bool) = Some(show);
+        /// The transcript's accessible name; else the title, else "Conversation".
+        label(label: impl Into<String>) = Some(label.into());
+        /// The participants typing now (`typingIds`, RC-CHAT-3.1).
+        typing(ids: &'a [String]) = ids;
+        /// The last message each participant read, as (participant, message) (`readPositions`,
+        /// RC-CHAT-3.3).
+        read_positions(positions: &'a [(String, String)]) = positions;
+        /// The first message the reader has not seen (`firstUnreadId`).
+        first_unread(id: Option<&'a str>) = id;
+        /// Now, in seconds since 1970 (UTC), for the times and days (`getNow`). Give it on every
+        /// frame: without it no time reads as relative and no day as Today or Yesterday, as the chat
+        /// has no clock of its own. [`crate::ChatController::chat`] gives the controller's clock.
+        now(now: f64) = Some(now);
+        /// The reader's time zone, whose days the date separators follow; UTC by default.
+        time_zone(zone: jiff::tz::TimeZone) = zone;
+        /// The chat's height; the space left by default.
+        height(height: f32) = Some(height);
+        /// Draws only the messages near the view, as by default (`virtualized`, RC-CHAT-1.8); off,
+        /// every message draws every frame, at a cost that grows with the conversation.
+        virtualized(virtualized: bool) = virtualized;
+        /// The transcript's frame (`presentation`, RC-CHAT-1.11): embedded by default, drawing no
+        /// frame so the messages sit directly on the host's surface, or framed on its own canvas.
+        presentation(presentation: crate::TranscriptPresentation)
+            => display.presentation = presentation;
+        /// How the reader's messages show their delivery (`deliveryPresentation`, RC-CHAT-1.11): a
+        /// label by default, or faded while sending.
+        delivery_presentation(presentation: crate::DeliveryPresentation)
+            => display.delivery = presentation;
+        /// How the transcript scrolls: anchor in an assistant chat, follow otherwise.
+        scroll_mode(mode: ScrollMode) = Some(mode);
     }
 
     /// Older messages can load (`hasOlder`), and are loading (`isLoadingOlder`).
@@ -895,58 +781,26 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// The first history is loading (`isLoadingInitial`).
-    pub fn loading_initial(mut self, loading: bool) -> Self {
-        self.loading_initial = loading;
-        self
-    }
-
-    /// What shows while there are no messages, such as a welcome (`emptyState`).
-    pub fn empty_state(mut self, empty: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.empty_state = Some(Box::new(empty));
-        self
-    }
-
-    /// Whether messages show their avatars (`showAvatars`).
-    pub fn show_avatars(mut self, show: bool) -> Self {
-        self.display.show_avatars = Some(show);
-        self
-    }
-
-    /// Whether messages show their authors' names (`showAuthorNames`).
-    pub fn show_author_names(mut self, show: bool) -> Self {
-        self.display.show_author_names = Some(show);
-        self
-    }
-
-    /// Where a message's time shows (`timePlacement`, footer by default).
-    pub fn time_placement(mut self, placement: TimePlacement) -> Self {
-        self.display.time_placement = placement;
-        self
-    }
-
-    /// Where the time of a message without written text shows (`activityTimePlacement`).
-    pub fn activity_time_placement(mut self, placement: TimePlacement) -> Self {
-        self.display.activity_time_placement = Some(placement);
-        self
-    }
-
-    /// Every message shows its time, not only the last of a group (`showsEveryTime`).
-    pub fn shows_every_time(mut self, shows: bool) -> Self {
-        self.display.shows_every_time = shows;
-        self
-    }
-
-    /// A time alone in a footer takes no room until it shows (`collapseFooterTime`).
-    pub fn collapse_footer_time(mut self, collapse: bool) -> Self {
-        self.display.collapse_footer_time = collapse;
-        self
-    }
-
-    /// A caret follows a reply's text while it streams in (`streamingCaret`).
-    pub fn streaming_caret(mut self, caret: bool) -> Self {
-        self.display.streaming_caret = caret;
-        self
+    setters! {
+        /// The first history is loading (`isLoadingInitial`).
+        loading_initial(loading: bool) = loading;
+        /// What shows while there are no messages, such as a welcome (`emptyState`).
+        empty_state(empty: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(empty));
+        /// Whether messages show their avatars (`showAvatars`).
+        show_avatars(show: bool) => display.show_avatars = Some(show);
+        /// Whether messages show their authors' names (`showAuthorNames`).
+        show_author_names(show: bool) => display.show_author_names = Some(show);
+        /// Where a message's time shows (`timePlacement`, footer by default).
+        time_placement(placement: TimePlacement) => display.time_placement = placement;
+        /// Where the time of a message without written text shows (`activityTimePlacement`).
+        activity_time_placement(placement: TimePlacement)
+            => display.activity_time_placement = Some(placement);
+        /// Every message shows its time, not only the last of a group (`showsEveryTime`).
+        shows_every_time(shows: bool) => display.shows_every_time = shows;
+        /// A time alone in a footer takes no room until it shows (`collapseFooterTime`).
+        collapse_footer_time(collapse: bool) => display.collapse_footer_time = collapse;
+        /// A caret follows a reply's text while it streams in (`streamingCaret`).
+        streaming_caret(caret: bool) => display.streaming_caret = caret;
     }
 
     /// The variants of the reader's messages and everyone else's (`sentVariant`,
@@ -979,34 +833,17 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// Reply (`allowsReply`).
-    pub fn replies(mut self, replies: bool) -> Self {
-        self.commands.reply = replies;
-        self
-    }
-
-    /// React and reaction chips that toggle, in a chat between people (`onReact`).
-    pub fn reacts(mut self, reacts: bool) -> Self {
-        self.commands.react = reacts;
-        self
-    }
-
-    /// Edit on the reader's messages, in a chat between people (`onEdit`).
-    pub fn edits(mut self, edits: bool) -> Self {
-        self.commands.edit = edits;
-        self
-    }
-
-    /// Delete on the reader's messages, in a chat between people (`onDelete`).
-    pub fn deletes(mut self, deletes: bool) -> Self {
-        self.commands.delete = deletes;
-        self
-    }
-
-    /// Retry on failed messages (`onRetry`).
-    pub fn retries(mut self, retries: bool) -> Self {
-        self.commands.retry = retries;
-        self
+    setters! {
+        /// Reply (`allowsReply`).
+        replies(replies: bool) => commands.reply = replies;
+        /// React and reaction chips that toggle, in a chat between people (`onReact`).
+        reacts(reacts: bool) => commands.react = reacts;
+        /// Edit on the reader's messages, in a chat between people (`onEdit`).
+        edits(edits: bool) => commands.edit = edits;
+        /// Delete on the reader's messages, in a chat between people (`onDelete`).
+        deletes(deletes: bool) => commands.delete = deletes;
+        /// Retry on failed messages (`onRetry`).
+        retries(retries: bool) => commands.retry = retries;
     }
 
     /// Approve, Deny and Always allow on tool calls waiting for approval (`onApprove`,
@@ -1031,114 +868,55 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// How text parts read (`textFormat`).
-    pub fn text_format(mut self, format: ChatTextFormat) -> Self {
-        self.text_format = format;
-        self
-    }
-
-    /// What Markdown images in messages draw
-    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
-    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
-    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
-    pub fn message_images(mut self, images: crate::MarkupImagePolicy) -> Self {
-        self.images = images;
-        self
-    }
-
-    /// Whether Markdown messages typeset `$…$` and `$$…$$` as math (RC-CHAT-PARTS-2.5): on by
-    /// default. The composer never reads math.
-    pub fn math(mut self, math: bool) -> Self {
-        self.math = math;
-        self
-    }
-
-    /// Typesets message math with `renderer` instead of [`crate::render_latex_math`].
-    #[cfg(feature = "math")]
-    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
-        self.math_renderer = Some(renderer);
-        self
-    }
-
-    /// Whether reasoning and running steps open on their own (`expandsActivity`).
-    pub fn expands_activity(mut self, expands: bool) -> Self {
-        self.expands_activity = Some(expands);
-        self
-    }
-
-    /// Unless false (the default is true), running tool calls show their kind's animated glyph
-    /// (`animatedToolGlyphs`, RC-GLYPH-3.4).
-    pub fn animated_tool_glyphs(mut self, animates: bool) -> Self {
-        self.animated_tool_glyphs = animates;
-        self
-    }
-
-    /// Labels each automatic group of tool calls from its kinds, statuses and progress
-    /// (`toolGroupLabels`, RC-CHAT-PARTS-5.4); a standard chat draws no groups.
-    pub fn tool_group_labels(mut self, labels: crate::ToolGroupLabelsFn<'a>) -> Self {
-        self.tool_group_labels = Some(labels);
-        self
-    }
-
-    /// Draws reference tokens in the transcript as record chips with what `resolve` returns for
-    /// each record's id (`getReference`, RC-CHAT-1.10, RC-CHAT-PARTS-2.4): its name, icon, links
-    /// and description, or a replaced label for a missing or restricted record. Without it a
-    /// reference draws as a pill of its label.
-    pub fn references(mut self, resolve: crate::MessageReferenceResolver<'a>) -> Self {
-        self.references = Some(resolve);
-        self
-    }
-
-    /// What the thinking line reads without a reply's status text (`thinkingText`).
-    pub fn thinking_text(mut self, text: impl Into<String>) -> Self {
-        self.thinking_text = Some(text.into());
-        self
-    }
-
-    /// How long a streaming reply shows its thinking line (`thinkingUntil`, RC-CHAT-3.2).
-    pub fn thinking_until(mut self, until: ThinkingUntil) -> Self {
-        self.thinking_until = Some(until);
-        self
-    }
-
-    /// The thinking line's indicator (`thinkingIcon`).
-    pub fn thinking_icon(mut self, icon: StatusLineIcon) -> Self {
-        self.thinking_icon = icon;
-        self
-    }
-
-    /// Ends the chat with a composer (`composer`, RC-CHAT-4.1).
-    pub fn composer(mut self, shown: bool) -> Self {
-        self.composer = shown;
-        self
-    }
-
-    /// Pills that controls outside the chat ask to insert into the composer's draft, such as
-    /// mentions picked in a directory (RC-CHAT-4.9): each request goes in once, in order, at the
-    /// caret, keeping the text, the other pills, the reply and the files, and only into the
-    /// [`Chat::conversation`] it names. The outcomes are in [`ChatResponse::insertions`]; a chat
-    /// without a composer refuses every request as
-    /// [`InsertOutcome::Unavailable`](crate::InsertOutcome).
-    pub fn insertions(mut self, insertions: &'a mut crate::ComposerInsertions) -> Self {
-        self.insertions = Some(insertions);
-        self
-    }
-
-    /// The composer's text box id, apart from the chat's own (`composerInputId`, RC-CHAT-4.11):
-    /// a control outside the chat focuses it by this id.
-    pub fn composer_input_id(mut self, id: egui::Id) -> Self {
-        self.composer_input_id = Some(id);
-        self
-    }
-
-    /// Sees text pasted into the composer first (`onComposerPaste`, RC-CHAT-4.11,
-    /// [`MessageComposer::on_paste`]).
-    pub fn on_composer_paste(
-        mut self,
-        paste: impl FnMut(&crate::ComposerPaste) -> crate::PasteAnswer + 'a,
-    ) -> Self {
-        self.composer_paste = Some(Box::new(paste));
-        self
+    setters! {
+        /// How text parts read (`textFormat`).
+        text_format(format: ChatTextFormat) = format;
+        /// What Markdown images in messages draw
+        /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+        /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+        /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+        message_images(images: crate::MarkupImagePolicy) => images = images;
+        /// Whether Markdown messages typeset `$…$` and `$$…$$` as math (RC-CHAT-PARTS-2.5): on by
+        /// default. The composer never reads math.
+        math(math: bool) = math;
+        /// Typesets message math with `renderer` instead of [`crate::render_latex_math`].
+        #[cfg(feature = "math")]
+        math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
+        /// Whether reasoning and running steps open on their own (`expandsActivity`).
+        expands_activity(expands: bool) = Some(expands);
+        /// Unless false (the default is true), running tool calls show their kind's animated glyph
+        /// (`animatedToolGlyphs`, RC-GLYPH-3.4).
+        animated_tool_glyphs(animates: bool) = animates;
+        /// Labels each automatic group of tool calls from its kinds, statuses and progress
+        /// (`toolGroupLabels`, RC-CHAT-PARTS-5.4); a standard chat draws no groups.
+        tool_group_labels(labels: crate::ToolGroupLabelsFn<'a>) = Some(labels);
+        /// Draws reference tokens in the transcript as record chips with what `resolve` returns for
+        /// each record's id (`getReference`, RC-CHAT-1.10, RC-CHAT-PARTS-2.4): its name, icon, links
+        /// and description, or a replaced label for a missing or restricted record. Without it a
+        /// reference draws as a pill of its label.
+        references(resolve: crate::MessageReferenceResolver<'a>) = Some(resolve);
+        /// What the thinking line reads without a reply's status text (`thinkingText`).
+        thinking_text(text: impl Into<String>) = Some(text.into());
+        /// How long a streaming reply shows its thinking line (`thinkingUntil`, RC-CHAT-3.2).
+        thinking_until(until: ThinkingUntil) = Some(until);
+        /// The thinking line's indicator (`thinkingIcon`).
+        thinking_icon(icon: StatusLineIcon) = icon;
+        /// Ends the chat with a composer (`composer`, RC-CHAT-4.1).
+        composer(shown: bool) = shown;
+        /// Pills that controls outside the chat ask to insert into the composer's draft, such as
+        /// mentions picked in a directory (RC-CHAT-4.9): each request goes in once, in order, at the
+        /// caret, keeping the text, the other pills, the reply and the files, and only into the
+        /// [`Chat::conversation`] it names. The outcomes are in [`ChatResponse::insertions`]; a chat
+        /// without a composer refuses every request as
+        /// [`InsertOutcome::Unavailable`](crate::InsertOutcome).
+        insertions(insertions: &'a mut crate::ComposerInsertions) = Some(insertions);
+        /// The composer's text box id, apart from the chat's own (`composerInputId`, RC-CHAT-4.11):
+        /// a control outside the chat focuses it by this id.
+        composer_input_id(id: egui::Id) = Some(id);
+        /// Sees text pasted into the composer first (`onComposerPaste`, RC-CHAT-4.11,
+        /// [`MessageComposer::on_paste`]).
+        on_composer_paste(paste: impl FnMut(&crate::ComposerPaste) -> crate::PasteAnswer + 'a)
+            => composer_paste = Some(Box::new(paste));
     }
 
     /// Adds one of the host's own vocabularies to the composer, opened by its character
@@ -1164,70 +942,35 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// The longest pause, in seconds, between two messages of one author's burst
-    /// (`groupGap`, in milliseconds there): a longer one starts a new group with the author's name
-    /// and avatar again, and the time shows on the last message of each burst. Five minutes by
-    /// default (RC-CHAT-1.9).
-    pub fn group_gap(mut self, seconds: f64) -> Self {
-        self.group_gap = Some(seconds);
-        self
-    }
-
-    /// Icons for the message menu's commands (`messageMenuIcons`): a glyph replaces the
-    /// command's own, `None` removes it (RC-CHAT-2.6).
-    pub fn message_menu_icons(
-        mut self,
-        icons: &'a [(crate::ChatMessageMenuAction, Option<crate::Glyph>)],
-    ) -> Self {
-        self.menu_icons = icons;
-        self
-    }
-
-    /// How a question card marks its answered tabs (`questionAnsweredMark`): a check
-    /// (`Icon`, the default) or the style alone (RC-CHAT-3.4).
-    pub fn question_answered_mark(mut self, mark: crate::AnsweredMark) -> Self {
-        self.question_mark = mark;
-        self
-    }
-
-    /// The composer's chords for sending, queuing and sending now (`shortcuts`, RC-CHAT-4.10).
-    /// With sending with a modifier on, Ctrl+Enter sends and queues and `send_now` stays.
-    pub fn shortcuts(mut self, shortcuts: ComposerShortcuts) -> Self {
-        self.shortcuts = Some(shortcuts);
-        self
-    }
-
-    /// A message without text or files can go, for a host that sends something else with it,
-    /// such as a selection (`allowsEmptySubmit`, RC-CHAT-4.10).
-    pub fn allows_empty_submit(mut self, allows: bool) -> Self {
-        self.allows_empty_submit = allows;
-        self
-    }
-
-    /// The progress line shows the library's spinner in place of the clock (`progressIcon`,
-    /// RC-CHAT-4.6).
-    pub fn progress_spinner(mut self, spinner: bool) -> Self {
-        self.progress_spinner = spinner;
-        self
-    }
-
-    /// Whether the chat can be used (`isDisabled`).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// A reply runs: the composer offers Stop (`isPending`, `onStop`).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Where the last send or save stands, as the host reports it (RC-CHAT-4.4): a send that
-    /// is accepted ends the reply or the edit; a failed one keeps them.
-    pub fn submission(mut self, submission: Submission) -> Self {
-        self.submission = submission;
-        self
+    setters! {
+        /// The longest pause, in seconds, between two messages of one author's burst
+        /// (`groupGap`, in milliseconds there): a longer one starts a new group with the author's name
+        /// and avatar again, and the time shows on the last message of each burst. Five minutes by
+        /// default (RC-CHAT-1.9).
+        group_gap(seconds: f64) = Some(seconds);
+        /// Icons for the message menu's commands (`messageMenuIcons`): a glyph replaces the
+        /// command's own, `None` removes it (RC-CHAT-2.6).
+        message_menu_icons(icons: &'a [(crate::ChatMessageMenuAction, Option<crate::Glyph>)])
+            => menu_icons = icons;
+        /// How a question card marks its answered tabs (`questionAnsweredMark`): a check
+        /// (`Icon`, the default) or the style alone (RC-CHAT-3.4).
+        question_answered_mark(mark: crate::AnsweredMark) => question_mark = mark;
+        /// The composer's chords for sending, queuing and sending now (`shortcuts`, RC-CHAT-4.10).
+        /// With sending with a modifier on, Ctrl+Enter sends and queues and `send_now` stays.
+        shortcuts(shortcuts: ComposerShortcuts) = Some(shortcuts);
+        /// A message without text or files can go, for a host that sends something else with it,
+        /// such as a selection (`allowsEmptySubmit`, RC-CHAT-4.10).
+        allows_empty_submit(allows: bool) = allows;
+        /// The progress line shows the library's spinner in place of the clock (`progressIcon`,
+        /// RC-CHAT-4.6).
+        progress_spinner(spinner: bool) = spinner;
+        /// Whether the chat can be used (`isDisabled`).
+        enabled(enabled: bool) = enabled;
+        /// A reply runs: the composer offers Stop (`isPending`, `onStop`).
+        pending(pending: bool) = pending;
+        /// Where the last send or save stands, as the host reports it (RC-CHAT-4.4): a send that
+        /// is accepted ends the reply or the edit; a failed one keeps them.
+        submission(submission: Submission) = submission;
     }
 
     /// The reader's earlier messages, oldest first, which Up recalls in an assistant chat
@@ -1431,31 +1174,18 @@ impl<'a> Chat<'a> {
         }
     }
 
-    /// The commands `/` completes (`commands`).
-    pub fn commands(mut self, commands: &'a [ComposerSuggestion]) -> Self {
-        self.slash_commands = commands;
-        self
-    }
-
-    /// The host takes files: the attach button shows (`onAttach`).
-    pub fn accepts_files(mut self, accepts: bool) -> Self {
-        self.accepts_files = accepts;
-        self
-    }
-
-    /// Reads files pasted into the composer (RC-CHAT-4.12, [`MessageComposer::clipboard_files`]).
-    /// Return an empty list for text. [`ChatResponse::pasted_files`] also includes image pastes
-    /// without a reader. Both require [`Self::accepts_files`].
-    pub fn clipboard_files(mut self, read: impl FnMut() -> Vec<crate::ChatFile> + 'a) -> Self {
-        self.clipboard_files = Some(Box::new(read));
-        self
-    }
-
-    /// The files the host uploads for the next message, shown above the input with Remove and
-    /// Retry; an uploaded one lets a message go without text (RC-CHAT-4.8).
-    pub fn attachments(mut self, attachments: &'a [AttachmentData]) -> Self {
-        self.attachments = attachments;
-        self
+    setters! {
+        /// The commands `/` completes (`commands`).
+        commands(commands: &'a [ComposerSuggestion]) => slash_commands = commands;
+        /// The host takes files: the attach button shows (`onAttach`).
+        accepts_files(accepts: bool) = accepts;
+        /// Reads files pasted into the composer (RC-CHAT-4.12, [`MessageComposer::clipboard_files`]).
+        /// Return an empty list for text. [`ChatResponse::pasted_files`] also includes image pastes
+        /// without a reader. Both require [`Self::accepts_files`].
+        clipboard_files(read: impl FnMut() -> Vec<crate::ChatFile> + 'a) = Some(Box::new(read));
+        /// The files the host uploads for the next message, shown above the input with Remove and
+        /// Retry; an uploaded one lets a message go without text (RC-CHAT-4.8).
+        attachments(attachments: &'a [AttachmentData]) = attachments;
     }
 
     /// The composer's rows (`minRows`, `maxRows`).
@@ -1465,23 +1195,14 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// The controls at the start of the composer's row (`composerStartControls`).
-    pub fn composer_start_controls(
-        mut self,
-        controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a,
-    ) -> Self {
-        self.start_controls = Some(Box::new(controls));
-        self
-    }
-
-    /// The controls at the end of the composer's row, such as a model picker
-    /// (`composerEndControls`).
-    pub fn composer_end_controls(
-        mut self,
-        controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a,
-    ) -> Self {
-        self.end_controls = Some(Box::new(controls));
-        self
+    setters! {
+        /// The controls at the start of the composer's row (`composerStartControls`).
+        composer_start_controls(controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a)
+            => start_controls = Some(Box::new(controls));
+        /// The controls at the end of the composer's row, such as a model picker
+        /// (`composerEndControls`).
+        composer_end_controls(controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a)
+            => end_controls = Some(Box::new(controls));
     }
 
     /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
@@ -1728,7 +1449,7 @@ impl<'a> Chat<'a> {
         if state.editing_queued != queued_edit_before {
             out.queued_edit_changed = Some(state.editing_queued.clone());
         }
-        ui.data_mut(|d| d.insert_temp(state_id, state));
+        memory::store(ui.ctx(), state_id, state);
         out
     }
 
@@ -2365,8 +2086,7 @@ fn progress_line(
             egui::accesskit::Role::Status,
             egui::accesskit::Live::Polite,
         );
-        ui.ctx()
-            .accesskit_node_builder(label.id, |node| node.set_label(text));
+        accesskit_node(ui.ctx(), label.id, &mut |node| node.set_label(text));
     });
 }
 

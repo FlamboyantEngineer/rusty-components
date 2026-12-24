@@ -5,6 +5,8 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Response, Sense, Stroke, Ui, WidgetInfo, accesskit::Role};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::part::str_part;
+use crate::common::{access::Describe as _, setters};
 use crate::diff::{DiffKind, diff_words};
 
 /// What a segment of an inline diff is.
@@ -49,29 +51,18 @@ pub fn split_text_diff(before: &str, after: &str) -> TextDiffParts {
         .take_while(|(a, b)| a == b)
         .map(|(a, _)| a.len_utf8())
         .sum();
-    let end: usize = before
-        .get(start..)
-        .unwrap_or_default()
+    let end: usize = str_part(before, start..)
         .chars()
         .rev()
-        .zip(after.get(start..).unwrap_or_default().chars().rev())
+        .zip(str_part(after, start..).chars().rev())
         .take_while(|(a, b)| a == b)
         .map(|(a, _)| a.len_utf8())
         .sum();
     TextDiffParts {
-        prefix: after.get(..start).unwrap_or_default().to_owned(),
-        removed: before
-            .get(start..before.len() - end)
-            .unwrap_or_default()
-            .to_owned(),
-        added: after
-            .get(start..after.len() - end)
-            .unwrap_or_default()
-            .to_owned(),
-        suffix: after
-            .get(after.len() - end..)
-            .unwrap_or_default()
-            .to_owned(),
+        prefix: str_part(after, ..start).to_owned(),
+        removed: str_part(before, start..before.len() - end).to_owned(),
+        added: str_part(after, start..after.len() - end).to_owned(),
+        suffix: str_part(after, after.len() - end..).to_owned(),
     }
 }
 
@@ -165,18 +156,13 @@ impl<'a> InlineTextDiff<'a> {
         }
     }
 
-    /// What the diff shows.
-    #[must_use]
-    pub fn view(mut self, view: InlineTextDiffView) -> Self {
-        self.view = view;
-        self
-    }
-
-    /// The whole text after the change, for the final view of an excerpt.
-    #[must_use]
-    pub fn final_text(mut self, text: &'a str) -> Self {
-        self.final_text = Some(text);
-        self
+    setters! {
+        /// What the diff shows.
+        #[must_use]
+        view(view: InlineTextDiffView) = view;
+        /// The whole text after the change, for the final view of an excerpt.
+        #[must_use]
+        final_text(text: &'a str) = Some(text);
     }
 
     /// Draws the diff as wrapping text.
@@ -237,7 +223,7 @@ impl<'a> InlineTextDiff<'a> {
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
         ui.painter().galley(rect.min, galley, theme.text());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, reading.trim()));
+        response.describe(&|| WidgetInfo::labeled(Role::Label, true, reading.trim()));
         response
     }
 }

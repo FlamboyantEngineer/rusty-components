@@ -4,15 +4,17 @@
 pub(crate) mod salts;
 
 use egui::{
-    Align, Align2, CornerRadius, CursorIcon, Key, Layout, Modifiers, Rect, Response, Role,
-    ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
+    Align, Align2, CornerRadius, CursorIcon, Key, Layout, Rect, Response, Role, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
     scroll_area::ScrollBarVisibility, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::{Group, focus_clicked};
+use crate::common::{keys::removal_pressed, setters};
 use crate::fit::Arrows;
 use crate::{
     DropPosition, Glyph,
@@ -161,77 +163,36 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         self
     }
 
-    /// Names the tab list for assistive technology (`TabsList`'s `aria-label`, RC-TABS-1.11).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Small (30 px), medium (36 px) or large (42 px) tabs.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A glyph before each tab's label, by position (`.ui-tabs__icon`, RC-TABS-1.3).
-    pub fn icons(mut self, icons: Vec<Option<Glyph>>) -> Self {
-        self.icons = icons;
-        self
-    }
-
-    /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
-    pub fn descriptions(mut self, descriptions: Vec<Option<String>>) -> Self {
-        self.descriptions = descriptions;
-        self
-    }
-
-    /// A count after each tab's label, by position, in a subtle badge; zero shows nothing
-    /// (`count`, RC-TABS-1.7).
-    pub fn counts(mut self, counts: Vec<u32>) -> Self {
-        self.counts = counts;
-        self
-    }
-
-    /// Counts above `max` show as `<max>+`; 99 by default (`countMax`, RC-TABS-1.7).
-    pub fn count_max(mut self, max: u32) -> Self {
-        self.count_max = max;
-        self
-    }
-
-    /// Disabled tabs, by position: dimmed, refused by presses and skipped by the arrow keys
-    /// (`isDisabled`, RC-TABS-1.8).
-    pub fn disabled(mut self, disabled: Vec<bool>) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Tabs drag to a new place and move with Alt+Left and Alt+Right, reported as
-    /// [`TabsResponse::moved`] (`reorder`, RC-TABS-2). Off by default.
-    pub fn reorder(mut self, reorder: bool) -> Self {
-        self.reorder = reorder;
-        self
-    }
-
-    /// Each tab draws a close mark, closes with Delete or Backspace, and has a menu with Close,
-    /// Close others and Close all, reported as [`TabsResponse::removal`] (`onRemoveTabs`,
-    /// RC-TABS-3). Off by default.
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = closable;
-        self
-    }
-
-    /// Tabs that never close, by position (`isPinned`, RC-TABS-3.4): no close mark, and no
-    /// close request names them.
-    pub fn pinned(mut self, pinned: Vec<bool>) -> Self {
-        self.pinned = pinned;
-        self
-    }
-
-    /// Adds the caller's entries to each tab's menu, after the standard ones; gives every tab a
-    /// menu even without [`Tabs::closable`] (`getMenuItems`, RC-TABS-3.3).
-    pub fn menu(mut self, menu: impl FnMut(&mut Menu<'_>, &T) + 'a) -> Self {
-        self.menu = Some(Box::new(menu));
-        self
+    setters! {
+        /// Names the tab list for assistive technology (`TabsList`'s `aria-label`, RC-TABS-1.11).
+        label(label: impl Into<String>) = label.into();
+        /// Small (30 px), medium (36 px) or large (42 px) tabs.
+        size(size: Size) = size;
+        /// A glyph before each tab's label, by position (`.ui-tabs__icon`, RC-TABS-1.3).
+        icons(icons: Vec<Option<Glyph>>) = icons;
+        /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
+        descriptions(descriptions: Vec<Option<String>>) = descriptions;
+        /// A count after each tab's label, by position, in a subtle badge; zero shows nothing
+        /// (`count`, RC-TABS-1.7).
+        counts(counts: Vec<u32>) = counts;
+        /// Counts above `max` show as `<max>+`; 99 by default (`countMax`, RC-TABS-1.7).
+        count_max(max: u32) = max;
+        /// Disabled tabs, by position: dimmed, refused by presses and skipped by the arrow keys
+        /// (`isDisabled`, RC-TABS-1.8).
+        disabled(disabled: Vec<bool>) = disabled;
+        /// Tabs drag to a new place and move with Alt+Left and Alt+Right, reported as
+        /// [`TabsResponse::moved`] (`reorder`, RC-TABS-2). Off by default.
+        reorder(reorder: bool) = reorder;
+        /// Each tab draws a close mark, closes with Delete or Backspace, and has a menu with Close,
+        /// Close others and Close all, reported as [`TabsResponse::removal`] (`onRemoveTabs`,
+        /// RC-TABS-3). Off by default.
+        closable(closable: bool) = closable;
+        /// Tabs that never close, by position (`isPinned`, RC-TABS-3.4): no close mark, and no
+        /// close request names them.
+        pinned(pinned: Vec<bool>) = pinned;
+        /// Adds the caller's entries to each tab's menu, after the standard ones; gives every tab a
+        /// menu even without [`Tabs::closable`] (`getMenuItems`, RC-TABS-3.3).
+        menu(menu: impl FnMut(&mut Menu<'_>, &T) + 'a) = Some(Box::new(menu));
     }
 
     /// Shows the tabs and reports what the reader asked of them.
@@ -354,13 +315,7 @@ fn select_survivor<T: PartialEq + Clone>(
     let Some(at) = items.iter().position(|(value, _)| value == &*current) else {
         return;
     };
-    let stays = |(value, _): &&(T, WidgetText)| !removal.keys.contains(value);
-    let next = items
-        .get(at..)
-        .unwrap_or_default()
-        .iter()
-        .find(stays)
-        .or_else(|| items.get(..at).unwrap_or_default().iter().rev().find(stays));
+    let next = crate::fit::nearest(items, at, |(value, _)| !removal.keys.contains(value));
     if let Some((value, _)) = next {
         *current = value.clone();
         group.mark_changed();
@@ -404,10 +359,9 @@ impl Strip<'_> {
         let salts = self.salts.clone().unwrap_or_else(|| {
             let kept = group.with("salts");
             let labels: Vec<&str> = self.labels.iter().map(|label| label.text()).collect();
-            let mut last: Vec<(String, Salt)> =
-                ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+            let mut last: Vec<(String, Salt)> = memory::load(ui.ctx(), kept).unwrap_or_default();
             let salts = salts::by_label(&mut last, &labels);
-            ui.data_mut(|data| data.insert_temp(kept, last));
+            memory::store(ui.ctx(), kept, last);
             salts
         });
         salts.iter().map(|salt| group.with(("tab", salt))).collect()
@@ -486,11 +440,7 @@ impl Strip<'_> {
         } else {
             None
         };
-        let deleted = closes
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            });
+        let deleted = closes && removal_pressed(ui);
         let removal = if deleted {
             self.removal(TabRemovalKind::Close, index)
         } else {
@@ -641,10 +591,10 @@ impl Strip<'_> {
                 let revealed = group.id.with("revealed");
                 if let Some(selected) = selected_index
                     && let (Some(&id), Some(&rect)) = (ids.get(selected), rects.get(selected))
-                    && ui.data(|data| data.get_temp::<egui::Id>(revealed)) != Some(id)
+                    && memory::load::<egui::Id>(ui.ctx(), revealed) != Some(id)
                 {
                     ui.scroll_to_rect(rect, Some(Align::Center));
-                    ui.data_mut(|data| data.insert_temp(revealed, id));
+                    memory::store(ui.ctx(), revealed, id);
                 }
                 let mut pick = None;
                 let mut moved = None;
@@ -1010,11 +960,7 @@ fn tab_sense(ui: &Ui, enabled: bool, reorder: bool, tab_stop: bool) -> Sense {
 /// A tab's ink: the text while it is selected or hovered, else muted; faded while disabled.
 fn tab_color(theme: &Theme, strong: bool, enabled: bool) -> egui::Color32 {
     let color = if strong { theme.text() } else { theme.muted() };
-    if enabled {
-        color
-    } else {
-        theme.disabled(color)
-    }
+    theme.faded(color, enabled)
 }
 
 /// Paints a tab's close mark (`.ui-tabs__remove { color: muted; border-radius: sm } :hover {

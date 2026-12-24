@@ -1,0 +1,44 @@
+//! Builder setters, said in a line each.
+
+/// The setters of a builder, in its `impl` block: each sets one field to its argument and hands
+/// the builder back.
+///
+/// ```ignore
+/// setters! {
+///     /// The surface.
+///     variant(variant: CardVariant) = variant;
+///     /// Supporting text under the title.
+///     description(text: impl Into<String>) = Some(text.into());
+///     /// Where the label sits.
+///     label_layout(layout: LabelLayout) => options.layout = layout;
+/// }
+/// ```
+///
+/// The field is the one of the setter's name, or the one after `=>`. A setter that does more
+/// (checks its value, sets two fields, takes two arguments) is written out as a function.
+macro_rules! setters {
+    ($(
+        $(#[$meta:meta])*
+        $name:ident($arg:ident: $ty:ty) $(=> $($path:ident).+)? = $value:expr;
+    )*) => {
+        $(
+            $(#[$meta])*
+            pub fn $name(mut self, $arg: $ty) -> Self {
+                $crate::common::set_field!(self, $name $(=> $($path).+)?, $value);
+                self
+            }
+        )*
+    };
+}
+pub(crate) use setters;
+
+/// Sets the field a line of [`setters!`] names.
+macro_rules! set_field {
+    ($this:ident, $name:ident, $value:expr) => {
+        $this.$name = $value
+    };
+    ($this:ident, $name:ident => $($path:ident).+, $value:expr) => {
+        $this.$($path).+ = $value
+    };
+}
+pub(crate) use set_field;

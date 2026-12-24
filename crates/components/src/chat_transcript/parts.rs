@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
 use crate::{
     Avatar, AvatarGroup, Date, Popover, UserIdentity,
     common::{focus_visible, galley, live_region, paint_focus_halo},
@@ -275,8 +276,9 @@ impl Widget for ChatTypingIndicator {
         crate::common::access::info_labeled(&response, Role::Label, true, &words);
         live_region(ui, response.id, Role::Status, egui::accesskit::Live::Polite);
         // A role change after the label drops it: name the status again.
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_label(words.clone()));
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_label(words.clone());
+        });
         if words.is_empty() {
             return response;
         }

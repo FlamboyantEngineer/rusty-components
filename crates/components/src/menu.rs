@@ -1,10 +1,13 @@
 //! Menu items, dropdown menu, context menu, menubar and select (`specs/MENU.md`).
 
-use crate::common::access::{accesskit_node, info_labeled, widget_info};
+use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, info_labeled, widget_info},
+    setters,
+};
 use egui::{
-    Align2, Color32, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup,
-    PopupCloseBehavior, Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget,
-    WidgetInfo, WidgetText,
+    Align2, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior,
+    Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, MenuState, SubMenu},
     pos2,
     text::LayoutJob,
@@ -80,18 +83,13 @@ impl MenuItem {
         self
     }
 
-    /// Draws the check at the row's end instead of before the label, so a menu mixing checkable
-    /// rows and plain ones starts every label at the same place (RC-MENU-2.8).
-    pub fn check_at_end(mut self, at_end: bool) -> Self {
-        self.check_at_end = at_end;
-        self
-    }
-
-    /// Keeps a disabled row reachable by keyboard, so its description can be read
-    /// (`focusableWhenDisabled`, RC-MENU-2.6); it still refuses presses.
-    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
-        self.focusable_disabled = focusable;
-        self
+    setters! {
+        /// Draws the check at the row's end instead of before the label, so a menu mixing checkable
+        /// rows and plain ones starts every label at the same place (RC-MENU-2.8).
+        check_at_end(at_end: bool) = at_end;
+        /// Keeps a disabled row reachable by keyboard, so its description can be read
+        /// (`focusableWhenDisabled`, RC-MENU-2.6); it still refuses presses.
+        focusable_when_disabled(focusable: bool) => focusable_disabled = focusable;
     }
 
     /// Draws the row highlighted whatever the pointer and focus, for a list whose focus stays
@@ -101,64 +99,27 @@ impl MenuItem {
         self
     }
 
-    /// A muted second line under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph before the label.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// The keys that run the command, shown muted at the row's end, such as `"Ctrl+C"`.
-    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
-        self.shortcut = Some(shortcut.into());
-        self
-    }
-
-    /// Makes the row checkable: an accent check before the label while `checked`.
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = Some(checked);
-        self
-    }
-
-    /// Danger draws the row in the danger color, for destructive commands.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Starts the label where a glyph row's label starts, in a menu where other rows have one.
-    pub fn inset(mut self, inset: bool) -> Self {
-        self.inset = inset;
-        self
-    }
-
-    /// Disables the row: dimmed, skipped by clicks.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// The row height: a control of `size`.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A badge at the row's end, such as a solid count (`trailing={<Badge …/>}`, RC-MENU-2.5).
-    pub fn trailing_badge(mut self, badge: crate::Badge) -> Self {
-        self.end_badge = Some(badge);
-        self
-    }
-
-    /// Muted trailing text at the row's end, such as a count.
-    pub fn trailing(mut self, trailing: impl Into<String>) -> Self {
-        self.trailing = Some(trailing.into());
-        self
+    setters! {
+        /// A muted second line under the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph before the label.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// The keys that run the command, shown muted at the row's end, such as `"Ctrl+C"`.
+        shortcut(shortcut: impl Into<String>) = Some(shortcut.into());
+        /// Makes the row checkable: an accent check before the label while `checked`.
+        checked(checked: bool) = Some(checked);
+        /// Danger draws the row in the danger color, for destructive commands.
+        tone(tone: Tone) = tone;
+        /// Starts the label where a glyph row's label starts, in a menu where other rows have one.
+        inset(inset: bool) = inset;
+        /// Disables the row: dimmed, skipped by clicks.
+        enabled(enabled: bool) = enabled;
+        /// The row height: a control of `size`.
+        size(size: Size) = size;
+        /// A badge at the row's end, such as a solid count (`trailing={<Badge …/>}`, RC-MENU-2.5).
+        trailing_badge(badge: crate::Badge) => end_badge = Some(badge);
+        /// Muted trailing text at the row's end, such as a count.
+        trailing(trailing: impl Into<String>) = Some(trailing.into());
     }
 
     fn submenu(mut self) -> Self {
@@ -335,13 +296,7 @@ impl MenuItem {
         } else {
             theme.text()
         };
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         let mut x = rect.min.x + padding_x;
         let top = rect.center().y - text_height / 2.0;
         let label_center_y = top + label.size().y / 2.0;
@@ -499,8 +454,7 @@ impl Opening {
     /// The opening of the menu `popup`, while it is open.
     fn get(ctx: &egui::Context, popup: Id) -> Option<Self> {
         let pass = ctx.cumulative_pass_nr();
-        ctx.data(|data| data.get_temp::<Self>(Self::id(popup)))
-            .filter(|opening| opening.seen + 1 >= pass)
+        memory::load::<Self>(ctx, Self::id(popup)).filter(|opening| opening.seen + 1 >= pass)
     }
 
     fn change(ctx: &egui::Context, popup: Id, change: impl FnOnce(&mut Self)) {
@@ -508,7 +462,7 @@ impl Opening {
         let mut opening = Self::get(ctx, popup).unwrap_or_default();
         opening.seen = pass;
         change(&mut opening);
-        ctx.data_mut(|data| data.insert_temp(Self::id(popup), opening));
+        memory::store(ctx, Self::id(popup), opening);
     }
 
     /// Whether `widget` is a row of an open menu.
@@ -560,7 +514,7 @@ impl Level {
 
     /// The menu whose rows `ui` draws, if any.
     fn of(ui: &Ui) -> Option<Self> {
-        ui.data(|data| data.get_temp(Self::id(ui.layer_id())))
+        memory::load(ui.ctx(), Self::id(ui.layer_id()))
     }
 
     /// Draws the rows of a menu's popup, then answers the keys that move among them.
@@ -584,7 +538,7 @@ impl Level {
             opening.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
         }
         let id = Self::id(layer);
-        ui.data_mut(|data| data.insert_temp(id, self));
+        memory::store(ui.ctx(), id, self);
         content(&mut Menu::new(ui, size));
         let rows = ui.data_mut(|data| {
             data.remove::<Self>(id);
@@ -658,7 +612,7 @@ impl Level {
             });
             ctx.request_repaint();
         }
-        ctx.data_mut(|data| data.insert_temp(Opening::id(popup), opening));
+        memory::store(ctx, Opening::id(popup), opening);
     }
 
     /// The row a key of this pass moves to from `at`, or from nowhere.
@@ -701,7 +655,7 @@ impl Level {
             };
             if let Some(step) = step {
                 ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
-                ui.data_mut(|data| data.insert_temp(bar.with("step"), step));
+                memory::store(ui.ctx(), bar.with("step"), step);
                 return None;
             }
         }
@@ -1359,23 +1313,14 @@ impl DropdownMenu {
         }
     }
 
-    /// The size of the menu's rows.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Whether a labelled trigger ends in a chevron; on by default.
-    pub fn chevron(mut self, chevron: bool) -> Self {
-        self.chevron = chevron;
-        self
-    }
-
-    /// Whether choosing a row closes the menu (`shouldCloseOnSelect`); on by default. Turn it
-    /// off for a menu of options the reader turns on and off one after another (RC-MENU-3.4).
-    pub fn close_on_select(mut self, close_on_select: bool) -> Self {
-        self.close_on_select = close_on_select;
-        self
+    setters! {
+        /// The size of the menu's rows.
+        size(size: Size) = size;
+        /// Whether a labelled trigger ends in a chevron; on by default.
+        chevron(chevron: bool) = chevron;
+        /// Whether choosing a row closes the menu (`shouldCloseOnSelect`); on by default. Turn it
+        /// off for a menu of options the reader turns on and off one after another (RC-MENU-3.4).
+        close_on_select(close_on_select: bool) = close_on_select;
     }
 
     /// Shows the trigger, and the menu while open. Returns the trigger's response and, while the
@@ -1452,8 +1397,7 @@ pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
     let ui = menu.ui();
     // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
     if let Some(menu) = ui.stack().iter().find(|ui| ui.kind() == Some(UiKind::Menu)) {
-        ui.ctx()
-            .accesskit_node_builder(menu.unique_id, |node| node.set_label(label));
+        accesskit_node(ui.ctx(), menu.unique_id, &mut |node| node.set_label(label));
     }
 }
 
@@ -1583,7 +1527,7 @@ impl MenubarUi<'_> {
     fn step(&self) {
         let ui = &*self.ui;
         let step = ui.data_mut(|data| data.remove_temp::<BarStep>(self.bar_id.with("step")));
-        let open: Option<Id> = ui.data(|data| data.get_temp(self.bar_id));
+        let open: Option<Id> = memory::load(ui.ctx(), self.bar_id);
         let count = self.menus.len();
         let at = self.menus.iter().position(|menu| Some(*menu) == open);
         if let (Some(step), Some(at)) = (step, at) {
@@ -1594,7 +1538,7 @@ impl MenubarUi<'_> {
             let Some(&next) = self.menus.get(next) else {
                 return;
             };
-            ui.data_mut(|data| data.insert_temp(self.bar_id.with("next"), next));
+            memory::store(ui.ctx(), self.bar_id.with("next"), next);
             ui.ctx().request_repaint();
         }
     }
@@ -1621,14 +1565,14 @@ impl MenubarUi<'_> {
         };
         let mut popup = Popup::menu(&response);
         let next_id = self.bar_id.with("next");
-        if ui.data(|data| data.get_temp::<Id>(next_id)) == Some(popup_id) {
+        if memory::load::<Id>(ui.ctx(), next_id) == Some(popup_id) {
             ui.data_mut(|data| data.remove::<Id>(next_id));
             popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
             Opening::change(ui.ctx(), popup_id, |opening| {
                 opening.start = Some(Start::First);
             });
         }
-        let open_in_bar: Option<Id> = ui.data(|data| data.get_temp(self.bar_id));
+        let open_in_bar: Option<Id> = memory::load(ui.ctx(), self.bar_id);
         if response.hovered()
             && !response.clicked()
             && let Some(other) = open_in_bar
@@ -1641,7 +1585,7 @@ impl MenubarUi<'_> {
         let inner = show_menu(ui, trigger, popup, Size::Md, 180.0, content);
         trigger.describe(popup_id);
         if inner.is_some() {
-            ui.data_mut(|data| data.insert_temp(self.bar_id, popup_id));
+            memory::store(ui.ctx(), self.bar_id, popup_id);
         }
         inner.map(|inner| inner.inner)
     }
@@ -1682,29 +1626,16 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         }
     }
 
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The button's width; the widest option's by default, so picking never resizes it.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Names the dropdown for assistive technology, which reads the current option as its value; by
-    /// default the option is the name too (RC-SELECT-1.5).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// What the button shows when `current` is none of the options.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = placeholder.into();
-        self
+    setters! {
+        /// The control size.
+        size(size: Size) = size;
+        /// The button's width; the widest option's by default, so picking never resizes it.
+        width(width: f32) = Some(width);
+        /// Names the dropdown for assistive technology, which reads the current option as its value; by
+        /// default the option is the name too (RC-SELECT-1.5).
+        label(label: impl Into<String>) = Some(label.into());
+        /// What the button shows when `current` is none of the options.
+        placeholder(placeholder: impl Into<String>) = placeholder.into();
     }
 
     /// Borders the button in danger, as the field around it shows an error.
@@ -1763,13 +1694,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             } else {
                 theme.surface()
             };
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
-            };
+            let fade = |color| theme.faded(color, enabled);
             let border = if self.invalid {
                 tokens.danger.color()
             } else if open {

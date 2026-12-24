@@ -2,14 +2,14 @@
 //! window. The scene is at 150%, moved by 400 and 75, clear of the popups: a press goes to the
 //! place a rectangle of the layer has on the screen.
 
-use egui::{
-    Event, Modifiers, PointerButton, Pos2, Rect, Role, Scene, Sense, Ui, emath::TSTransform, vec2,
-};
+use egui::{Event, Pos2, Rect, Role, Scene, Sense, Ui, emath::TSTransform, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, DateTimeField, Decimal, InlineEdit,
     NumberField, PeriodField, PickerOption, Popover, RelativeDateField, SelectField,
 };
+
+use super::support::{Drive as _, primary};
 
 fn to_screen() -> TSTransform {
     TSTransform::new(vec2(400.0, 75.0), 1.5)
@@ -41,12 +41,7 @@ fn press<S>(harness: &mut Harness<'_, S>, layer_rect: Rect) {
     harness.event(Event::PointerMoved(at));
     harness.run_steps(2);
     for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(primary(at, pressed));
         harness.run_steps(2);
     }
     harness.run_steps(4);
@@ -64,7 +59,7 @@ fn cancel_discards_an_inline_edit() {
     press(&mut harness, read);
     harness.get_by_role(Role::TextInput).type_text("Gone");
     harness.run_steps(4);
-    let cancel = harness.get_by_role_and_label(Role::Button, "Cancel").rect();
+    let cancel = harness.rect_of(Role::Button, "Cancel");
     press(&mut harness, cancel);
     assert_eq!(*harness.state(), (Vec::new(), 1));
 }
@@ -81,11 +76,11 @@ fn a_second_press_closes_a_popover() {
                 ui.label("Inside");
             });
     });
-    let trigger = harness.get_by_label("Pick").rect();
+    let trigger = harness.rect_of_label("Pick");
     press(&mut harness, trigger);
-    assert!(harness.query_by_label("Inside").is_some());
+    assert!(harness.shows_label("Inside"));
     press(&mut harness, trigger);
-    assert!(harness.query_by_label("Inside").is_none());
+    assert!(!harness.shows_label("Inside"));
 }
 
 /// Whether a field's popup is open after it drew.

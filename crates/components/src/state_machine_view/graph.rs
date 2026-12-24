@@ -11,9 +11,13 @@ use rusty_theme::{Theme, Weight};
 use super::{
     StateMachineState, StateMachineTransition, StateMachineTransitionRequest, describe_state,
 };
+use crate::common::memory;
+use crate::common::sort::OrderOnce as _;
+use crate::fit::one_line_job;
 use crate::{
     DiagramCanvas, DiagramEdge, DiagramNode, DiagramNodeState, DiagramPort, DiagramPortSide,
-    DiagramView, LayeredEdge, LayeredNode, Orientation, layout_layered_graph, strings,
+    DiagramView, LayeredEdge, LayeredNode, Orientation, common::setters, layout_layered_graph,
+    strings,
 };
 
 /// `stateWidth`, `stateHeight`: every state's box.
@@ -96,16 +100,11 @@ impl<'a> StateMachineGraph<'a> {
         }
     }
 
-    /// Names the graph (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The state the machine starts in (`initialKey`); the first state by default.
-    pub fn initial(mut self, key: impl Into<String>) -> Self {
-        self.initial = Some(key.into());
-        self
+    setters! {
+        /// Names the graph (`aria-label`).
+        label(label: impl Into<String>) = label.into();
+        /// The state the machine starts in (`initialKey`); the first state by default.
+        initial(key: impl Into<String>) = Some(key.into());
     }
 
     /// The state the machine is in, highlighted (`currentKey`).
@@ -114,34 +113,17 @@ impl<'a> StateMachineGraph<'a> {
         self
     }
 
-    /// Lays the layers out left to right (the default) or top to bottom (`orientation`).
-    pub fn orientation(mut self, orientation: Orientation) -> Self {
-        self.orientation = orientation;
-        self
-    }
-
-    /// Lets the reader move and remove states and add and remove transitions (`isEditing`).
-    pub fn editing(mut self, editing: bool) -> Self {
-        self.editing = editing;
-        self
-    }
-
-    /// The view, owned by the caller (`view`).
-    pub fn view(mut self, view: &'a mut DiagramView) -> Self {
-        self.view = Some(view);
-        self
-    }
-
-    /// The view shown at first while the graph holds it (`defaultView`).
-    pub fn default_view(mut self, view: DiagramView) -> Self {
-        self.default_view = view;
-        self
-    }
-
-    /// The viewport's height (360 points by default).
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
+    setters! {
+        /// Lays the layers out left to right (the default) or top to bottom (`orientation`).
+        orientation(orientation: Orientation) = orientation;
+        /// Lets the reader move and remove states and add and remove transitions (`isEditing`).
+        editing(editing: bool) = editing;
+        /// The view, owned by the caller (`view`).
+        view(view: &'a mut DiagramView) = Some(view);
+        /// The view shown at first while the graph holds it (`defaultView`).
+        default_view(view: DiagramView) = view;
+        /// The viewport's height (360 points by default).
+        height(height: f32) = Some(height);
     }
 
     /// Shows the graph.
@@ -315,15 +297,14 @@ fn placed(
     (orientation, initial).hash(&mut hasher);
     let key = hasher.finish();
     let id = ui.make_persistent_id(("state-machine-layout", label));
-    if let Some((held, places)) =
-        ui.data(|data| data.get_temp::<(u64, Arc<HashMap<String, Pos2>>)>(id))
+    if let Some((held, places)) = memory::load::<(u64, Arc<HashMap<String, Pos2>>)>(ui.ctx(), id)
         && held == key
     {
         return places;
     }
     // The initial state leads, so the layout starts from it.
     let mut ordered: Vec<&StateMachineState> = states.iter().collect();
-    ordered.sort_by_key(|state| Some(state.id.as_str()) != initial);
+    ordered.order_by_key(|state| Some(state.id.as_str()) != initial);
     let layout = layout_layered_graph(
         &ordered
             .iter()
@@ -350,7 +331,7 @@ fn placed(
             .map(|place| (place.id, pos2(place.x, place.y)))
             .collect(),
     );
-    ui.data_mut(|data| data.insert_temp(id, (key, Arc::clone(&places))));
+    memory::store(ui.ctx(), id, (key, Arc::clone(&places)));
     places
 }
 
@@ -412,13 +393,12 @@ fn paint_state(
         painter.circle_filled(centre, size / 2.0, theme.text());
     }
     let inner = rect.shrink2(vec2(STATE_PADDING * scale, 0.0));
-    let mut job = egui::text::LayoutJob::simple_singleline(
+    let job = egui::text::LayoutJob::simple_singleline(
         node.label.clone(),
         theme.font(theme.tokens.font_size_md * scale, Weight::Regular),
         ink,
     );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(inner.width().max(1.0));
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let galley = one_line_job(ui, job, inner.width().max(1.0));
     let at = Rect::from_center_size(inner.center(), galley.size()).min;
     painter.with_clip_rect(rect).galley(at, galley, ink);
 }

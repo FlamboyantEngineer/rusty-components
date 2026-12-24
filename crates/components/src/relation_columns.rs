@@ -12,8 +12,11 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::breadcrumb::{Breadcrumb, Crumb};
 use crate::common::access::widget_info;
 use crate::common::galley;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::sort::OrderOnce as _;
 use crate::feedback::EmptyState;
+use crate::fit::one_line_job;
 use crate::list_view::{ListView, ListViewEntry, ListViewItem, SelectionBehavior, SelectionMode};
 
 /// One item of a walk: its key and the text that titles it and that typeahead matches.
@@ -237,7 +240,7 @@ impl<'a> RelationColumns<'a> {
         mut related: impl FnMut(&RelationItem, RelationDirection) -> Vec<RelationItem>,
     ) -> RelationColumnsResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: WalkMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: WalkMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let columns = resolve_relation_columns(self.item, path, &mut related);
         let mut next_path: Option<RelationPath> = None;
         let mut action = None;
@@ -318,7 +321,7 @@ impl<'a> RelationColumns<'a> {
             };
             if let Some(column) = target.and_then(|target| columns.get(target)) {
                 let place = (column.direction, column.depth);
-                ui.data_mut(|data| data.insert_temp(id.with("focus-to"), place));
+                memory::store(ui.ctx(), id.with("focus-to"), place);
                 ui.ctx().request_repaint();
             }
         }
@@ -331,7 +334,7 @@ impl<'a> RelationColumns<'a> {
         widget_info(&inner.response, &|| {
             WidgetInfo::labeled(Role::Group, true, &label)
         });
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         let path_changed = match next_path {
             Some(next) if next != *path => {
                 *path = next;
@@ -391,7 +394,7 @@ fn columns_path(columns: &[RelationColumn]) -> RelationPath {
             .iter()
             .filter(|column| column.direction == Some(direction))
             .collect();
-        side.sort_by_key(|column| column.depth);
+        side.order_by_key(|column| column.depth);
         *path.side_mut(direction) = side
             .iter()
             .filter_map(|column| column.selected.clone())
@@ -467,12 +470,9 @@ fn draw_column(
                 count.to_string(),
                 theme.font(tokens.font_size_sm, Weight::Regular),
             );
-            let mut job =
-                egui::text::LayoutJob::simple_singleline(title.clone(), font, theme.text());
-            job.wrap = egui::text::TextWrapping::truncate_at_width(
-                COLUMN_WIDTH - 2.0 * HEADER_PADDING.x - count_galley.size().x - GAP,
-            );
-            let title_galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let job = egui::text::LayoutJob::simple_singleline(title.clone(), font, theme.text());
+            let room = COLUMN_WIDTH - 2.0 * HEADER_PADDING.x - count_galley.size().x - GAP;
+            let title_galley = one_line_job(ui, job, room);
             let height = title_galley.size().y.max(count_galley.size().y) + 2.0 * HEADER_PADDING.y;
             let (header, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());

@@ -15,6 +15,7 @@ pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, app
 
 use crate::common::flag;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
     common::{
@@ -67,18 +68,13 @@ impl BoardColumn {
         }
     }
 
-    /// The most cards it should hold.
-    #[must_use]
-    pub fn limit(mut self, limit: usize) -> Self {
-        self.limit = Some(limit);
-        self
-    }
-
-    /// A decorative icon before the title.
-    #[must_use]
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
+    setters! {
+        /// The most cards it should hold.
+        #[must_use]
+        limit(limit: usize) = Some(limit);
+        /// A decorative icon before the title.
+        #[must_use]
+        icon(icon: Glyph) = Some(icon);
     }
 }
 
@@ -200,40 +196,19 @@ impl<'a, T> Board<'a, T> {
         self
     }
 
-    /// Each card's text, which names it (`getTextValue`); its key by default.
-    pub fn text(mut self, text: impl Fn(&T) -> String + 'a) -> Self {
-        self.text = Some(Box::new(text));
-        self
-    }
-
-    /// Lets the reader move cards (`reorder`, RC-BOARD-2.2).
-    pub fn reorder(mut self, reorder: bool) -> Self {
-        self.reorder = reorder;
-        self
-    }
-
-    /// Starts a card's pointer drag only from its handle (`dragTrigger: 'handle'`).
-    pub fn drag_from_handle(mut self, handle: bool) -> Self {
-        self.handle_drag = handle;
-        self
-    }
-
-    /// Lets the reader move columns (`onColumnMove`, RC-BOARD-3).
-    pub fn column_moves(mut self, moves: bool) -> Self {
-        self.column_moves = moves;
-        self
-    }
-
-    /// Ends every open cell with an add button (`onAddCard`, RC-BOARD-1.6).
-    pub fn add_card(mut self, add: bool) -> Self {
-        self.add_card = add;
-        self
-    }
-
-    /// What an empty cell reads (`emptyState`); `No cards` by default.
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty_text = Some(text.into());
-        self
+    setters! {
+        /// Each card's text, which names it (`getTextValue`); its key by default.
+        text(text: impl Fn(&T) -> String + 'a) = Some(Box::new(text));
+        /// Lets the reader move cards (`reorder`, RC-BOARD-2.2).
+        reorder(reorder: bool) = reorder;
+        /// Starts a card's pointer drag only from its handle (`dragTrigger: 'handle'`).
+        drag_from_handle(handle: bool) => handle_drag = handle;
+        /// Lets the reader move columns (`onColumnMove`, RC-BOARD-3).
+        column_moves(moves: bool) = moves;
+        /// Ends every open cell with an add button (`onAddCard`, RC-BOARD-1.6).
+        add_card(add: bool) = add;
+        /// What an empty cell reads (`emptyState`); `No cards` by default.
+        empty_text(text: impl Into<String>) = Some(text.into());
     }
 
     /// The columns collapsed when the board first shows (`defaultCollapsedColumns`).
@@ -317,7 +292,7 @@ impl Memory {
             ui.ctx().request_repaint();
         }
         let name = place.text.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &name));
+        response.describe(&|| WidgetInfo::labeled(Role::Row, true, &name));
         if self.focus.as_deref() == Some(key) {
             response.request_focus();
             self.focus = None;
@@ -550,7 +525,7 @@ impl<T> Board<'_, T> {
                             id.with(("cell", lane_index, column_index)),
                             Sense::hover(),
                         );
-                        cell_response.widget_info(|| WidgetInfo::labeled(Role::Grid, true, &name));
+                        cell_response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
                         ui.painter().rect_filled(
                             rect,
                             rusty_theme::radius(run.theme.tokens.radius),
@@ -676,8 +651,7 @@ impl<T> Board<'_, T> {
                         let lane_response =
                             ui.interact(rect, id.with(("lane", lane_index)), Sense::hover());
                         let title = lane.title.clone();
-                        lane_response
-                            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
+                        lane_response.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
                     }
                 }
                 let drags = [&run.memory.drag, &run.memory.column_drag];
@@ -742,7 +716,7 @@ impl<T> Board<'_, T> {
         let rect = Rect::from_min_max(start, ui.min_rect().max);
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         run.out.response = response;
         crate::common::memory::put_state(ui.ctx(), id, run.memory);
         run.out
@@ -1361,7 +1335,7 @@ fn count_pill(ui: &mut Ui, theme: &Theme, text: &str, name: &str, over: bool) {
     ui.painter()
         .galley(rect.center() - text.size() / 2.0, text, color);
     let name = name.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::Label, true, &name));
 }
 
 /// The pointer over a card that moves: grabbing while dragged.

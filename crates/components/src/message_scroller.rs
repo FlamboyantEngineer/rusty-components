@@ -8,6 +8,9 @@ use std::hash::Hash;
 
 use egui::{Align, Key, Layout, Modifiers, Response, Role, Sense, Ui, UiBuilder, vec2};
 
+use crate::common::memory;
+use crate::common::part::slice_part;
+use crate::common::{access::accesskit_node, setters};
 use crate::scroll_feed::{Feed, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
 use crate::{Announcer, Button, Glyph, Politeness, strings};
 
@@ -70,18 +73,13 @@ impl ScrollerItem {
         Self::default()
     }
 
-    /// Marks it as the anchor.
-    #[must_use]
-    pub fn scroll_anchor(mut self, anchor: bool) -> Self {
-        self.scroll_anchor = anchor;
-        self
-    }
-
-    /// Marks it streaming.
-    #[must_use]
-    pub fn streaming(mut self, streaming: bool) -> Self {
-        self.streaming = streaming;
-        self
+    setters! {
+        /// Marks it as the anchor.
+        #[must_use]
+        scroll_anchor(anchor: bool) = anchor;
+        /// Marks it streaming.
+        #[must_use]
+        streaming(streaming: bool) = streaming;
     }
 }
 
@@ -125,9 +123,7 @@ fn new_tail<'i>(items: &'i [ScrollerItem], known: &HashSet<String>) -> Vec<&'i S
     let last = messages
         .iter()
         .rposition(|i| i.message_id.as_ref().is_some_and(|id| known.contains(id)));
-    last.map_or_else(Vec::new, |last| {
-        messages.get(last + 1..).unwrap_or_default().to_vec()
-    })
+    last.map_or_else(Vec::new, |last| slice_part(&messages, last + 1..).to_vec())
 }
 
 /// A message scroller (RC-MESSAGE-SCROLLER-1): a viewport named by `label` ("Conversation" by
@@ -330,28 +326,15 @@ impl<'a> MessageScroller<'a> {
         }
     }
 
-    /// How it moves as messages arrive (RC-MESSAGE-SCROLLER-2.1).
-    pub fn scroll_mode(mut self, mode: ScrollerMode) -> Self {
-        self.mode = mode;
-        self
-    }
-
-    /// Where it opens (RC-MESSAGE-SCROLLER-2.2).
-    pub fn default_position(mut self, opening: ScrollerOpening) -> Self {
-        self.opening = opening;
-        self
-    }
-
-    /// Names the viewport.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Its height; the space left by default.
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
+    setters! {
+        /// How it moves as messages arrive (RC-MESSAGE-SCROLLER-2.1).
+        scroll_mode(mode: ScrollerMode) => mode = mode;
+        /// Where it opens (RC-MESSAGE-SCROLLER-2.2).
+        default_position(opening: ScrollerOpening) => opening = opening;
+        /// Names the viewport.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Its height; the space left by default.
+        height(height: f32) = Some(height);
     }
 
     /// Adds a jump button toward `edge`, reading `label` ("Jump to latest" or "Scroll backward"
@@ -463,9 +446,10 @@ impl<'a> MessageScroller<'a> {
                                 UiBuilder::new().id_salt(("scroller-item", &key)),
                                 |ui| {
                                     if item.streaming {
-                                        ui.ctx().accesskit_node_builder(
+                                        accesskit_node(
+                                            ui.ctx(),
                                             ui.unique_id(),
-                                            egui::accesskit::Node::set_busy,
+                                            &mut egui::accesskit::Node::set_busy,
                                         );
                                     }
                                     row(ui, index);
@@ -598,7 +582,7 @@ impl<'a> MessageScroller<'a> {
             }
         }
         announcer.show(ui);
-        ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(&ctx, memory_id, memory);
         ScrollerResponse { response, jumped }
     }
 }

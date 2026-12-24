@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Stroke,
+    Align2, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::rove::{Group, focus_clicked};
+use crate::common::{part::slice_part, setters};
 use crate::{
     Glyph,
     common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
@@ -126,13 +127,7 @@ impl MarkRow<'_> {
             self.mark,
         );
         if ui.is_rect_visible(rect) {
-            let fade = |color| {
-                if self.enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
-            };
+            let fade = |color| theme.faded(color, self.enabled);
             if has_label {
                 let pos = Align2::LEFT_CENTER
                     .anchor_size(pos2(mark.max.x + self.gap, rect.center().y), text.size())
@@ -235,23 +230,14 @@ impl<'a> Checkbox<'a> {
         }
     }
 
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Shows a dash for a mixed state, such as a parent of checked and unchecked children. A
-    /// click still flips `checked`.
-    pub fn indeterminate(mut self, indeterminate: bool) -> Self {
-        self.indeterminate = indeterminate;
-        self
-    }
-
-    /// Draws the box in the danger color.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
+    setters! {
+        /// The control size.
+        size(size: Size) = size;
+        /// Shows a dash for a mixed state, such as a parent of checked and unchecked children. A
+        /// click still flips `checked`.
+        indeterminate(indeterminate: bool) = indeterminate;
+        /// Draws the box in the danger color.
+        invalid(invalid: bool) = invalid;
     }
 }
 
@@ -358,15 +344,8 @@ pub(crate) fn paint_checkbox_mark(
         theme.border_strong()
     };
     let fill = if on { theme.accent() } else { theme.canvas() };
-    let (fill, border, glyph) = if state.enabled {
-        (fill, border, theme.on_fill())
-    } else {
-        (
-            theme.disabled(fill),
-            theme.disabled(border),
-            theme.disabled(theme.on_fill()),
-        )
-    };
+    let fade = |color| theme.faded(color, state.enabled);
+    let (fill, border, glyph) = (fade(fill), fade(border), fade(theme.on_fill()));
     let corner = rusty_theme::radius(tokens.radius_sm);
     let painter = ui.painter();
     painter.rect_filled(mark, corner, fill);
@@ -401,13 +380,7 @@ pub(crate) fn paint_radio_mark(
     theme: &Theme,
 ) -> CornerRadius {
     let side = rect.width();
-    let fade = |color: Color32| {
-        if look.enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, look.enabled);
     let painter = ui.painter();
     // `transition: border-width var(--ref-duration-fast)`: the ring thickens from 1 px to
     // 30% of the mark as it is selected, and thins back; colors change at once
@@ -434,8 +407,8 @@ pub(crate) fn paint_radio_mark(
         };
         painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
         let stroke = Stroke::new(width, fade(border));
-        let radius = side / 2.0 - width / 2.0;
         if look.read_only {
+            let radius = side / 2.0 - width / 2.0;
             // `border-style: dashed` around the ring.
             let points: Vec<_> = (0..=32)
                 .map(|step| {
@@ -445,7 +418,8 @@ pub(crate) fn paint_radio_mark(
                 .collect();
             painter.extend(egui::Shape::dashed_line(&points, stroke, 2.0, 2.0));
         } else {
-            painter.circle_stroke(rect.center(), radius, stroke);
+            // egui strokes a circle outside its radius, so the ring keeps to the mark.
+            painter.circle_stroke(rect.center(), side / 2.0 - width, stroke);
         }
     }
     CornerRadius::from((side / 2.0) as u8)
@@ -530,6 +504,44 @@ pub(crate) fn switch_size(size: Size) -> (f32, f32, f32) {
     }
 }
 
+/// `border-style: dashed` along a pill whose stroke's middle is `rect`: dashes about 3 pixels long
+/// and as far apart, a whole number of them all the way round, each one bent line.
+fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<Shape> {
+    // Short enough that a piece of the smallest arc looks round.
+    const PIECE: f32 = 0.5;
+    let radius = rect.height() / 2.0;
+    let straight = (rect.width() - rect.height()).max(0.0);
+    let arc = std::f32::consts::PI * radius;
+    let length = 2.0 * (straight + arc);
+    // The point `at` pixels clockwise from the left end of the top edge.
+    let point = |at: f32| {
+        let (half, side) = if at < straight + arc {
+            (at, 1.0)
+        } else {
+            (at - straight - arc, -1.0)
+        };
+        let offset = if half < straight {
+            vec2(half - straight / 2.0, -radius)
+        } else {
+            let (sin, cos) = ((half - straight) / radius).sin_cos();
+            vec2(straight / 2.0 + radius * sin, -radius * cos)
+        };
+        rect.center() + side * offset
+    };
+    let count = (length / 6.0).round().max(1.0);
+    let dash = length / count / 2.0;
+    let pieces = (dash / PIECE).ceil().max(1.0);
+    (0..count as usize)
+        .map(|index| {
+            let start = index as f32 * dash * 2.0;
+            let points = (0..=pieces as usize)
+                .map(|piece| point(start + dash * piece as f32 / pieces))
+                .collect();
+            Shape::line(points, stroke)
+        })
+        .collect()
+}
+
 /// What a switch shows; `on` is `None` while its value is unset.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SwitchLook {
@@ -550,13 +562,7 @@ pub(crate) fn paint_switch(
     theme: &Theme,
 ) {
     let (_, _, thumb) = switch_size(look.size);
-    let fade = |color: Color32| {
-        if look.enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, look.enabled);
     let on = look.on == Some(true);
     let border = if look.invalid {
         theme.tokens.danger.color()
@@ -570,9 +576,18 @@ pub(crate) fn paint_switch(
     let fill = if on { theme.accent() } else { theme.surface() };
     let painter = ui.painter();
     let corner = rusty_theme::radius(track.height() / 2.0);
-    painter.rect_filled(track, corner, fade(fill));
     let stroke = Stroke::new(1.0, fade(border));
-    paint_border(painter, track, corner, stroke, look.read_only);
+    if look.read_only {
+        // The dashes of an on track share its fill's color: the fill keeps a pixel inside them,
+        // so they show on either ground.
+        let ground = if on { track.shrink(2.0) } else { track };
+        let ground_corner = rusty_theme::radius(ground.height() / 2.0);
+        painter.rect_filled(ground, ground_corner, fade(fill));
+        painter.extend(dashed_pill(track.shrink(0.5), stroke));
+    } else {
+        // One shape: the edge of a disabled track lies beside its see-through fill, not over it.
+        painter.rect(track, corner, fade(fill), stroke, StrokeKind::Inside);
+    }
     // `.ui-switch[data-pressed]`.
     if response.is_pointer_button_down_on() && !look.read_only {
         paint_focus_inset(painter, track, corner, theme);
@@ -708,31 +723,18 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
         }
     }
 
-    /// Names the group for assistive technology (`aria-label`, RC-SEGMENTED-1.8).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Draws each segment as a square holding `icons[i]`, named by its label, which shows as a
-    /// tooltip on hover and keyboard focus (`iconOnly`, RC-SEGMENTED-1.5).
-    pub fn icon_only(mut self, icons: Vec<Glyph>) -> Self {
-        self.icons = Some(icons);
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Gives every segment one width (`sizing="equal"`, the default): in a column, an even
-    /// share of the whole width, as the ui-components grid fills its block; in a row, the widest
-    /// label's. `false` sizes each segment to its label (`sizing="content"`).
-    pub fn equal(mut self, equal: bool) -> Self {
-        self.equal = equal;
-        self
+    setters! {
+        /// Names the group for assistive technology (`aria-label`, RC-SEGMENTED-1.8).
+        label(label: impl Into<String>) = label.into();
+        /// Draws each segment as a square holding `icons[i]`, named by its label, which shows as a
+        /// tooltip on hover and keyboard focus (`iconOnly`, RC-SEGMENTED-1.5).
+        icon_only(icons: Vec<Glyph>) => icons = Some(icons);
+        /// The control size.
+        size(size: Size) = size;
+        /// Gives every segment one width (`sizing="equal"`, the default): in a column, an even
+        /// share of the whole width, as the ui-components grid fills its block; in a row, the widest
+        /// label's. `false` sizes each segment to its label (`sizing="content"`).
+        equal(equal: bool) = equal;
     }
 
     /// Borders the control in danger, as the field around it shows an error.
@@ -886,13 +888,7 @@ fn segmented_core(
     );
     let corner = rusty_theme::radius(tokens.radius);
     let enabled = ui.is_enabled();
-    let fade = |color: Color32| {
-        if enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, enabled);
     let border = if invalid {
         tokens.danger.color()
     } else {
@@ -918,7 +914,7 @@ fn segmented_core(
     // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
     // RC-SEGMENTED-1.6).
     if let Some(index) = selected_index {
-        let left = frame.min.x + 1.0 + widths.get(..index).unwrap_or_default().iter().sum::<f32>();
+        let left = frame.min.x + 1.0 + slice_part(&widths, ..index).iter().sum::<f32>();
         let target = Rect::from_min_size(
             pos2(left, frame.min.y + 1.0),
             vec2(widths.get(index).copied().unwrap_or_default(), height - 2.0),

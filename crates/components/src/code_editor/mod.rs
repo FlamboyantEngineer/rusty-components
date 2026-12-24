@@ -28,10 +28,16 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
-    common::memory,
+    common::{
+        memory,
+        text_edit::{byte_range, byte_to_char},
+    },
     field::{FrameState, ValidationStatus, control_frame_shapes},
     text_mask::changed_range,
 };
@@ -39,7 +45,6 @@ use crate::{
 pub(crate) use complete::Completions;
 pub use complete::{CodeCompletionSource, CompletionAnswer, CompletionRequest};
 pub use diagnostics::CodeDiagnostic;
-pub(crate) use edit::{byte_to_char, char_to_byte};
 pub use field::{CodeField, CodeFieldResponse};
 
 /// How long lines show (`wrap`).
@@ -182,91 +187,38 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
-    /// The name assistive technology reads for the text area (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Muted text shown while the source is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The preset that colours the source (RC-CODE-EDITOR-1.2): `json`, `javascript`,
-    /// `typescript`, `html`, `css`, `sql`, `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml`,
-    /// `shell` or their short names; plain text otherwise.
-    pub fn language(mut self, language: impl Into<String>) -> Self {
-        self.language = Some(language.into());
-        self
-    }
-
-    /// Custom ordered rules in place of a preset (`syntax`).
-    pub fn syntax(mut self, syntax: &'a CodeSyntax) -> Self {
-        self.syntax = Some(syntax);
-        self
-    }
-
-    /// The caller's tokenizer, run over the whole source on each change, in place of the syntax
-    /// and the language (`tokenize`).
-    pub fn tokenize(mut self, tokenize: CodeTokenizer<'a>) -> Self {
-        self.tokenize = Some(tokenize);
-        self
-    }
-
-    /// The type size and starting height (RC-CODE-EDITOR-1.4).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Whether long lines wrap (RC-CODE-EDITOR-1.4).
-    pub fn wrap(mut self, wrap: CodeWrap) -> Self {
-        self.wrap = wrap;
-        self
-    }
-
-    /// Which way the reader may resize the editor (RC-CODE-EDITOR-1.8).
-    pub fn resize(mut self, resize: CodeResize) -> Self {
-        self.resize = resize;
-        self
-    }
-
-    /// Draws a gutter of line numbers (RC-CODE-EDITOR-2.1).
-    pub fn line_numbers(mut self, on: bool) -> Self {
-        self.line_numbers = on;
-        self
-    }
-
-    /// The number of the first line, for an excerpt (RC-CODE-EDITOR-2.3).
-    pub fn first_line_number(mut self, first: usize) -> Self {
-        self.first_line_number = first;
-        self
-    }
-
-    /// Keeps the source on one line (RC-CODE-EDITOR-1.7); multiline by default.
-    pub fn multiline(mut self, multiline: bool) -> Self {
-        self.multiline = multiline;
-        self
-    }
-
-    /// Keeps the source selectable but refuses edits (RC-CODE-EDITOR-1.6).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the editor (RC-CODE-EDITOR-1.6). `ui.add_enabled_ui` does the same.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Marks the editor invalid (RC-CODE-EDITOR-3.2).
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
+    setters! {
+        /// The name assistive technology reads for the text area (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
+        /// Muted text shown while the source is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The preset that colours the source (RC-CODE-EDITOR-1.2): `json`, `javascript`,
+        /// `typescript`, `html`, `css`, `sql`, `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml`,
+        /// `shell` or their short names; plain text otherwise.
+        language(language: impl Into<String>) = Some(language.into());
+        /// Custom ordered rules in place of a preset (`syntax`).
+        syntax(syntax: &'a CodeSyntax) = Some(syntax);
+        /// The caller's tokenizer, run over the whole source on each change, in place of the syntax
+        /// and the language (`tokenize`).
+        tokenize(tokenize: CodeTokenizer<'a>) = Some(tokenize);
+        /// The type size and starting height (RC-CODE-EDITOR-1.4).
+        size(size: Size) = size;
+        /// Whether long lines wrap (RC-CODE-EDITOR-1.4).
+        wrap(wrap: CodeWrap) = wrap;
+        /// Which way the reader may resize the editor (RC-CODE-EDITOR-1.8).
+        resize(resize: CodeResize) = resize;
+        /// Draws a gutter of line numbers (RC-CODE-EDITOR-2.1).
+        line_numbers(on: bool) = on;
+        /// The number of the first line, for an excerpt (RC-CODE-EDITOR-2.3).
+        first_line_number(first: usize) = first;
+        /// Keeps the source on one line (RC-CODE-EDITOR-1.7); multiline by default.
+        multiline(multiline: bool) = multiline;
+        /// Keeps the source selectable but refuses edits (RC-CODE-EDITOR-1.6).
+        read_only(read_only: bool) = read_only;
+        /// Disables the editor (RC-CODE-EDITOR-1.6). `ui.add_enabled_ui` does the same.
+        enabled(enabled: bool) = enabled;
+        /// Marks the editor invalid (RC-CODE-EDITOR-3.2).
+        invalid(invalid: bool) = invalid;
     }
 
     /// Spaces per indentation level, 2 by default (RC-CODE-EDITOR-6.2).
@@ -275,23 +227,14 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
-    /// Tab and Shift+Tab indent rather than move focus (RC-CODE-EDITOR-6.3).
-    pub fn indent_with_tab(mut self, on: bool) -> Self {
-        self.indent_with_tab = on;
-        self
-    }
-
-    /// Typed brackets and quotes get their partner (RC-CODE-EDITOR-6.4).
-    pub fn auto_close_brackets(mut self, on: bool) -> Self {
-        self.auto_close_brackets = on;
-        self
-    }
-
-    /// Reports the source as submitted on Enter (single line) or Ctrl+Enter (multiline)
-    /// (RC-CODE-EDITOR-1.9).
-    pub fn submits(mut self, on: bool) -> Self {
-        self.submits = on;
-        self
+    setters! {
+        /// Tab and Shift+Tab indent rather than move focus (RC-CODE-EDITOR-6.3).
+        indent_with_tab(on: bool) = on;
+        /// Typed brackets and quotes get their partner (RC-CODE-EDITOR-6.4).
+        auto_close_brackets(on: bool) = on;
+        /// Reports the source as submitted on Enter (single line) or Ctrl+Enter (multiline)
+        /// (RC-CODE-EDITOR-1.9).
+        submits(on: bool) = on;
     }
 
     /// The width; the available width, at most 420 points, by default.
@@ -300,30 +243,17 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
-    /// Problems to mark in the source, list below it and step through with F8
-    /// (RC-CODE-EDITOR-3).
-    pub fn diagnostics(mut self, diagnostics: &'a [CodeDiagnostic]) -> Self {
-        self.diagnostics = diagnostics;
-        self
-    }
-
-    /// Whether the diagnostics are listed below the source; the marks, gutter, hover tips and F8
-    /// stay either way (RC-CODE-EDITOR-3.1). On by default.
-    pub fn list_diagnostics(mut self, on: bool) -> Self {
-        self.list_diagnostics = on;
-        self
-    }
-
-    /// The caller's hover tip content at a byte offset of the source (RC-CODE-EDITOR-3.6).
-    pub fn hover(mut self, hover: CodeHover<'a>) -> Self {
-        self.hover = Some(hover);
-        self
-    }
-
-    /// Ctrl+F opens a find and replace row (RC-CODE-EDITOR-7).
-    pub fn allows_search(mut self, on: bool) -> Self {
-        self.allows_search = on;
-        self
+    setters! {
+        /// Problems to mark in the source, list below it and step through with F8
+        /// (RC-CODE-EDITOR-3).
+        diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;
+        /// Whether the diagnostics are listed below the source; the marks, gutter, hover tips and F8
+        /// stay either way (RC-CODE-EDITOR-3.1). On by default.
+        list_diagnostics(on: bool) = on;
+        /// The caller's hover tip content at a byte offset of the source (RC-CODE-EDITOR-3.6).
+        hover(hover: CodeHover<'a>) = Some(hover);
+        /// Ctrl+F opens a find and replace row (RC-CODE-EDITOR-7).
+        allows_search(on: bool) = on;
     }
 
     /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
@@ -346,17 +276,12 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
-    /// `false` keeps the completion list below the caret line, as tall as the room below allows
-    /// (`shouldFlipCompletions`).
-    pub fn flip_completions(mut self, flip: bool) -> Self {
-        self.flip_completions = flip;
-        self
-    }
-
-    /// A row above the source for the caller's label, counts and tools (RC-CODE-EDITOR-1.5).
-    pub fn toolbar(mut self, toolbar: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.toolbar = Some(Box::new(toolbar));
-        self
+    setters! {
+        /// `false` keeps the completion list below the caret line, as tall as the room below allows
+        /// (`shouldFlipCompletions`).
+        flip_completions(flip: bool) = flip;
+        /// A row above the source for the caller's label, counts and tools (RC-CODE-EDITOR-1.5).
+        toolbar(toolbar: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(toolbar));
     }
 
     /// Shows the editor.
@@ -495,7 +420,7 @@ impl<'a> CodeEditor<'a> {
         let text_focused = response.has_focus();
         let selection = output
             .cursor_range
-            .map(|range| edit::byte_range(self.value, &range));
+            .map(|range| byte_range(self.value, &range));
 
         // What the view shows: only the marks and matches there are worked out and drawn.
         let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
@@ -634,7 +559,7 @@ impl<'a> CodeEditor<'a> {
         describe_text(
             ui,
             text_id,
-            self.label.clone(),
+            self.label.as_deref(),
             (invalid, self.read_only, self.multiline),
         );
 
@@ -823,11 +748,7 @@ impl<'a> CodeEditor<'a> {
             reveal,
         } = plan;
         let font = theme.mono(metrics.font_size);
-        let color = if ui.is_enabled() {
-            theme.text()
-        } else {
-            theme.disabled(theme.text())
-        };
+        let color = theme.faded(theme.text(), ui.is_enabled());
         let colors = TokenColors::in_editor(theme, color);
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;
@@ -1237,17 +1158,9 @@ fn match_shapes(
     let (mut at, mut counted) = (0, 0);
     for (index, range) in shown {
         let is_current = current == Some(*index);
-        counted += source
-            .get(at..range.start)
-            .unwrap_or_default()
-            .chars()
-            .count();
+        counted += str_part(source, at..range.start).chars().count();
         at = range.start;
-        let length = source
-            .get(range.clone())
-            .unwrap_or_default()
-            .chars()
-            .count();
+        let length = str_part(source, range.clone()).chars().count();
         let fill = if is_current {
             theme.tokens.highlight_current.color()
         } else {
@@ -1289,10 +1202,10 @@ fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) ->
 fn describe_text(
     ui: &Ui,
     text_id: Id,
-    label: Option<String>,
+    label: Option<&str>,
     (invalid, read_only, multiline): (bool, bool, bool),
 ) {
-    ui.ctx().accesskit_node_builder(text_id, |node| {
+    accesskit_node(ui.ctx(), text_id, &mut |node| {
         if let Some(label) = label {
             node.set_label(label);
         }
@@ -1315,7 +1228,7 @@ fn announcement(ui: &Ui, id: Id, at: egui::Pos2, text: &str) {
         id.with("announcement"),
         Sense::hover(),
     );
-    status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, text));
+    status.describe(&|| egui::WidgetInfo::labeled(egui::Role::Status, true, text));
     crate::common::live_region(
         ui,
         status.id,

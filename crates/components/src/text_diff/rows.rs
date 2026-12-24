@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::common::part::slice_part;
 use crate::diff::{DiffKind, DiffWork, diff_lines, diff_words_with};
 
 /// How a line of a text diff changed.
@@ -257,9 +258,9 @@ fn fold_lines<'a>(
         first_id: first.line.id.clone(),
     };
     (
-        lines.get(..lead).unwrap_or_default(),
+        slice_part(lines, ..lead),
         Some(fold),
-        lines.get(lines.len() - trail..).unwrap_or_default(),
+        slice_part(lines, lines.len() - trail..),
     )
 }
 

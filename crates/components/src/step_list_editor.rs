@@ -9,8 +9,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::button::{Button, Variant};
 use crate::common::access::widget_info;
+use crate::common::memory;
 use crate::common::reorder::{RowDrag, alt_step, drop_line, row_under_pointer};
 use crate::common::{Tone, galley};
 use crate::drag_handle::DragHandle;
@@ -21,6 +21,10 @@ use crate::menu::{DropdownMenu, MenuItem};
 use crate::outline::{NumberOptions, format_outline_number};
 use crate::overlay::announcer::{Announcer, Politeness};
 use crate::text_field::TextField;
+use crate::{
+    button::{Button, Variant},
+    common::setters,
+};
 
 /// One column of the editor: a field in every step (`columns`).
 #[must_use]
@@ -258,36 +262,23 @@ impl<'a> StepListEditor<'a> {
         }
     }
 
-    /// The editor's name in place of "Steps".
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The steps as last saved: steps and fields that differ are marked dirty
-    /// (RC-STEP-LIST-EDITOR-3.1).
-    pub fn committed(mut self, committed: &'a [EditorStep]) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// Draws the steps without handles, menus or the add button, with read-only fields
-    /// (RC-STEP-LIST-EDITOR-3.2).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// The announcer that reads moves by Alt+Arrow; unset, the editor keeps one of its own.
-    pub fn announcer(mut self, announcer: Announcer) -> Self {
-        self.announcer = Some(announcer);
-        self
+    setters! {
+        /// The editor's name in place of "Steps".
+        label(label: impl Into<String>) = label.into();
+        /// The steps as last saved: steps and fields that differ are marked dirty
+        /// (RC-STEP-LIST-EDITOR-3.1).
+        committed(committed: &'a [EditorStep]) = Some(committed);
+        /// Draws the steps without handles, menus or the add button, with read-only fields
+        /// (RC-STEP-LIST-EDITOR-3.2).
+        read_only(read_only: bool) = read_only;
+        /// The announcer that reads moves by Alt+Arrow; unset, the editor keeps one of its own.
+        announcer(announcer: Announcer) = Some(announcer);
     }
 
     /// Shows the editor of `steps`.
     pub fn show(self, ui: &mut Ui, steps: &mut Vec<EditorStep>) -> StepListResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: EditorMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: EditorMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         memory.focusing = memory.focus.take();
         let announcer = self
             .announcer
@@ -373,7 +364,7 @@ impl<'a> StepListEditor<'a> {
         if memory.focus.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         StepListResponse {
             response: inner.response,
             changed,

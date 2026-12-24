@@ -9,6 +9,8 @@ use egui::{Color32, Context, Role, Shape, TextureId, TextureOptions, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Button, Glyph, Tree, TreeNode, TreeState};
 
+use super::support::Drive as _;
+
 const SYMBOL: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19");
 const URI: &str = "bytes://stripe.test";
 const STRIPE: Glyph = Glyph::image(URI, b"stripe");
@@ -62,8 +64,7 @@ fn custom_button_and_tree_glyphs_are_decorative() {
     );
     harness.run();
     harness.get_by_role_and_label(Role::TreeItem, "Trail marker");
-    harness.get_by_role_and_label(Role::Button, "Climb").click();
-    harness.run();
+    harness.click(Role::Button, "Climb").run();
     assert!(harness.state().1);
     let mesh = harness
         .output()

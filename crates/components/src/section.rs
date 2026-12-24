@@ -6,10 +6,12 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Button, Glyph, Space, Stack, Variant,
     common::{
         focus_visible, galley, paint_focus_halo, remember_trail, remembered_trail, row_with_trail,
+        setters,
     },
     heading::{self, Heading},
 };
@@ -42,42 +44,21 @@ impl<'a> ExpandToggle<'a> {
         }
     }
 
-    /// `Xs`, `Sm` (the default), `Md` or `Lg`.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// One constant name in place of "Expand" and "Collapse" (RC-EXPAND-TOGGLE-1.2).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// `false` draws an empty box of the toggle's size and no button, so rows that cannot expand
-    /// keep their labels aligned (RC-EXPAND-TOGGLE-1.5).
-    pub fn expandable(mut self, expandable: bool) -> Self {
-        self.expandable = expandable;
-        self
-    }
-
-    /// Shows the spinner in place of the chevron while children load, and refuses presses
-    /// (RC-EXPAND-TOGGLE-1.8).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Whether it can be pressed.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// A glyph in place of the chevron in both states (RC-EXPAND-TOGGLE-1.9).
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// `Xs`, `Sm` (the default), `Md` or `Lg`.
+        size(size: Size) = size;
+        /// One constant name in place of "Expand" and "Collapse" (RC-EXPAND-TOGGLE-1.2).
+        label(label: impl Into<String>) = Some(label.into());
+        /// `false` draws an empty box of the toggle's size and no button, so rows that cannot expand
+        /// keep their labels aligned (RC-EXPAND-TOGGLE-1.5).
+        expandable(expandable: bool) = expandable;
+        /// Shows the spinner in place of the chevron while children load, and refuses presses
+        /// (RC-EXPAND-TOGGLE-1.8).
+        pending(pending: bool) = pending;
+        /// Whether it can be pressed.
+        enabled(enabled: bool) = enabled;
+        /// A glyph in place of the chevron in both states (RC-EXPAND-TOGGLE-1.9).
+        glyph(glyph: Glyph) = Some(glyph);
     }
 }
 
@@ -345,23 +326,14 @@ impl Section {
         self
     }
 
-    /// The space between the header and the content and between content items; `Xxl` by
-    /// default.
-    pub fn space(mut self, space: Space) -> Self {
-        self.space = space;
-        self
-    }
-
-    /// Makes the title a trigger that shows and hides the content.
-    pub fn collapsible(mut self, collapsible: bool) -> Self {
-        self.collapsible = collapsible;
-        self
-    }
-
-    /// Whether a collapsible section starts expanded; `true` by default.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
+    setters! {
+        /// The space between the header and the content and between content items; `Xxl` by
+        /// default.
+        space(space: Space) = space;
+        /// Makes the title a trigger that shows and hides the content.
+        collapsible(collapsible: bool) = collapsible;
+        /// Whether a collapsible section starts expanded; `true` by default.
+        default_expanded(expanded: bool) = expanded;
     }
 
     /// Shows the section with `actions` in its header and `content` under it.
@@ -379,9 +351,7 @@ impl Section {
         let id = ui.next_auto_id().with("section");
         let state_id = id.with("expanded");
         let mut expanded = !self.collapsible
-            || ui
-                .data(|data| data.get_temp::<bool>(state_id))
-                .unwrap_or(self.default_expanded);
+            || memory::load::<bool>(ui.ctx(), state_id).unwrap_or(self.default_expanded);
         let builder = UiBuilder::new()
             .accessibility_role(Role::Region)
             .accessibility_label(self.parts.title.clone());
@@ -414,7 +384,7 @@ impl Section {
                 .inner
         });
         if self.collapsible {
-            ui.data_mut(|data| data.insert_temp(state_id, expanded));
+            memory::store(ui.ctx(), state_id, expanded);
         }
         SectionResponse {
             response,

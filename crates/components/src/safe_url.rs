@@ -1,6 +1,8 @@
 //! URL scheme checks for links and images taken from authored content (after ui-components'
 //! `safe-url.ts`, `specs/MARKUP.md` there).
 
+use crate::common::part::str_part;
+
 /// The schemes [`is_safe_url`] accepts by default.
 pub const DEFAULT_URL_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 
@@ -24,7 +26,7 @@ fn scheme(compact: &str) -> Option<&str> {
     chars
         .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
         .filter(|(_, c)| *c == ':')
-        .map(|(at, _)| compact.get(..at).unwrap_or_default())
+        .map(|(at, _)| str_part(compact, ..at))
 }
 
 /// Whether opening `url` runs it as script, in the page's own name in a web page.

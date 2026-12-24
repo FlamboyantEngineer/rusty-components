@@ -4,9 +4,12 @@
 //! Every edit changes the layout in place and keeps each node it does not change, with its id and
 //! the host's `data`.
 
+use crate::common::part::slice_part;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
+
+use crate::common::setters;
 
 /// One node of a form layout: a container of other nodes, or a leaf such as a field
 /// (`FormLayoutNode`).
@@ -56,25 +59,16 @@ impl<D> FormLayoutNode<D> {
         self
     }
 
-    /// A grid's column count.
-    #[must_use]
-    pub fn columns(mut self, columns: usize) -> Self {
-        self.columns = Some(columns);
-        self
-    }
-
-    /// Locks the node.
-    #[must_use]
-    pub fn locked(mut self, locked: bool) -> Self {
-        self.locked = locked;
-        self
-    }
-
-    /// The host's metadata.
-    #[must_use]
-    pub fn data(mut self, data: D) -> Self {
-        self.data = Some(data);
-        self
+    setters! {
+        /// A grid's column count.
+        #[must_use]
+        columns(columns: usize) = Some(columns);
+        /// Locks the node.
+        #[must_use]
+        locked(locked: bool) = locked;
+        /// The host's metadata.
+        #[must_use]
+        data(data: D) = Some(data);
     }
 }
 
@@ -583,10 +577,8 @@ pub fn next_form_layout_place<D: Clone>(
     let places = list_form_layout_places(&rest, types);
     let at = places.iter().position(|place| *place == home)?;
     let candidates: Box<dyn Iterator<Item = &FormLayoutPlace>> = match direction {
-        FormLayoutDirection::Next => Box::new(places.get(at + 1..).unwrap_or_default().iter()),
-        FormLayoutDirection::Previous => {
-            Box::new(places.get(..at).unwrap_or_default().iter().rev())
-        }
+        FormLayoutDirection::Next => Box::new(slice_part(&places, at + 1..).iter()),
+        FormLayoutDirection::Previous => Box::new(slice_part(&places, ..at).iter().rev()),
     };
     candidates
         .into_iter()

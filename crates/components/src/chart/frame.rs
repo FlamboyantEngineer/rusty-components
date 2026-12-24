@@ -2,6 +2,7 @@
 //! axes and references drawn in the body.
 
 use crate::common::access;
+use crate::common::memory;
 use std::sync::Arc;
 
 use egui::{
@@ -42,16 +43,15 @@ pub(crate) struct Memory {
 
 impl Memory {
     pub fn load(ui: &Ui, id: Id, options: &Options) -> Self {
-        ui.data(|data| data.get_temp(id.with("chart-memory")))
-            .unwrap_or_else(|| Self {
-                hidden: options.default_hidden.clone(),
-                table: options.default_table,
-                ..Self::default()
-            })
+        memory::load(ui.ctx(), id.with("chart-memory")).unwrap_or_else(|| Self {
+            hidden: options.default_hidden.clone(),
+            table: options.default_table,
+            ..Self::default()
+        })
     }
 
     fn store(self, ui: &Ui, id: Id) {
-        ui.data_mut(|data| data.insert_temp(id.with("chart-memory"), self));
+        memory::store(ui.ctx(), id.with("chart-memory"), self);
     }
 
     pub fn is_hidden(&self, id: &str) -> bool {

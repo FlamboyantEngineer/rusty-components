@@ -4,6 +4,7 @@
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
+use crate::common::access::accesskit_node;
 use crate::{Button, Glyph, Issue, Validation, Validity, Variant, field::ValidationMode, strings};
 
 /// Whether a field's validation shows yet, by its mode: from the start, once a pick changed the
@@ -501,12 +502,13 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         ui.ctx().request_repaint();
                     }
                     let report = crate::FieldReport {
-                        validation: validation.clone(),
-                        note: None,
-                        control_id: Some(response.id),
-                        read_only: options.read_only,
-                        actual,
                         focus_id: control.stop,
+                        ..crate::FieldReport::of(
+                            response.id,
+                            validation.clone(),
+                            options.read_only,
+                            actual,
+                        )
                     };
                     own_name = name;
                     (
@@ -527,8 +529,9 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
         .inner;
     // The field names its control by the label; a control with a name of its own keeps it.
     if let Some(name) = own_name {
-        ui.ctx()
-            .accesskit_node_builder(response.response.id, |node| node.set_label(name));
+        accesskit_node(ui.ctx(), response.response.id, &mut |node| {
+            node.set_label(name.as_str());
+        });
     }
     response
 }

@@ -6,6 +6,7 @@ use canvist::core::{CommandResult, EditKind, EditorState};
 use canvist::model::{BlockId, Point, Selection};
 
 use super::commands;
+use crate::common::part::str_part;
 use crate::rich_text::RichTextCommand;
 
 /// A `/` typed at the start of a text block or after white space, and the query typed after it
@@ -37,13 +38,11 @@ pub(super) fn find(state: &EditorState) -> Option<SlashQuery> {
     let inline = doc.inline(caret.block)?;
     let before = inline.as_str().get(..caret.offset as usize)?;
     let slash = before.rfind('/')?;
-    let query = before.get(slash + 1..).unwrap_or_default();
+    let query = str_part(before, slash + 1..);
     if query.chars().any(char::is_whitespace) {
         return None;
     }
-    if before
-        .get(..slash)
-        .unwrap_or_default()
+    if str_part(before, ..slash)
         .chars()
         .next_back()
         .is_some_and(|previous| !previous.is_whitespace())

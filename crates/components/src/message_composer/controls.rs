@@ -4,8 +4,10 @@
 use egui::{Popup, PopupCloseBehavior, Rect, RectAlign, Response, Ui};
 use rusty_theme::Size;
 
+use crate::common::access::accesskit_node;
 use crate::{
     Button, EmojiPicker, Glyph, Menu, MenuItem, Placement, PlacementAlign, Variant,
+    common::setters,
     menu::{Trigger, show_menu_closing},
     strings,
 };
@@ -73,22 +75,13 @@ impl ComposerMenuItem {
         }
     }
 
-    /// A note after the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// The item's icon.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// A hint for a key the host handles itself.
-    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
-        self.shortcut = Some(shortcut.into());
-        self
+    setters! {
+        /// A note after the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// The item's icon.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// A hint for a key the host handles itself.
+        shortcut(shortcut: impl Into<String>) = Some(shortcut.into());
     }
 
     /// Disables the item, saying why.
@@ -98,22 +91,13 @@ impl ComposerMenuItem {
         self
     }
 
-    /// Makes the item a toggle in this state.
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = Some(selected);
-        self
-    }
-
-    /// Makes the item open a submenu of `items`.
-    pub fn items(mut self, items: Vec<Self>) -> Self {
-        self.items = items;
-        self
-    }
-
-    /// What choosing it does in the composer.
-    pub fn action(mut self, action: ComposerAction) -> Self {
-        self.action = action;
-        self
+    setters! {
+        /// Makes the item a toggle in this state.
+        selected(selected: bool) = Some(selected);
+        /// Makes the item open a submenu of `items`.
+        items(items: Vec<Self>) = items;
+        /// What choosing it does in the composer.
+        action(action: ComposerAction) = action;
     }
 }
 
@@ -184,16 +168,11 @@ impl ComposerOption {
         }
     }
 
-    /// Its icon.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// A note under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
+    setters! {
+        /// Its icon.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// A note under the label.
+        description(description: impl Into<String>) = Some(description.into());
     }
 
     /// Disables the option, saying why.
@@ -258,16 +237,11 @@ impl<'a> ComposerToggle<'a> {
         }
     }
 
-    /// Its icon, all it shows while the row is compact.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// Whether it can be used, besides the composer being enabled.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Its icon, all it shows while the row is compact.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// Whether it can be used, besides the composer being enabled.
+        enabled(enabled: bool) = enabled;
     }
 }
 
@@ -622,8 +596,8 @@ impl ComposerControls<'_> {
         }
         let response = ui.add(button);
         if let Some(chord) = state.chord.filter(|_| !state.stop) {
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_keyboard_shortcut(chord);
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_keyboard_shortcut(chord.as_str());
             });
         }
         if response.clicked() {

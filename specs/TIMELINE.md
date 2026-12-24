@@ -76,7 +76,9 @@ right-to-left axes.
 - **2.4** A press on an item gives it focus, so its keys work at once. With a `selection` mode,
   pressing an item (a click, Enter or Space) toggles it: `Single`
   replaces the selection or empties it, `Multiple` adds or removes the item. A selected item
-  deepens its own tone (a bar to `tint_strong`, a milestone to `tint_solid`); one in conflict keeps
+  deepens its own tone (a bar to `tint_strong` with its done part to `tint_solid`, so progress
+  still reads, a milestone to `tint_solid`); the label takes the text color or, on a deep done part
+  where that contrasts more, the canvas color; one in conflict keeps
   its danger border.
 
 ## RC-TIMELINE-3 Table view

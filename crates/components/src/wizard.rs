@@ -6,9 +6,10 @@ use std::fmt;
 use egui::{Align, Id, IdSalt, Layout, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, widget_info},
-    column,
+    column, setters,
 };
 use crate::{
     Button, Form, InlineError, Step, StepStatus, Steps, Variant, common::galley, heading, strings,
@@ -39,18 +40,13 @@ impl WizardStep {
         }
     }
 
-    /// A line under the label in the list of steps.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Lets the reader pass over the step with Skip.
-    #[must_use]
-    pub fn optional(mut self, optional: bool) -> Self {
-        self.optional = optional;
-        self
+    setters! {
+        /// A line under the label in the list of steps.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// Lets the reader pass over the step with Skip.
+        #[must_use]
+        optional(optional: bool) = optional;
     }
 }
 
@@ -164,28 +160,15 @@ impl<'a> Wizard<'a> {
         }
     }
 
-    /// The shown step's id, held by the caller (`currentKey`); a moves sets it.
-    pub fn current(mut self, current: &'a mut String) -> Self {
-        self.current = Some(current);
-        self
-    }
-
-    /// Lays the list of steps beside the panel instead of above it (RC-WIZARD-1.4).
-    pub fn vertical(mut self, vertical: bool) -> Self {
-        self.vertical = vertical;
-        self
-    }
-
-    /// The last step's button; "Finish" by default.
-    pub fn finish_label(mut self, label: impl Into<String>) -> Self {
-        self.finish_label = Some(label.into());
-        self
-    }
-
-    /// Draws a Cancel button; [`WizardResponse::cancelled`] reports a press.
-    pub fn cancellable(mut self, cancel: bool) -> Self {
-        self.cancel = cancel;
-        self
+    setters! {
+        /// The shown step's id, held by the caller (`currentKey`); a moves sets it.
+        current(current: &'a mut String) = Some(current);
+        /// Lays the list of steps beside the panel instead of above it (RC-WIZARD-1.4).
+        vertical(vertical: bool) = vertical;
+        /// The last step's button; "Finish" by default.
+        finish_label(label: impl Into<String>) = Some(label.into());
+        /// Draws a Cancel button; [`WizardResponse::cancelled`] reports a press.
+        cancellable(cancel: bool) => cancel = cancel;
     }
 
     /// The level of each panel's heading; one below the enclosing section's, else 3.
@@ -194,22 +177,14 @@ impl<'a> Wizard<'a> {
         self
     }
 
-    /// Names the wizard's group.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Checks a step once its fields pass, before the wizard moves on (RC-WIZARD-2.2).
-    pub fn validate(mut self, validate: impl FnMut(&WizardStep, bool) -> WizardCheck + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// Runs when the last step passes (`onFinish`); passing finishes the workflow (RC-WIZARD-2.7).
-    pub fn on_finish(mut self, finish: impl FnMut(bool) -> WizardCheck + 'a) -> Self {
-        self.finish = Some(Box::new(finish));
-        self
+    setters! {
+        /// Names the wizard's group.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Checks a step once its fields pass, before the wizard moves on (RC-WIZARD-2.2).
+        validate(validate: impl FnMut(&WizardStep, bool) -> WizardCheck + 'a)
+            = Some(Box::new(validate));
+        /// Runs when the last step passes (`onFinish`); passing finishes the workflow (RC-WIZARD-2.7).
+        on_finish(finish: impl FnMut(bool) -> WizardCheck + 'a) => finish = Some(Box::new(finish));
     }
 
     /// Draws the wizard; `content` draws the shown step's panel.
@@ -266,7 +241,7 @@ impl<'a> Wizard<'a> {
     ) -> WizardResponse<()> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: WizardMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: WizardMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let steps = self.steps;
         let workflow: Vec<String> = steps.iter().map(|step| step.id.clone()).collect();
         let mut aborted = false;
@@ -403,9 +378,7 @@ impl<'a> Wizard<'a> {
                         cancelled = footer(ui, &theme, Footer::default()).cancel;
                         return;
                     };
-                    let run: u64 = ui
-                        .data(|data| data.get_temp(id.with("run")))
-                        .unwrap_or_default();
+                    let run: u64 = memory::load(ui.ctx(), id.with("run")).unwrap_or_default();
                     let form = Form::new((id, step.id.as_str(), run)).show(ui, |ui, form| {
                         // `.ui-wizard__form { gap: 12px }`.
                         ui.spacing_mut().item_spacing.y = 12.0;
@@ -533,7 +506,7 @@ impl<'a> Wizard<'a> {
         if pending {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         WizardResponse {
             id,
             inner,
@@ -714,7 +687,7 @@ fn vertical_layout(
     form: impl FnOnce(&mut Ui),
 ) {
     let width_id = id.with("steps-width");
-    let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(140.0);
+    let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(140.0);
     let column = last.max(140.0);
     let origin = ui.cursor().min;
     let total = ui.available_width();
@@ -730,7 +703,7 @@ fn vertical_layout(
     steps(&mut left);
     let used = left.min_rect();
     if (used.width() - last).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(width_id, used.width()));
+        memory::store(ui.ctx(), width_id, used.width());
         ui.ctx().request_repaint();
     }
     let x = origin.x + column + 16.0;

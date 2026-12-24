@@ -9,7 +9,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::common::text_edit::BareText;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, Glyph, Variant,
     field::{FrameState, ValidationStatus, frame_shapes},
@@ -99,16 +101,11 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// The name assistive technology reads for the control.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Muted text shown while the control is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The name assistive technology reads for the control.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Muted text shown while the control is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// The rows a textarea shows at least.
@@ -129,22 +126,13 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// Draws the frame in the danger color and marks the control invalid.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-
-    /// Keeps the text selectable but refuses edits.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the control (the group's addons stay as the caller draws them).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Draws the frame in the danger color and marks the control invalid.
+        invalid(invalid: bool) = invalid;
+        /// Keeps the text selectable but refuses edits.
+        read_only(read_only: bool) = read_only;
+        /// Disables the control (the group's addons stay as the caller draws them).
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the group's kept state; its label, else its place, by default.
@@ -177,7 +165,7 @@ impl InputGroup<'_> {
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let top_left = ui.cursor().min;
         let background = ui.painter().add(Shape::Noop);
-        let remembered: Option<Rect> = ui.data(|data| data.get_temp(id.with("rect")));
+        let remembered: Option<Rect> = memory::load(ui.ctx(), id.with("rect"));
         // The group takes presses on its plain parts before its addons' controls register over
         // them (RC-INPUT-GROUP-1.2).
         let hit_rect =
@@ -196,9 +184,7 @@ impl InputGroup<'_> {
         );
 
         let row_height = self.size.control_height(theme.tokens);
-        let end_width: f32 = ui
-            .data(|data| data.get_temp(id.with("end-width")))
-            .unwrap_or(0.0);
+        let end_width: f32 = memory::load(ui.ctx(), id.with("end-width")).unwrap_or(0.0);
         let row_top = y;
         let row = |left: f32, right: f32| {
             Rect::from_min_max(pos2(left, row_top), pos2(right, row_top + row_height))
@@ -246,7 +232,7 @@ impl InputGroup<'_> {
         y = block_addons(ui, &mut addons, AddonAlign::BlockEnd, top_left.x, y, width);
 
         let rect = Rect::from_min_max(top_left, pos2(top_left.x + width, y));
-        ui.data_mut(|data| data.insert_temp(id.with("rect"), rect));
+        memory::store(ui.ctx(), id.with("rect"), rect);
         ui.allocate_rect(rect, Sense::hover());
         let state = FrameState {
             // `:has(> .ui-input-group__control:focus)`: any focus in the control.
@@ -264,8 +250,9 @@ impl InputGroup<'_> {
             background,
             Shape::Vec(frame_shapes(rect, corner, &theme, state)),
         );
-        ui.ctx()
-            .accesskit_node_builder(id.with("hit"), |node| node.set_role(accesskit::Role::Group));
+        accesskit_node(ui.ctx(), id.with("hit"), &mut |node| {
+            node.set_role(accesskit::Role::Group);
+        });
         response
     }
 }
@@ -309,7 +296,7 @@ impl InputGroup<'_> {
         let used = child.min_rect().height() + if self.multiline { 12.0 } else { 0.0 };
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
         crate::common::reveal_focus(&response);
-        let label = self.label.clone();
+        let label = self.label.as_deref();
         crate::text_field::describe_text(ui.ctx(), control_id, label, self.invalid, self.read_only);
         response
     }

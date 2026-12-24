@@ -3,11 +3,10 @@
 //! a fixed catalog.
 
 use egui::Role;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{AssetPicker, AssetPickerItem, AssetSearchState};
+
+use super::support::{Drive as _, drawn_at_every_width};
 
 const PAGE: usize = 4;
 
@@ -139,10 +138,7 @@ fn owner() -> Owner {
 }
 
 fn insert_enabled(harness: &Harness<'_, Owner>) -> bool {
-    !harness
-        .get_by_role_and_label(Role::Button, "Insert")
-        .accesskit_node()
-        .is_disabled()
+    !harness.is_disabled(Role::Button, "Insert")
 }
 
 #[test]
@@ -169,8 +165,7 @@ fn typing_searches_once_typing_pauses() {
         ..owner()
     });
     harness.run();
-    harness.get_by_label("Search images").focus();
-    harness.run();
+    harness.focus_label("Search images").run();
     harness.get_by_label("Search images").type_text("harbor");
     harness.step();
     assert_eq!(
@@ -184,11 +179,7 @@ fn typing_searches_once_typing_pauses() {
         vec![String::new(), "harbor".to_owned()]
     );
     harness.get_by_role_and_label(Role::Row, "Harbor crane");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Forest trail")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Row, "Forest trail"));
 }
 
 #[test]
@@ -196,28 +187,16 @@ fn choosing_a_result_enables_insert_which_returns_it() {
     // RC-ASSET-PICKER-1.2
     let mut harness = picker(owner());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "Forest trail")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "Forest trail").run();
     assert!(insert_enabled(&harness));
     // Pressing the chosen result again keeps it.
-    harness
-        .get_by_role_and_label(Role::Row, "Forest trail")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "Forest trail").run();
     assert!(insert_enabled(&harness));
-    harness
-        .get_by_role_and_label(Role::Row, "Mountain lake")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "Mountain lake").run();
     // The owner's details are the latest ones.
     harness.state_mut().results[3].alt = Some("A lake below peaks".to_owned());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Insert")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Insert").run();
     let inserted = &harness.state().inserted;
     assert_eq!(inserted.len(), 1);
     assert_eq!(inserted[0].name, "Mountain lake");
@@ -232,24 +211,16 @@ fn a_search_that_drops_the_choice_disables_insert_and_pages_keep_it() {
         ..owner()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "Harbor at dawn")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "Harbor at dawn").run();
     // The next page only adds results.
     harness.state_mut().next_page();
     harness.run();
     assert!(insert_enabled(&harness));
 
-    harness.get_by_label("Search images").focus();
-    harness.run();
+    harness.focus_label("Search images").run();
     harness.get_by_label("Search images").type_text("forest");
     harness.run_steps(3);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Harbor at dawn")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Row, "Harbor at dawn"));
     assert!(!insert_enabled(&harness));
 }
 
@@ -265,8 +236,7 @@ fn the_end_of_the_results_asks_for_the_next_page_and_a_failure_offers_retry() {
     harness.get_by_role_and_label(Role::Status, "Search is unavailable.");
     harness.get_by_role_and_label(Role::Row, "Harbor at dawn");
 
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run();
+    harness.click(Role::Button, "Retry").run();
     assert_eq!(harness.state().pages, 2);
     harness.get_by_role_and_label(Role::Row, "Harbor crane");
     assert!(harness.query_by_role(Role::Status).is_none());
@@ -297,10 +267,7 @@ fn a_new_search_key_clears_the_choice_and_searches_again() {
         ..owner()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "City skyline")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "City skyline").run();
     assert!(insert_enabled(&harness));
     let searches = harness.state().searches.len();
     harness.state_mut().folder = "Archive".to_owned();
@@ -310,10 +277,7 @@ fn a_new_search_key_clears_the_choice_and_searches_again() {
     harness.get_by_role_and_label(Role::Row, "City skyline");
     assert!(!insert_enabled(&harness));
 
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Cancel").run();
     assert_eq!(harness.state().cancelled, 1);
 }
 
@@ -321,23 +285,12 @@ fn a_new_search_key_clears_the_choice_and_searches_again() {
 fn the_picker_draws_at_any_width() {
     // RC-ASSET-PICKER-1.1: also in a side panel dragged closed.
     let results = catalog();
-    let mut harness = Harness::new_ui_state(
-        move |ui, width: &mut u8| {
-            let size = egui::vec2(f32::from(*width), 300.0);
-            let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                let _ = AssetPicker::new("Insert an image")
-                    .results(&results)
-                    .state(AssetSearchState::Ready)
-                    .show(ui);
-            });
-        },
-        60_u8,
-    );
-    for width in (0..60).rev() {
-        *harness.state_mut() = width;
-        harness.run_steps(2);
-    }
+    let harness = drawn_at_every_width(move |ui| {
+        let _ = AssetPicker::new("Insert an image")
+            .results(&results)
+            .state(AssetSearchState::Ready)
+            .show(ui);
+    });
     harness.get_by_role_and_label(Role::Group, "Insert an image");
 }
 
@@ -347,8 +300,7 @@ fn a_delay_without_end_never_searches() {
     for delay in [f64::INFINITY, f64::MAX, f64::NAN] {
         let mut harness = picker(Owner { delay, ..owner() });
         harness.run_steps(2);
-        harness.get_by_label("Search images").focus();
-        harness.run_steps(2);
+        harness.focus_label("Search images").run_steps(2);
         harness.get_by_label("Search images").type_text("a");
         harness.run_steps(8);
         let searches = harness.state().searches.len();
@@ -361,10 +313,7 @@ fn a_delay_without_end_never_searches() {
 fn the_chosen_result_takes_the_selected_fill() {
     let mut harness = picker(owner());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "Forest trail")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "Forest trail").run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let borders = harness.output().shapes.iter().filter_map(|clipped| {
         if let egui::Shape::Rect(rect) = &clipped.shape {
@@ -456,22 +405,15 @@ fn only_the_results_in_view_draw_their_thumbnails() {
         "{first:?}"
     );
     // Every result keeps its place, name and role, and the rows their height once drawn.
-    let last = harness
-        .get_by_role_and_label(Role::Row, "Picture 299")
-        .rect();
-    let end =
-        |harness: &Harness<'_>, name: &str| harness.get_by_role_and_label(Role::Row, name).rect();
+    let last = harness.rect_of(Role::Row, "Picture 299");
+    let end = |harness: &Harness<'_>, name: &str| harness.rect_of(Role::Row, name);
     let drawn = end(&harness, "Picture 000");
     assert!(
         (last.height() - drawn.height()).abs() < 0.1,
         "{last:?} {drawn:?}"
     );
-    harness
-        .get_by_role_and_label(Role::Row, "Picture 000")
-        .focus();
-    harness.run_steps(4);
-    harness.key_press(egui::Key::End);
-    harness.run_steps(60);
+    harness.focus(Role::Row, "Picture 000").run_steps(4);
+    harness.press(egui::Key::End).run_steps(60);
     let asked = thumbnails.asked();
     assert!(asked.contains(&"lab://asset/299".to_owned()), "{asked:?}");
     let far = end(&harness, "Picture 299");

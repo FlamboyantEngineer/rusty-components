@@ -1,6 +1,10 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
-use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use egui::{
     Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role,
     vec2,
@@ -70,29 +74,16 @@ impl<'a> Disclosure<'a> {
         }
     }
 
-    /// Starts expanded (`defaultExpanded`), when uncontrolled.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Controls the state (`isExpanded`): the trigger toggles `expanded` (RC-DISCLOSURE-1.3).
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// Where the indicator sits (RC-DISCLOSURE-1.4).
-    pub fn indicator_position(mut self, position: IndicatorPosition) -> Self {
-        self.indicator = position;
-        self
-    }
-
-    /// Disables the trigger: it neither toggles nor takes focus; the panel keeps its state
-    /// (RC-DISCLOSURE-1.6).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Starts expanded (`defaultExpanded`), when uncontrolled.
+        default_expanded(expanded: bool) = expanded;
+        /// Controls the state (`isExpanded`): the trigger toggles `expanded` (RC-DISCLOSURE-1.3).
+        expanded(expanded: &'a mut bool) = Some(expanded);
+        /// Where the indicator sits (RC-DISCLOSURE-1.4).
+        indicator_position(position: IndicatorPosition) => indicator = position;
+        /// Disables the trigger: it neither toggles nor takes focus; the panel keeps its state
+        /// (RC-DISCLOSURE-1.6).
+        enabled(enabled: bool) = enabled;
     }
 
     /// The heading level, 1 to 6 (3 by default), published to assistive technology.
@@ -123,9 +114,7 @@ impl<'a> Disclosure<'a> {
         let state_id = id.with("expanded");
         let mut expanded = match &self.expanded {
             Some(expanded) => **expanded,
-            None => ui
-                .data(|data| data.get_temp::<bool>(state_id))
-                .unwrap_or(self.default_expanded),
+            None => memory::load::<bool>(ui.ctx(), state_id).unwrap_or(self.default_expanded),
         };
         let trigger = trigger(
             ui,
@@ -205,9 +194,7 @@ fn trigger(
         // The trigger takes the room the actions left at the last pass; they follow it, in
         // order, at the row's end.
         let actions_id = id.with("actions-width");
-        let actions_last = ui
-            .data(|data| data.get_temp::<f32>(actions_id))
-            .unwrap_or(0.0);
+        let actions_last = memory::load::<f32>(ui.ctx(), actions_id).unwrap_or(0.0);
         let actions_width = if actions.is_some() {
             actions_last + 4.0
         } else {
@@ -279,7 +266,7 @@ fn trigger(
             let taken = used.right() - start;
             // Measured anew, the row is laid out again before it shows (RC-DISCLOSURE-2.3).
             if (taken - actions_last).abs() > 0.5 {
-                ui.data_mut(|data| data.insert_temp(actions_id, taken));
+                memory::store(ui.ctx(), actions_id, taken);
                 ui.ctx().request_discard("disclosure actions measured");
             }
             ui.allocate_rect(used, Sense::hover());
@@ -315,45 +302,12 @@ fn panel<R>(
     indicator: IndicatorPosition,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    let theme = Theme::of(ui);
     // `.ui-disclosure__panel { transition: height var(--ref-duration) ease }`.
-    let openness = crate::motion::toggle(
-        ui.ctx(),
-        id.with("openness"),
-        expanded,
-        theme.tokens.duration,
-        crate::motion::Ease::Smooth,
-    );
-    // The pass that opens it draws the content too, still clipped to nothing: focus a form moved
-    // into it stays.
-    if openness <= 0.0 && !expanded {
-        return None;
-    }
-    let height_id = id.with("height");
-    let full = ui.data(|data| data.get_temp::<f32>(height_id));
-    let top = ui.cursor().min;
-    let width = ui.available_width();
-    // A panel not measured yet shows nothing while it opens: this pass measures it.
-    let clip_height = match full {
-        _ if openness >= 1.0 => f32::INFINITY,
-        Some(full) => full * openness,
-        None => 0.0,
-    };
-    let builder = panel_builder(ui, id, indicator);
-    let mut child = ui.new_child(builder);
-    let clip = Rect::from_min_size(top, vec2(width, clip_height)).intersect(ui.clip_rect());
-    child.set_clip_rect(clip);
-    let inner = content(&mut child);
-    let measured = child.min_rect().height() + 8.0;
-    if full.is_none_or(|full| (full - measured).abs() > 0.5) {
-        ui.data_mut(|data| data.insert_temp(height_id, measured));
-    }
-    let shown = if openness < 1.0 {
-        measured * openness
-    } else {
-        measured
-    };
-    ui.allocate_rect(Rect::from_min_size(top, vec2(width, shown)), Sense::hover());
+    let opening = (expanded, Theme::of(ui).tokens.duration);
+    let room = (panel_builder(ui, id, indicator), 8.0);
+    let (inner, _, height) = crate::motion::reveal_in(ui, id, opening, room, content)?;
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_rect(Rect::from_min_size(ui.cursor().min, size), Sense::hover());
     Some(inner)
 }
 
@@ -380,16 +334,11 @@ impl<'a> Accordion<'a> {
         }
     }
 
-    /// Lets several disclosures stay open (`allowsMultipleExpanded`).
-    pub fn allows_multiple_expanded(mut self, multiple: bool) -> Self {
-        self.multiple = multiple;
-        self
-    }
-
-    /// Disables every disclosure in the group (RC-DISCLOSURE-3.3).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Lets several disclosures stay open (`allowsMultipleExpanded`).
+        allows_multiple_expanded(multiple: bool) => multiple = multiple;
+        /// Disables every disclosure in the group (RC-DISCLOSURE-3.3).
+        enabled(enabled: bool) = enabled;
     }
 
     /// The keys open at first (`defaultExpandedKeys`); one at a time, only the first opens.
@@ -419,8 +368,7 @@ impl<'a> Accordion<'a> {
         let keys_id = id.with("keys");
         let mut keys = match &self.expanded {
             Some(keys) => (*keys).clone(),
-            None => ui
-                .data(|data| data.get_temp::<Vec<String>>(keys_id))
+            None => memory::load::<Vec<String>>(ui.ctx(), keys_id)
                 .unwrap_or_else(|| self.default_expanded.clone()),
         };
         if !self.multiple {
@@ -459,7 +407,7 @@ impl<'a> Accordion<'a> {
         if let Some(target) = self.expanded {
             *target = keys;
         } else {
-            ui.data_mut(|data| data.insert_temp(keys_id, keys));
+            memory::store(ui.ctx(), keys_id, keys);
         }
         inner
     }

@@ -5,6 +5,8 @@ use std::ops::Range;
 
 use super::{ComposerMessage, ComposerSuggestion};
 
+use crate::common::setters;
+
 /// Text pasted into the composer, before it goes in (`onPaste`, RC-MESSAGE-COMPOSER-4.12).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComposerPaste {
@@ -78,16 +80,11 @@ impl<'a> ComposerTrigger<'a> {
         }
     }
 
-    /// Names the list for assistive technology.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Lets the query hold spaces.
-    pub fn allows_spaces(mut self, allows: bool) -> Self {
-        self.allows_spaces = allows;
-        self
+    setters! {
+        /// Names the list for assistive technology.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Lets the query hold spaces.
+        allows_spaces(allows: bool) = allows;
     }
 
     /// Inserts each chosen entry as a [`TokenKind::Reference`](crate::TokenKind::Reference) pill

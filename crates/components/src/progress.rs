@@ -8,25 +8,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::Tone;
-
-/// CSS `cubic-bezier(x1, y1, x2, y2)` at `t`, solved for x by bisection.
-pub(crate) fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
-    let curve = |a: f32, b: f32, s: f32| {
-        let u = 1.0 - s;
-        3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
-    };
-    let (mut low, mut high) = (0.0_f32, 1.0_f32);
-    for _ in 0..24 {
-        let mid = f32::midpoint(low, high);
-        if curve(x1, x2, mid) < t {
-            low = mid;
-        } else {
-            high = mid;
-        }
-    }
-    curve(y1, y2, f32::midpoint(low, high))
-}
+use crate::{Tone, common::setters, motion::cubic_bezier};
 
 /// The library spinner: an arc that grows to most of the ring and shrinks back while it makes
 /// two eased turns, starting and ending at the top (RC-PROGRESS-1.1). Under reduced motion it
@@ -51,16 +33,11 @@ impl Spinner {
         self
     }
 
-    /// Its color.
-    pub fn color(mut self, color: Color32) -> Self {
-        self.color = Some(color);
-        self
-    }
-
-    /// Holds the arc still: the reduced-motion drawing.
-    pub fn still(mut self, still: bool) -> Self {
-        self.still = still;
-        self
+    setters! {
+        /// Its color.
+        color(color: Color32) = Some(color);
+        /// Holds the arc still: the reduced-motion drawing.
+        still(still: bool) = still;
     }
 
     /// Paints the spinner into `rect` and asks for the next frame while it turns; out of view it
@@ -158,35 +135,18 @@ impl ProgressBar {
         }
     }
 
-    /// A label above the bar, which also names it to assistive technology.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Whether the percentage shows above the end of the bar; on by default, as `showValueLabel`
-    /// is for a linear bar in ui-components. An indeterminate bar never shows it.
-    pub fn show_value(mut self, show: bool) -> Self {
-        self.show_value = show;
-        self
-    }
-
-    /// The track's thickness: 4, 6 or 8 pixels at small, medium and large.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The fill's tone; neutral fills with the accent, and success once complete.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// The bar's width; the available width by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    setters! {
+        /// A label above the bar, which also names it to assistive technology.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Whether the percentage shows above the end of the bar; on by default, as `showValueLabel`
+        /// is for a linear bar in ui-components. An indeterminate bar never shows it.
+        show_value(show: bool) = show;
+        /// The track's thickness: 4, 6 or 8 pixels at small, medium and large.
+        size(size: Size) = size;
+        /// The fill's tone; neutral fills with the accent, and success once complete.
+        tone(tone: Tone) = tone;
+        /// The bar's width; the available width by default.
+        width(width: f32) = Some(width);
     }
 }
 

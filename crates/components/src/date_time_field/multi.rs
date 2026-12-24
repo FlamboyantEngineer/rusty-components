@@ -11,8 +11,12 @@ use super::{
     clock_date,
     value::{date_bound, display_date},
 };
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
+    common::setters,
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
     strings,
@@ -78,41 +82,20 @@ impl<'a> MultiDateField<'a> {
 
     field_option_setters!(no_restore);
 
-    /// The earliest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
-    pub fn min_value(mut self, min: impl Into<String>) -> Self {
-        self.min = Some(min.into());
-        self
-    }
-
-    /// The latest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
-    pub fn max_value(mut self, max: impl Into<String>) -> Self {
-        self.max = Some(max.into());
-        self
-    }
-
-    /// Refuses days: the calendar does not pick them and a set holding one is invalid.
-    pub fn unavailable(mut self, unavailable: impl Fn(Date) -> bool + 'a) -> Self {
-        self.unavailable = Some(Box::new(unavailable));
-        self
-    }
-
-    /// The most dates the set may hold: once it holds that many, a press can only remove.
-    pub fn max_values(mut self, max_values: usize) -> Self {
-        self.max_values = Some(max_values);
-        self
-    }
-
-    /// Leaves the tags out.
-    pub fn hide_tags(mut self, hide_tags: bool) -> Self {
-        self.hide_tags = hide_tags;
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock: marks today and opens an empty
-    /// field's calendar on today's month.
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
+    setters! {
+        /// The earliest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
+        min_value(min: impl Into<String>) => min = Some(min.into());
+        /// The latest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
+        max_value(max: impl Into<String>) => max = Some(max.into());
+        /// Refuses days: the calendar does not pick them and a set holding one is invalid.
+        unavailable(unavailable: impl Fn(Date) -> bool + 'a) = Some(Box::new(unavailable));
+        /// The most dates the set may hold: once it holds that many, a press can only remove.
+        max_values(max_values: usize) = Some(max_values);
+        /// Leaves the tags out.
+        hide_tags(hide_tags: bool) = hide_tags;
+        /// The clock, in seconds since 1970 on the local wall clock: marks today and opens an empty
+        /// field's calendar on today's month.
+        now(now: f64) = Some(now);
     }
 
     /// Adds a caller's error message.
@@ -162,12 +145,8 @@ impl<'a> MultiDateField<'a> {
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, stop, validation, actual) = self.control(ui, context.id);
             let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(outcome.0.id),
-                read_only,
-                actual,
                 focus_id: Some(stop),
+                ..FieldReport::of(outcome.0.id, validation, read_only, actual)
             };
             (outcome, report)
         });
@@ -260,7 +239,7 @@ impl<'a> MultiDateField<'a> {
         let frame = egui::Rect::from_min_max(top_left, inner.rect.max + vec2(9.0, 9.0));
         ui.allocate_rect(frame, Sense::hover());
         let response = ui.interact(frame, id.with("calendar"), Sense::hover());
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if disabled {
                 node.set_disabled();
@@ -281,7 +260,7 @@ impl<'a> MultiDateField<'a> {
                 next.remove(at);
             } else {
                 next.push(day);
-                next.sort();
+                next.order_by(Ord::cmp);
             }
             changed = true;
         }
@@ -339,7 +318,7 @@ impl<'a> MultiDateField<'a> {
                 },
             ),
         );
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         let stop = super::calendar::day_id(id, inner.focus);
         ((response, changed), stop, validation, actual)
     }

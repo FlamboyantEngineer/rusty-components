@@ -6,6 +6,7 @@
 //! After `src/indent.rs` of the crate `alumina-code` 0.1.1 (MIT OR Apache-2.0), reduced to LF text
 //! and to indentation with spaces; `THIRD-PARTY.md` lists this file.
 
+use crate::common::part::str_part;
 use std::ops::Range;
 
 /// How wide a tab is, in columns, as egui draws one.
@@ -37,7 +38,7 @@ fn is_blank(c: char) -> bool {
 
 /// The bytes `range` of `source`, empty where it does not fit.
 fn part(source: &str, range: Range<usize>) -> &str {
-    source.get(range).unwrap_or_default()
+    str_part(source, range)
 }
 
 /// The columns `text` takes.

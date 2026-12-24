@@ -2,7 +2,8 @@
 //! percent of its natural size, so they stay on their parts of the image at every zoom and viewport
 //! size (RC-IMAGE-HOTSPOTS-1). The caller owns every pressed, disabled and advisory state.
 
-use crate::common::access;
+use crate::common::memory;
+use crate::common::{access, setters};
 use egui::accesskit::{Live, Role as AkRole, Toggled};
 use egui::load::TexturePoll;
 use egui::{
@@ -114,32 +115,19 @@ impl Hotspot {
         }
     }
 
-    /// Makes the hotspot a toggle button, pressed or not.
-    #[must_use]
-    pub fn pressed(mut self, pressed: bool) -> Self {
-        self.pressed = Some(pressed);
-        self
-    }
-
-    /// Refuses presses while staying focusable.
-    #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// The advisory tone of the frame and its message.
-    #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = Some(tone);
-        self
-    }
-
-    /// Advisory text shown under the hotspot and given as its description.
-    #[must_use]
-    pub fn message(mut self, message: impl Into<String>) -> Self {
-        self.message = Some(message.into());
-        self
+    setters! {
+        /// Makes the hotspot a toggle button, pressed or not.
+        #[must_use]
+        pressed(pressed: bool) = Some(pressed);
+        /// Refuses presses while staying focusable.
+        #[must_use]
+        disabled(disabled: bool) = disabled;
+        /// The advisory tone of the frame and its message.
+        #[must_use]
+        tone(tone: Tone) = Some(tone);
+        /// Advisory text shown under the hotspot and given as its description.
+        #[must_use]
+        message(message: impl Into<String>) = Some(message.into());
     }
 }
 
@@ -193,33 +181,20 @@ impl<'a> ImageHotspots<'a> {
         }
     }
 
-    /// The viewport's accessible name.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The zoom in percent of the fitted size, held by the caller; left out, the widget holds it
-    /// from 100%.
-    #[must_use]
-    pub fn zoom(mut self, zoom: &'a mut f64) -> Self {
-        self.zoom = Some(zoom);
-        self
-    }
-
-    /// Adds the zoom control's reset button, which asks for 100%.
-    #[must_use]
-    pub fn show_zoom_reset(mut self, show: bool) -> Self {
-        self.show_zoom_reset = show;
-        self
-    }
-
-    /// The wheel over the viewport, and a pinch, step the zoom instead of scrolling.
-    #[must_use]
-    pub fn zooms_on_wheel(mut self, wheel: bool) -> Self {
-        self.zooms_on_wheel = wheel;
-        self
+    setters! {
+        /// The viewport's accessible name.
+        #[must_use]
+        label(label: impl Into<String>) = label.into();
+        /// The zoom in percent of the fitted size, held by the caller; left out, the widget holds it
+        /// from 100%.
+        #[must_use]
+        zoom(zoom: &'a mut f64) = Some(zoom);
+        /// Adds the zoom control's reset button, which asks for 100%.
+        #[must_use]
+        show_zoom_reset(show: bool) = show;
+        /// The wheel over the viewport, and a pinch, step the zoom instead of scrolling.
+        #[must_use]
+        zooms_on_wheel(wheel: bool) = wheel;
     }
 
     /// The viewport's height (320 by default, and where `height` is no finite length).
@@ -244,7 +219,7 @@ impl<'a> ImageHotspots<'a> {
             None => ui.next_auto_id().with("image-hotspots"),
         };
         let zoom_id = id.with("zoom");
-        let mut held: f64 = ui.data(|d| d.get_temp(zoom_id)).unwrap_or(100.0);
+        let mut held: f64 = memory::load(ui.ctx(), zoom_id).unwrap_or(100.0);
         let controlled = self.zoom.is_some();
         let owned = match self.zoom {
             Some(zoom) => zoom,
@@ -311,7 +286,7 @@ impl<'a> ImageHotspots<'a> {
             }
         });
         if !controlled {
-            ui.data_mut(|d| d.insert_temp(zoom_id, held));
+            memory::store(ui.ctx(), zoom_id, held);
         }
         inner.inner
     }

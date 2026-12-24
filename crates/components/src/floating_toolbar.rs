@@ -8,6 +8,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::{memory, setters};
 use crate::common::{raised_frame, rove};
 use crate::overlay::{Float, Placement, PlacementAlign};
 
@@ -68,30 +69,17 @@ impl FloatingToolbar {
         }
     }
 
-    /// Shows the toolbar (`isOpen`).
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    /// The box the toolbar floats over, in the coordinates of the `ui` it is shown from, such as a
-    /// selected text range (`getTargetRect`). `None` keeps the last box.
-    pub fn target(mut self, target: Option<Rect>) -> Self {
-        self.target = target;
-        self
-    }
-
-    /// Where the target is visible, such as the scroller holding it; by default the clip of the
-    /// `ui` the toolbar is shown from.
-    pub fn clip(mut self, clip: Rect) -> Self {
-        self.clip = Some(clip);
-        self
-    }
-
-    /// The side and alignment against the target (`top start` by default).
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
+    setters! {
+        /// Shows the toolbar (`isOpen`).
+        open(open: bool) = open;
+        /// The box the toolbar floats over, in the coordinates of the `ui` it is shown from, such as a
+        /// selected text range (`getTargetRect`). `None` keeps the last box.
+        target(target: Option<Rect>) = target;
+        /// Where the target is visible, such as the scroller holding it; by default the clip of the
+        /// `ui` the toolbar is shown from.
+        clip(clip: Rect) = Some(clip);
+        /// The side and alignment against the target (`top start` by default).
+        placement(placement: Placement) = placement;
     }
 
     /// Draws the toolbar over its target on a layer of its own, which blocks nothing and takes
@@ -104,9 +92,7 @@ impl FloatingToolbar {
     ) -> FloatingToolbarResponse<R> {
         let ctx = ui.ctx().clone();
         let memory_id = self.id.with("memory");
-        let mut memory: ToolbarMemory = ctx
-            .data(|data| data.get_temp(memory_id))
-            .unwrap_or_default();
+        let mut memory: ToolbarMemory = memory::load(&ctx, memory_id).unwrap_or_default();
         let layer = LayerId::new(Order::Foreground, self.id);
         let has_focus_now = focus_in_layer(&ctx, layer);
         // RC-FLOATING-TOOLBAR-1.2: egui drops focus on Escape before the pass runs, so an Escape
@@ -180,7 +166,7 @@ impl FloatingToolbar {
         result.focus_left = !result.has_focus && memory.focus_inside;
         // A toolbar closed with focus inside forgets it, so it follows its target again.
         memory.focus_inside = result.has_focus;
-        ctx.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(&ctx, memory_id, memory);
         result
     }
 }

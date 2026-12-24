@@ -20,6 +20,7 @@ pub use part::{
 
 #[cfg(feature = "math")]
 use crate::common::memory::memo;
+use crate::common::{access::accesskit_node, memory};
 use crate::{
     AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
     ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock, Denial, Glyph,
@@ -30,6 +31,7 @@ use crate::{
         TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens, token_format,
         token_label,
     },
+    common::setters,
     message_reference::{ChipLayout, chip_text, interact_chip, paint_spans},
 };
 pub use grouping::{ChatToolGroup, ChatToolGroupLabels, ToolGroupLabelsFn};
@@ -192,39 +194,22 @@ impl<'a> ChatParts<'a> {
         }
     }
 
-    /// Labels each automatic group of tool calls from its kinds, statuses and progress
-    /// (`toolGroupLabels`, RC-CHAT-PARTS-5.4), such as "Inspecting…" then "Inspected" for a group
-    /// that only reads and searches; `None` keeps a group's default labels.
-    pub fn tool_group_labels(mut self, labels: ToolGroupLabelsFn<'a>) -> Self {
-        self.group_labels = Some(labels);
-        self
-    }
-
-    /// Draws reference tokens as record chips with what `resolve` returns for each
-    /// (`getReference`, RC-CHAT-PARTS-2.4): without it, or when it returns nothing, a reference
-    /// draws as a pill of its label.
-    pub fn references(mut self, resolve: MessageReferenceResolver<'a>) -> Self {
-        self.references = Some(resolve);
-        self
-    }
-
-    /// Question parts take answers, reported in `answered` (`onAnswerQuestion`); without it they
-    /// are read-only.
-    pub fn answers_questions(mut self, answerable: bool) -> Self {
-        self.questions.answerable = answerable;
-        self
-    }
-
-    /// Question parts offer Dismiss, reported in `dismissed_question` (`onDismissQuestion`).
-    pub fn dismisses_questions(mut self, dismissible: bool) -> Self {
-        self.questions.dismissible = dismissible;
-        self
-    }
-
-    /// What marks an answered question's tab (`questionAnsweredMark`).
-    pub fn question_answered_mark(mut self, mark: AnsweredMark) -> Self {
-        self.questions.mark = mark;
-        self
+    setters! {
+        /// Labels each automatic group of tool calls from its kinds, statuses and progress
+        /// (`toolGroupLabels`, RC-CHAT-PARTS-5.4), such as "Inspecting…" then "Inspected" for a group
+        /// that only reads and searches; `None` keeps a group's default labels.
+        tool_group_labels(labels: ToolGroupLabelsFn<'a>) => group_labels = Some(labels);
+        /// Draws reference tokens as record chips with what `resolve` returns for each
+        /// (`getReference`, RC-CHAT-PARTS-2.4): without it, or when it returns nothing, a reference
+        /// draws as a pill of its label.
+        references(resolve: MessageReferenceResolver<'a>) = Some(resolve);
+        /// Question parts take answers, reported in `answered` (`onAnswerQuestion`); without it they
+        /// are read-only.
+        answers_questions(answerable: bool) => questions.answerable = answerable;
+        /// Question parts offer Dismiss, reported in `dismissed_question` (`onDismissQuestion`).
+        dismisses_questions(dismissible: bool) => questions.dismissible = dismissible;
+        /// What marks an answered question's tab (`questionAnsweredMark`).
+        question_answered_mark(mark: AnsweredMark) => questions.mark = mark;
     }
 
     /// Where the host's handling of question part `part_id`'s last answer or dismissal stands.
@@ -237,78 +222,37 @@ impl<'a> ChatParts<'a> {
         self
     }
 
-    /// The message still streams: a group of steps at its end runs.
-    pub fn streaming(mut self, streaming: bool) -> Self {
-        self.streaming = streaming;
-        self
-    }
-
-    /// What Markdown images in text, reasoning and questions draw
-    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
-    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
-    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
-    pub fn images(mut self, images: crate::MarkupImagePolicy) -> Self {
-        self.images = images;
-        self
-    }
-
-    /// Whether Markdown text typesets `$…$` and `$$…$$` as math, with the comments' rules
-    /// (RC-CHAT-PARTS-2.5): on by default; off keeps the dollars as text. Plain text never reads
-    /// math, nor does a build without the `math` feature.
-    pub fn math(mut self, math: bool) -> Self {
-        self.math = math;
-        self
-    }
-
-    /// Typesets math with `renderer` instead of [`crate::render_latex_math`].
-    #[cfg(feature = "math")]
-    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
-        self.math_renderer = Some(renderer);
-        self
-    }
-
-    /// How text parts without their own format draw; Markdown by default.
-    pub fn text_format(mut self, format: ChatTextFormat) -> Self {
-        self.text_format = format;
-        self
-    }
-
-    /// Reasoning and groups open on their own while they run (the default); without it they
-    /// stay closed.
-    pub fn expands_activity(mut self, expands: bool) -> Self {
-        self.expands_activity = expands;
-        self
-    }
-
-    /// Unless false (the default is true), running tool calls and groups of steps show their
-    /// kind's animated glyph in place of the spinner (`animatedToolGlyphs`, RC-GLYPH-3.4).
-    pub fn animated_tool_glyphs(mut self, animates: bool) -> Self {
-        self.animated_tool_glyphs = animates;
-        self
-    }
-
-    /// Offers Approve while a call's approval waits (`onApprove`).
-    pub fn approvable(mut self, approve: bool) -> Self {
-        self.approve = approve;
-        self
-    }
-
-    /// Offers Deny while a call's approval waits (`onDeny`).
-    pub fn deniable(mut self, deny: bool) -> Self {
-        self.deny = deny;
-        self
-    }
-
-    /// Offers Always allow while a call's approval waits (`onAlwaysAllow`).
-    pub fn always_allowable(mut self, always: bool) -> Self {
-        self.always = always;
-        self
-    }
-
-    /// Failed uploads offer Retry (`onRetryAttachment`).
-    pub fn retries_attachments(mut self, retries: bool) -> Self {
-        self.retries = retries;
-        self
+    setters! {
+        /// The message still streams: a group of steps at its end runs.
+        streaming(streaming: bool) = streaming;
+        /// What Markdown images in text, reasoning and questions draw
+        /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+        /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+        /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+        images(images: crate::MarkupImagePolicy) = images;
+        /// Whether Markdown text typesets `$…$` and `$$…$$` as math, with the comments' rules
+        /// (RC-CHAT-PARTS-2.5): on by default; off keeps the dollars as text. Plain text never reads
+        /// math, nor does a build without the `math` feature.
+        math(math: bool) = math;
+        /// Typesets math with `renderer` instead of [`crate::render_latex_math`].
+        #[cfg(feature = "math")]
+        math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
+        /// How text parts without their own format draw; Markdown by default.
+        text_format(format: ChatTextFormat) = format;
+        /// Reasoning and groups open on their own while they run (the default); without it they
+        /// stay closed.
+        expands_activity(expands: bool) = expands;
+        /// Unless false (the default is true), running tool calls and groups of steps show their
+        /// kind's animated glyph in place of the spinner (`animatedToolGlyphs`, RC-GLYPH-3.4).
+        animated_tool_glyphs(animates: bool) = animates;
+        /// Offers Approve while a call's approval waits (`onApprove`).
+        approvable(approve: bool) => approve = approve;
+        /// Offers Deny while a call's approval waits (`onDeny`).
+        deniable(deny: bool) => deny = deny;
+        /// Offers Always allow while a call's approval waits (`onAlwaysAllow`).
+        always_allowable(always: bool) => always = always;
+        /// Failed uploads offer Retry (`onRetryAttachment`).
+        retries_attachments(retries: bool) => retries = retries;
     }
 
     /// Code parts and fenced code in text show Apply, named `label` or "Apply" (`onApplyCode`).
@@ -336,17 +280,12 @@ impl<'a> ChatParts<'a> {
         self
     }
 
-    /// Draws custom parts; without it they draw nothing (`renderPart`).
-    pub fn render_part(mut self, render: impl FnMut(&mut Ui, &ChatCustomPart) + 'a) -> Self {
-        self.render_part = Some(Box::new(render));
-        self
-    }
-
-    /// Holds the reader's choices with the caller (`expandedParts`), so they outlive the
-    /// widget, as in a windowed transcript.
-    pub fn expansion(mut self, expansion: &'a mut ChatPartsExpansion) -> Self {
-        self.expansion = Some(expansion);
-        self
+    setters! {
+        /// Draws custom parts; without it they draw nothing (`renderPart`).
+        render_part(render: impl FnMut(&mut Ui, &ChatCustomPart) + 'a) = Some(Box::new(render));
+        /// Holds the reader's choices with the caller (`expandedParts`), so they outlive the
+        /// widget, as in a windowed transcript.
+        expansion(expansion: &'a mut ChatPartsExpansion) = Some(expansion);
     }
 
     /// Draws the parts.
@@ -356,7 +295,7 @@ impl<'a> ChatParts<'a> {
         let mut own: ChatPartsExpansion = if held {
             ChatPartsExpansion::default()
         } else {
-            ui.data(|data| data.get_temp(id)).unwrap_or_default()
+            memory::load(ui.ctx(), id).unwrap_or_default()
         };
         // Borrowed when one part holds the sources, as usual.
         let mut sources = self.parts.iter().filter_map(|part| match part {
@@ -407,9 +346,7 @@ impl<'a> ChatParts<'a> {
             view: self,
         };
         let awaiting_id = id.with("awaiting");
-        let seen: BTreeSet<String> = ui
-            .data(|data| data.get_temp(awaiting_id))
-            .unwrap_or_default();
+        let seen: BTreeSet<String> = memory::load(ui.ctx(), awaiting_id).unwrap_or_default();
         let mut awaiting = BTreeSet::new();
         let count = items.len();
         // Under the message's own id: the parts of another message beside it have the same keys.
@@ -458,11 +395,11 @@ impl<'a> ChatParts<'a> {
             },
         );
         if awaiting != seen {
-            ui.data_mut(|data| data.insert_temp(awaiting_id, awaiting));
+            memory::store(ui.ctx(), awaiting_id, awaiting);
         }
         let mut out = drawer.out;
         if !held {
-            ui.data_mut(|data| data.insert_temp(id, own));
+            memory::store(ui.ctx(), id, own);
         }
         out.response = inner.response;
         out
@@ -672,8 +609,7 @@ impl Drawer<'_, '_> {
             }
         };
         if part.status == TextStatus::Streaming {
-            ui.ctx()
-                .accesskit_node_builder(response.id, egui::accesskit::Node::set_busy);
+            accesskit_node(ui.ctx(), response.id, &mut egui::accesskit::Node::set_busy);
         }
     }
 

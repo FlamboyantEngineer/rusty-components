@@ -2,6 +2,7 @@
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{memory, setters};
 use crate::fit::{Typeahead, TypeaheadFold, page_target};
 use std::{
     borrow::Cow,
@@ -175,16 +176,11 @@ impl<'a> ListViewItem<'a> {
         self
     }
 
-    /// The text typeahead matches; the title by default (RC-LIST-ROW-3.2).
-    pub fn text_value(mut self, text: impl Into<Cow<'a, str>>) -> Self {
-        self.text_value = Some(text.into());
-        self
-    }
-
-    /// Follows `url` on Enter or a press, as the row's action.
-    pub fn url(mut self, url: impl Into<Cow<'a, str>>) -> Self {
-        self.url = Some(url.into());
-        self
+    setters! {
+        /// The text typeahead matches; the title by default (RC-LIST-ROW-3.2).
+        text_value(text: impl Into<Cow<'a, str>>) = Some(text.into());
+        /// Follows `url` on Enter or a press, as the row's action.
+        url(url: impl Into<Cow<'a, str>>) = Some(url.into());
     }
 
     /// The row's key.
@@ -373,28 +369,15 @@ impl ListView {
         }
     }
 
-    /// The list's accessible name.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// How many rows the reader may select (RC-LIST-ROW-3.3).
-    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.selection_mode = mode;
-        self
-    }
-
-    /// Whether presses toggle rows (with checkboxes) or replace the selection.
-    pub fn selection_behavior(mut self, behavior: SelectionBehavior) -> Self {
-        self.selection_behavior = behavior;
-        self
-    }
-
-    /// Keeps at least one row selected (`disallowEmptySelection`).
-    pub fn disallow_empty_selection(mut self, disallow: bool) -> Self {
-        self.disallow_empty = disallow;
-        self
+    setters! {
+        /// The list's accessible name.
+        label(label: impl Into<String>) = label.into();
+        /// How many rows the reader may select (RC-LIST-ROW-3.3).
+        selection_mode(mode: SelectionMode) = mode;
+        /// Whether presses toggle rows (with checkboxes) or replace the selection.
+        selection_behavior(behavior: SelectionBehavior) = behavior;
+        /// Keeps at least one row selected (`disallowEmptySelection`).
+        disallow_empty_selection(disallow: bool) => disallow_empty = disallow;
     }
 
     /// Rows that cannot be focused, selected, acted on or moved (`disabledKeys`).
@@ -403,32 +386,19 @@ impl ListView {
         self
     }
 
-    /// Draws dividers between rows.
-    pub fn divided(mut self, divided: bool) -> Self {
-        self.divided = divided;
-        self
-    }
-
-    /// Keeps the header of the section in view at the top while its rows scroll
-    /// (RC-LIST-ROW-3.4).
-    pub fn sticky_headers(mut self, sticky: bool) -> Self {
-        self.sticky_headers = sticky;
-        self
-    }
-
-    /// Lets the reader reorder rows by drag and drop, started by `trigger`; `None` turns it off
-    /// (RC-LIST-ROW-3.5). Read drops from [`ListViewResponse::moved`].
-    pub fn reorder(mut self, trigger: Option<DragTrigger>) -> Self {
-        self.reorder = trigger;
-        self
-    }
-
-    /// `Some(true)` draws only the rows in view, `Some(false)` every row; unset, the list
-    /// virtualizes by itself past 100 rows without sticky headers
-    /// (RC-LIST-ROW-3.6).
-    pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
-        self.virtualized = virtualized;
-        self
+    setters! {
+        /// Draws dividers between rows.
+        divided(divided: bool) = divided;
+        /// Keeps the header of the section in view at the top while its rows scroll
+        /// (RC-LIST-ROW-3.4).
+        sticky_headers(sticky: bool) = sticky;
+        /// Lets the reader reorder rows by drag and drop, started by `trigger`; `None` turns it off
+        /// (RC-LIST-ROW-3.5). Read drops from [`ListViewResponse::moved`].
+        reorder(trigger: Option<DragTrigger>) = trigger;
+        /// `Some(true)` draws only the rows in view, `Some(false)` every row; unset, the list
+        /// virtualizes by itself past 100 rows without sticky headers
+        /// (RC-LIST-ROW-3.6).
+        virtualized(virtualized: Option<bool>) = virtualized;
     }
 
     /// The height of each row while virtualized; 48 by default. A height not above 0 or not
@@ -442,42 +412,21 @@ impl ListView {
         self
     }
 
-    /// Shows the loading row while rows load (RC-LIST-ROW-3.6).
-    pub fn loading(mut self, loading: Option<ListLoading>) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// What the empty list shows while nothing loads.
-    pub fn empty_state(mut self, text: impl Into<String>) -> Self {
-        self.empty = text.into();
-        self
-    }
-
-    /// Reports Enter and presses as actions (`onAction`); with toggled selection, presses then
-    /// act and the checkbox selects.
-    pub fn actions(mut self, actions: bool) -> Self {
-        self.actions = actions;
-        self
-    }
-
-    /// Reports [`ListViewResponse::load_more`] when the end of the rows comes into view
-    /// (`onLoadMore`).
-    pub fn loads_more(mut self, loads_more: bool) -> Self {
-        self.loads_more = loads_more;
-        self
-    }
-
-    /// Caps the list's height; it scrolls beyond it.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = Some(height);
-        self
-    }
-
-    /// Moves focus to the row `key` when the list draws, making it the tab stop (RC-LIST-ROW-3.1).
-    pub fn focus_row(mut self, key: impl Into<String>) -> Self {
-        self.focus_row = Some(key.into());
-        self
+    setters! {
+        /// Shows the loading row while rows load (RC-LIST-ROW-3.6).
+        loading(loading: Option<ListLoading>) = loading;
+        /// What the empty list shows while nothing loads.
+        empty_state(text: impl Into<String>) => empty = text.into();
+        /// Reports Enter and presses as actions (`onAction`); with toggled selection, presses then
+        /// act and the checkbox selects.
+        actions(actions: bool) = actions;
+        /// Reports [`ListViewResponse::load_more`] when the end of the rows comes into view
+        /// (`onLoadMore`).
+        loads_more(loads_more: bool) = loads_more;
+        /// Caps the list's height; it scrolls beyond it.
+        max_height(height: f32) = Some(height);
+        /// Moves focus to the row `key` when the list draws, making it the tab stop (RC-LIST-ROW-3.1).
+        focus_row(key: impl Into<String>) = Some(key.into());
     }
 
     /// Whether the list draws only the rows in view, given how many rows it has.
@@ -543,7 +492,7 @@ impl ListView {
                 Line::Header(_) => None,
             })
             .collect();
-        let mut memory: ViewMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: ViewMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         if memory.focused.is_some() {
             memory.typeahead.hold_space(ui, crate::fit::TYPEAHEAD_PAUSE);
         }
@@ -605,9 +554,8 @@ impl ListView {
                 .position(|line| matches!(line, Line::Item(item) if &item.key == pending))
         {
             let offset_key = id.with("offset");
-            let (top, height): (f32, f32) = ui
-                .data(|data| data.get_temp(offset_key))
-                .unwrap_or((0.0, 0.0));
+            let (top, height): (f32, f32) =
+                memory::load(ui.ctx(), offset_key).unwrap_or((0.0, 0.0));
             let row_top = index as f32 * self.row_height;
             if row_top < top || row_top + self.row_height > top + height {
                 crate::scroll_region::land_jump(ui);
@@ -734,7 +682,7 @@ impl ListView {
             focused,
             ..
         } = pass;
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         ListViewResponse {
             response,
             selection_changed,
@@ -874,7 +822,7 @@ impl ListView {
             at
         });
         let trail_key = row_id.with("trail");
-        let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let trail_width: f32 = memory::load(ui.ctx(), trail_key).unwrap_or(0.0);
         let text_right = left + width - 8.0 - gapped(trail_width);
         let color = text_color(theme, disabled);
         let content = pass.content(item);
@@ -1372,9 +1320,8 @@ impl<'s> Pass<'s> {
             let mut content = ui.min_rect();
             content.min.y -= above;
             // A list as high as its rows leaves the scrolling to the views around it.
-            let (_, height): (f32, f32) = ui
-                .data(|data| data.get_temp(self.id.with("offset")))
-                .unwrap_or_default();
+            let (_, height): (f32, f32) =
+                memory::load(ui.ctx(), self.id.with("offset")).unwrap_or_default();
             if content.height() <= height + 0.5 {
                 return;
             }

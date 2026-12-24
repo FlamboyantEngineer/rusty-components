@@ -12,6 +12,8 @@ use rusty_components::{
     FilterOption, FilterRecordValue, FilterValue,
 };
 
+use super::support::{Drive as _, button_event};
+
 fn fields() -> Vec<FilterField> {
     vec![
         FilterField::new("name", "Name", FilterFieldType::Text),
@@ -146,27 +148,15 @@ fn ids(group: &ConditionGroup) -> Vec<String> {
 fn groups_and_rules_are_named() {
     let mut harness = builder(tree());
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Conditions")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Group")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Conditions"));
+    assert!(harness.shows(Role::Group, "Group"));
     assert_eq!(
         harness
             .query_all_by_role_and_label(Role::Group, "Rule 1")
             .count(),
         2
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Rule 2")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Rule 2"));
     assert_eq!(
         harness
             .query_all_by_role_and_label(Role::RadioGroup, "Match")
@@ -184,11 +174,8 @@ fn groups_and_rules_are_named() {
 fn adding_rules_and_groups() {
     let mut harness = builder(ConditionGroup::new("root"));
     harness.run();
-    assert!(harness.query_by_label("No rules yet.").is_some());
-    harness
-        .get_by_role_and_label(Role::Button, "Add rule")
-        .click();
-    harness.run();
+    assert!(harness.shows_label("No rules yet."));
+    harness.click(Role::Button, "Add rule").run();
     harness.run();
     let tree = &harness.state().tree;
     assert_eq!(tree.rules.len(), 1);
@@ -197,10 +184,7 @@ fn adding_rules_and_groups() {
     };
     assert_eq!(first.condition.field, "name");
     assert_eq!(first.condition.operator, FilterOperator::Contains);
-    harness
-        .get_by_role_and_label(Role::Button, "Add group")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Add group").run();
     harness.run();
     let ConditionNode::Group(group) = &harness.state().tree.rules[1] else {
         panic!("a group")
@@ -236,8 +220,7 @@ fn moving_duplicating_and_deleting() {
             .accesskit_node()
             .is_disabled()
     );
-    harness.get_by_label("Move down").click();
-    harness.run();
+    harness.click_label("Move down").run();
     harness.run();
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
 
@@ -247,8 +230,7 @@ fn moving_duplicating_and_deleting() {
         .expect("a's menu")
         .click();
     harness.run();
-    harness.get_by_label("Duplicate").click();
-    harness.run();
+    harness.click_label("Duplicate").run();
     harness.run();
     let order = ids(&harness.state().tree);
     assert_eq!(order.len(), 3);
@@ -261,8 +243,7 @@ fn moving_duplicating_and_deleting() {
         .expect("g's menu")
         .focus();
     harness.run();
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
-    harness.run();
+    harness.press_with(Modifiers::ALT, Key::ArrowDown).run();
     harness.run();
     assert_eq!(&ids(&harness.state().tree)[..2], ["a", "g"]);
 
@@ -272,8 +253,7 @@ fn moving_duplicating_and_deleting() {
         .expect("a's menu")
         .click();
     harness.run();
-    harness.get_by_label("Delete").click();
-    harness.run();
+    harness.click_label("Delete").run();
     harness.run();
     assert_eq!(ids(&harness.state().tree).len(), 2);
     assert!(
@@ -308,17 +288,9 @@ fn rules_show_their_messages() {
     ];
     let mut harness = builder(group);
     harness.run();
-    assert!(
-        harness
-            .query_by_label("That value is not allowed.")
-            .is_some()
-    );
-    assert!(harness.query_by_label("Enter a value.").is_some());
-    assert!(
-        harness
-            .query_by_label("owner is no longer available")
-            .is_some()
-    );
+    assert!(harness.shows_label("That value is not allowed."));
+    assert!(harness.shows_label("Enter a value."));
+    assert!(harness.shows_label("owner is no longer available"));
 }
 
 // RC-LAYOUT-4.1
@@ -348,10 +320,7 @@ fn a_date_rules_calendar_opens_on_today() {
             root,
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Calendar")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Calendar").run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
 
@@ -410,8 +379,7 @@ fn the_builder_edits_the_tree_in_place_under_fresh_ids() {
         .expect("the group's menu")
         .click();
     harness.run();
-    harness.get_by_label("Duplicate").click();
-    harness.run();
+    harness.click_label("Duplicate").run();
     harness.run();
     let copied = all_ids(&harness.state().tree);
     let fresh: Vec<&String> = copied.iter().filter(|id| !after.contains(id)).collect();
@@ -431,12 +399,7 @@ fn the_builder_edits_the_tree_in_place_under_fresh_ids() {
 fn secondary_click(harness: &mut Harness<'_, Host>, at: egui::Pos2) {
     harness.hover_at(at);
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(button_event(at, egui::PointerButton::Secondary, pressed));
     }
     harness.run();
 }
@@ -470,8 +433,7 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
             .is_disabled(),
         "the inner rule is first in its group"
     );
-    harness.get_by_label("Delete").click();
-    harness.run();
+    harness.click_label("Delete").run();
     harness.run();
     let tree = &harness.state().tree;
     assert_eq!(ids(tree), ["a", "g"], "the root keeps its nodes");
@@ -492,8 +454,7 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
             .is_disabled(),
         "the group is second at the root"
     );
-    harness.get_by_label("Move up").click();
-    harness.run();
+    harness.click_label("Move up").run();
     harness.run();
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
 }

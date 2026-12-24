@@ -1,6 +1,7 @@
 //! A page's text layer: the Unicode of every glyph hayro draws, where it is drawn, read into lines
 //! the find searches and the reader selects (RC-PDF-VIEWER-2.2).
 
+use crate::common::part::slice_part;
 use std::ops::Range;
 
 use egui::{Pos2, Rect, pos2};
@@ -102,11 +103,12 @@ impl PageText {
 
     /// The text of `range`.
     pub(crate) fn slice(&self, range: Range<usize>) -> String {
-        self.chars
-            .get(range.start.min(self.chars.len())..range.end.min(self.chars.len()))
-            .unwrap_or_default()
-            .iter()
-            .collect()
+        slice_part(
+            &self.chars,
+            range.start.min(self.chars.len())..range.end.min(self.chars.len()),
+        )
+        .iter()
+        .collect()
     }
 
     /// The boxes of `range`, one for each line it covers, around its drawn characters.
@@ -117,9 +119,7 @@ impl PageText {
                 let start = range.start.max(line.start);
                 let end = range.end.min(line.end);
                 (start < end).then(|| {
-                    self.boxes
-                        .get(start..end)
-                        .unwrap_or_default()
+                    slice_part(&self.boxes, start..end)
                         .iter()
                         .fold(Rect::NOTHING, |all, rect| all.union(*rect))
                 })
