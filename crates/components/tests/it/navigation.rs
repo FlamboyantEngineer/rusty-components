@@ -1062,6 +1062,353 @@ fn drag_handles_stay_out_of_the_tab_order() {
     }
 }
 
+/// Where `text` paints, and the clip it paints in.
+fn painted_in_clip<S>(harness: &Harness<'_, S>, text: &str) -> (egui::Rect, egui::Rect) {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Text(shape) = &clipped.shape
+                && shape.galley.text() == text
+            {
+                Some((
+                    shape.galley.rect.translate(shape.pos.to_vec2()),
+                    clipped.clip_rect,
+                ))
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| panic!("{text} paints"))
+}
+
+// RC-ACTION-ROW-2.1: lead content draws before the actions, muted, in the room they leave, 8 px
+// from them; `lead_scroll` scrolls it sideways when wider than its room.
+#[test]
+fn lead_content_takes_the_room_the_actions_leave() {
+    const LONG: &str = "Twelve items chosen from three folders, two of them shared with the team";
+    let build = |scroll: bool| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(360.0, 120.0))
+            .build_ui(move |ui| {
+                let actions = [
+                    RowAction::new("bold", "Bold").glyph(Glyph::Bold),
+                    RowAction::new("link", "Link").glyph(Glyph::Link),
+                ];
+                let _ = ActionRow::new("row")
+                    .overflow(ActionOverflow::None)
+                    .lead_scroll(scroll)
+                    .show_with_lead(ui, &actions, |ui| {
+                        ui.label(LONG);
+                    });
+            });
+        harness.run_steps(3);
+        harness
+    };
+    for scroll in [false, true] {
+        let mut harness = build(scroll);
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let bold = harness.get_by_label("Bold").rect();
+        let (text, clip) = painted_in_clip(&harness, LONG);
+        assert_eq!(
+            crate::drawing::painted_text(&harness, LONG).color,
+            theme.muted(),
+            "muted"
+        );
+        assert!(text.left() < bold.left(), "before the actions");
+        assert!(
+            (clip.right() - (bold.left() - 8.0)).abs() < 0.5,
+            "{clip:?} {bold:?}"
+        );
+        assert!(text.width() > clip.width(), "wider than its room");
+        if scroll {
+            harness.hover_at(text.center());
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(-120.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run_steps(3);
+            let (moved, _) = painted_in_clip(&harness, LONG);
+            assert!(
+                moved.left() < text.left() - 10.0,
+                "scrolled: {moved:?} {text:?}"
+            );
+        }
+    }
+}
+
+/// A menu of two items, Tools' panel much larger than Guides', stepped `dt` seconds with motion
+/// on.
+fn menu_in_motion(dt: f32) -> Harness<'static> {
+    let harness = Harness::builder()
+        .with_size(vec2(700.0, 500.0))
+        .with_step_dt(dt)
+        .build_ui(|ui| {
+            let _ = NavigationMenu::new("Main")
+                .open_on_hover(false)
+                .show(ui, |nav| {
+                    nav.item("guides", "Guides", |panel| {
+                        panel.link(NavigationLink::new("Planting"));
+                    });
+                    nav.item("tools", "Tools", |panel| {
+                        for name in ["Planner", "Calendar", "Journal", "Seed list", "Weather"] {
+                            panel.link(
+                                NavigationLink::new(name)
+                                    .description("A longer line that widens the panel"),
+                            );
+                        }
+                    });
+                });
+        });
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    harness
+}
+
+/// Which way the chevron in `trigger` points, in radians: π/2 down, -π/2 up.
+fn chevron_angle(harness: &Harness<'_>, trigger: egui::Rect) -> f32 {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Path(path) = &clipped.shape
+                && !path.closed
+                && path.points.len() >= 3
+                && path.points.iter().all(|point| trigger.contains(*point))
+            {
+                let first = path.points.first()?;
+                let last = path.points.last()?;
+                let tip = path.points.get(path.points.len() / 2)?;
+                let toward = *tip - first.lerp(*last, 0.5);
+                Some(toward.y.atan2(toward.x))
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| panic!("a chevron in {trigger:?}"))
+}
+
+// RC-NAVIGATION-MENU-1.4: the chevron turns half a turn as the panel opens and back as it closes,
+// over the fast duration.
+#[test]
+fn navigation_menu_chevron_turns_with_its_panel() {
+    let dt = 0.02;
+    let mut harness = menu_in_motion(dt);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let trigger = harness.get_by_role_and_label(Role::Button, "Guides").rect();
+    let down = std::f32::consts::FRAC_PI_2;
+    assert!(
+        (chevron_angle(&harness, trigger) - down).abs() < 0.05,
+        "points down"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Guides")
+        .click();
+    let frames = (theme.tokens.duration_fast / dt).ceil() as usize + 2;
+    let mut angles = Vec::new();
+    for _ in 0..frames {
+        harness.step();
+        angles.push(chevron_angle(&harness, trigger));
+    }
+    let open = angles.last().copied().unwrap_or_default();
+    assert!(
+        (open + down).abs() < 0.05,
+        "points up once open: {angles:?}"
+    );
+    assert!(
+        angles.iter().any(|angle| angle.cos().abs() > 0.3),
+        "turns through the frames between: {angles:?}"
+    );
+    harness.key_press(Key::Escape);
+    for _ in 0..frames {
+        harness.step();
+    }
+    assert!(
+        (chevron_angle(&harness, trigger) - down).abs() < 0.05,
+        "back down"
+    );
+}
+
+/// The panel box: the frame painted from the trigger row's bottom edge plus 8.
+fn panel_box(harness: &Harness<'_>, trigger: egui::Rect) -> Option<egui::Rect> {
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let shapes = harness
+        .output()
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.clone(),
+            shape @ (egui::Shape::Noop
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Rect(_)
+            | egui::Shape::Text(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_)
+            | egui::Shape::Band(_)
+            | egui::Shape::Clear(_)) => vec![shape.clone()],
+        });
+    shapes.into_iter().find_map(|shape| {
+        if let egui::Shape::Rect(rect) = &shape
+            && (rect.rect.top() - (trigger.bottom() + 8.0)).abs() < 0.5
+            && rect.corner_radius == rusty_theme::radius(theme.tokens.radius_lg)
+            && rect.stroke.width > 0.0
+        {
+            Some(rect.rect)
+        } else {
+            None
+        }
+    })
+}
+
+// RC-NAVIGATION-MENU-1.5: one panel box eases its size to the open panel's, clipping its content
+// meanwhile; a panel opening first takes its size at once.
+#[test]
+fn navigation_menu_panel_box_eases_between_items() {
+    let dt = 0.02;
+    let mut harness = menu_in_motion(dt);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let guides = harness.get_by_role_and_label(Role::Button, "Guides").rect();
+    harness
+        .get_by_role_and_label(Role::Button, "Guides")
+        .click();
+    harness.step();
+    harness.step();
+    let small = panel_box(&harness, guides).expect("a panel box");
+    harness.step();
+    assert_eq!(panel_box(&harness, guides), Some(small), "its size at once");
+    harness.get_by_role_and_label(Role::Button, "Tools").click();
+    let frames = (theme.tokens.duration / dt).ceil() as usize + 4;
+    let mut sizes = Vec::new();
+    for _ in 0..frames {
+        harness.step();
+        if let Some(rect) = panel_box(&harness, guides) {
+            sizes.push(rect.size());
+        }
+    }
+    let large = sizes.last().copied().unwrap_or_default();
+    assert!(
+        large.y > small.height() + 40.0,
+        "the larger panel: {small:?} {sizes:?}"
+    );
+    let between = sizes
+        .iter()
+        .filter(|size| size.y > small.height() + 1.0 && size.y < large.y - 1.0)
+        .count();
+    assert!(between >= 3, "eases through the frames between: {sizes:?}");
+    // Mid-way the content is clipped to the box.
+    let mut harness = menu_in_motion(dt);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Guides")
+        .click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.get_by_role_and_label(Role::Button, "Tools").click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    let frame = panel_box(&harness, guides).expect("a panel box");
+    let clip = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text() == "Weather"
+            {
+                Some(clipped.clip_rect)
+            } else {
+                None
+            }
+        })
+        .expect("the last link paints");
+    assert!(
+        (clip.bottom() - (frame.bottom() - 1.0)).abs() < 0.5,
+        "clipped to the box: {clip:?} {frame:?}"
+    );
+}
+
+/// The right edge of the rightmost badge in view.
+fn row_end(harness: &Harness<'_, (Vec<String>, usize)>) -> f32 {
+    harness
+        .state()
+        .0
+        .iter()
+        .chain(std::iter::once(&format!("+{}", harness.state().1)))
+        .filter_map(|label| {
+            harness
+                .query_by_label(label)
+                .map(|node| node.rect().right())
+        })
+        .fold(f32::MIN, f32::max)
+}
+
+// RC-OVERFLOW-LIST-1.3: items are measured off screen the first time, then from each frame's
+// drawing, and a size that changes is solved again before the frame shows.
+#[test]
+fn overflow_list_solves_sizes_before_the_frame_shows() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 60.0))
+        .build_ui_state(
+            |ui, (fruit, hidden): &mut (Vec<String>, usize)| {
+                let response = OverflowList::new("fruit").show(
+                    ui,
+                    fruit,
+                    Clone::clone,
+                    |ui, fruit, _| {
+                        ui.add(Badge::new(fruit.as_str()));
+                    },
+                    |ui, rest| {
+                        ui.add(Badge::new(format!("+{}", rest.len())));
+                    },
+                );
+                *hidden = response.hidden.len();
+            },
+            (
+                ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                0,
+            ),
+        );
+    harness.step();
+    let first = harness.state().1;
+    let right = harness.ctx.content_rect().right();
+    assert!(first > 0, "the first frame already leaves some out");
+    assert!(
+        row_end(&harness) <= right,
+        "and fits: {} {right}",
+        row_end(&harness)
+    );
+    harness.run();
+    assert_eq!(harness.state().1, first, "the first frame's answer stands");
+    if let Some(apple) = harness.state_mut().0.first_mut() {
+        "Apple with a much longer name".clone_into(apple);
+    }
+    harness.step();
+    assert!(harness.state().1 > first, "a grown item hides more at once");
+    assert!(
+        row_end(&harness) <= right,
+        "within the same frame: {}",
+        row_end(&harness)
+    );
+}
+
 // RC-NAVIGATION-MENU-2.3, 2.4: a field of the page that lies under the open panel is not in the
 // panel: with focus there the panel still closes once the pointer left, while focus in the panel
 // keeps it.

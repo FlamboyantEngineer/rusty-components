@@ -368,27 +368,27 @@ fn ctrl_f_finds_the_selection() {
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Source")
         .focus();
-    harness.run();
+    harness.run_steps(8);
     harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
-    harness.run();
+    harness.run_steps(8);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
-    harness.run();
-    harness.run();
+    harness.run_steps(8);
+    harness.run_steps(8);
     let find = harness.get_by_role_and_label(Role::SearchInput, "Find");
     assert!(find.is_focused());
     assert_eq!(find.accesskit_node().value().as_deref(), Some("apple"));
     assert!(harness.query_by_label("1 of 3").is_some());
     harness.key_press(Key::Enter);
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_label("2 of 3").is_some());
     harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
     harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_label("3 of 3").is_some());
 }
 
@@ -397,11 +397,11 @@ fn open_find(harness: &mut Harness<'_, Source>, query: &str) {
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Source")
         .focus();
-    harness.run();
+    harness.run_steps(8);
     harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
-    harness.run();
-    harness.run();
+    harness.run_steps(8);
+    harness.run_steps(8);
     type_text(harness, query);
 }
 
@@ -414,19 +414,19 @@ fn replace_and_replace_all() {
     harness
         .get_by_role_and_label(Role::TextInput, "Replace with")
         .focus();
-    harness.run();
+    harness.run_steps(8);
     type_text(&mut harness, "fig");
     harness
         .get_by_role_and_label(Role::Button, "Replace")
         .click();
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "fig pear\nApple plum\nAPPLE");
     assert!(harness.query_by_label("1 of 2").is_some());
     harness
         .get_by_role_and_label(Role::Button, "Replace all")
         .click();
-    harness.run();
-    harness.run();
+    harness.run_steps(8);
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "fig pear\nfig plum\nfig");
     assert!(
         harness
@@ -437,9 +437,9 @@ fn replace_and_replace_all() {
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Source")
         .focus();
-    harness.run();
+    harness.run_steps(8);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "fig pear\nApple plum\nAPPLE");
 }
 
@@ -458,8 +458,8 @@ fn escape_closes_the_find_row() {
     let mut harness = harness(FRUIT, searchable());
     open_find(&mut harness, "plum");
     harness.key_press(Key::Escape);
-    harness.run();
-    harness.run();
+    harness.run_steps(8);
+    harness.run_steps(8);
     assert!(harness.query_by_role(Role::SearchInput).is_none());
     assert!(
         harness
@@ -509,7 +509,7 @@ fn typing_opens_the_matches() {
     let mut harness = harness("", completing());
     focus(&mut harness, Role::MultilineTextInput);
     type_text(&mut harness, "to");
-    harness.run();
+    harness.run_steps(8);
     assert!(
         harness
             .query_by_role_and_label(Role::ListBox, "Suggestions")
@@ -529,19 +529,19 @@ fn arrows_and_enter_insert() {
     let mut harness = harness("let a = ", completing());
     focus(&mut harness, Role::MultilineTextInput);
     type_text(&mut harness, "to");
-    harness.run();
+    harness.run_steps(8);
     harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(active_option(&harness).as_deref(), Some("rowTotal"));
     harness.key_press(Key::ArrowDown);
     harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(
         active_option(&harness).as_deref(),
         Some("toggle Flips a flag")
     );
     harness.key_press(Key::Enter);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "let a = toggle");
     assert!(harness.query_by_role(Role::ListBox).is_none());
     assert_eq!(harness.state().selection, Some(14..14));
@@ -554,9 +554,9 @@ fn escape_and_ctrl_space() {
     let mut harness = harness("", completing());
     focus(&mut harness, Role::MultilineTextInput);
     type_text(&mut harness, "to");
-    harness.run();
+    harness.run_steps(8);
     harness.key_press(Key::Escape);
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_role(Role::ListBox).is_none());
     assert!(
         harness
@@ -564,13 +564,13 @@ fn escape_and_ctrl_space() {
             .is_focused()
     );
     type_text(&mut harness, "t");
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(option_names(&harness), ["total", "rowTotal"]);
     type_text(&mut harness, " ");
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_role(Role::ListBox).is_none());
     harness.key_press_modifiers(Modifiers::CTRL, Key::Space);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(option_names(&harness).len(), 4);
 }
 
@@ -581,17 +581,17 @@ fn tab_shows_then_inserts_then_leaves() {
     let mut harness = harness("", completing());
     focus(&mut harness, Role::MultilineTextInput);
     type_text(&mut harness, "rowT");
-    harness.run();
+    harness.run_steps(8);
     harness.key_press(Key::Escape);
-    harness.run();
+    harness.run_steps(8);
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(option_names(&harness), ["rowTotal"]);
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "rowTotal");
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.get_by_label("Other").is_focused());
 }
 
@@ -601,12 +601,12 @@ fn pressing_an_option_inserts_it() {
     let mut harness = harness("", completing());
     focus(&mut harness, Role::MultilineTextInput);
     type_text(&mut harness, "to");
-    harness.run();
+    harness.run_steps(8);
     harness
         .get_by_role_and_label(Role::ListBoxOption, "rowTotal")
         .click();
-    harness.run();
-    harness.run();
+    harness.run_steps(8);
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "rowTotal");
     assert!(
         harness
@@ -623,9 +623,9 @@ fn snippets_step_through_fields() {
     let mut harness = harness("  ", completing());
     focus(&mut harness, Role::MultilineTextInput);
     type_text(&mut harness, "forO");
-    harness.run();
+    harness.run_steps(8);
     harness.key_press(Key::Enter);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(
         harness.state().text,
         "  for (const item of items) {\n    \n  }"
@@ -633,21 +633,21 @@ fn snippets_step_through_fields() {
     assert_eq!(harness.state().selection, Some(13..17));
     type_text(&mut harness, "x");
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().selection, Some(18..23));
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().selection, Some(31..31));
     harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().selection, Some(18..23));
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().selection, Some(35..35));
     harness.key_press(Key::Tab);
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.get_by_label("Other").is_focused());
 }
 
@@ -668,10 +668,10 @@ fn a_source_names_what_it_replaces() {
     let mut harness = harness("ask ", |editor| editor.completion_source(&mentions));
     focus(&mut harness, Role::MultilineTextInput);
     type_text(&mut harness, "@g");
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(option_names(&harness), ["@grace"]);
     harness.key_press(Key::Enter);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "ask @grace");
 }
 
@@ -686,10 +686,10 @@ fn a_source_from_outside_closes_the_tip() {
     });
     focus(&mut harness, Role::MultilineTextInput);
     harness.key_press(Key::F8);
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_role(Role::Tooltip).is_some());
     harness.state_mut().text = "é = 1".to_owned();
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_role(Role::Tooltip).is_none());
 }
 
@@ -699,9 +699,9 @@ fn an_edit_while_an_option_is_held_closes_the_list() {
     let mut harness = harness("é", completing());
     focus(&mut harness, Role::MultilineTextInput);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Home);
-    harness.run();
+    harness.run_steps(8);
     type_text(&mut harness, "t");
-    harness.run();
+    harness.run_steps(8);
     let option = harness
         .get_by_role_and_label(Role::ListBoxOption, "total")
         .rect()
@@ -736,10 +736,10 @@ fn a_source_range_inside_a_character_takes_it_whole() {
     });
     focus(&mut harness, Role::MultilineTextInput);
     harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(option_names(&harness), ["done"]);
     harness.key_press(Key::Enter);
-    harness.run();
+    harness.run_steps(8);
     assert_eq!(harness.state().text, "done");
 }
 
@@ -767,16 +767,16 @@ fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Gall
 #[test]
 fn the_text_follows_the_scale_and_the_font_atlas() {
     let mut harness = harness("print(answer);", |editor| editor);
-    harness.run();
+    harness.run_steps(8);
     let before = drawn(&harness, "answer");
-    harness.run();
+    harness.run_steps(8);
     assert!(std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")));
     harness.set_pixels_per_point(2.0);
-    harness.run();
+    harness.run_steps(8);
     let sharp = drawn(&harness, "answer").pixels_per_point;
     assert!((sharp - 2.0).abs() < f32::EPSILON);
     harness.set_pixels_per_point(1.0);
-    harness.run();
+    harness.run_steps(8);
     let before = drawn(&harness, "answer");
     for size in 20..200 {
         harness.ctx.fonts_mut(|fonts| {
@@ -807,11 +807,11 @@ fn a_hover_source_reads_the_edited_text() {
         .min
         + egui::vec2(8.0 + at.size().x * 0.75, 16.0);
     harness.hover_at(place);
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_label("1: ab").is_some());
     harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
     harness.event(Event::Text("é".to_owned()));
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.query_by_label("2: éab").is_some());
 }
 
@@ -853,7 +853,7 @@ fn size_sets_the_starting_height() {
         (rusty_components::Size::Lg, 280.0),
     ] {
         let mut harness = self::harness("let a = 1;", move |editor| editor.size(size));
-        harness.run();
+        harness.run_steps(8);
         let height = editor_rect(&harness).height();
         assert!((height - expected).abs() < 2.5, "{size:?} {height}");
     }
@@ -867,7 +867,7 @@ fn the_toolbar_draws_above_the_source() {
             let _run = ui.button("Run");
         })
     });
-    harness.run();
+    harness.run_steps(8);
     let run = harness.get_by_role_and_label(Role::Button, "Run").rect();
     assert!(run.bottom() <= editor_rect(&harness).top(), "{run:?}");
 }
@@ -882,15 +882,15 @@ fn drag_by(harness: &mut Harness<'_, Source>, from: egui::Pos2, by: egui::Vec2) 
         });
     };
     harness.event(Event::PointerMoved(from));
-    harness.run();
+    harness.run_steps(8);
     press(harness, from, true);
-    harness.run();
+    harness.run_steps(8);
     for step in 1..=4 {
         harness.event(Event::PointerMoved(from + by * (step as f32 / 4.0)));
-        harness.run();
+        harness.run_steps(8);
     }
     press(harness, from + by, false);
-    harness.run();
+    harness.run_steps(8);
 }
 
 // RC-CODE-EDITOR-1.8: the grip at the bottom end resizes the height, at least 72; with `None`
@@ -898,7 +898,7 @@ fn drag_by(harness: &mut Harness<'_, Source>, from: egui::Pos2, by: egui::Vec2) 
 #[test]
 fn the_grip_resizes_the_height() {
     let mut harness = self::harness("let a = 1;", |editor| editor);
-    harness.run();
+    harness.run_steps(8);
     let before = editor_rect(&harness);
     let grip = before.max - egui::vec2(4.0, 4.0);
     drag_by(&mut harness, grip, egui::vec2(0.0, 60.0));
@@ -920,7 +920,7 @@ fn the_grip_resizes_the_height() {
     let mut harness = self::harness("let a = 1;", |editor| {
         editor.resize(rusty_components::CodeResize::None)
     });
-    harness.run();
+    harness.run_steps(8);
     let before = editor_rect(&harness);
     drag_by(
         &mut harness,
@@ -953,7 +953,7 @@ fn gutter_numbers(harness: &Harness<'_, Source>) -> Vec<(String, f32)> {
 #[test]
 fn line_numbers_count_from_the_first() {
     let mut harness = self::harness("a\nb\nc", |editor| editor.line_numbers(true));
-    harness.run();
+    harness.run_steps(8);
     let numbers: Vec<String> = gutter_numbers(&harness)
         .into_iter()
         .map(|(n, _)| n)
@@ -962,7 +962,7 @@ fn line_numbers_count_from_the_first() {
     let mut harness = self::harness("a\nb", |editor| {
         editor.line_numbers(true).first_line_number(41)
     });
-    harness.run();
+    harness.run_steps(8);
     let numbers: Vec<String> = gutter_numbers(&harness)
         .into_iter()
         .map(|(n, _)| n)
@@ -978,7 +978,7 @@ fn a_wrapped_line_keeps_one_number() {
     let mut harness = self::harness(&format!("{long}\nend"), |editor| {
         editor.line_numbers(true).width(300.0)
     });
-    harness.run();
+    harness.run_steps(8);
     let numbers = gutter_numbers(&harness);
     assert_eq!(
         numbers.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
@@ -990,6 +990,200 @@ fn a_wrapped_line_keeps_one_number() {
         gap > 40.0,
         "the second number sits below the wrapped rows: {numbers:?}"
     );
+}
+
+/// A scrolled editor over `lines` lines of JavaScript, `diagnostics` marked.
+fn long_source(lines: usize, diagnostics: &'static [CodeDiagnostic]) -> Harness<'static, Source> {
+    let text = (0..lines)
+        .map(|n| format!("let v{n} = {n};\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, source: &mut Source| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                egui::ScrollArea::vertical()
+                    .id_salt("page")
+                    .max_height(200.0)
+                    .show(ui, |ui| {
+                        let _ = CodeEditor::new(&mut source.text)
+                            .label("Source")
+                            .language("javascript")
+                            .line_numbers(true)
+                            .diagnostics(diagnostics)
+                            .show(ui);
+                    });
+            },
+            Source {
+                text,
+                ..Source::default()
+            },
+        );
+    harness.run_steps(4);
+    harness
+}
+
+/// The source's galley as drawn, and where.
+fn source_galley(harness: &Harness<'_, Source>) -> (std::sync::Arc<egui::Galley>, egui::Pos2) {
+    let text = harness.state().text.clone();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Text(shape) = &clipped.shape
+                && shape.galley.text() == text
+            {
+                Some((shape.galley.clone(), shape.pos))
+            } else {
+                None
+            }
+        })
+        .expect("the source draws")
+}
+
+/// The colors the job gives line `line` (from 0).
+fn line_colors(galley: &egui::Galley, line: usize) -> Vec<egui::Color32> {
+    let text = galley.text();
+    let start: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
+    let end = start + text.split_inclusive('\n').nth(line).map_or(0, str::len);
+    let mut colors: Vec<egui::Color32> = galley
+        .job
+        .sections
+        .iter()
+        .filter(|section| section.byte_range.start.0 < end && section.byte_range.end.0 > start)
+        .map(|section| section.format.color)
+        .collect();
+    colors.dedup();
+    colors
+}
+
+fn scroll_by(harness: &Harness<'_, Source>, delta: f32) {
+    harness.event(Event::PointerMoved(egui::pos2(250.0, 100.0)));
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+}
+
+// RC-CODE-EDITOR-1.10: only the lines within a viewport of the visible ones draw their tokens;
+// the window follows scrolling; a frame without an edit lays nothing out again.
+#[test]
+fn tokens_draw_near_the_view_only() {
+    let mut harness = long_source(400, &[]);
+    let (galley, _) = source_galley(&harness);
+    assert!(
+        line_colors(&galley, 0).len() > 1,
+        "a line in view is coloured"
+    );
+    assert_eq!(
+        line_colors(&galley, 300).len(),
+        1,
+        "a far line is one plain run"
+    );
+    harness.run_steps(8);
+    let (again, _) = source_galley(&harness);
+    assert!(
+        std::sync::Arc::ptr_eq(&galley, &again),
+        "nothing laid out again"
+    );
+    for _ in 0..30 {
+        scroll_by(&harness, -400.0);
+        harness.run_steps(2);
+    }
+    let (scrolled, _) = source_galley(&harness);
+    assert!(
+        line_colors(&scrolled, 399).len() > 1,
+        "the window followed: {:?}",
+        line_colors(&scrolled, 399)
+    );
+    assert_eq!(line_colors(&scrolled, 0).len(), 1, "the top is plain now");
+}
+
+// RC-CODE-EDITOR-1.3: the gutter follows the text's scroll offset in the same frame.
+#[test]
+fn the_gutter_follows_the_scroll_in_the_same_frame() {
+    let mut harness = long_source(120, &[]);
+    scroll_by(&harness, -137.0);
+    harness.step();
+    let (galley, pos) = source_galley(&harness);
+    let numbers: Vec<(usize, f32)> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .filter_map(|text| {
+            text.text
+                .parse::<usize>()
+                .ok()
+                .map(|n| (n, text.rect.center().y))
+        })
+        .collect();
+    assert!(numbers.len() > 5, "{numbers:?}");
+    for (number, y) in numbers {
+        let row = galley.rows.get(number - 1).expect("one row a line");
+        let row_y = pos.y + row.pos.y + row.rect().height() / 2.0;
+        assert!(
+            (y - row_y).abs() < 1.0,
+            "line {number}: {y} against {row_y}"
+        );
+    }
+}
+
+// RC-CODE-EDITOR-12.3: a multiline editor with diagnostics marks each range along the source's
+// right edge, at least 2 px tall, the danger tone for errors and the warning fill for warnings, at
+// the range's place in the whole source; F8 still reaches each one.
+#[test]
+fn scroll_marks_place_each_problem() {
+    let diagnostics: &'static [CodeDiagnostic] = Box::leak(Box::new([
+        CodeDiagnostic::error(10, "Unknown name").column(5),
+        CodeDiagnostic::warning(90, "Unused").column(5),
+    ]));
+    let mut harness = long_source(100, diagnostics);
+    let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
+    let marks = |color: egui::Color32| {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape
+                    && rect.fill == color
+                    && rect.rect.width() <= 6.0
+                {
+                    Some(rect.rect)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let [error] = marks(tokens.danger.color())[..] else {
+        panic!("one error mark: {:?}", marks(tokens.danger.color()));
+    };
+    let [warning] = marks(tokens.warning_fill.color())[..] else {
+        panic!("one warning mark");
+    };
+    assert!(error.height() >= 2.0 && warning.height() >= 2.0);
+    let editor = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .rect();
+    assert!(error.top() < warning.top(), "in source order");
+    assert!(
+        warning.top() > error.top() + 100.0,
+        "spread over the whole source: {error:?} {warning:?} {editor:?}"
+    );
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .focus();
+    harness.run_steps(8);
+    harness.key_press(Key::F8);
+    harness.run_steps(8);
+    harness.key_press(Key::F8);
+    harness.run_steps(8);
+    assert!(status(&harness).contains("Unused"), "{}", status(&harness));
 }
 
 // RC-CODE-EDITOR-1.10: the laid-out lines outlast frames without an edit, so a key typed after a

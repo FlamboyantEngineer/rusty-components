@@ -324,3 +324,51 @@ fn rc_state_machine_view_1_1_the_outline_lists_the_states() {
     harness.get_by_role_and_label(Role::ListItem, "Open");
     harness.get_by_label("Locked (lock)");
 }
+
+// RC-STATE-MACHINE-VIEW-3.3: a state and a transition may share an id: removing or moving the
+// state never touches the transition with its id, and reports use the owner's own ids.
+#[test]
+fn rc_state_machine_view_3_3_a_state_and_a_transition_may_share_an_id() {
+    let mut owner = door();
+    owner.editing = true;
+    // `locked` names a state and, apart from it, the transition from Closed to Open.
+    owner.transitions = vec![
+        StateMachineTransition::new("locked", "closed", "open").label("open"),
+        StateMachineTransition::new("lock", "closed", "locked").label("lock"),
+    ];
+    let mut harness = graph(owner);
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Locked").focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    let moved: Vec<(&str, bool)> = harness
+        .state()
+        .states
+        .iter()
+        .map(|state| (state.id.as_str(), state.position.is_some()))
+        .collect();
+    assert_eq!(moved, [("closed", true), ("open", true), ("locked", true)]);
+    harness.get_by_role_and_label(Role::Group, "Locked").focus();
+    harness.run();
+    harness.key_press(Key::Delete);
+    harness.run();
+    let owner = harness.state();
+    assert_eq!(
+        owner
+            .states
+            .iter()
+            .map(|state| state.id.as_str())
+            .collect::<Vec<_>>(),
+        ["closed", "open"]
+    );
+    assert_eq!(
+        owner
+            .transitions
+            .iter()
+            .map(|transition| transition.id.as_str())
+            .collect::<Vec<_>>(),
+        ["locked"],
+        "the transition named like the state stays; the one into it went"
+    );
+}

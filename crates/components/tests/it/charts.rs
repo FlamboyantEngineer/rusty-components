@@ -961,6 +961,107 @@ fn chart_drawing_adds_no_nodes() {
     assert_eq!(donut.get_all_by_role(Role::Image).count(), 3);
 }
 
+// RC-CHART-3.1: axes are 1 px strong-border lines with ticks 4 px out and muted xs labels 8 px
+// out, centred under the bottom axis and end-aligned beside the left one, out of the tree.
+#[test]
+fn axes_draw_lines_ticks_and_labels() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ = LineChart::new("line", "Line")
+                .series(LineSeries::new(
+                    "a",
+                    "Alpha",
+                    [(0.0, 1.0), (2.0, 6.0), (4.0, 9.0)],
+                ))
+                .show(ui);
+        });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let segments: Vec<[egui::Pos2; 2]> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == theme.border_strong()
+                && (stroke.width - 1.0).abs() < 0.01
+            {
+                Some(*points)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let length = |[a, b]: [egui::Pos2; 2]| (b - a).length();
+    let horizontal = |[a, b]: &[egui::Pos2; 2]| (a.y - b.y).abs() < 0.01;
+    let bottom = segments
+        .iter()
+        .filter(|s| horizontal(s))
+        .copied()
+        .max_by(|a, b| length(*a).total_cmp(&length(*b)))
+        .expect("a bottom axis");
+    let left = segments
+        .iter()
+        .filter(|s| !horizontal(s))
+        .copied()
+        .max_by(|a, b| length(*a).total_cmp(&length(*b)))
+        .expect("a left axis");
+    let axis_y = bottom[0].y;
+    let axis_x = left[0].x;
+    let down_ticks: Vec<f32> = segments
+        .iter()
+        .filter(|[a, b]| !horizontal(&[*a, *b]) && (length([*a, *b]) - 4.0).abs() < 0.01)
+        .filter(|[a, b]| a.y.min(b.y) >= axis_y - 0.01)
+        .map(|[a, _]| a.x)
+        .collect();
+    let side_ticks: Vec<f32> = segments
+        .iter()
+        .filter(|s| horizontal(s) && (length(**s) - 4.0).abs() < 0.01)
+        .filter(|[a, b]| a.x.max(b.x) <= axis_x + 0.01)
+        .map(|[a, _]| a.y)
+        .collect();
+    assert!(
+        down_ticks.len() >= 2 && side_ticks.len() >= 2,
+        "{down_ticks:?} {side_ticks:?}"
+    );
+    let labels: Vec<crate::drawing::Painted> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .filter(|text| {
+            (text.format.font_id.size - theme.tokens.font_size_xs).abs() < 0.01
+                && text.color == theme.muted()
+        })
+        .collect();
+    for x in &down_ticks {
+        let label = labels
+            .iter()
+            .find(|label| (label.rect.center().x - x).abs() < 0.5 && label.rect.top() > axis_y)
+            .unwrap_or_else(|| panic!("a label under the tick at {x}"));
+        assert!(
+            (label.rect.top() - (axis_y + 6.0)).abs() < 0.5,
+            "hangs 8 px below"
+        );
+        assert_eq!(
+            harness.query_by_label(&label.text).map(|_| ()),
+            None,
+            "out of the tree"
+        );
+    }
+    for y in &side_ticks {
+        let label = labels
+            .iter()
+            .find(|label| {
+                (label.rect.center().y + 1.0 - y).abs() < 0.5 && label.rect.right() < axis_x
+            })
+            .unwrap_or_else(|| panic!("a label beside the tick at {y}"));
+        assert!(
+            (label.rect.right() - (axis_x - 8.0)).abs() < 0.5,
+            "8 px out, end-aligned"
+        );
+    }
+}
+
 /// The names of a chart's values, and of its picture.
 fn value_names(chart: impl FnMut(&mut egui::Ui)) -> Vec<String> {
     let harness = Harness::builder()

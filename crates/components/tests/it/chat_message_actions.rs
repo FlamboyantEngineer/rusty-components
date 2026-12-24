@@ -24,6 +24,7 @@ struct Host {
     events: Vec<String>,
     feedback: Vec<ChatFeedback>,
     open: bool,
+    no_ratings: bool,
 }
 
 fn record(host: &mut Host, out: ChatMessageActionsResponse) {
@@ -56,7 +57,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
                 let mut actions = ChatMessageActions::new("m1")
                     .copy_text("Proof the dough overnight.")
-                    .ratings(true)
+                    .ratings(!host.no_ratings)
                     .reply(true)
                     .react(host.react)
                     .quick_emoji(["\u{1F44D}", "\u{1F389}"])
@@ -379,6 +380,116 @@ fn messages_only_read_leave_no_state() {
     let before = kept(4);
     let after = kept(20);
     assert!(after - before < 20, "{before} to {after}");
+}
+
+fn popup(
+    harness: &Harness<'_, Host>,
+    label: &str,
+) -> (Option<egui::accesskit::HasPopup>, Option<bool>) {
+    let node = harness.get_by_role_and_label(Role::Button, label);
+    let data = node.accesskit_node();
+    (data.data().has_popup(), data.data().is_expanded())
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-3.4: the buttons that open an overlay report a dialog popup and whether
+/// it is expanded; an open overlay whose command goes closes for good, dropping its pending
+/// rating, and the command coming back does not reopen it.
+#[test]
+fn overlay_buttons_report_their_dialog_and_close_with_their_command() {
+    let mut harness = harness(Host {
+        reasons: Some(vec!["Accurate", "Too long"]),
+        react: true,
+        ..Host::default()
+    });
+    harness.run();
+    for label in ["Bad response", "Add reaction", "Delete"] {
+        assert_eq!(
+            popup(&harness, label),
+            (Some(egui::accesskit::HasPopup::Dialog), Some(false)),
+            "{label}"
+        );
+    }
+    harness
+        .get_by_role_and_label(Role::Button, "Bad response")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Dialog, "What went wrong?");
+    assert_eq!(
+        popup(&harness, "Bad response"),
+        (Some(egui::accesskit::HasPopup::Dialog), Some(true))
+    );
+
+    harness.state_mut().no_ratings = true;
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label("What went wrong?").is_none(),
+        "closed with its command"
+    );
+    assert!(!harness.state().open);
+    harness.state_mut().no_ratings = false;
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label("What went wrong?").is_none(),
+        "not reopened"
+    );
+    assert_eq!(
+        toggled(&harness, "Bad response"),
+        Some(Toggled::False),
+        "the rating dropped"
+    );
+    assert_eq!(harness.state().feedback, Vec::<ChatFeedback>::new());
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-1.2: in a message, `actions_held(actions.is_open(ctx))` keeps the bar
+/// shown while one of its overlays is open, and the response's `open` says the same.
+#[test]
+fn an_open_overlay_holds_the_bar_in_a_message() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .build_ui_state(
+            |ui, open: &mut bool| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                ui.add_space(80.0);
+                let actions = ChatMessageActions::new("m1")
+                    .ratings(true)
+                    .feedback_reasons(["Accurate", "Too long"]);
+                let held = actions.is_open(ui.ctx());
+                let mut shown = None;
+                let _ = rusty_components::ChatMessage::new("m1")
+                    .origin(rusty_components::ChatOrigin::Received)
+                    .actions_held(held)
+                    .actions(|ui| shown = Some(actions.show(ui)))
+                    .show_text(ui, "Proof the dough overnight.");
+                *open = shown.is_some_and(|out| out.open);
+                ui.add_space(200.0);
+                ui.label("Elsewhere");
+            },
+            false,
+        );
+    harness.run_steps(4);
+    harness.get_by_label("Proof the dough overnight.").hover();
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::Button, "Bad response")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Dialog, "What went wrong?");
+    harness.get_by_label("Elsewhere").hover();
+    harness.run_steps(4);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Bad response")
+            .is_some(),
+        "the bar stays while its overlay is open"
+    );
+    assert!(*harness.state());
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label("What went wrong?").is_none(),
+        "Escape closes the overlay"
+    );
+    assert!(!*harness.state());
 }
 
 // RC-CHAT-MESSAGE-ACTIONS-1.1, RC-FOCUS-1.6: the actions of a message are one Tab stop, so Tab goes

@@ -1891,6 +1891,162 @@ fn rc_chat_1_12_narrow_widths_draw() {
     }
 }
 
+// RC-CHAT-2.5: Delete reports `deleted` once the reader confirms, not before.
+#[test]
+fn rc_chat_2_5_delete_reports_once_confirmed() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run_steps(3);
+    let mine = crate::drawing::painted_text(&harness, "I will bring it.").rect;
+    harness.hover_at(mine.center());
+    harness.run_steps(6);
+    harness
+        .get_by_role_and_label(Role::Button, "Delete")
+        .click();
+    harness.run_steps(6);
+    harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
+    assert_eq!(harness.state().events, Vec::<String>::new(), "asked first");
+    harness
+        .get_all_by_role_and_label(Role::Button, "Delete")
+        .last()
+        .expect("the dialog's Delete")
+        .click();
+    harness.run_steps(6);
+    assert_eq!(harness.state().events, ["deleted m2"]);
+}
+
+// RC-CHAT-4.3: the start and end controls fill the composer's row of controls, the start ones
+// before the end ones, beside Send.
+#[test]
+fn rc_chat_4_3_composer_controls_fill_its_row() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui(|ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let participants = people();
+            let _ = Chat::new("chat", &[], &participants, "me")
+                .composer(true)
+                .composer_start_controls(|ui, _| {
+                    drop(ui.add(rusty_components::Button::new("Note")));
+                })
+                .composer_end_controls(|ui, _| drop(ui.add(rusty_components::Button::new("Tone"))))
+                .show(ui);
+        });
+    harness.run_steps(3);
+    let note = harness.get_by_role_and_label(Role::Button, "Note").rect();
+    let tone = harness.get_by_role_and_label(Role::Button, "Tone").rect();
+    let send = harness.get_by_role_and_label(Role::Button, "Send").rect();
+    let input = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .rect();
+    assert!(
+        note.right() < tone.left() && tone.right() < send.left(),
+        "{note:?} {tone:?} {send:?}"
+    );
+    assert!((note.center().y - tone.center().y).abs() < 1.0, "one row");
+    assert!(
+        (send.center().y - tone.center().y).abs() < 1.0,
+        "the row of Send"
+    );
+    assert!(
+        note.top() >= input.bottom(),
+        "under the text: {note:?} {input:?}"
+    );
+}
+
+fn chat_header(
+    width: f32,
+    build: impl Fn() -> rusty_components::ChatHeader<'static> + 'static,
+) -> Harness<'static, ()> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(width, 120.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            rusty_components::heading::with_section_level(ui, 2, |ui| drop(build().show(ui)));
+        });
+    harness.run_steps(3);
+    harness
+}
+
+// RC-CHAT-5.2: one participant shows as a small avatar, several as three and a count; the title
+// is a heading one level below its section's, truncated; the status line is shown but kept from
+// assistive technology; the actions end the row; a border runs along the bottom.
+#[test]
+fn rc_chat_5_2_chat_header() {
+    let theme_of = |harness: &Harness<'_, ()>| rusty_theme::Theme::of_ctx(&harness.ctx);
+    let one = chat_header(600.0, || {
+        rusty_components::ChatHeader::new("one")
+            .title("Saturday walk")
+            .status(Some("Ana is typing"))
+            .people([rusty_components::Avatar::new("Ana Ruiz")])
+            .actions(|ui| drop(ui.add(rusty_components::Button::new("Search"))))
+    });
+    let heading = one.get_by_role_and_label(Role::Heading, "Saturday walk");
+    assert_eq!(heading.accesskit_node().level(), Some(3));
+    one.get_by_label("Ana Ruiz");
+    let status = crate::drawing::painted_text(&one, "Ana is typing");
+    assert_eq!(status.color, theme_of(&one).muted());
+    assert_eq!(one.query_all_by_label_contains("Ana is typing").count(), 0);
+    let search = one.get_by_role_and_label(Role::Button, "Search").rect();
+    assert!(
+        (one.ctx.content_rect().right() - 8.0 - 4.0 - search.right()).abs() < 0.5,
+        "{search:?}"
+    );
+    let border = theme_of(&one).border();
+    assert!(
+        one.output().shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == border && (points[0].y - points[1].y).abs() < 0.01
+                    && points[0].y > search.bottom()
+        )),
+        "a bottom border"
+    );
+
+    let group = chat_header(600.0, || {
+        rusty_components::ChatHeader::new("group")
+            .title("Walkers")
+            .people(
+                ["Ana Ruiz", "Ben Okafor", "Chen Li", "Dana Park", "Eli Moss"]
+                    .map(rusty_components::Avatar::new),
+            )
+    });
+    crate::drawing::painted_text(&group, "+2");
+    let hidden = chat_header(600.0, || {
+        rusty_components::ChatHeader::new("hidden")
+            .title("Walkers")
+            .show_identity(false)
+            .people([rusty_components::Avatar::new("Ana Ruiz")])
+    });
+    assert_eq!(
+        hidden.query_all_by_label("Ana Ruiz").count(),
+        0,
+        "no identity"
+    );
+    let blank = chat_header(600.0, || {
+        rusty_components::ChatHeader::new("blank").title("   ")
+    });
+    assert_eq!(
+        blank.query_all_by_role(Role::Heading).count(),
+        0,
+        "a blank title is no heading"
+    );
+
+    let long = "A very long conversation title that cannot fit in a narrow header";
+    let narrow = chat_header(200.0, move || {
+        rusty_components::ChatHeader::new("narrow").title(long)
+    });
+    narrow.get_by_role_and_label(Role::Heading, long);
+    let shown = crate::drawing::painted_texts(&narrow)
+        .into_iter()
+        .find(|text| text.text.starts_with("A very"))
+        .expect("the title draws");
+    let drawn: String = shown.shown;
+    assert!(
+        drawn.ends_with('…') && drawn.chars().count() < long.chars().count(),
+        "{drawn:?}"
+    );
+}
+
 // RC-CHAT-TRANSCRIPT-3.1: deleting a message from its own menu moves focus to the message now in
 // its place.
 #[test]

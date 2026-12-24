@@ -428,6 +428,40 @@ fn rc_state_machine_view_6_4_an_empty_sequence_shows_a_focusable_note() {
     harness.get_by_role_and_label(Role::Button, "First");
 }
 
+// RC-STATE-MACHINE-VIEW-4.5: the layout is measured each pass from the states' text, so a longer
+// label lays the row out again and keeps the selection and focus.
+#[test]
+fn rc_state_machine_view_4_5_a_longer_label_lays_the_row_out_again() {
+    let mut harness = sequence(owner());
+    harness.run();
+    let rect = |harness: &Harness<'_, Owner>, label: &str| {
+        harness.get_by_role_and_label(Role::Button, label).rect()
+    };
+    let review = rect(&harness, "Review");
+    let done = rect(&harness, "Done");
+    harness.get_by_role_and_label(Role::Button, "Draft").click();
+    harness.run();
+    assert!(toggled(&harness, "Draft"));
+    assert!(focused(&harness, "Draft"));
+    let long = "Review by everyone who signed up for it this week";
+    if let Some(state) = harness.state_mut().states.get_mut(1) {
+        state.label = long.to_owned();
+    }
+    harness.run();
+    let wider = rect(&harness, long);
+    assert!(
+        wider.width() > review.width() + 40.0,
+        "{review:?} {wider:?}"
+    );
+    let moved = rect(&harness, "Done");
+    assert!(
+        moved.left() > done.left() + 40.0,
+        "later states move over: {done:?} {moved:?}"
+    );
+    assert!(toggled(&harness, "Draft"), "the selection stays");
+    assert!(focused(&harness, "Draft"), "focus stays");
+}
+
 // RC-STATE-MACHINE-VIEW-4.4: the selected transition's label takes the selected fill; one leaving
 // the selected state the accent frame.
 #[test]

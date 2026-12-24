@@ -958,6 +958,128 @@ fn renderers_and_custom_parts() {
     plain.get_by_label("Chart of c1");
 }
 
+fn glyph_harness(parts: Vec<ChatPart>, glyph: bool) -> Harness<'static, ()> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 300.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let mut view = ChatParts::new("m1", &parts);
+            if glyph {
+                view = view.tool_glyph("deploy", rusty_components::Glyph::Sparkles);
+            }
+            let _ = view.show(ui);
+        });
+    harness.run_steps(3);
+    harness
+}
+
+fn standalone(status: ToolCallStatus) -> Vec<ChatPart> {
+    vec![ChatPart::ToolCall(ChatToolCallPart {
+        call: ToolCallData {
+            kind: ChatToolKind::Other,
+            status,
+            ..ToolCallData::new("c1", "deploy")
+        },
+        grouping: ToolGrouping::Standalone,
+        default_expanded: None,
+    })]
+}
+
+// RC-CHAT-PARTS-3.3: `.tool_glyph(name, glyph)` gives the calls of tool `name` that glyph once
+// they succeed.
+#[test]
+fn a_tool_glyph_marks_its_succeeded_calls() {
+    let done = glyph_harness(standalone(ToolCallStatus::Succeeded), true);
+    let label = crate::drawing::painted_texts(&done)
+        .into_iter()
+        .find(|text| text.text.to_lowercase().contains("deploy"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the call's label in {:?}",
+                crate::drawing::painted_texts(&done)
+                    .into_iter()
+                    .map(|t| t.text)
+                    .collect::<Vec<_>>()
+            )
+        });
+    // The mark sits before the label.
+    let before: Vec<egui::epaint::ClippedShape> = done
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| clipped.shape.visual_bounding_rect().right() < label.rect.left())
+        .cloned()
+        .collect();
+    crate::drawing::assert_draws_glyph(
+        &crate::drawing::outline(&before, label.color),
+        rusty_components::Glyph::Sparkles,
+        16.0,
+        label.color,
+        "a succeeded deploy call",
+    );
+    // Without it, the call keeps its own mark; while it runs, the glyph waits.
+    let plain = glyph_harness(standalone(ToolCallStatus::Succeeded), false);
+    let plain_label = crate::drawing::painted_texts(&plain)
+        .into_iter()
+        .find(|text| text.text.to_lowercase().contains("deploy"))
+        .expect("the call's label");
+    let sparkles = crate::drawing::glyph_outline(
+        rusty_components::Glyph::Sparkles,
+        16.0,
+        plain_label.color,
+        0.0,
+    );
+    assert_ne!(
+        crate::drawing::outline(&plain.output().shapes, plain_label.color),
+        sparkles
+    );
+    let running = glyph_harness(standalone(ToolCallStatus::Running), true);
+    let accent = rusty_theme::Theme::of_ctx(&running.ctx)
+        .tokens
+        .accent
+        .color();
+    assert_ne!(
+        crate::drawing::outline(&running.output().shapes, accent),
+        crate::drawing::glyph_outline(rusty_components::Glyph::Sparkles, 16.0, accent, 0.0)
+    );
+}
+
+fn streaming_reasoning() -> Vec<ChatPart> {
+    vec![ChatPart::Reasoning(ChatReasoningPart {
+        id: "r1".to_owned(),
+        text: "Looking at the files.".to_owned(),
+        title: None,
+        status: ReasoningStatus::Streaming,
+        duration_ms: None,
+        format: ReasoningFormat::Plain,
+    })]
+}
+
+// RC-CHAT-PARTS-3.4: a reasoning part renders as `ChatReasoning`, opening on its own while it
+// streams unless `.expands_activity(false)`.
+#[test]
+fn reasoning_opens_while_it_streams_unless_told_not_to() {
+    let shown = |expands: bool| {
+        let parts = streaming_reasoning();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 300.0))
+            .build_ui(move |ui| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let _ = ChatParts::new("m1", &parts)
+                    .streaming(true)
+                    .expands_activity(expands)
+                    .show(ui);
+            });
+        harness.run_steps(3);
+        harness
+            .query_all_by_label_contains("Looking at the files.")
+            .count()
+            > 0
+    };
+    assert!(shown(true), "opens while it streams");
+    assert!(!shown(false), "stays closed");
+}
+
 // RC-CHAT-PARTS-5.2: a group tells only what its calls did: those refused, failed or stopped are
 // counted apart, and a kind that did nothing still leads the line with its glyph.
 #[test]

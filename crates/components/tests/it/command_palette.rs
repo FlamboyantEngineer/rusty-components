@@ -428,3 +428,61 @@ fn loading_shows_a_spinner_and_reports_the_query() {
     );
     assert!(harness.query_by_label("No results").is_none());
 }
+
+/// The parts of `label`'s painted text drawn on a mark, with the mark's color.
+fn marked(harness: &Harness<'_, Host>, label: &str) -> Vec<(String, egui::Color32)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text() == label
+            {
+                Some(text.galley.clone())
+            } else {
+                None
+            }
+        })
+        .flat_map(|galley| {
+            let text = galley.text().to_owned();
+            galley
+                .job
+                .sections
+                .iter()
+                .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
+                .map(|section| {
+                    let range = section.byte_range.start.0..section.byte_range.end.0;
+                    (
+                        text.get(range).unwrap_or_default().to_owned(),
+                        section.format.background,
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+// RC-COMMAND-PALETTE-2.4: each label marks the typed words with the text match marks.
+#[test]
+fn labels_mark_the_typed_words() {
+    let mut harness = harness();
+    open_from_notes(&mut harness);
+    harness.event(egui::Event::Text("fi op".to_owned()));
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert_eq!(items(&harness), ["Open file"]);
+    let marks = marked(&harness, "Open file");
+    let first = marks.iter().find(|(text, _)| text == "fi").map(|m| m.1);
+    let second = marks.iter().find(|(text, _)| text == "Op").map(|m| m.1);
+    assert_eq!(first, Some(theme.selected()), "{marks:?}");
+    assert!(
+        second.is_some_and(|color| color != theme.selected()),
+        "{marks:?}"
+    );
+    assert_eq!(
+        marked(&harness, "Zoom in"),
+        Vec::new(),
+        "not listed, not marked"
+    );
+}

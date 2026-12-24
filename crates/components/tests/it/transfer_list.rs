@@ -312,3 +312,72 @@ fn a_repeated_id_waits_for_the_next_change() {
     assert_eq!(harness.state().changes, 1);
     assert_eq!(harness.state().value, keys(&["apple", "banana"]));
 }
+
+/// A transfer list of `count` items, all available, configured by `configure`.
+fn many(
+    count: usize,
+    configure: fn(TransferList<'_>) -> TransferList<'_>,
+) -> Harness<'static, Lab> {
+    let items: Vec<TransferItem> = (0..count)
+        .map(|n| TransferItem::new(format!("k{n}"), format!("Item {n:03}")))
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .build_ui_state(
+            move |ui, lab: &mut Lab| {
+                let response =
+                    configure(TransferList::new("many", "Fruit", &items)).show(ui, &mut lab.value);
+                lab.moves.extend(response.transferred);
+            },
+            Lab::default(),
+        );
+    harness.run();
+    harness
+}
+
+// RC-TRANSFER-LIST-1.5: unset, a side of more than 100 shown rows draws only the rows in view; a
+// row height alone also virtualizes; counts, filtering, Ctrl+A and the moves reach every shown
+// row, drawn or not.
+#[test]
+fn long_sides_draw_only_the_rows_in_view() {
+    let rows = |harness: &Harness<'_, Lab>| harness.query_all_by_role(Role::Row).count();
+    let small = many(100, |list| list);
+    assert_eq!(rows(&small), 100, "100 rows all draw");
+    let mut large = many(150, |list| list);
+    assert!(rows(&large) < 60, "only those in view: {}", rows(&large));
+    large.get_by_label("150 items");
+    large.get_by_role_and_label(Role::Row, "Item 000").focus();
+    large.run();
+    large.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    large.run();
+    large.get_by_label("150 items, 150 selected");
+    large
+        .get_by_role_and_label(Role::Button, "Move selected to Chosen")
+        .click();
+    large.run();
+    large.run();
+    assert_eq!(large.state().value.len(), 150, "the undrawn rows moved too");
+    assert_eq!(large.state().value.last().map(String::as_str), Some("k149"));
+    let mut filtered = many(150, |list| list);
+    filtered
+        .get_by_role_and_label(Role::SearchInput, "Filter Available")
+        .focus();
+    filtered.run();
+    filtered
+        .get_by_role_and_label(Role::SearchInput, "Filter Available")
+        .type_text("149");
+    filtered.run();
+    assert_eq!(
+        rows_of(&filtered, TransferSide::Available),
+        ["Item 149"],
+        "found past the drawn rows"
+    );
+    let fixed = many(40, |list| list.row_height(40.0));
+    assert!(
+        rows(&fixed) < 40,
+        "a row height virtualizes: {}",
+        rows(&fixed)
+    );
+    let all = many(150, |list| list.virtualized(Some(false)));
+    assert_eq!(rows(&all), 150, "virtualized(false) draws every row");
+}

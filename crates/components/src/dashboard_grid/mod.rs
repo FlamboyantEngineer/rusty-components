@@ -515,12 +515,13 @@ impl Run<'_> {
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         let group = child.response();
         group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &tile.label));
-        child
-            .painter()
-            .rect_filled(rect, corner, self.theme.surface());
+        // `opacity` dims the whole tile, its ground included.
         if lift > 0.0 {
             child.multiply_opacity(1.0 - (1.0 - MOVING_OPACITY) * lift);
         }
+        child
+            .painter()
+            .rect_filled(rect, corner, self.theme.surface());
 
         // The move handle comes before the content in focus order, the resize handle after; both
         // are painted over it (RC-DASHBOARD-GRID-2.1).

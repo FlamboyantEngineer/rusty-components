@@ -9,7 +9,7 @@ use egui_kittest::{
 };
 use rusty_components::{
     ColorSwatch, ColorSwatchButton, ColorSwatchPicker, Glyph, GridSize, GridSizePicker,
-    MaskedTextField, PinInput, PinInputType, SwatchItem, Textarea, ValidationStatus,
+    MaskedTextField, PinInput, PinInputType, SwatchItem, SwatchSize, Textarea, ValidationStatus,
 };
 
 #[derive(Default)]
@@ -750,6 +750,363 @@ fn pin_input_restores_the_committed_code() {
             .query_by_role_and_label(Role::Button, "Restore Code")
             .is_none()
     );
+}
+
+/// The rectangles painted in the last frame: box, fill, stroke and corner radius.
+fn swatch_rects<S>(
+    harness: &Harness<'_, S>,
+) -> Vec<(egui::Rect, egui::Color32, egui::Stroke, egui::CornerRadius)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                Some((rect.rect, rect.fill, rect.stroke, rect.corner_radius))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-COLOR-SWATCH-1.3: sizes xs to xl are 12, 16, 20, 24 and 32 pixel squares, rounded, with an
+// inset strong border; the checkerboard's tile is 8 pixels, 6 at xs.
+#[test]
+fn swatch_sizes_draw_rounded_bordered_squares() {
+    let sizes = [
+        (SwatchSize::Xs, 12.0, 6.0),
+        (SwatchSize::Sm, 16.0, 8.0),
+        (SwatchSize::Md, 20.0, 8.0),
+        (SwatchSize::Lg, 24.0, 8.0),
+        (SwatchSize::Xl, 32.0, 8.0),
+    ];
+    for (size, side, tile) in sizes {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(ColorSwatch::new(None).size(size));
+        });
+        harness.run();
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let tokens = theme.tokens;
+        let corner = match size {
+            SwatchSize::Xs => tokens.radius_xs,
+            SwatchSize::Sm | SwatchSize::Md | SwatchSize::Lg => tokens.radius_sm,
+            SwatchSize::Xl => tokens.radius,
+        };
+        let swatch = harness.get_by_label("No color").rect();
+        assert!(
+            (swatch.width() - side).abs() < 0.01 && (swatch.height() - side).abs() < 0.01,
+            "{size:?}: {swatch:?}"
+        );
+        let rects = swatch_rects(&harness);
+        let border: Vec<_> = rects
+            .iter()
+            .filter(|rect| rect.2.width > 0.0)
+            .map(|rect| (rect.0, rect.2, rect.3))
+            .collect();
+        assert_eq!(
+            border,
+            [(
+                swatch,
+                egui::Stroke::new(1.0, theme.border_strong()),
+                egui::CornerRadius::same(corner.round() as u8)
+            )],
+            "{size:?}: one inset strong border"
+        );
+        // The checkerboard: squares of half a tile in the border color, the first one half a
+        // tile in from the left on the top row.
+        let squares: Vec<egui::Rect> = rects
+            .iter()
+            .filter(|rect| rect.1 == theme.border())
+            .map(|rect| rect.0)
+            .collect();
+        let half = tile / 2.0;
+        let first = squares.first().copied().unwrap_or(egui::Rect::NOTHING);
+        assert!(
+            (first.min.x - (swatch.min.x + half)).abs() < 0.01
+                && (first.min.y - swatch.min.y).abs() < 0.01
+                && (first.width() - half).abs() < 0.01,
+            "{size:?}: the first square is {first:?} in {swatch:?}"
+        );
+        let expected = ((side / half).ceil() * (side / half).ceil() / 2.0).floor() as usize;
+        assert_eq!(squares.len(), expected, "{size:?}: {half} px squares");
+    }
+}
+
+// RC-COLOR-SWATCH-2.3: `size` sizes every swatch; an item has 2 px of padding, a 2 px ring in the
+// strong border color on hover and the text color while picked, and the focus ring outside it from
+// the keyboard; a disabled item is dimmed.
+#[test]
+fn swatch_items_ring_on_hover_pick_and_focus() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<String>| {
+            let _shown = ColorSwatchPicker::new(value)
+                .size(SwatchSize::Lg)
+                .item(SwatchItem::new("#dc2626").color_name("Red"))
+                .item(
+                    SwatchItem::new("#ca8a04")
+                        .color_name("Amber")
+                        .disabled(true),
+                )
+                .item(SwatchItem::new("#2563eb").color_name("Blue"))
+                .show(ui);
+        },
+        Some("#2563eb".to_owned()),
+    );
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let red = harness.get_by_label("Red").rect();
+    let blue = harness.get_by_label("Blue").rect();
+    assert!(
+        (red.width() - 28.0).abs() < 0.01,
+        "a 24 px swatch and 2 px of padding: {red:?}"
+    );
+    let rings = |harness: &Harness<'_, Option<String>>| -> Vec<(egui::Rect, egui::Stroke)> {
+        swatch_rects(harness)
+            .into_iter()
+            .filter(|rect| (rect.2.width - 2.0).abs() < 0.01)
+            .map(|rect| (rect.0, rect.2))
+            .collect()
+    };
+    assert_eq!(
+        rings(&harness),
+        [(blue, egui::Stroke::new(2.0, theme.text()))],
+        "the picked item rings in the text color"
+    );
+    let swatch_fill = |harness: &Harness<'_, Option<String>>, color: egui::Color32| {
+        swatch_rects(harness)
+            .into_iter()
+            .any(|rect| rect.1 == color)
+    };
+    assert!(swatch_fill(
+        &harness,
+        egui::Color32::from_rgb(0xdc, 0x26, 0x26)
+    ));
+    assert!(
+        !swatch_fill(&harness, egui::Color32::from_rgb(0xca, 0x8a, 0x04)),
+        "the disabled swatch is dimmed"
+    );
+    harness.get_by_label("Red").hover();
+    harness.run();
+    assert_eq!(
+        rings(&harness),
+        [
+            (red, egui::Stroke::new(2.0, theme.border_strong())),
+            (blue, egui::Stroke::new(2.0, theme.text())),
+        ],
+        "hover rings in the strong border color"
+    );
+    harness.key_press(Key::Tab);
+    harness.run();
+    let focus: Vec<(egui::Rect, egui::Stroke)> = swatch_rects(&harness)
+        .into_iter()
+        .filter(|rect| rect.2.color == theme.focus())
+        .map(|rect| (rect.0, rect.2))
+        .collect();
+    assert_eq!(
+        focus,
+        [(blue.expand(1.0), egui::Stroke::new(2.0, theme.focus()))],
+        "the keyboard focus ring sits outside the picked item"
+    );
+}
+
+/// What a masked field with a caller's rule reported this frame.
+#[derive(Default)]
+struct Checked {
+    value: String,
+    seen: Vec<String>,
+    validity: Vec<rusty_components::Validity>,
+    message: Option<String>,
+    complete: bool,
+    commits: Vec<String>,
+}
+
+// RC-MASKED-TEXT-FIELD-1.4: a value with empty slots is invalid ("Enter the complete value.",
+// pattern mismatch) before the caller's rule, which reads the raw value; `committed` reports the
+// raw value and `complete` says every slot is filled.
+#[test]
+fn masked_incomplete_value_is_a_pattern_mismatch() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut Checked| {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let edit = MaskedTextField::new("Code", &mut state.value, "999-999")
+                .validate(|raw| {
+                    seen.borrow_mut().push(raw.to_owned());
+                    if raw.starts_with('0') {
+                        vec![rusty_components::Issue::error("No leading zero.")]
+                    } else {
+                        Vec::new()
+                    }
+                })
+                .show(ui);
+            state.seen.extend(seen.take());
+            state.validity = edit
+                .text
+                .validation
+                .issues
+                .iter()
+                .filter_map(|issue| issue.validity)
+                .collect();
+            state.message.clone_from(&edit.text.validation.message);
+            state.complete = edit.complete;
+            state.commits.extend(edit.committed);
+            ui.add(Textarea::new(&mut String::new()).label("Other"));
+        },
+        Checked::default(),
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Code")
+        .focus();
+    harness.run();
+    for character in "123".chars() {
+        harness
+            .input_mut()
+            .events
+            .push(Event::Text(character.to_string()));
+        harness.run();
+        harness.run();
+    }
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("Enter the complete value.")
+    );
+    assert_eq!(
+        harness.state().validity,
+        [rusty_components::Validity::PatternMismatch]
+    );
+    assert!(!harness.state().complete);
+    assert!(
+        harness.state().seen.iter().all(String::is_empty),
+        "the caller's rule never sees a partly filled value: {:?}",
+        harness.state().seen
+    );
+    harness.state_mut().seen.clear();
+    for character in "456".chars() {
+        harness
+            .input_mut()
+            .events
+            .push(Event::Text(character.to_string()));
+        harness.run();
+        harness.run();
+    }
+    assert!(harness.state().complete);
+    assert_eq!(harness.state().message, None);
+    assert!(
+        harness.state().seen.iter().all(|raw| raw == "123456"),
+        "the rule reads the raw value: {:?}",
+        harness.state().seen
+    );
+    assert!(!harness.state().seen.is_empty());
+    harness.get_by_label("Other").focus();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().commits, ["123456"]);
+}
+
+/// Every rectangle painted in the last frame, in painting order, inside shape lists too.
+fn painted_rects_in_order<S>(harness: &Harness<'_, S>) -> Vec<egui::epaint::RectShape> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+        if let egui::Shape::Rect(rect) = shape {
+            found.push(rect.clone());
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+// RC-PIN-INPUT-1.9: `separators` puts a decorative dash between groups of cells. Reference: cells
+// a step taller than the field's controls, 6 apart, a 10 by 2 muted dash. Shadcn: square cells
+// sharing their borders, a focused cell drawn over its neighbours, a 9 by 1.5 dash in the text
+// color.
+#[test]
+fn pin_separators_draw_a_dash_between_groups() {
+    for flavor in [rusty_theme::Flavor::Reference, rusty_theme::Flavor::Shadcn] {
+        let mut harness = pin_harness("", 6, |pin| pin.separators(&[3]));
+        rusty_theme::set_flavor(&harness.ctx, flavor);
+        harness.run();
+        harness.run();
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let control = theme.tokens.control_height_md;
+        let cells: Vec<egui::Rect> = (1..=6)
+            .map(|position| harness.get_by_label(&cell(6, position)).rect())
+            .collect();
+        let shadcn = flavor == rusty_theme::Flavor::Shadcn;
+        let (size, gap, between, dash, color) = if shadcn {
+            (
+                egui::vec2(control, control),
+                0.0,
+                32.0,
+                egui::vec2(9.0, 1.5),
+                theme.text(),
+            )
+        } else {
+            (
+                egui::vec2(control + 4.0, control + 8.0),
+                6.0,
+                6.0 + 16.0,
+                egui::vec2(10.0, 2.0),
+                theme.muted(),
+            )
+        };
+        for (index, pair) in cells.windows(2).enumerate() {
+            assert!(
+                (pair[0].size() - size).length() < 0.01,
+                "{flavor:?}: cell {} is {:?}",
+                index + 1,
+                pair[0].size()
+            );
+            let expected = if index == 2 { between } else { gap };
+            assert!(
+                (pair[1].left() - pair[0].right() - expected).abs() < 0.01,
+                "{flavor:?}: {} px after cell {}",
+                pair[1].left() - pair[0].right(),
+                index + 1
+            );
+        }
+        let dashes: Vec<egui::Rect> = painted_rects_in_order(&harness)
+            .into_iter()
+            .filter(|rect| rect.fill == color && rect.rect.height() < 3.0)
+            .map(|rect| rect.rect)
+            .collect();
+        assert_eq!(dashes.len(), 1, "{flavor:?}: one dash: {dashes:?}");
+        assert!(
+            (dashes[0].size() - dash).length() < 0.01,
+            "{flavor:?}: {dashes:?}"
+        );
+        assert!(
+            (dashes[0].center().y - cells[2].center().y).abs() < 0.01
+                && dashes[0].left() > cells[2].right()
+                && dashes[0].right() < cells[3].left(),
+            "{flavor:?}: the dash sits between the groups: {dashes:?}"
+        );
+        if shadcn {
+            // Clicking an empty code focuses its first cell; the ring is drawn over the second.
+            focus_cell(&mut harness, 6, 2);
+            let Some(focused) = (1..=6).find_map(|position| {
+                let name = cell(6, position);
+                let node = harness.get_by_label(&name);
+                node.is_focused().then(|| node.rect())
+            }) else {
+                panic!("a cell takes focus");
+            };
+            let last = painted_rects_in_order(&harness)
+                .into_iter()
+                .rfind(|rect| rect.stroke.width > 0.0 && rect.rect.intersects(focused.shrink(3.0)))
+                .map(|rect| rect.rect);
+            assert!(
+                last.is_some_and(|rect| (rect.center().x - focused.center().x).abs() < 1.0),
+                "the focused cell is drawn over its neighbours: {last:?} vs {focused:?}"
+            );
+        }
+    }
 }
 
 // RC-MASKED-TEXT-FIELD-1.2: showing a value never changes it, whether the mask reads it whole or

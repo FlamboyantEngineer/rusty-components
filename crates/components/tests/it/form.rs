@@ -9,7 +9,7 @@ use egui_kittest::{
 
 use rusty_components::{
     Accordion, BooleanField, BooleanVariant, Button, CascaderField, Checkbox, Choice, ChoiceGroup,
-    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Disclosure, Form, Issue,
+    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Dialog, Disclosure, Form, Issue,
     LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker,
     PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
     RelativeDateField, Section, SelectField, Severity, Switch, TagsInput, TextField,
@@ -1065,6 +1065,84 @@ fn enter_that_adds_a_tag_does_not_submit() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
+}
+
+#[derive(Default)]
+struct OverlayHost {
+    name: String,
+    nickname: String,
+    inner: String,
+    open: bool,
+    submitted: u32,
+    blockers: Vec<String>,
+    inner_blockers: Vec<String>,
+}
+
+// RC-FORM-1.8: a form's fields end at an overlay opened inside it: the overlay's fields belong to
+// a form inside it or to none.
+#[test]
+fn an_overlay_inside_a_form_keeps_its_fields_apart() {
+    let mut harness = Harness::new_ui_state(
+        |ui, host: &mut OverlayHost| {
+            let response = Form::new("outer").show(ui, |ui, form| {
+                let _ = TextField::new("Name", &mut host.name)
+                    .required(true)
+                    .show(ui);
+                let _ =
+                    Dialog::new("more")
+                        .title("More")
+                        .show(ui.ctx(), &mut host.open, |ui, _| {
+                            let _ = TextField::new("Nickname", &mut host.nickname)
+                                .required(true)
+                                .show(ui);
+                            let inner = Form::new("inner").show(ui, |ui, _| {
+                                let _ = TextField::new("Inner", &mut host.inner)
+                                    .required(true)
+                                    .show(ui);
+                            });
+                            host.inner_blockers = inner
+                                .blockers
+                                .iter()
+                                .map(|blocker| blocker.label.clone())
+                                .collect();
+                        });
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            host.submitted += u32::from(response.submitted);
+            host.blockers = response
+                .blockers
+                .iter()
+                .map(|blocker| blocker.label.clone())
+                .collect();
+        },
+        OverlayHost {
+            name: "Ada".to_owned(),
+            open: true,
+            ..OverlayHost::default()
+        },
+    );
+    harness.run();
+    assert_eq!(
+        harness.state().blockers,
+        Vec::<String>::new(),
+        "the dialog's fields are not the form's"
+    );
+    assert_eq!(
+        harness.state().inner_blockers,
+        ["Inner"],
+        "the form inside it holds its own"
+    );
+    harness.state_mut().open = false;
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(
+        harness.state().submitted,
+        1,
+        "an empty nickname never blocks"
+    );
 }
 
 /// Submits a form holding the one field `draw` adds: whether it went through, was blocked, and

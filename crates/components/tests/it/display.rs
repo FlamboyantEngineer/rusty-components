@@ -8,8 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{
     Banner, Bubble, Button, CopyButton, EmptyState, EmptyVariant, ExpandToggle, FeedbackAction,
-    InlineError, Label, Marker, MarkerVariant, Message, MessageAlign, MetaLine, SavePhase,
-    SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone, format_meta_line,
+    Glyph, InlineError, Label, Marker, MarkerVariant, Message, MessageAlign, MetaItem, MetaLine,
+    SavePhase, SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone, format_meta_line,
 };
 
 fn is_hidden(node: &Node<'_>) -> bool {
@@ -971,6 +971,199 @@ fn copy_button_never_reads_a_failed_copy() {
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Status, "Copied");
     assert!(harness.query_by_label("Copy failed").is_none());
+}
+
+// RC-META-LINE-1.2, RC-META-LINE-1.7: entries are joined by a space, a muted middot and a space,
+// drawn and not a node; a label entry is a small muted label with its glyph.
+#[test]
+fn meta_line_draws_muted_separators_and_small_labels() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            MetaLine::new([
+                MetaItem::from("Ada"),
+                MetaItem::from(Label::new("3 min").glyph(Glyph::Clock)),
+                MetaItem::from("2 replies"),
+            ])
+            .name("Details"),
+        );
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let texts = crate::drawing::painted_texts(&harness);
+    let shown: Vec<&str> = texts.iter().map(|text| text.text.as_str()).collect();
+    assert_eq!(shown, ["Ada", " · ", "3 min", " · ", "2 replies"]);
+    for text in &texts {
+        assert_eq!(text.color, theme.muted(), "{} is muted", text.text);
+        assert!(
+            (text.format.font_id.size - tokens.font_size_sm).abs() < 0.01,
+            "{} is small",
+            text.text
+        );
+    }
+    assert!(
+        texts
+            .windows(2)
+            .all(|pair| pair[0].rect.max.x <= pair[1].rect.min.x + 0.5),
+        "the entries and separators follow each other"
+    );
+    assert_eq!(
+        harness.query_all_by_role(Role::Label).count(),
+        3,
+        "the separators are no nodes"
+    );
+    for label in ["Ada", "3 min", "2 replies"] {
+        harness.get_by_role_and_label(Role::Label, label);
+    }
+    let glyph = crate::drawing::outline(
+        &harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| !matches!(clipped.shape, egui::Shape::Text(_)))
+            .cloned()
+            .collect::<Vec<_>>(),
+        theme.muted(),
+    );
+    crate::drawing::assert_draws_glyph(
+        &glyph,
+        Glyph::Clock,
+        tokens.icon_size_sm,
+        theme.muted(),
+        "the label's glyph",
+    );
+}
+
+/// The round avatar slots painted: their centre and radius.
+fn avatar_slots<S>(harness: &Harness<'_, S>, fill: egui::Color32) -> Vec<(egui::Pos2, f32)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape
+                && circle.fill == fill
+            {
+                Some((circle.center, circle.radius))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-MESSAGE-1.2: a group stacks messages 8 px apart; the avatar's initials sit in a 28 px round
+// surface slot at the content's bottom, 8 px away, on the start side (the end side for an end
+// message); without one the content takes the width; the header is a muted small medium line;
+// the footer lays out after the body, 4 px apart, at the end edge for an end message.
+#[test]
+fn messages_place_their_avatar_header_and_footer() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(520.0, 500.0))
+        .build_ui(|ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.set_width(500.0);
+            rusty_components::message_group(ui, |ui| {
+                Message::new("From Ada")
+                    .avatar("AL")
+                    .header("Ada")
+                    .show(ui, |ui| drop(ui.label("Good morning")));
+                Message::new("From you")
+                    .align(MessageAlign::End)
+                    .avatar("ME")
+                    .footer(|ui| {
+                        ui.label("Read");
+                        ui.label("09:40");
+                    })
+                    .show(ui, |ui| drop(ui.label("Hello")));
+                Message::new("Plain").show(ui, |ui| drop(ui.label("No avatar")));
+                Message::new("Seen by them")
+                    .align(MessageAlign::End)
+                    .avatar("ME")
+                    .footer(|ui| drop(ui.label("Seen")))
+                    .show(ui, |ui| drop(ui.label("Fine")));
+            });
+        });
+    harness.run_steps(2);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let slots = avatar_slots(&harness, theme.surface());
+    let [(ada, radius), (mine, _), _] = slots[..] else {
+        panic!("three avatar slots: {slots:?}");
+    };
+    assert!((radius - 14.0).abs() < 0.01, "28 px round");
+    let left = 8.0;
+    let right = 8.0 + 500.0;
+    assert!((ada.x - (left + 14.0)).abs() < 0.5, "start side: {ada:?}");
+    assert!((mine.x - (right - 14.0)).abs() < 0.5, "end side: {mine:?}");
+    let morning = crate::drawing::painted_text(&harness, "Good morning").rect;
+    assert!(
+        (morning.left() - (left + 28.0 + 8.0)).abs() < 0.5,
+        "8 px from the slot"
+    );
+    assert!(
+        ada.y + 14.0 >= morning.bottom() - 0.5,
+        "at the content's bottom edge"
+    );
+    let initials = crate::drawing::painted_text(&harness, "AL");
+    assert_eq!(initials.color, theme.muted());
+    let header = crate::drawing::painted_text(&harness, "Ada");
+    assert_eq!(header.color, theme.muted());
+    assert_eq!(
+        header.format.font_id,
+        theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Medium)
+    );
+    let hello = crate::drawing::painted_text(&harness, "Hello").rect;
+    assert!(
+        (hello.right() - (right - 28.0 - 8.0)).abs() < 0.5,
+        "{hello:?}"
+    );
+    // A footer of one item, given exactly the room it took last frame, stays on the end edge.
+    let seen = crate::drawing::painted_text(&harness, "Seen").rect;
+    assert!(
+        (seen.right() - hello.right()).abs() < 0.5,
+        "{seen:?} {hello:?}"
+    );
+    let read = crate::drawing::painted_text(&harness, "Read").rect;
+    let time = crate::drawing::painted_text(&harness, "09:40").rect;
+    assert!(read.top() > hello.bottom(), "after the body");
+    // A wrapped row's label starts its galley at the row's start: read where its glyphs start.
+    let time_ink = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text() == "09:40"
+            {
+                let placed = text.galley.rows.first()?;
+                let glyph = placed.row.glyphs.first()?;
+                Some(text.pos.x + placed.pos.x + glyph.pos.x)
+            } else {
+                None
+            }
+        })
+        .expect("the time paints");
+    assert!(
+        (time_ink - read.right() - 4.0).abs() < 1.0,
+        "4 px apart: {read:?} {time_ink} {hello:?}"
+    );
+    assert!(
+        (time.right() - hello.right()).abs() < 0.5,
+        "at the end edge: {time:?} {hello:?}"
+    );
+    let plain = crate::drawing::painted_text(&harness, "No avatar").rect;
+    assert!(
+        (plain.left() - left).abs() < 0.5,
+        "the content takes the width"
+    );
+    // Article nodes carry no rect: the first message ends at its avatar, the second starts at
+    // its body.
+    let ada_bottom = (ada.y + 14.0).max(morning.bottom());
+    let mine_top = hello.top();
+    assert!(
+        (mine_top - ada_bottom - 8.0).abs() < 0.5,
+        "8 px apart: {ada_bottom} {mine_top}"
+    );
 }
 
 // RC-PROGRESS-2.1: the percentage reads 100% only once the work is done.

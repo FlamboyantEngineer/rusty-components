@@ -1046,6 +1046,54 @@ fn rc_chat_controller_3_4_the_chat_takes_the_clock() {
     harness.get_by_label("Today");
 }
 
+#[test]
+fn rc_chat_controller_2_5_parts_awaiting_the_reader() {
+    let mut f = Fixture::new();
+    f.send("Plan the day");
+    f.emit(0, [question("card", false), ChatStreamEvent::Finish]);
+    let reply = f.last().clone();
+    assert_eq!(
+        reply
+            .parts
+            .iter()
+            .map(is_awaiting_reader)
+            .collect::<Vec<_>>(),
+        [true],
+        "a pending question card waits"
+    );
+    let answer = ChatQuestionAnswer {
+        question_id: "q".to_owned(),
+        option_ids: Vec::new(),
+        other_text: Some("Saturday".to_owned()),
+    };
+    f.controller
+        .answer_question(&target(&reply, "card"), vec![answer]);
+    assert!(
+        !f.last().parts.iter().any(is_awaiting_reader),
+        "an answered card does not"
+    );
+
+    let mut f = Fixture::new();
+    f.send("Delete the draft");
+    f.emit(0, [call("c1", "delete_file")]);
+    assert!(
+        !f.last().parts.iter().any(is_awaiting_reader),
+        "a running call does not wait"
+    );
+    f.emit(0, [approval("c1", true)]);
+    let reply = f.last().clone();
+    assert!(
+        reply.parts.iter().any(is_awaiting_reader),
+        "an approval request waits"
+    );
+    f.controller.approve(&target(&reply, "c1"));
+    assert!(
+        !f.last().parts.iter().any(is_awaiting_reader),
+        "a decided approval does not"
+    );
+    assert!(!is_awaiting_reader(&ChatPart::text("Done")));
+}
+
 // RC-CHAT-CONTROLLER-1.1: dropping the last context ends the reply without outside input: it
 // wakes the interface, whose next frame sees the end.
 #[test]

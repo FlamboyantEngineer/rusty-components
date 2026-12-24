@@ -1163,6 +1163,127 @@ fn header_and_footer_lines() {
     );
 }
 
+// RC-LIST-ROW-4.1: drag handles, then checkboxes, precede the row text, vertically centred,
+// 8 px apart.
+#[test]
+fn handles_and_checkboxes_lead_the_row() {
+    let mut harness = Harness::new_ui_state(
+        |ui, view: &mut View| {
+            let entries: Vec<ListViewEntry> = ["a", "b"]
+                .map(|key| ListViewItem::new(key, format!("Row {key}")).into())
+                .into();
+            let _ = ListView::new("leading")
+                .selection_mode(SelectionMode::Multiple)
+                .reorder(Some(DragTrigger::Handle))
+                .show(ui, &entries, &mut view.selection, |_, _| ());
+        },
+        View::default(),
+    );
+    harness.run();
+    let row = harness.get_by_role_and_label(Role::Row, "Row a").rect();
+    let handle = harness.get_by_label("Drag Row a").rect();
+    // The checkbox answers 2 px around its mark.
+    let check = harness
+        .get_by_role_and_label(Role::CheckBox, "Select Row a")
+        .rect()
+        .shrink(2.0);
+    let text = crate::drawing::painted_text(&harness, "Row a").rect;
+    assert!(
+        (handle.left() - (row.left() + 8.0)).abs() < 0.5,
+        "{handle:?} {row:?}"
+    );
+    assert!(
+        (check.left() - handle.right() - 8.0).abs() < 0.5,
+        "{check:?} {handle:?}"
+    );
+    assert!(
+        (text.left() - check.right() - 8.0).abs() < 0.5,
+        "{text:?} {check:?}"
+    );
+    for (name, rect) in [("handle", handle), ("checkbox", check), ("text", text)] {
+        assert!(
+            (rect.center().y - row.center().y).abs() < 0.5,
+            "{name} centred: {rect:?} {row:?}"
+        );
+    }
+}
+
+/// The textured and the bordered surface squares the rows painted.
+fn leading_squares(harness: &Harness<'_>) -> (Vec<(egui::Rect, egui::Rect)>, Vec<egui::Rect>) {
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let mut images = Vec::new();
+    let mut frames = Vec::new();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            if let Some(brush) = &rect.brush {
+                images.push((rect.rect, brush.uv));
+            } else if rect.fill == theme.surface()
+                && (rect.stroke.width - 1.0).abs() < 0.01
+                && rect.stroke.color == theme.border()
+            {
+                frames.push(rect.rect);
+            }
+        }
+    }
+    (images, frames)
+}
+
+// RC-LIST-ROW-2.12: `Icon` frames a glyph in a bordered 32 px square; `Image` crops a picture to
+// a square of 40, 32 or 24 px by row size.
+#[test]
+fn leading_icons_frame_and_images_crop() {
+    let mut harness = Harness::new_ui(|ui| {
+        let wide = ui.ctx().load_texture(
+            "wide",
+            egui::ColorImage::filled([4, 2], egui::Color32::GRAY),
+            egui::TextureOptions::default(),
+        );
+        let _ = List::new("leading").show(ui, |list| {
+            list.row(
+                ListRow::new("icon", "Framed")
+                    .leading(rusty_components::Leading::Glyph(
+                        rusty_components::Glyph::Plus,
+                    ))
+                    .leading_variant(rusty_components::LeadingVariant::Icon),
+            );
+            for (key, size) in [
+                ("md", rusty_components::Size::Md),
+                ("sm", rusty_components::Size::Sm),
+                ("xs", rusty_components::Size::Xs),
+            ] {
+                list.row(
+                    ListRow::new(key, key)
+                        .leading(rusty_components::Leading::Image(wide.id()))
+                        .leading_variant(rusty_components::LeadingVariant::Image)
+                        .size(size),
+                );
+            }
+        });
+    });
+    harness.run();
+    let (images, frames) = leading_squares(&harness);
+    let [frame] = frames[..] else {
+        panic!("one framed icon: {frames:?}")
+    };
+    assert!((frame.width() - 32.0).abs() < 0.01 && (frame.height() - 32.0).abs() < 0.01);
+    let sides: Vec<f32> = images.iter().map(|(rect, _)| rect.width()).collect();
+    assert_eq!(sides.len(), 3, "{sides:?}");
+    for (side, expected) in sides.iter().zip([40.0, 32.0, 24.0]) {
+        assert!((side - expected).abs() < 0.01, "{sides:?}");
+    }
+    for (rect, uv) in &images {
+        assert!(
+            (rect.width() - rect.height()).abs() < 0.01,
+            "square: {rect:?}"
+        );
+        // The 4 by 2 picture shows its middle 2 by 2.
+        assert_eq!(
+            *uv,
+            egui::Rect::from_min_max(egui::pos2(0.25, 0.0), egui::pos2(0.75, 1.0))
+        );
+    }
+}
+
 /// A list of `count` rows, `Row 1` first, as `configure` sets it.
 fn numbered(
     count: usize,

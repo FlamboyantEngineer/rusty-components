@@ -268,6 +268,8 @@ impl ActionRow {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        // `.ui-action-row__lead { color: var(--ref-muted) }`, scrolling or not.
+        child.style_mut().visuals.override_text_color = Some(theme.muted());
         if self.lead_scroll {
             ScrollArea::horizontal()
                 .id_salt(key.with("scroll"))
@@ -277,7 +279,6 @@ impl ActionRow {
                 })
                 .inner
         } else {
-            child.style_mut().visuals.override_text_color = Some(theme.muted());
             child.horizontal(|ui| lead(ui)).response.rect.width()
         }
     }

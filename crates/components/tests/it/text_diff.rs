@@ -309,6 +309,120 @@ fn the_largest_context_shows_every_line() {
     }
 }
 
+/// Where `text` paints in each pane, left to right.
+fn runs_of(harness: &Harness<'_, Host>, text: &str) -> Vec<egui::Pos2> {
+    let mut runs: Vec<egui::Pos2> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(shape) = &clipped.shape
+                && shape.galley.text() == text
+            {
+                Some(shape.pos)
+            } else {
+                None
+            }
+        })
+        .collect();
+    runs.sort_by(|a, b| a.x.total_cmp(&b.x));
+    runs
+}
+
+fn wheel(harness: &mut Harness<'_, Host>, at: egui::Pos2, delta: egui::Vec2, shift: bool) {
+    harness.hover_at(at);
+    let modifiers = if shift {
+        egui::Modifiers::SHIFT
+    } else {
+        egui::Modifiers::NONE
+    };
+    harness.event(egui::Event::ModifiersChanged(modifiers));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers,
+    });
+    harness.run();
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+}
+
+// RC-TEXT-DIFF-1.5: the panes scroll vertically together, at most 360 tall, and each scrolls
+// sideways on its own: the arrows and End while it has focus, Shift and the wheel over it.
+#[test]
+fn split_panes_scroll_together_and_sideways_alone() {
+    let long = |n: usize, word: &str| -> String {
+        (0..n)
+            .map(|line| format!("line {line:02} {}\n", word.repeat(12)))
+            .collect::<Vec<_>>()
+            .concat()
+    };
+    // A change every fourth line keeps every unchanged line in view, none folded away.
+    let old = long(60, "same words ");
+    let new: String = old
+        .lines()
+        .enumerate()
+        .map(|(at, line)| {
+            if at % 4 == 0 {
+                format!("{line} changed\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    let mut harness = harness(host(&old, &new, TextDiffLayout::Split));
+    harness.run();
+    let before = harness.get_by_role_and_label(Role::Group, "Before").rect();
+    let after = harness.get_by_role_and_label(Role::Group, "After").rect();
+    assert!(
+        before.height() <= 360.5 && after.height() <= 360.5,
+        "{before:?}"
+    );
+    let line = format!("line 09 {}", "same words ".repeat(12));
+    let start = runs_of(&harness, &line);
+    assert_eq!(start.len(), 2, "one in each pane");
+    wheel(&mut harness, before.center(), egui::vec2(0.0, -80.0), false);
+    let down = runs_of(&harness, &line);
+    assert!(
+        down.iter()
+            .all(|pos| (pos.y - (start[0].y - 80.0)).abs() < 0.5),
+        "together: {start:?} {down:?}"
+    );
+    // Shift and the wheel over the After pane move it alone.
+    wheel(&mut harness, after.center(), egui::vec2(0.0, -60.0), true);
+    let shifted = runs_of(&harness, &line);
+    assert!(
+        (shifted[0].x - down[0].x).abs() < 0.5,
+        "Before stays: {down:?} {shifted:?}"
+    );
+    assert!(
+        shifted[1].x < down[1].x - 10.0,
+        "After moves: {down:?} {shifted:?}"
+    );
+    // End on the focused Before pane moves it alone.
+    harness.get_by_role_and_label(Role::Group, "Before").focus();
+    harness.run();
+    harness.key_press(Key::End);
+    harness.run();
+    let ended = runs_of(&harness, &line);
+    assert!(
+        ended[0].x < shifted[0].x - 10.0,
+        "Before moves: {shifted:?} {ended:?}"
+    );
+    assert!(
+        (ended[1].x - shifted[1].x).abs() < 0.5,
+        "After stays: {shifted:?} {ended:?}"
+    );
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    let left = runs_of(&harness, &line);
+    assert!(
+        left[0].x > ended[0].x,
+        "the arrows move it back: {ended:?} {left:?}"
+    );
+}
+
 // RC-TEXT-DIFF-1.6: Tab reaches the next fold also when it is out of view, scrolls to it, and goes
 // back to the one above.
 #[test]

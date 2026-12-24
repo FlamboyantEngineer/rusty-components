@@ -1318,6 +1318,120 @@ fn issues_carry_severity_message_and_validity() {
     assert_eq!(both.message.as_deref(), Some("Too short."));
 }
 
+/// The control frame around the text input `label`: the smallest stroked rectangle holding it.
+fn frame_around(harness: &Harness<'_, Form>, label: &str) -> egui::epaint::RectShape {
+    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+        if let egui::Shape::Rect(rect) = shape {
+            found.push(rect.clone());
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let input = harness.get_by_role_and_label(Role::TextInput, label).rect();
+    let mut rects = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut rects);
+    }
+    let frame = rects
+        .iter()
+        .filter(|rect| {
+            rect.stroke.width > 0.0
+                && rect.rect.x_range().contains(input.left())
+                && rect.rect.x_range().contains(input.right())
+                && rect.rect.y_range().contains(input.top())
+        })
+        .cloned()
+        .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()));
+    let Some(frame) = frame else {
+        panic!("{label} has a frame around {input:?}: {rects:?}");
+    };
+    frame
+}
+
+// RC-TEXT-FIELD-3.1: adornments sit inside the frame before and after the text, 6 px from it;
+// without them the text sits 8 px inside the frame; an invalid field's border is in danger; the
+// reveal button sits before the end adornment; pressing the frame's padding focuses the text.
+#[test]
+fn adornments_padding_and_the_frame() {
+    let mut harness = field_harness("12", |field| {
+        field
+            .start_adornment(|ui| drop(ui.label("$")))
+            .end_adornment(|ui| drop(ui.label("kg")))
+    });
+    harness.run();
+    let frame = frame_around(&harness, "Host").rect;
+    let input = harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .rect();
+    let start = crate::drawing::painted_text(&harness, "$").rect;
+    let end = crate::drawing::painted_text(&harness, "kg").rect;
+    assert!(
+        (start.left() - frame.left() - 8.0).abs() < 0.5,
+        "{start:?} in {frame:?}"
+    );
+    assert!(
+        (input.left() - start.right() - 6.0).abs() < 0.5,
+        "{input:?} after {start:?}"
+    );
+    assert!(
+        (end.left() - input.right() - 6.0).abs() < 0.5,
+        "{end:?} after {input:?}"
+    );
+    assert!(end.right() <= frame.right(), "inside the frame");
+    let other = frame_around(&harness, "Other").rect;
+    let plain = harness
+        .get_by_role_and_label(Role::TextInput, "Other")
+        .rect();
+    assert!(
+        (plain.left() - other.left() - 8.0).abs() < 0.5,
+        "{plain:?} in {other:?}"
+    );
+    assert!(
+        (other.right() - plain.right() - 8.0).abs() < 0.5,
+        "{plain:?} in {other:?}"
+    );
+
+    // A press on the padding focuses the text.
+    let padding = egui::pos2(other.left() + 3.0, other.center().y);
+    harness.hover_at(padding);
+    harness.drag_at(padding);
+    harness.drop_at(padding);
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Other")
+            .is_focused()
+    );
+
+    let mut invalid = field_harness("12", |field| field.error(Some("Not a host.")));
+    invalid.run();
+    let theme = rusty_theme::Theme::of_ctx(&invalid.ctx);
+    assert_eq!(
+        frame_around(&invalid, "Host").stroke.color,
+        theme.tokens.danger.color(),
+        "an invalid field's border is in danger"
+    );
+
+    let mut secret = field_harness("hunter", |field| {
+        field
+            .kind(TextFieldType::Password)
+            .allows_reveal(true)
+            .end_adornment(|ui| drop(ui.label("key")))
+    });
+    secret.run();
+    let reveal = secret
+        .get_by_role_and_label(Role::Button, "Show Host")
+        .rect();
+    let adornment = crate::drawing::painted_text(&secret, "key").rect;
+    assert!(
+        reveal.right() <= adornment.left(),
+        "the reveal button sits before the end adornment: {reveal:?}, {adornment:?}"
+    );
+}
+
 // RC-FIELD-6.4: in a zoomed scene a press in the focused field stays in it, and one outside
 // leaves it.
 #[test]

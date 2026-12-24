@@ -139,7 +139,8 @@ pub(crate) fn painted_texts<S>(harness: &Harness<'_, S>) -> Vec<Painted> {
                     shown,
                     color,
                     format,
-                    rect: Rect::from_min_size(text.pos, text.galley.size()),
+                    // A right-aligned galley lays out to the left of its position.
+                    rect: text.galley.rect.translate(text.pos.to_vec2()),
                 })
             } else {
                 None

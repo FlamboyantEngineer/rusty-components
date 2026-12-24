@@ -2,7 +2,10 @@
 //! driven through their accessibility tree.
 
 use egui::Role;
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Barcode, BarcodeFormat, BarcodeInvalid, QrCode, QrErrorCorrection, QrSymbol, code128_values,
     ean_check_digit, encode_barcode, encode_qr,
@@ -431,4 +434,153 @@ fn quiet_zones_have_a_limit() {
             );
         }
     }
+}
+
+/// The dark bars a barcode paints, left to right.
+fn painted_bars<S>(harness: &Harness<'_, S>) -> Vec<egui::Rect> {
+    let mut bars: Vec<egui::Rect> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.stroke.width == 0.0
+                && rect.rect.width() < 20.0
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect();
+    bars.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    bars
+}
+
+// RC-BARCODE-2.2: `format` chooses the symbology; Code 128 by default.
+#[test]
+fn barcode_format_defaults_to_code_128() {
+    let draw = |format: Option<BarcodeFormat>| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let barcode = Barcode::new("12345670");
+            ui.add(match format {
+                Some(format) => barcode.format(format),
+                None => barcode,
+            });
+        });
+        harness.run();
+        let name = harness
+            .get_by_role(Role::Image)
+            .accesskit_node()
+            .label()
+            .unwrap_or_default();
+        let bars = painted_bars(&harness);
+        (name, bars.len(), bars)
+    };
+    let (default_name, default_bars, default_rects) = draw(None);
+    let (code128_name, code128_bars, code128_rects) = draw(Some(BarcodeFormat::Code128));
+    let (ean_name, ean_bars, ean_rects) = draw(Some(BarcodeFormat::Ean8));
+    assert_eq!(default_name, "Code 128 barcode: 12345670");
+    assert_eq!(
+        (default_name.as_str(), default_bars),
+        (code128_name.as_str(), code128_bars)
+    );
+    assert_eq!(ean_name, "EAN-8 barcode: 12345670");
+    assert_eq!(default_rects, code128_rects);
+    assert_ne!(
+        ean_rects, default_rects,
+        "another symbology draws other bars"
+    );
+    let expected = |format| {
+        let symbol = encode_barcode("12345670", format).expect("encodes");
+        let mut runs = 0;
+        let mut last = false;
+        for dark in symbol.modules {
+            if dark && !last {
+                runs += 1;
+            }
+            last = dark;
+        }
+        runs
+    };
+    assert_eq!(default_bars, expected(BarcodeFormat::Code128));
+    assert_eq!(ean_bars, expected(BarcodeFormat::Ean8));
+}
+
+// RC-BARCODE-2.3: `show_value` draws the text under the bars, centred, mono at the sm size with
+// 0.08em letter spacing, 2 px below the bars and 4 px above the bottom.
+#[test]
+fn barcode_value_sits_under_the_bars() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        ui.add(
+            Barcode::new("400638133393")
+                .format(BarcodeFormat::Ean13)
+                .height(60.0)
+                .show_value(true),
+        );
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let image = harness
+        .get_by_role_and_label(Role::Image, "EAN-13 barcode: 4006381333931")
+        .rect();
+    let bars = painted_bars(&harness);
+    let bottom = bars.iter().map(egui::Rect::bottom).fold(f32::MIN, f32::max);
+    assert!(
+        (bottom - (image.top() + 60.0)).abs() < 0.5,
+        "{bottom} {image:?}"
+    );
+    let value = crate::drawing::painted_text(&harness, "4006381333931");
+    let size = theme.tokens.font_size_sm;
+    assert_eq!(value.format.font_id, theme.mono(size));
+    assert!((value.format.extra_letter_spacing - size * 0.08).abs() < 0.01);
+    assert!(
+        (value.rect.top() - bottom - 2.0).abs() < 0.5,
+        "{:?}",
+        value.rect
+    );
+    assert!(
+        (image.bottom() - value.rect.bottom() - 4.0).abs() < 0.5,
+        "{:?} {image:?}",
+        value.rect
+    );
+    assert!(
+        (value.rect.center().x - image.center().x).abs() < 0.5,
+        "centred"
+    );
+}
+
+// RC-QR-CODE-2.2: `error_correction` chooses the level, and a stronger level needs more modules.
+#[test]
+fn qr_error_correction_chooses_the_level() {
+    let text = "https://example.com/pages/42";
+    let width = |level: Option<QrErrorCorrection>| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let code = QrCode::new(text).module_size(4.0).quiet_zone(0);
+            ui.add(match level {
+                Some(level) => code.error_correction(level),
+                None => code,
+            });
+        });
+        harness.run();
+        harness.get_by_role(Role::Image).rect().width()
+    };
+    for level in [QrErrorCorrection::Low, QrErrorCorrection::High] {
+        let symbol = encode_qr(text, level).expect("fits");
+        assert_eq!(symbol.error_correction, level);
+        assert!(
+            (width(Some(level)) - symbol.size as f32 * 4.0).abs() < 0.5,
+            "{level:?}"
+        );
+    }
+    let medium = encode_qr(text, QrErrorCorrection::Medium).expect("fits");
+    assert!(
+        (width(None) - medium.size as f32 * 4.0).abs() < 0.5,
+        "Medium by default"
+    );
+    assert!(
+        encode_qr(text, QrErrorCorrection::High).map(|s| s.size)
+            > encode_qr(text, QrErrorCorrection::Low).map(|s| s.size)
+    );
 }
