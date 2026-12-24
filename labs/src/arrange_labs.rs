@@ -16,6 +16,7 @@ pub struct ArrangeState {
     columns: Vec<String>,
     toppings: Vec<String>,
     long: Vec<String>,
+    long_items: Vec<TransferItem>,
     locked: Vec<String>,
     status: Vec<String>,
     cities: Vec<String>,
@@ -34,6 +35,9 @@ impl Default for ArrangeState {
             columns: vec!["name".to_owned(), "status".to_owned()],
             toppings: vec!["basil".to_owned()],
             long: Vec::new(),
+            long_items: (1..=500)
+                .map(|n| TransferItem::new(format!("item-{n}"), format!("Item {n}")))
+                .collect(),
             locked: vec!["b".to_owned()],
             status: vec!["open".to_owned()],
             cities: vec!["city-3".to_owned()],
@@ -125,10 +129,7 @@ pub fn transfer_list(ui: &mut Ui, state: &mut ArrangeState) {
         "Many items",
         "Five hundred items: each side draws only the rows in view; Ctrl+A selects every shown row.",
         |ui| {
-            let items: Vec<TransferItem> = (1..=500)
-                .map(|n| TransferItem::new(format!("item-{n}"), format!("Item {n}")))
-                .collect();
-            let _ = TransferList::new("long", "Items", &items).show(ui, &mut state.long);
+            let _ = TransferList::new("long", "Items", &state.long_items).show(ui, &mut state.long);
         },
     );
     section(

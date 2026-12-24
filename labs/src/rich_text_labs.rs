@@ -17,6 +17,8 @@ pub struct RichTextState {
     empty: RichTextDocument,
     long: RichTextDocument,
     event: Option<String>,
+    /// The notes last exported, as HTML and as text.
+    exported: Option<(RichTextDocument, String, String)>,
 }
 
 impl Default for RichTextState {
@@ -27,6 +29,7 @@ impl Default for RichTextState {
             empty: RichTextDocument::empty(),
             long: document(long_sample()),
             event: None,
+            exported: None,
         }
     }
 }
@@ -158,9 +161,18 @@ pub fn rich_text_editor(ui: &mut Ui, state: &mut RichTextState) {
         "Export",
         "The Notes document as HTML and as plain text, as the export writes them (one line per text block).",
         |ui| {
-            let html = state.notes.to_html();
-            let text = state.notes.to_text();
-            CodeBlock::new(&html)
+            if state
+                .exported
+                .as_ref()
+                .is_none_or(|(of, ..)| *of != state.notes)
+            {
+                let notes = state.notes.clone();
+                state.exported = Some((notes, state.notes.to_html(), state.notes.to_text()));
+            }
+            let Some((_, html, text)) = &state.exported else {
+                return;
+            };
+            CodeBlock::new(html)
                 .id_salt("notes-html")
                 .title("HTML")
                 .language("html")
@@ -168,7 +180,7 @@ pub fn rich_text_editor(ui: &mut Ui, state: &mut RichTextState) {
                 .small(true)
                 .show(ui);
             ui.add_space(8.0);
-            CodeBlock::new(&text)
+            CodeBlock::new(text)
                 .id_salt("notes-text")
                 .title("Text")
                 .wrap(true)

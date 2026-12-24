@@ -23,7 +23,8 @@ const LONG_MARKED_PAGE: usize = 248;
 #[derive(Debug)]
 pub struct PdfState {
     report: Arc<[u8]>,
-    long: Arc<[u8]>,
+    /// 250 generated pages, once the long document first draws.
+    long: Option<Arc<[u8]>>,
     locked: Arc<[u8]>,
     broken: Arc<[u8]>,
     report_page: usize,
@@ -59,7 +60,7 @@ impl Default for PdfState {
     fn default() -> Self {
         Self {
             report: Arc::from(REPORT),
-            long: Arc::from(long_pdf(250)),
+            long: None,
             locked: Arc::from(LOCKED),
             broken: Arc::from(&b"%PDF-1.4\nnot a document"[..]),
             report_page: 0,
@@ -180,7 +181,8 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
         "250 pages: only the pages near the view draw. It opens on page 248, with the page thumbnails in the sidebar.",
         |ui| {
             stage(ui, 520.0, |ui| {
-                let response = PdfViewer::new("lab-long", Some(&state.long))
+                let long = state.long.get_or_insert_with(|| Arc::from(long_pdf(250)));
+                let response = PdfViewer::new("lab-long", Some(long))
                     .label("Long report")
                     .default_sidebar_open(true)
                     .default_page(LONG_MARKED_PAGE - 1)
