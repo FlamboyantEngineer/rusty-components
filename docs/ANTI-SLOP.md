@@ -8,9 +8,8 @@ where and why.
 
 | Command | What it does | Where it runs |
 | --- | --- | --- |
-| `python3 tools/clean-build.py lint` | Clippy with the workspace lints, `-D warnings`, over the feature matrix; its last stage is the ratchet below | CI `lint` job |
-| `python3 tools/clean-build.py anti-slop` | One Clippy run with the held lints on, then `tools/anti-slop/check.py` against the baseline | inside `lint`; alone to see or lower the counts |
-| `python3 -B tools/anti-slop/check.py` | The source rules only, without compiling (seconds) | CI `lint` job |
+| `python3 tools/clean-build.py lint` | Clippy with the workspace lints, `-D warnings`, over the feature matrix; library code may not panic either | CI `lint` job |
+| `python3 -B tools/anti-slop/check.py` | The source rules below against the baseline, without compiling (seconds) | CI `lint` job |
 | `cargo deny --locked check` | Licenses, advisories, yanked crates, sources, wildcard versions (`deny.toml`) | CI `lint` job |
 | `cargo machete` | Dependencies a manifest names and no code uses | CI `lint` job |
 | `cargo mutants` | Mutates the pilot module and runs its tests against each mutant (`.cargo/mutants.toml`) | locally; the `Mutation` workflow weekly |
@@ -41,18 +40,16 @@ A lint in the table may not be turned down: `check.py` fails when the workspace 
 `workspace = true`. A single suppression is `#[expect(lint, reason = "...")]` on the item, never
 `#![allow]` over a module.
 
-## Lints held per file
+## Panics denied in library code
 
-The lints below had findings when the checks were adopted (2026-12-23, after the review fixes of #214: 3,192 lint
-findings, and 619 of the source rules below, 3,811 in all). Rather than turn them off or rewrite thousands of lines at once,
-`tools/anti-slop/baseline.json` counts the findings by lint and file. `CLIPPY_RATCHET` in
-`check.py` lists them with what each catches:
-
-| Lint | Held at adoption | Held now | Why it is slop |
-| --- | ---: | ---: | --- |
-| `indexing_slicing` | 1,602 | 0 | an index that panics when out of range, in code that runs every frame |
-| `string_slice` | 328 | 0 | a byte slice of a string panics inside a multi-byte character |
-| `expect_used`, `unwrap_used`, `panic`, `panic_in_result_fn` | 36, 10, 4, 1 | 0 | a panic in library code |
+`expect_used`, `unwrap_used`, `panic`, `panic_in_result_fn`, `indexing_slicing` and `string_slice`
+(a byte slice of a string panics inside a multi-byte character) had about 2,000 findings when the
+checks were adopted (2026-12-23) and have none now. The `--lib` stages of the lint batch deny them
+(`NO_PANICS` in `tools/clean-build.py`), on every feature set and on the web. They are not in the
+workspace table: `#[test]` functions may panic, unwrap, expect and index (`clippy.toml`), but the
+helpers of `tests/` that they call are not marked as tests, and `--lib` leaves those out. In library
+code each remaining `expect` carries `#[expect(clippy::expect_used, reason = "...")]` naming the
+invariant.
 
 A byte range of a string or a slice reads with `get(range)`, and an empty string or slice
 where the range is off a boundary or past the end: a widget draws less rather than panic
@@ -62,15 +59,6 @@ index only pairs two lists, and take `get` with `let … else` or `?` where it i
 function that indexes a structure it built itself (a graph's node table, a const lookup table)
 carries `#[expect(clippy::indexing_slicing, reason = "...")]` naming the invariant.
 
-These zeroed lints stay in the ratchet rather than in the workspace table: the helpers of
-`tests/` index, unwrap and panic, and `clippy.toml`'s test allowances reach only `#[test]`
-functions, so a workspace `warn` would fail the test crates.
-
-`#[test]` functions may panic, unwrap, expect and index (`clippy.toml`). The helpers they call are
-not marked as tests, so in test files (`tests/`, `tests.rs`) the ratchet does not count these six
-lints (with `string_slice`) at all: a test states its expectations by panicking. In library code each remaining `expect`
-carries `#[expect(clippy::expect_used, reason = "...")]` naming the invariant.
-
 Fixed and moved to the workspace table: `allow_attributes` (360), `allow_attributes_without_reason`
 (353), `needless_pass_by_ref_mut` (57), `let_underscore_must_use` (50), `redundant_clone` (42) and
 ten more with 1 to 11 each. `wildcard_enum_match_arm` (262) followed: arms name the
@@ -79,26 +67,18 @@ extends) carries a reasoned `#[expect]`. `cognitive_complexity` (32) followed to
 function became named steps, a pass's shared values gathered in a struct its steps take. A `write!` into a `String` goes through `common::append`, which
 states once why its result cannot fail.
 
-The ratchet fails on:
-
-- a finding in a file and lint beyond its count, which is every finding in a new file;
-- a count that went down without the baseline following it: run
-  `python3 tools/clean-build.py anti-slop --update` (or `check.py --update` for the source rules),
-  so the baseline only shrinks.
-
-`--update` never raises a count. `--accept` takes the current counts, for code that moved between
-files or a lint newly held; review reads that diff. When a lint reaches zero, it moves from
-`CLIPPY_RATCHET` to the workspace table, except the lints that test files may break
-(`TEST_PANICS`), which stay in the ratchet at zero.
-
-Clippy runs once for the ratchet, with `--workspace --all-targets --features
-rusty-components/full`; code behind `persistence` or only on the web is linted by the denied
-lints of the feature matrix but not held.
-
 ## Source rules
 
 `check.py` reads the sources with a small Rust lexer (strings, characters and comments told apart
-from code), compiles nothing, and holds these in the same baseline:
+from code) and compiles nothing. `tools/anti-slop/baseline.json` counts the findings that predate the
+checks by rule and file. The check fails on:
+
+- a finding in a file and rule beyond its count, which is every finding in a new file;
+- a count that went down without the baseline following it: run `check.py --update`, so the
+  baseline only shrinks.
+
+`--update` never raises a count. `--accept` takes the current counts, for code that moved between
+files; review reads that diff.
 
 | Rule | Finds | Held |
 | --- | --- | ---: |

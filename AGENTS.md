@@ -26,7 +26,7 @@ cargo fmt --all --check
 python3 tools/check-duplicates.py
 python3 -B tools/test-clean-build.py
 python3 -B tools/anti-slop/check.py
-python3 tools/clean-build.py lint      # its last stage is the anti-slop ratchet
+python3 tools/clean-build.py lint
 python3 tools/clean-build.py verify
 ```
 
@@ -46,8 +46,9 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
 ## Anti-slop findings
 
 Lints and checks reject code that claims more than it proves ([docs/ANTI-SLOP.md](docs/ANTI-SLOP.md)).
-The lint batch fails on any finding that `tools/anti-slop/baseline.json` does not hold; the held
-ones predate the checks. Fix a finding; do not hold it.
+The lint batch denies the lints; `python3 -B tools/anti-slop/check.py` fails on any other finding
+that `tools/anti-slop/baseline.json` does not hold; the held ones predate the checks. Fix a finding;
+do not hold it.
 
 - **Prove the value instead of assuming it.** No `unwrap`, `expect`, `panic!`, out-of-range index
   or byte slice of a string in library code: match, use `get`, `char_indices`, or make the type
@@ -63,7 +64,7 @@ ones predate the checks. Fix a finding; do not hold it.
 - **Every requirement is tested.** A new `RC-` requirement is named by a test; an id the code
   names exists in a spec.
 
-`python3 tools/clean-build.py anti-slop --update` lowers the baseline after you fixed held
+`python3 -B tools/anti-slop/check.py --update` lowers the baseline after you fixed held
 findings; `--accept` moves counts with moved code, which review reads in the diff. Where a source
 rule is wrong for one line, write `// anti-slop: allow(<rule>) -- <reason>` on it. A mutant that
 survives in the `Mutation` workflow names a behaviour no test asserts: add the test, do not lower
@@ -81,7 +82,7 @@ the floor.
   against a ui-components checkout.
 - Every behaviour change updates its spec (`specs/`) and its tests, which name the `RC-` ids.
   Tests drive widgets through `egui_kittest` by role and label, as a user would.
-- Every widget has a lab under `labs/src/`, registered in `labs/src/labs.rs` (`Lab`); a widget
+- Every widget has a lab under `labs/src/`, registered in `labs/src/registry.rs` (`Lab`); a widget
   change updates its lab in the same pull request.
 - Keep the scope to the widgets [specs/README.md](specs/README.md) lists (the rich text editor
   goes through `crates/components/src/rich_text/engine/` for every use of canvist): no other

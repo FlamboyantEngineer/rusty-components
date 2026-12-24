@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Anti-slop ratchet: checks that code claims no more than it proves (docs/ANTI-SLOP.md).
 
-Two kinds of findings, one baseline (tools/anti-slop/baseline.json, counts by rule and file):
-
-* Source rules, read from the files without compiling: tests that assert nothing, tests that
-  sleep, placeholder comments, commented-out code, module-wide lint suppressions, requirement ids
-  that no spec defines or no test names, mocking crates and weakened lint tables.
-* Clippy and rustc lints that still have findings in the code (CLIPPY_RATCHET below), read from
-  the JSON messages of one Clippy run: `python3 tools/clean-build.py anti-slop` runs it.
+The source rules, read from the files without compiling: tests that assert nothing, tests that
+sleep, placeholder comments, commented-out code, module-wide lint suppressions, requirement ids
+that no spec defines or no test names, mocking crates and weakened lint tables. Clippy's own lints
+are denied by `python3 tools/clean-build.py lint`. The baseline (tools/anti-slop/baseline.json)
+counts the findings by rule and file.
 
 A finding that the baseline does not hold fails, and so does a count that went down without the
 baseline following it (`--update`), so the baseline only shrinks. Fix a finding; do not hold it.
@@ -15,8 +13,7 @@ Where a rule is wrong for one line, say why on it or on the line before it:
 `// anti-slop: allow(<rule>) -- <the reason>`.
 
 Usage:
-  python3 -B tools/anti-slop/check.py                 source rules
-  python3 -B tools/anti-slop/check.py --clippy FILE   source rules and the Clippy ratchet
+  python3 -B tools/anti-slop/check.py                 check
   ... --update                                        lower the baseline to the fixed counts
   ... --accept                                        take the current counts (moved code)
   ... --list RULE                                     print the findings of one rule
@@ -32,24 +29,6 @@ ROOT = Path(__file__).absolute().parents[2]
 BASELINE = ROOT / "tools" / "anti-slop" / "baseline.json"
 SOURCES = ("crates", "labs")
 SKIP = {".rc-build", "target", "node_modules", "dist"}
-
-# Lints with findings in the code, held per file until fixed. A lint without findings goes in the
-# workspace lint table instead (Cargo.toml), where `-D warnings` rejects it outright. Each line
-# says what the lint catches; keep the list sorted.
-CLIPPY_RATCHET = {
-    "clippy::expect_used": "a panic in library code where the type could prove the value",
-    "clippy::indexing_slicing": "an index that panics when out of range",
-    "clippy::panic": "a panic in library code",
-    "clippy::panic_in_result_fn": "a function that returns errors and panics too",
-    "clippy::string_slice": "a byte slice of a string, which panics inside a character",
-    "clippy::unwrap_used": "a panic in library code where the type could prove the value",
-}
-
-# A test states its expectations by panicking: clippy.toml lets `#[test]` functions panic, unwrap,
-# expect, index and slice, and these lints do not count in test files (tests/, `tests.rs`), where the
-# helpers the tests call are not marked as tests.
-TEST_PANICS = {"clippy::expect_used", "clippy::indexing_slicing", "clippy::panic",
-               "clippy::panic_in_result_fn", "clippy::string_slice", "clippy::unwrap_used"}
 
 # The lints the workspace turns off. Turning another off weakens a gate: change this list only
 # with the reviewer's agreement, in the same pull request.
@@ -311,33 +290,6 @@ def check_manifests(findings):
             findings["mocking-crate"].append(("Cargo.lock", 0, package["name"]))
 
 
-def clippy_findings(path):
-    """Ratcheted lint findings from Cargo's JSON messages, once per primary span."""
-    findings, seen = defaultdict(list), set()
-    for raw in Path(path).read_text(encoding="utf-8").splitlines():
-        if not raw.startswith("{"):
-            continue
-        message = json.loads(raw)
-        if message.get("reason") != "compiler-message":
-            continue
-        diagnostic = message["message"]
-        code = (diagnostic.get("code") or {}).get("code")
-        if code not in CLIPPY_RATCHET:
-            continue
-        span = next((s for s in diagnostic["spans"] if s["is_primary"]), None)
-        if not span:
-            continue
-        rel = Path(span["file_name"].replace("\\", "/"))
-        rel = (rel.relative_to(ROOT) if rel.is_absolute() else rel).as_posix()
-        if code in TEST_PANICS and is_test_path(rel):
-            continue
-        key = (code, rel, span["line_start"], span["column_start"])
-        if key not in seen:
-            seen.add(key)
-            findings[code].append((rel, span["line_start"], diagnostic["message"]))
-    return findings
-
-
 def counts(findings):
     return {rule: dict(sorted(Counter(f for f, _, _ in items).items()))
             for rule, items in sorted(findings.items()) if items}
@@ -362,13 +314,11 @@ def report_new(new, findings):
         print(f"new finding: {summary}")
         for path, line, what in sorted(f for f in findings[rule] if f[0] == file):
             where = f"{path}:{line}" if line else path
-            print(f"    {where}: {what}  [{CLIPPY_RATCHET.get(rule, rule)}]"
-                  if rule in CLIPPY_RATCHET else f"    {where}: {what}")
+            print(f"    {where}: {what}")
 
 
 def main(args):
     update, accept = "--update" in args, "--accept" in args
-    clippy = args[args.index("--clippy") + 1] if "--clippy" in args else None
     listing = args[args.index("--list") + 1] if "--list" in args else None
 
     findings, tests_name = scan_sources()
@@ -377,9 +327,6 @@ def main(args):
     rules = {"test-without-assertion", "sleep-in-test", "module-wide-suppression",
              "commented-out-code", "placeholder-comment", "unknown-requirement-id",
              "requirement-without-test", "weakened-lint", "mocking-crate"}
-    if clippy:
-        findings.update(clippy_findings(clippy))
-        rules |= set(CLIPPY_RATCHET)
     if listing:
         for file, line, what in sorted(findings.get(listing, [])):
             print(f"{file}:{line}: {what}" if line else f"{file}: {what}")

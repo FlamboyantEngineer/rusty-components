@@ -3,7 +3,6 @@
 import contextlib
 import functools
 import hashlib
-import importlib.util
 import json
 import math
 import os
@@ -14,7 +13,6 @@ import socket
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 
@@ -30,6 +28,9 @@ COMMANDS = {"build", "check", "clippy", "test", "run", "bench", "doc", "rustc", 
 FEATURES = ("charts data-views canvas compare codes rich-text math code conversation "
             "time-zones geist fallback-fonts monochrome-emoji color-emoji system-emoji pdf "
             "persistence system-time-zones").split()
+# The lints library code meets and test helpers may break, so the workspace table cannot hold them.
+NO_PANICS = ("expect_used", "indexing_slicing", "panic", "panic_in_result_fn", "string_slice",
+             "unwrap_used")
 NATIVE_LOCKS = {".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"}
 TRIPLE = re.compile(r"[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)?(?:-[a-zA-Z0-9_.]+){2,}"
                     r"|wasm(?:32|64)(?:v1)?-(?:wasi(?:p\d+)?|none)")
@@ -505,23 +506,6 @@ def web(args, proof=False):
     print(f"{wasm}: {wasm.stat().st_size:,} bytes", flush=True)
 
 
-def anti_slop(options):
-    """One Clippy run with the ratcheted lints on, read by tools/anti-slop/check.py."""
-    script = ROOT / "tools" / "anti-slop" / "check.py"
-    spec = importlib.util.spec_from_file_location("anti_slop_check", script)
-    check = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(check)
-    lints = [arg for lint in sorted(check.CLIPPY_RATCHET) for arg in ("-W", lint)]
-    args = ["clippy", "--locked", "--workspace", "--all-targets", "--features",
-            "rusty-components/full", "--message-format=json", "--", *lints]
-    with tempfile.TemporaryDirectory(prefix="rc-anti-slop-") as scratch:
-        report = Path(scratch) / "clippy.json"
-        with report.open("w", encoding="utf-8") as out:
-            stage(args, cwd=ROOT, compact=True, stdout=out)
-        subprocess.run([sys.executable, "-B", str(script), "--clippy", str(report), *options],
-                       check=True, cwd=ROOT)
-
-
 def batch(name):
     wasm = ["--target", "wasm32-unknown-unknown"]
     if name == "smoke":
@@ -533,20 +517,21 @@ def batch(name):
     # The defaults are the text fonts only: the tests need every widget family.
     full = ["--features", "rusty-components/full"]
     if name == "lint":
+        # Clippy lints the theme too, with the features each stage gives it.
         components = ["clippy", "--locked", "-p", "rusty-components"]
+        # Library code also proves its values instead of panicking; the helpers of tests/, which
+        # `--lib` leaves out, may panic (docs/ANTI-SLOP.md).
+        library = [*deny, *(part for lint in NO_PANICS for part in ("-D", f"clippy::{lint}"))]
         return [["clippy", "--locked", "--workspace", "--all-targets", *full, *deny],
-                [*components, "--lib", "--features", "full,persistence", *deny],
-                [*components, "--lib", *deny],
+                ["clippy", "--locked", "--workspace", "--lib", *full,
+                 "--features", "rusty-components/persistence", *library],
+                [*components, "--lib", *library],
                 [*components, "--no-default-features", "--all-targets", *deny],
-                *[[*components, "--lib", "--no-default-features", "--features", f, *deny]
+                *[[*components, "--lib", "--no-default-features", "--features", f, *library]
                   for f in FEATURES],
                 # The web's own code: the canvas emoji and the labs' entry.
-                [*components, "-p", "rusty-labs", "--lib", *wasm, *deny],
-                [*components, "--lib", "--no-default-features", *wasm, *deny],
-                # The lints that still have findings, held per file (docs/ANTI-SLOP.md).
-                ["anti-slop"]]
-    if name == "anti-slop":
-        return [["anti-slop"]]
+                [*components, "-p", "rusty-labs", "--lib", *wasm, *library],
+                [*components, "--lib", "--no-default-features", *wasm, *library]]
     if name == "verify":
         return [["test", "--locked", "--workspace", *full],
                 ["build", "--locked", "-p", "rusty-labs", "--bin", "rusty-labs"],
@@ -559,7 +544,7 @@ def batch(name):
 def main(args):
     if args in (["-h"], ["--help"]) or not args:
         print("Usage: python tools/clean-build.py --preview | --clean | smoke | web [--debug] [--wasm-opt] | "
-              "verify [--reduced] [--web] | lint | anti-slop [--update | --accept] | "
+              "verify [--reduced] [--web] | lint | "
               "<build|check|clippy|test|bench|doc|run|rustc|rustdoc> [Cargo args...]")
         return 0 if args else 2
     preflight()
@@ -577,9 +562,7 @@ def main(args):
     stages = batch(args[0])
     if stages:
         options = set(args[1:])
-        require(not options or (args[0] == "verify" and options <= {"--web", "--reduced"})
-                or (args[0] == "anti-slop" and len(options) == 1
-                    and options <= {"--update", "--accept"}),
+        require(not options or (args[0] == "verify" and options <= {"--web", "--reduced"}),
                 "unknown verification option")
         if "--reduced" in options:
             # The reduced matrix runs the component tests without default features
@@ -599,8 +582,6 @@ def main(args):
                 for command in stages:
                     if command == ["web"]:
                         web([], proof=True)
-                    elif command == ["anti-slop"]:
-                        anti_slop(args[1:] if args[0] == "anti-slop" else [])
                     else:
                         stage(command, cwd=ROOT, compact=args[0] == "lint")
             elif args[0] == "web":

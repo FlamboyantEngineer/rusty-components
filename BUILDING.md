@@ -20,7 +20,6 @@ Run from the repository root. From a member, adjust the path to the script as ne
 | Web labs | `py -3 tools/clean-build.py web` | `tools/build-web.sh` |
 | Web with function names | `py -3 tools/clean-build.py web --debug` | `tools/build-web.sh --debug` |
 | Clippy feature matrix | `py -3 tools/clean-build.py lint` | `python3 tools/clean-build.py lint` |
-| Anti-slop ratchet ([docs/ANTI-SLOP.md](docs/ANTI-SLOP.md)) | `py -3 tools/clean-build.py anti-slop [--update]` | `python3 tools/clean-build.py anti-slop [--update]` |
 | Test and lab matrix | `py -3 tools/clean-build.py verify` | `python3 tools/clean-build.py verify` |
 | Cleanup fixtures | `py -3 -B tools/test-clean-build.py` | `python3 -B tools/test-clean-build.py` |
 

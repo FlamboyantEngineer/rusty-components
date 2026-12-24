@@ -50,7 +50,7 @@ jobs:
         run: cargo deny --locked check
       - name: No unused dependencies
         run: cargo machete
-      - name: Lint workspace, persistence, defaults, no defaults, each feature in isolation, the web and the anti-slop ratchet
+      - name: Lint workspace, persistence, defaults, no defaults, each feature in isolation and the web
         run: python3 tools/clean-build.py lint
       - name: API documentation without warnings
         env: { RUSTDOCFLAGS: -D warnings }

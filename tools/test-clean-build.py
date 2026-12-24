@@ -286,13 +286,12 @@ class CleanBuild(unittest.TestCase):
                     m.main(["build"])
                 stage.assert_not_called()
 
-    def test_lint_batch_ends_with_the_anti_slop_ratchet(self):
-        self.assertEqual(self.m.batch("lint")[-1], ["anti-slop"])
-        self.assertEqual(self.m.batch("anti-slop"), [["anti-slop"]])
-        for args in (["anti-slop", "--update", "--accept"], ["anti-slop", "--web"],
-                     ["lint", "--update"]):
-            with self.subTest(args=args), self.assertRaises(self.m.Unsafe):
-                self.m.main(args)
+    def test_lint_denies_panics_in_libraries_but_not_in_test_helpers(self):
+        for stage in self.m.batch("lint"):
+            with self.subTest(stage=stage):
+                self.assertEqual("clippy::unwrap_used" in stage, "--lib" in stage)
+        with self.assertRaises(self.m.Unsafe):
+            self.m.main(["lint", "--update"])
 
     def test_tracked_files_in_build_storage_stop_every_command(self):
         m = self.m
