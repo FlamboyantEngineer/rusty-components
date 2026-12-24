@@ -58,7 +58,7 @@ impl ChatController {
 
     /// Applies what the reader did in a chat set up by [`ChatController::chat`]: sends, Send
     /// now, Stop, Retry, Steer, queue changes and edits, approvals, question cards, and files
-    /// dropped, removed or retried. What the controller does not own stays with the host: edits
+    /// dropped, pasted, removed or retried. What the controller does not own stays with the host: edits
     /// and deletions of messages, the reader's reactions (apply them with
     /// [`ChatController::update_messages`]), copies, ratings, the "+" menu and the file
     /// chooser that `attach` asks for (hand its files to [`ChatController::attach`]).
@@ -100,12 +100,13 @@ impl ChatController {
         if let Some(target) = &response.dismissed_question {
             self.dismiss_question(target);
         }
-        if !response.dropped.is_empty() {
+        if !response.dropped.is_empty() || !response.pasted_files.is_empty() {
             let files = response
                 .dropped
                 .iter()
                 .cloned()
                 .map(ChatFile::from_dropped)
+                .chain(response.pasted_files.iter().cloned())
                 .collect();
             self.attach(files);
         }

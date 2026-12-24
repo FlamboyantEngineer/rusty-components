@@ -90,6 +90,8 @@ pub struct ChatResponse {
     pub attach: bool,
     /// Files dropped on the composer (`onAttach`).
     pub dropped: Vec<egui::DroppedFileHandle>,
+    /// Files pasted into the draft, including bitmaps with [`egui::ColorImage`] data.
+    pub pasted_files: Vec<crate::ChatFile>,
     /// A composer file whose remove button was pressed, by id (`onRemoveAttachment`,
     /// RC-CHAT-4.8).
     pub attachment_removed: Option<String>,
@@ -173,6 +175,7 @@ impl ChatResponse {
             retried_attachment: None,
             attach: false,
             dropped: Vec::new(),
+            pasted_files: Vec::new(),
             attachment_removed: None,
             attachment_retried: None,
             queued_edit_changed: None,
@@ -541,6 +544,7 @@ pub struct Chat<'a> {
     history_given: bool,
     slash_commands: &'a [ComposerSuggestion],
     accepts_files: bool,
+    clipboard_files: Option<crate::message_composer::ClipboardFiles<'a>>,
     attachments: &'a [AttachmentData],
     min_rows: Option<usize>,
     max_rows: Option<usize>,
@@ -646,6 +650,7 @@ impl<'a> Chat<'a> {
             history_given: false,
             slash_commands: &[],
             accepts_files: false,
+            clipboard_files: None,
             attachments: &[],
             min_rows: None,
             max_rows: None,
@@ -1441,6 +1446,14 @@ impl<'a> Chat<'a> {
         self
     }
 
+    /// Reads files pasted into the composer (RC-CHAT-4.12, [`MessageComposer::clipboard_files`]).
+    /// Return an empty list for text. [`ChatResponse::pasted_files`] also includes image pastes
+    /// without a reader. Both require [`Self::accepts_files`].
+    pub fn clipboard_files(mut self, read: impl FnMut() -> Vec<crate::ChatFile> + 'a) -> Self {
+        self.clipboard_files = Some(Box::new(read));
+        self
+    }
+
     /// The files the host uploads for the next message, shown above the input with Remove and
     /// Retry; an uploaded one lets a message go without text (RC-CHAT-4.8).
     pub fn attachments(mut self, attachments: &'a [AttachmentData]) -> Self {
@@ -2116,10 +2129,9 @@ impl<'a> Chat<'a> {
         if let Some(end) = self.end_controls.as_mut() {
             composer = composer.end_controls(|ui, controls| end(ui, controls));
         }
-        if let Some(paste) = self.composer_paste.as_mut() {
-            composer = composer.on_paste(|pasted| paste(pasted));
-        }
-        let shown = composer.show(ui);
+        let shown = composer
+            .paste_hooks(self.clipboard_files.take(), self.composer_paste.take())
+            .show(ui);
         state.text_id = Some(shown.response.id);
         state.shown.clone_from(&shown.shown);
         if let Some(draft) = state.draft_to_report(&shown) {
@@ -2133,6 +2145,7 @@ impl<'a> Chat<'a> {
             state.follow_files(out, list, &kept);
         }
         out.dropped = shown.dropped;
+        out.pasted_files = shown.pasted_files;
         out.insertions = shown.insertions;
         let escaped = shown.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
         state.leave_reply(cancel_reply, escaped);

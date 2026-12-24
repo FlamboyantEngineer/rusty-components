@@ -36,6 +36,9 @@ struct Host {
     edit_lasts: u32,
     menu: Vec<ComposerMenuEvent>,
     attaches: u32,
+    refuses_files: bool,
+    clipboard: Vec<rusty_components::ChatFile>,
+    pasted: Vec<rusty_components::ChatFile>,
     compact: bool,
     tokens: Vec<MessageToken>,
     ran: Vec<String>,
@@ -105,7 +108,8 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .mentions(people)
                     .commands(commands)
                     .edit_last(host.edit_last)
-                    .accepts_files(true)
+                    .accepts_files(!host.refuses_files)
+                    .clipboard_files(|| std::mem::take(&mut host.clipboard))
                     .start_controls(|ui, controls| {
                         controls.menu(ui, &sections);
                         controls.attach(ui);
@@ -144,6 +148,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 host.stops += u32::from(out.stopped);
                 host.edit_lasts += u32::from(out.edit_last);
                 host.attaches += u32::from(out.attach);
+                host.pasted.extend(out.pasted_files);
                 host.menu.extend(out.menu);
                 host.compact = out.compact;
             },
@@ -245,6 +250,109 @@ fn pending_sends_nothing() {
     harness.run_steps(3);
     assert_eq!(harness.state().sent.len(), 0);
     assert_eq!(harness.state().draft.text, "Wait");
+}
+
+fn bitmap() -> egui::Event {
+    egui::Event::PasteImage(std::sync::Arc::new(egui::ColorImage::filled(
+        [2, 1],
+        egui::Color32::BLUE,
+    )))
+}
+
+// RC-MESSAGE-COMPOSER-3.11: bitmaps go only to an enabled, focused, attachable draft.
+#[test]
+fn bitmap_paste_protects_the_draft_and_edit_sessions() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    harness.event(bitmap());
+    harness.run_steps(2);
+    assert!(harness.state().pasted.is_empty());
+    type_message(&mut harness, "Trip notes");
+    harness.state_mut().refuses_files = true;
+    harness.event(bitmap());
+    harness.run_steps(2);
+    assert!(harness.state().pasted.is_empty());
+    harness.state_mut().refuses_files = false;
+    harness
+        .state_mut()
+        .clipboard
+        .push(rusty_components::ChatFile::new("other.pdf"));
+    harness.event(bitmap());
+    harness.run_steps(2);
+    let host = harness.state();
+    assert_eq!(host.draft.text, "Trip notes");
+    assert_eq!(host.pasted.len(), 1);
+    assert_eq!(host.pasted[0].name, "pasted.png");
+    assert_eq!(host.clipboard.len(), 1);
+    harness.state_mut().editing = Some("Previous message".into());
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Save");
+    harness.event(bitmap());
+    harness.run_steps(2);
+    assert_eq!(harness.state().pasted.len(), 1);
+    harness.state_mut().editing = None;
+    harness.state_mut().enabled = false;
+    harness.event(bitmap());
+    harness.run_steps(2);
+    assert_eq!(harness.state().pasted.len(), 1);
+}
+
+#[test]
+fn rc_message_composer_3_11_awaiting_submission_refuses_attachments() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    type_message(&mut harness, "Sending");
+    harness.state_mut().submission = Submission::Pending;
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    harness.event(bitmap());
+    harness.run_steps(2);
+    assert!(harness.state().pasted.is_empty());
+    assert_eq!(harness.state().sent, ["Sending"]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn rc_message_composer_3_11_file_only_shortcuts_look_for_an_unmatched_release() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    type_message(&mut harness, "Notes");
+    let v = |pressed, modifiers| egui::Event::Key {
+        key: Key::V,
+        physical_key: Some(Key::V),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    harness
+        .state_mut()
+        .clipboard
+        .push(rusty_components::ChatFile::new("walk.pdf"));
+    harness.event(v(true, Modifiers::NONE));
+    harness.event(egui::Event::ModifiersChanged(Modifiers::COMMAND));
+    harness.event(v(false, Modifiers::COMMAND));
+    harness.run_steps(2);
+    assert!(harness.state().pasted.is_empty());
+    // A file-only clipboard leaves no paste event between Cmd/Ctrl down and V up.
+    for modifiers in [Modifiers::NONE, Modifiers::COMMAND, Modifiers::NONE] {
+        harness.event(egui::Event::ModifiersChanged(modifiers));
+        harness.run_steps(2);
+    }
+    harness.event(v(false, Modifiers::NONE));
+    harness.run_steps(2);
+    assert_eq!(harness.state().pasted.len(), 1);
+    assert_eq!(harness.state().pasted[0].name, "walk.pdf");
+    assert_eq!(harness.state().draft.text, "Notes");
+    harness.event(bitmap());
+    harness.run_steps(2);
+    harness
+        .state_mut()
+        .clipboard
+        .push(rusty_components::ChatFile::new("late.pdf"));
+    harness.event(v(false, Modifiers::COMMAND));
+    harness.run_steps(2);
+    assert_eq!(harness.state().pasted.len(), 2);
+    assert_eq!(harness.state().clipboard.len(), 1);
 }
 
 // RC-MESSAGE-COMPOSER-3.3: an edit shows its text with Save and Cancel; Enter saves and Escape

@@ -171,6 +171,12 @@ egui's persisted memory, which eframe saves between runs. The emoji picker draws
 emoji font, as ui-components does (`system-emoji`: fontdb and swash natively, a canvas on the
 web), and falls back to the bundled color Twemoji images (`color-emoji`).
 
+With `conversation`, a focused `MessageComposer` or `Chat` that accepts files reports pasted
+images in `pasted_files` when the integration sends `egui::Event::PasteImage`. Supply
+`clipboard_files` to read a platform file list on paste. Return an empty list to keep text
+paste working. With an upload handler, `ChatController::apply` attaches the files automatically.
+See [pasting files](specs/MESSAGE-COMPOSER.md#rc-message-composer-3-conversations).
+
 ## Building
 
 Use the [clean build entry point](BUILDING.md) for every workspace build, check, lint, test,

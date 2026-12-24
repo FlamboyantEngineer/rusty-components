@@ -2,6 +2,7 @@
 //! banner, attachments, a row of controls, an edit mode, recall of earlier messages, a draft and
 //! a pending state (`specs/MESSAGE-COMPOSER.md`, after ui-components' `MessageComposer`).
 
+mod clipboard;
 mod controls;
 mod hooks;
 mod insert;
@@ -44,6 +45,8 @@ use hooks::PasteHook;
 use insert::InsertGate;
 use keys::{Chord, Recall};
 use message::{label_matches, trigger_query};
+
+pub(crate) type ClipboardFiles<'a> = Box<dyn FnMut() -> Vec<crate::ChatFile> + 'a>;
 
 /// A person or a command the rich composer completes (`mentions`, `commands`,
 /// RC-MESSAGE-COMPOSER-4.4).
@@ -157,6 +160,7 @@ struct Memory {
     edit_text: ComposerMessage,
     awaiting: Option<Awaiting>,
     text_focused: bool,
+    paste_shortcut: clipboard::Shortcut,
     composing: bool,
     recall: Recall,
     /// The row is compact, and how wide its content was when it became so
@@ -193,6 +197,7 @@ impl Default for Memory {
             edit_text: ComposerMessage::default(),
             awaiting: None,
             text_focused: false,
+            paste_shortcut: clipboard::Shortcut::Idle,
             composing: false,
             recall: Recall::default(),
             compact: false,
@@ -260,6 +265,7 @@ pub struct MessageComposer<'a> {
     mentions: &'a [ComposerSuggestion],
     commands: &'a [ComposerSuggestion],
     accepts_files: bool,
+    clipboard_files: Option<ClipboardFiles<'a>>,
     banner: Option<Slot<'a>>,
     attachments: Option<Slot<'a>>,
     start: Option<Controls<'a>>,
@@ -297,6 +303,8 @@ pub struct MessageComposerResponse {
     pub attach: bool,
     /// Files dropped on the composer (`onAttach`).
     pub dropped: Vec<egui::DroppedFileHandle>,
+    /// Files pasted into the draft, including bitmaps with [`egui::ColorImage`] data.
+    pub pasted_files: Vec<crate::ChatFile>,
     /// A "+" menu item the reader chose.
     pub menu: Option<ComposerMenuEvent>,
     /// A command that runs ([`ComposerSuggestion::runs`]) was picked from the `/` list, by id.
@@ -349,6 +357,7 @@ impl<'a> MessageComposer<'a> {
             mentions: &[],
             commands: &[],
             accepts_files: false,
+            clipboard_files: None,
             banner: None,
             attachments: None,
             start: None,
@@ -539,6 +548,27 @@ impl<'a> MessageComposer<'a> {
         self
     }
 
+    /// Reads the host's clipboard file list on paste (RC-MESSAGE-COMPOSER-3.11).
+    /// Return an empty list for plain text so [`Self::on_paste`] and the text box can handle it.
+    /// With [`Self::accepts_files`], the focused draft reports pasted files in
+    /// [`MessageComposerResponse::pasted_files`]. Image events need no reader and supply
+    /// `pasted.png` with [`egui::ColorImage`] pixels in [`crate::ChatFile::data`].
+    pub fn clipboard_files(mut self, read: impl FnMut() -> Vec<crate::ChatFile> + 'a) -> Self {
+        self.clipboard_files = Some(Box::new(read));
+        self
+    }
+
+    /// The chat already owns boxed callbacks, which the composer can use directly.
+    pub(crate) fn paste_hooks(
+        mut self,
+        files: Option<ClipboardFiles<'a>>,
+        text: Option<PasteHook<'a>>,
+    ) -> Self {
+        self.clipboard_files = files;
+        self.paste = text;
+        self
+    }
+
     /// The line above everything else: the message being replied to or edited
     /// (RC-MESSAGE-COMPOSER-3.1).
     pub fn banner(mut self, banner: impl FnOnce(&mut Ui) + 'a) -> Self {
@@ -692,6 +722,19 @@ impl<'a> MessageComposer<'a> {
             // Focus left in the middle of a composition, whose end then goes unseen.
             memory.composing = false;
         }
+        let pasted_files = if self.accepts_files
+            && enabled
+            && !editing
+            && !submitting
+            && ui.memory(|m| m.has_focus(ids.control))
+        {
+            memory
+                .paste_shortcut
+                .take(ui, self.clipboard_files.as_mut())
+        } else {
+            memory.paste_shortcut = clipboard::Shortcut::Idle;
+            Vec::new()
+        };
         let keys = if memory.text_focused && enabled {
             let rules = KeyRules {
                 pass,
@@ -830,6 +873,7 @@ impl<'a> MessageComposer<'a> {
             edit_last,
             attach: attach || events.attach,
             dropped,
+            pasted_files,
             menu: events.menu,
             ran,
             changed,
