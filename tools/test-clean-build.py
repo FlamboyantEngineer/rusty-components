@@ -286,7 +286,22 @@ class CleanBuild(unittest.TestCase):
                     m.main(["build"])
                 stage.assert_not_called()
 
+    def test_lint_visits_each_feature_the_source_names(self):
+        self.seed_features()
+        alone = [stage[stage.index("--features") + 1] for stage in self.m.batch("lint")
+                 if "--no-default-features" in stage and "--features" in stage]
+        self.assertEqual(alone, ["charts", "pdf"])
+
+    def seed_features(self):
+        self.seed(self.root / "crates/components/Cargo.toml",
+                  '[features]\ndefault = ["fonts"]\nfull = ["charts", "pdf", "fonts"]\n'
+                  'charts = []\npdf = []\nfonts = ["egui/fonts"]\n')
+        self.seed(self.root / "crates/components/src/pdf/view.rs",
+                  '#[cfg(all(feature = "pdf", feature="charts"))]\nfn page() {}\n'
+                  '#[cfg(feature = "full")]\nfn all() {}\n')
+
     def test_lint_denies_panics_in_libraries_but_not_in_test_helpers(self):
+        self.seed_features()
         for stage in self.m.batch("lint"):
             with self.subTest(stage=stage):
                 self.assertEqual("clippy::unwrap_used" in stage, "--lib" in stage)

@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 
 ROOT = Path(__file__).absolute().parents[1]
@@ -25,9 +26,6 @@ TRASH = STATE / "pending"
 MANIFESTS = {ROOT / p for p in (
     "Cargo.toml", "crates/theme/Cargo.toml", "crates/components/Cargo.toml", "labs/Cargo.toml")}
 COMMANDS = {"build", "check", "clippy", "test", "run", "bench", "doc", "rustc", "rustdoc"}
-FEATURES = ("charts data-views canvas compare codes rich-text math code conversation "
-            "time-zones geist fallback-fonts monochrome-emoji color-emoji system-emoji pdf "
-            "persistence system-time-zones").split()
 # The lints library code meets and test helpers may break, so the workspace table cannot hold them.
 NO_PANICS = ("expect_used", "indexing_slicing", "panic", "panic_in_result_fn", "string_slice",
              "unwrap_used")
@@ -506,6 +504,17 @@ def web(args, proof=False):
     print(f"{wasm}: {wasm.stat().st_size:,} bytes", flush=True)
 
 
+def features():
+    """The component features that change its source, which lint checks one by one. The rest only
+    pass on to a dependency."""
+    crate = ROOT / "crates" / "components"
+    table = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8"))["features"]
+    named = set()
+    for path in (crate / "src").rglob("*.rs"):
+        named.update(re.findall(r'\bfeature\s*=\s*"([\w-]+)"', path.read_text(encoding="utf-8")))
+    return [name for name in table if name in named and name not in {"default", "full"}]
+
+
 def batch(name):
     wasm = ["--target", "wasm32-unknown-unknown"]
     if name == "smoke":
@@ -528,7 +537,7 @@ def batch(name):
                 [*components, "--lib", *library],
                 [*components, "--no-default-features", "--all-targets", *deny],
                 *[[*components, "--lib", "--no-default-features", "--features", f, *library]
-                  for f in FEATURES],
+                  for f in features()],
                 # The web's own code: the canvas emoji and the labs' entry.
                 [*components, "-p", "rusty-labs", "--lib", *wasm, *library],
                 [*components, "--lib", "--no-default-features", *wasm, *library]]
