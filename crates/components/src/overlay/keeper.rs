@@ -215,11 +215,15 @@ fn settle_back(ctx: &Context, pass: u64) {
     };
     let focused = ctx.memory(egui::Memory::focused);
     // It keeps being asked for a few passes, also once it has focus: an application may disable it
-    // a pass or two after the overlay closed. Focus elsewhere, or a press, ends that.
+    // a pass or two after the overlay closed. One drawn no more or disabled, focus elsewhere, or a
+    // press ends that.
     let pressed = ctx.input(|input| input.pointer.any_pressed());
+    let opener_takes =
+        ctx.viewport(|viewport| takes_focus(&viewport.this_pass.widgets, back.opener));
     let settling = pass == back.closed
         || pass <= back.closed + RETRIES
             && !pressed
+            && opener_takes
             && focused.is_none_or(|focused| focused == back.opener);
     if !settling {
         kept(ctx, |kept| kept.back = None);
@@ -229,9 +233,9 @@ fn settle_back(ctx: &Context, pass: u64) {
     } else {
         nearest(ctx, &back).filter(|_| !pressed)
     };
-    if focused.is_none()
-        && let Some(next) = next
-    {
+    // egui takes focus from a widget that is gone only after this.
+    let lost = focused.is_none() || focused == Some(back.opener) && !opener_takes;
+    if lost && let Some(next) = next.filter(|next| focused != Some(*next)) {
         ctx.memory_mut(|memory| memory.request_focus(next));
         ctx.request_repaint();
     }
@@ -243,12 +247,16 @@ fn nearest(ctx: &Context, back: &Back) -> Option<Id> {
     ctx.viewport(|viewport| {
         let widgets = &viewport.this_pass.widgets;
         let now = around(widgets, back.opener);
-        now.iter().chain(&back.neighbours).copied().find(|id| {
-            widgets
-                .get(*id)
-                .is_some_and(|widget| widget.enabled && widget.sense.is_focusable())
-        })
+        let mut near = now.iter().chain(&back.neighbours).copied();
+        near.find(|id| takes_focus(widgets, *id))
     })
+}
+
+/// Whether `widget` is among `widgets` and can take focus.
+fn takes_focus(widgets: &egui::WidgetRects, widget: Id) -> bool {
+    widgets
+        .get(widget)
+        .is_some_and(|widget| widget.enabled && widget.sense.is_focusable())
 }
 
 /// A widget's place in the accessibility tree.
