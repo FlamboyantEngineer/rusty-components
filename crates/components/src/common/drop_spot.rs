@@ -4,6 +4,21 @@
 
 use crate::DropPosition;
 
+/// `items` with the `moving` ones, together and in their order, before the `target` or `after` it;
+/// `None` when no item that stays is the target.
+#[cfg(feature = "data-views")]
+pub(crate) fn move_beside<T: Clone>(
+    items: &[T],
+    moving: impl Fn(&T) -> bool,
+    target: impl Fn(&T) -> bool,
+    after: bool,
+) -> Option<Vec<T>> {
+    let (moved, mut kept): (Vec<T>, Vec<T>) = items.iter().cloned().partition(moving);
+    let at = kept.iter().position(target)? + usize::from(after);
+    kept.splice(at..at, moved);
+    Some(kept)
+}
+
 /// Whether dropping `keys` at `spot` changes the order: not when they already sit together there.
 pub(crate) fn spot_allowed<K: AsRef<str>>(order: &[K], keys: &[String], spot: usize) -> bool {
     let mut dragged = order

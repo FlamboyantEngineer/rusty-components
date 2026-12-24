@@ -8,6 +8,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
 use crate::common::access::widget_info;
+use crate::common::drop_spot::move_beside;
 use crate::common::galley;
 use crate::glyph::Glyph;
 use crate::list_view::{
@@ -125,24 +126,13 @@ pub fn add_chosen_keys(
 /// `chosen` with the dropped keys moved, together and in their order, beside the target
 /// (RC-TRANSFER-LIST-2.4).
 pub fn drop_chosen_keys(chosen: &[String], drop: &ListMove) -> Vec<String> {
-    if drop.keys.contains(&drop.target) {
-        return chosen.to_vec();
-    }
-    let (block, kept): (Vec<String>, Vec<String>) = chosen
-        .iter()
-        .cloned()
-        .partition(|key| drop.keys.contains(key));
-    let Some(target) = kept.iter().position(|key| *key == drop.target) else {
-        return chosen.to_vec();
-    };
-    let at = match drop.position {
-        DropPosition::Before => target,
-        DropPosition::After => target + 1,
-    };
-    let mut result = kept.get(..at).unwrap_or_default().to_vec();
-    result.extend(block);
-    result.extend_from_slice(kept.get(at..).unwrap_or_default());
-    result
+    move_beside(
+        chosen,
+        |key| drop.keys.contains(key),
+        |key| *key == drop.target,
+        drop.position == DropPosition::After,
+    )
+    .unwrap_or_else(|| chosen.to_vec())
 }
 
 /// `chosen` with each selected key moved one place up (`forward` false) or down (`forward`

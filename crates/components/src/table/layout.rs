@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use crate::common::drop_spot::move_beside;
+
 /// Which edge a column sticks to while the table scrolls sideways (`pin`, RC-TABLE-8.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
@@ -99,15 +101,9 @@ pub fn move_column<S: AsRef<str>>(
     if from == to || pins.get(from).copied().flatten() != pins.get(to).copied().flatten() {
         return None;
     }
-    let mut order = ordered_columns(ids, layout);
-    let before = order.clone();
-    order.retain(|at| *at != from);
-    let at = order.iter().position(|at| *at == to)?;
-    let at = match position {
-        ColumnPosition::Before => at,
-        ColumnPosition::After => at + 1,
-    };
-    order.insert(at, from);
+    let before = ordered_columns(ids, layout);
+    let after = position == ColumnPosition::After;
+    let order = move_beside(&before, |at| *at == from, |at| *at == to, after)?;
     (order != before).then(|| {
         let order = order
             .iter()

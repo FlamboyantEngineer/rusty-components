@@ -142,7 +142,6 @@ pub(crate) fn paint_focused_mark(
 
 /// The checkbox "Select `title`" of a list view's or a tree's row, drawn at `mark` in `state`.
 /// It takes no focus: the row's keys select it.
-#[cfg(feature = "data-views")]
 pub(crate) fn row_check(
     ui: &Ui,
     id: egui::Id,
