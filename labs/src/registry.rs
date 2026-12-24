@@ -80,25 +80,25 @@ labs! {
     |ui, state|
 
     #[default]
-    Button "button" "Button" Actions labs::button(ui, state),
+    Button "button" "Button" Actions labs::button(ui, &mut state.basic),
         "Labelled and icon-only commands, visual variants, sizes, pending states, toggles and groups.";
 
-    Link "link" "Link" Actions labs::link(ui, state),
+    Link "link" "Link" Actions labs::link(ui, &mut state.basic),
         "Inline and standalone links, underline modes and links that leave the app.";
 
     Badge "badge" "Badge" Display labs::badge(ui),
         "Short statuses and counts in every tone, variant and size.";
 
-    Checkbox "checkbox" "Checkbox and radio" Inputs labs::checkbox(ui, state),
+    Checkbox "checkbox" "Checkbox and radio" Inputs labs::checkbox(ui, &mut state.basic),
         "Checkboxes with mixed and invalid states, and radios picking one value.";
 
-    Switch "switch" "Switch" Inputs labs::switch(ui, state),
+    Switch "switch" "Switch" Inputs labs::switch(ui, &mut state.basic),
         "On and off settings at every size.";
 
-    SegmentedChoice "segmented-choice" "Segmented choice" Actions labs::segmented(ui, state),
+    SegmentedChoice "segmented-choice" "Segmented choice" Actions labs::segmented(ui, &mut state.basic),
         "One value picked from a few, in one frame; arrow keys move the choice.";
 
-    Tabs "tabs" "Tabs" Navigation labs::tabs(ui, state),
+    Tabs "tabs" "Tabs" Navigation labs::tabs(ui, &mut state.basic),
         "A row of tabs over the selected tab's panel.";
 
     Motion "motion" "Motion" Setup motion_lab::motion(ui, &mut state.motion),
@@ -107,19 +107,19 @@ labs! {
     Tooltip "tooltip" "Tooltip" Overlays labs::tooltips(ui),
         "Short labels on hover or keyboard focus, and longer info tooltips.";
 
-    Menu "menu" "Menu" Overlays labs::menu(ui, state),
+    Menu "menu" "Menu" Overlays labs::menu(ui, &mut state.basic),
         "Menu rows drawn in place: glyphs, shortcuts, checks, descriptions and sections.";
 
-    DropdownMenu "dropdown-menu" "Dropdown menu" Actions labs::dropdown(ui, state),
+    DropdownMenu "dropdown-menu" "Dropdown menu" Actions labs::dropdown(ui, &mut state.basic),
         "Menus opened from a button, with checkable rows and submenus.";
 
-    ContextMenu "context-menu" "Context menu" Overlays labs::context(ui, state),
+    ContextMenu "context-menu" "Context menu" Overlays labs::context(ui, &mut state.basic),
         "Menus opened with a right click at the pointer.";
 
-    Menubar "menubar" "Menubar" Overlays labs::menubar(ui, state),
+    Menubar "menubar" "Menubar" Overlays labs::menubar(ui, &mut state.basic),
         "A row of menus; hovering another title while one is open switches to it.";
 
-    Select "select" "Select" Inputs labs::select(ui, state),
+    Select "select" "Select" Inputs labs::select(ui, &mut state.basic),
         "A dropdown that picks one option, with a check on the current one.";
 
     Input "input" "Input" Inputs field_labs::input(ui, &mut state.fields),
@@ -389,7 +389,7 @@ labs! {
     NumberField "number-field" "Number field" TextAndNumbers number_field_lab::number_field(ui, &mut state.number_field),
         "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons.";
 
-    Progress "progress" "Spinner and progress bar" FeedbackAndStatus labs::progress(ui, state),
+    Progress "progress" "Spinner and progress bar" FeedbackAndStatus labs::progress(ui, &mut state.basic),
         "The library spinner and determinate and indeterminate progress bars.";
 
     Shortcut "shortcut" "Shortcut" Display labs::shortcut(ui),

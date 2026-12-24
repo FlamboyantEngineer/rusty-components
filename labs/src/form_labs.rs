@@ -23,7 +23,7 @@ use rusty_components::{
 };
 
 use crate::picker_labs::lab_now;
-use crate::section::{caption, section};
+use crate::section::{caption, log, section};
 
 /// The sample document: titled sections of plain paragraphs.
 const DOCUMENT: [(&str, &str); 4] = [
@@ -89,7 +89,6 @@ fn find_all(text: &str, query: &str, options: &BTreeSet<String>) -> Vec<Range<us
 /// What the form samples keep between frames.
 #[derive(Debug)]
 pub struct FormState {
-    events: Vec<String>,
     passage: String,
     query: String,
     replacement: String,
@@ -131,7 +130,6 @@ pub struct FormState {
 impl Default for FormState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             passage: DOCUMENT[0].1.to_owned() + " " + DOCUMENT[1].1,
             query: "bed".to_owned(),
             replacement: "border".to_owned(),
@@ -185,53 +183,39 @@ impl Default for FormState {
     }
 }
 
-impl FormState {
-    /// What the samples reported, oldest first.
-    pub fn events(&self) -> &[String] {
-        &self.events
+fn log_bar(ui: &Ui, name: &str, bar: &FindBarResponse) {
+    if bar.next {
+        log(ui, format!("{name}: next match"));
     }
-
-    fn log(&mut self, event: String) {
-        self.events.push(event);
-        if self.events.len() > 40 {
-            self.events.remove(0);
-        }
+    if bar.previous {
+        log(ui, format!("{name}: previous match"));
     }
-
-    fn log_bar(&mut self, name: &str, bar: &FindBarResponse) {
-        if bar.next {
-            self.log(format!("{name}: next match"));
-        }
-        if bar.previous {
-            self.log(format!("{name}: previous match"));
-        }
-        if bar.options_changed {
-            self.log(format!("{name}: options changed"));
-        }
-        if let Some(replacement) = &bar.replace {
-            self.log(format!("{name}: replace with “{replacement}”"));
-        }
-        if let Some(replacement) = &bar.replace_all {
-            self.log(format!("{name}: replace all with “{replacement}”"));
-        }
-        if bar.close {
-            self.log(format!("{name}: close"));
-        }
+    if bar.options_changed {
+        log(ui, format!("{name}: options changed"));
     }
+    if let Some(replacement) = &bar.replace {
+        log(ui, format!("{name}: replace with “{replacement}”"));
+    }
+    if let Some(replacement) = &bar.replace_all {
+        log(ui, format!("{name}: replace all with “{replacement}”"));
+    }
+    if bar.close {
+        log(ui, format!("{name}: close"));
+    }
+}
 
-    fn log_pane(&mut self, name: &str, pane: &SearchPaneResponse) {
-        if let Some(key) = &pane.current_changed {
-            self.log(format!("{name}: reveal {key}"));
-        }
-        if let Some((replacement, key)) = &pane.replace {
-            self.log(format!("{name}: replace {key} with “{replacement}”"));
-        }
-        if let Some(replacement) = &pane.replace_all {
-            self.log(format!("{name}: replace all with “{replacement}”"));
-        }
-        if pane.close {
-            self.log(format!("{name}: close"));
-        }
+fn log_pane(ui: &Ui, name: &str, pane: &SearchPaneResponse) {
+    if let Some(key) = &pane.current_changed {
+        log(ui, format!("{name}: reveal {key}"));
+    }
+    if let Some((replacement, key)) = &pane.replace {
+        log(ui, format!("{name}: replace {key} with “{replacement}”"));
+    }
+    if let Some(replacement) = &pane.replace_all {
+        log(ui, format!("{name}: replace all with “{replacement}”"));
+    }
+    if pane.close {
+        log(ui, format!("{name}: close"));
     }
 }
 
@@ -318,7 +302,7 @@ pub fn find_bar(ui: &mut Ui, state: &mut FormState) {
             if bar.query_changed {
                 state.current = 0;
             }
-            state.log_bar("Passage", &bar);
+            log_bar(ui, "Passage", &bar);
             ui.add_space(8.0);
             let matches = find_all(&state.passage, &state.query, &state.selected);
             passage(ui, &state.passage, &matches, Some(state.current));
@@ -447,7 +431,7 @@ pub fn search_pane(ui: &mut Ui, state: &mut FormState) {
             if pane.close {
                 state.pane_open = false;
             }
-            state.log_pane("Document", &pane);
+            log_pane(ui, "Document", &pane);
         },
     );
     section(
@@ -468,7 +452,7 @@ pub fn search_pane(ui: &mut Ui, state: &mut FormState) {
                 .max_height(240.0)
                 .id_salt("pages")
                 .show(ui);
-            state.log_pane("Pages", &pane);
+            log_pane(ui, "Pages", &pane);
         },
     );
     section(
@@ -565,10 +549,10 @@ pub fn form(ui: &mut Ui, state: &mut FormState) {
                 });
             });
             if form.submitted {
-                state.log("Sign-up: submitted".to_owned());
+                log(ui, "Sign-up: submitted");
             }
             if form.blocked {
-                state.log(format!("Sign-up: blocked by {}", form.blockers.len()));
+                log(ui, format!("Sign-up: blocked by {}", form.blockers.len()));
             }
         },
     );
@@ -642,7 +626,7 @@ fn contact_form(ui: &mut Ui, state: &mut FormState) {
             ui.ctx().request_repaint();
         } else {
             state.saving_until = None;
-            state.log(format!("Contact: added {}", state.contact[0]));
+            log(ui, format!("Contact: added {}", state.contact[0]));
             state.contact = <[String; 3]>::default();
             Form::reset(ui.ctx(), form.id);
         }
@@ -670,7 +654,7 @@ pub fn problem_list(ui: &mut Ui, state: &mut FormState) {
                 .id_salt("checks")
                 .show(ui);
             if let Some(id) = list.action {
-                state.log(format!("Checks: open {id}"));
+                log(ui, format!("Checks: open {id}"));
             }
         },
     );
@@ -850,7 +834,7 @@ pub fn form_layout(ui: &mut Ui, state: &mut FormState) {
                         layout_field(ui, node, mode, &mut values);
                     });
             if let Some(change) = designer.change {
-                state.log(format!("Layout: {change:?}"));
+                log(ui, format!("Layout: {change:?}"));
             }
         },
     );
@@ -872,7 +856,7 @@ pub fn form_layout(ui: &mut Ui, state: &mut FormState) {
                 }
             });
             if form.submitted {
-                state.log("Layout form: submitted".to_owned());
+                log(ui, "Layout form: submitted");
             }
         },
     );
@@ -1025,7 +1009,7 @@ fn property_sections(ui: &mut Ui, state: &mut PropertyState<'_>) {
                 if size.reset {
                     values.size_overridden = false;
                     "16".clone_into(&mut values.font_size);
-                    log.push("Size: reset to inherited".to_owned());
+                    log(ui, "Size: reset to inherited");
                 }
                 let _ = PropertyRow::new("Line height")
                     .required(true)
@@ -1062,7 +1046,7 @@ fn property_sections(ui: &mut Ui, state: &mut PropertyState<'_>) {
             });
         });
     if reset.get() {
-        log.push("Typography: reset".to_owned());
+        log(ui, "Typography: reset");
     }
     let _ = PropertySection::new("Appearance")
         .key("appearance")
@@ -1104,7 +1088,6 @@ struct PropertyState<'s> {
 
 /// The property panel lab.
 pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
-    let mut log = Vec::new();
     section(
         ui,
         "A searchable panel",
@@ -1127,7 +1110,7 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
                         );
                     });
                 if panel.query_changed {
-                    log.push(format!("Filter: “{query}”"));
+                    log(ui, format!("Filter: “{query}”"));
                 }
                 state.property.query = query;
             });
@@ -1205,19 +1188,15 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
                         }
                     });
                 if panel.expanded_changed {
-                    log.push("Box settings: a section opened or closed".to_owned());
+                    log(ui, "Box settings: a section opened or closed");
                 }
             });
         },
     );
-    for event in log {
-        state.log(event);
-    }
 }
 
 /// The four-side property strip lab.
 pub fn four_side_property_strip(ui: &mut Ui, state: &mut FormState) {
-    let mut log = Vec::new();
     let values = &mut state.property;
     section(
         ui,
@@ -1234,10 +1213,10 @@ pub fn four_side_property_strip(ui: &mut Ui, state: &mut FormState) {
                             .unit("px")
                             .show(ui);
                         if margin.changed {
-                            log.push(format!("Margin: {:?}", values.margin));
+                            log(ui, format!("Margin: {:?}", values.margin));
                         }
                         if margin.linked_changed {
-                            log.push(format!("Margin linked: {:?}", values.margin_linked));
+                            log(ui, format!("Margin linked: {:?}", values.margin_linked));
                         }
                         let padding = FourSidePropertyStrip::new("Padding", &mut values.padding)
                             .link(FourSideLink::All)
@@ -1246,7 +1225,7 @@ pub fn four_side_property_strip(ui: &mut Ui, state: &mut FormState) {
                             .unit("px")
                             .show(ui);
                         if padding.changed {
-                            log.push(format!("Padding: {:?}", values.padding));
+                            log(ui, format!("Padding: {:?}", values.padding));
                         }
                     });
             });
@@ -1302,9 +1281,6 @@ pub fn four_side_property_strip(ui: &mut Ui, state: &mut FormState) {
             });
         },
     );
-    for event in log {
-        state.log(event);
-    }
 }
 
 /// What the wizard and questionnaire labs keep.
@@ -1361,7 +1337,6 @@ fn wizard_steps() -> Vec<WizardStep> {
 /// The wizard lab.
 pub fn wizard(ui: &mut Ui, state: &mut FormState) {
     let steps = wizard_steps();
-    let mut log = Vec::new();
     let lab = &mut state.steps;
     let now = ui.input(|input| input.time);
     section(
@@ -1429,16 +1404,16 @@ pub fn wizard(ui: &mut Ui, state: &mut FormState) {
                         }
                     });
                 if response.moved {
-                    log.push(format!(
-                        "Wizard: moved to {}",
-                        response.current.unwrap_or_default()
-                    ));
+                    log(
+                        ui,
+                        format!("Wizard: moved to {}", response.current.unwrap_or_default()),
+                    );
                 }
                 if response.finished {
-                    log.push("Wizard: finished".to_owned());
+                    log(ui, "Wizard: finished");
                 }
                 if response.cancelled {
-                    log.push("Wizard: cancelled".to_owned());
+                    log(ui, "Wizard: cancelled");
                 }
             });
         },
@@ -1463,9 +1438,6 @@ pub fn wizard(ui: &mut Ui, state: &mut FormState) {
             });
         },
     );
-    for event in log {
-        state.log(event);
-    }
 }
 
 fn survey_questions() -> Vec<Question> {
@@ -1502,7 +1474,6 @@ fn survey_questions() -> Vec<Question> {
 /// The questionnaire lab.
 pub fn questionnaire(ui: &mut Ui, state: &mut FormState) {
     let questions = survey_questions();
-    let mut log = Vec::new();
     let lab = &mut state.steps;
     section(
         ui,
@@ -1517,7 +1488,7 @@ pub fn questionnaire(ui: &mut Ui, state: &mut FormState) {
                     .label("Survey")
                     .show(ui);
                 if let Some(answers) = response.submitted {
-                    log.push(format!("Survey: submitted {answers:?}"));
+                    log(ui, format!("Survey: submitted {answers:?}"));
                 }
             });
         },
@@ -1532,7 +1503,7 @@ pub fn questionnaire(ui: &mut Ui, state: &mut FormState) {
                     .label("Survey, all questions")
                     .show(ui);
                 if let Some(answers) = response.submitted {
-                    log.push(format!("All at once: submitted {answers:?}"));
+                    log(ui, format!("All at once: submitted {answers:?}"));
                 }
             });
         },
@@ -1550,9 +1521,6 @@ pub fn questionnaire(ui: &mut Ui, state: &mut FormState) {
             });
         },
     );
-    for event in log {
-        state.log(event);
-    }
 }
 
 /// What the filter bar lab keeps.
@@ -1691,7 +1659,6 @@ const TASKS: [(&str, &str, f64, &str, &str, bool); 6] = [
 /// The filter bar lab.
 pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
     let fields = filter_fields();
-    let mut log = Vec::new();
     let lab = &mut state.filters;
     section(
         ui,
@@ -1705,7 +1672,7 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
                     SearchField::new("Search tasks", &mut lab.query).show(ui);
                 });
             if bar.changed {
-                log.push(format!("Filters: {} conditions", lab.conditions.len()));
+                log(ui, format!("Filters: {} conditions", lab.conditions.len()));
             }
             ui.add_space(8.0);
             let matcher = FilterMatcher::new(&lab.conditions, &fields).time_zone("UTC");
@@ -1745,13 +1712,10 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
                 .now(lab_now())
                 .show(ui);
             if bar.changed {
-                log.push(format!("Every filter: {} conditions", lab.every.len()));
+                log(ui, format!("Every filter: {} conditions", lab.every.len()));
             }
         },
     );
-    for event in log {
-        state.log(event);
-    }
 }
 
 /// Open or in-progress tasks that are urgent or take at least 3 hours, and not owned by Sam.
@@ -1813,7 +1777,6 @@ fn sample_tree() -> ConditionGroup {
 /// The condition builder lab.
 pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
     let fields = filter_fields();
-    let mut log = Vec::new();
     let lab = &mut state.filters;
     section(
         ui,
@@ -1827,7 +1790,7 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
                 .label("Task conditions")
                 .show(ui);
             if response.changed {
-                log.push("Conditions changed".to_owned());
+                log(ui, "Conditions changed");
             }
             ui.add_space(8.0);
             let matcher = ConditionMatcher::new(&lab.tree, &fields).time_zone("UTC");
@@ -1864,9 +1827,6 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
                 .show(ui);
         },
     );
-    for event in log {
-        state.log(event);
-    }
 }
 
 /// The floating toolbar lab's passage: the selected word and each word's formats.
@@ -1896,7 +1856,6 @@ const TOOLBAR_PASSAGE: &str = "Spring planting starts once the soil warms. Sow t
 
 /// The floating toolbar lab.
 pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
-    let mut log = Vec::new();
     let lab = &mut state.toolbar;
     section(
         ui,
@@ -1985,10 +1944,10 @@ pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
                 });
             if response.close {
                 lab.selected = None;
-                log.push("Toolbar closed with Escape".to_owned());
+                log(ui, "Toolbar closed with Escape");
             }
             if response.focus_entered {
-                log.push("Focus entered the toolbar".to_owned());
+                log(ui, "Focus entered the toolbar");
             }
             caption(
                 ui,
@@ -1999,9 +1958,6 @@ pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
             );
         },
     );
-    for event in log {
-        state.log(event);
-    }
 }
 
 /// The command palette lab: whether it is open, the commands and the last one run.
@@ -2086,7 +2042,6 @@ impl Default for PaletteLabState {
 
 /// The command palette lab.
 pub fn command_palette(ui: &mut Ui, state: &mut FormState) {
-    let mut log = Vec::new();
     let lab = &mut state.palette;
     section(
         ui,
@@ -2124,7 +2079,7 @@ pub fn command_palette(ui: &mut Ui, state: &mut FormState) {
     let response = rusty_components::CommandPalette::new("lab-commands", &lab.entries)
         .show(ui.ctx(), &mut lab.open);
     if let Some(action) = response.action {
-        log.push(format!("Ran {action}"));
+        log(ui, format!("Ran {action}"));
         lab.last = Some(action);
     }
     let small = rusty_components::CommandPalette::new("lab-small-commands", &lab.entries)
@@ -2132,10 +2087,7 @@ pub fn command_palette(ui: &mut Ui, state: &mut FormState) {
         .shortcut(None)
         .show(ui.ctx(), &mut lab.small_open);
     if let Some(action) = small.action {
-        log.push(format!("Ran {action}"));
+        log(ui, format!("Ran {action}"));
         lab.last = Some(action);
-    }
-    for event in log {
-        state.log(event);
     }
 }

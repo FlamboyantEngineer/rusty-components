@@ -12,12 +12,11 @@ use rusty_components::{
     Switch, Tone, ViewResponse,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, log, log_change, row, section};
 
 /// What the chart samples keep between frames.
 #[derive(Debug, Default)]
 pub struct ChartState {
-    events: Vec<String>,
     stacked: bool,
     horizontal: bool,
     area: bool,
@@ -42,46 +41,30 @@ impl std::fmt::Debug for Capture {
     }
 }
 
-impl ChartState {
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
-    }
-
-    fn report(&mut self, chart: &str, response: &ChartResponse) {
-        if response.hidden_changed {
-            let hidden = if response.hidden.is_empty() {
-                "none".to_owned()
-            } else {
-                response.hidden.join(", ")
-            };
-            self.events
-                .push(format!("{chart}: hidden series: {hidden}"));
-        }
-        if response.view_changed {
-            let view = if response.table_view {
-                "table"
-            } else {
-                "chart"
-            };
-            self.events.push(format!("{chart}: view: {view}"));
-        }
+fn report_view(ui: &Ui, chart: &str, response: &ViewResponse) {
+    report(ui, chart, &response.chart);
+    if response.range_changed {
+        let (from, to) = response.visible_range;
+        log_change(ui, format!("{chart}: visible {from:.3} to {to:.3}"));
     }
 }
 
-impl ChartState {
-    fn note(&mut self, event: String) {
-        if self.events.last() != Some(&event) {
-            self.events.push(event);
-        }
+fn report(ui: &Ui, chart: &str, response: &ChartResponse) {
+    if response.hidden_changed {
+        let hidden = if response.hidden.is_empty() {
+            "none".to_owned()
+        } else {
+            response.hidden.join(", ")
+        };
+        log(ui, format!("{chart}: hidden series: {hidden}"));
     }
-
-    fn report_view(&mut self, chart: &str, response: &ViewResponse) {
-        self.report(chart, &response.chart);
-        if response.range_changed {
-            let (from, to) = response.visible_range;
-            self.note(format!("{chart}: visible {from:.3} to {to:.3}"));
-        }
+    if response.view_changed {
+        let view = if response.table_view {
+            "table"
+        } else {
+            "chart"
+        };
+        log(ui, format!("{chart}: view: {view}"));
     }
 }
 
@@ -191,7 +174,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 chart = chart.series(apples).series(pears).series(plums);
             }
             let response = chart.show(ui);
-            state.report("Crates sold", &response);
+            report(ui, "Crates sold", &response);
         },
     );
     section(
@@ -209,7 +192,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 .height(200.0)
                 .show_summary(true)
                 .show(ui);
-            state.report("Checks per week", &response);
+            report(ui, "Checks per week", &response);
         },
     );
     section(
@@ -237,14 +220,14 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 )
                 .show_summary(true)
                 .show(ui);
-            state.report("Sprint burndown", &response);
+            report(ui, "Sprint burndown", &response);
             ui.add_space(12.0);
             let response = LineChart::new("builds", "Build minutes")
                 .series(build_minutes())
                 .reference(Reference::line("budget", "Budget", 8.0).tone(Tone::Danger))
                 .height(180.0)
                 .show(ui);
-            state.report("Build minutes", &response);
+            report(ui, "Build minutes", &response);
             ui.add_space(12.0);
             let response = LineChart::new("warm-up", "Warm-up, without points")
                 .series(LineSeries::new(
@@ -259,7 +242,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 .points(false)
                 .height(180.0)
                 .show(ui);
-            state.report("Warm-up", &response);
+            report(ui, "Warm-up", &response);
         },
     );
     section(
@@ -269,7 +252,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
         |ui| {
             row(ui, |ui| {
                 let response = test_results("results").show(ui);
-                state.report("Test results", &response);
+                report(ui, "Test results", &response);
             });
             ui.add_space(12.0);
             let response = DonutChart::new("fruit", "Fruit sold")
@@ -279,7 +262,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 .segment(DonutSegment::new("figs", "Figs", 9.0))
                 .diameter(200.0)
                 .show(ui);
-            state.report("Fruit sold", &response);
+            report(ui, "Fruit sold", &response);
         },
     );
     section(
@@ -324,7 +307,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 .x_label("Height")
                 .y_label("Weight")
                 .show(ui);
-            state.report("Height and weight", &response);
+            report(ui, "Height and weight", &response);
         },
     );
     section(
@@ -342,7 +325,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 .default_hidden(["plums"])
                 .default_table_view(true)
                 .show(ui);
-            state.report("Crates sold, as a table", &response);
+            report(ui, "Crates sold, as a table", &response);
         },
     );
 }
@@ -398,7 +381,7 @@ pub fn heatmap(ui: &mut Ui, state: &mut ChartState) {
                 .max_value(20.0)
                 .show_summary(true)
                 .show(ui);
-            state.report("Daily sign-ins", &response);
+            report(ui, "Daily sign-ins", &response);
         },
     );
     section(
@@ -409,7 +392,7 @@ pub fn heatmap(ui: &mut Ui, state: &mut ChartState) {
             let response = CalendarHeatmap::new("year", "A year of readings")
                 .days(quarter("2027-01-01", 365, 7))
                 .show(ui);
-            state.report("A year of readings", &response);
+            report(ui, "A year of readings", &response);
         },
     );
 }
@@ -519,7 +502,7 @@ pub fn event_chart(ui: &mut Ui, state: &mut ChartState) {
                 .format_x(seconds)
                 .x_label("Time")
                 .show(ui);
-            state.report_view("Event chart", &response);
+            report_view(ui, "Event chart", &response);
         },
     );
     section(
@@ -538,7 +521,7 @@ pub fn event_chart(ui: &mut Ui, state: &mut ChartState) {
                 .format_x(|value| format!("{value} Hz"))
                 .x_label("Frequency")
                 .show(ui);
-            state.report_view("Log events", &response);
+            report_view(ui, "Log events", &response);
         },
     );
 }
@@ -619,13 +602,13 @@ fn linked(ui: &mut Ui, state: &mut ChartState, layout: LinkedLayout) {
     }
     let response = chart.show(ui);
     let name = if overlay { "Overlay" } else { "Stacked" };
-    state.report_view(name, &response.view);
+    report_view(ui, name, &response.view);
     if response.changed {
         let cursors: Vec<String> = response
             .cursors
             .iter()
             .map(|cursor| format!("{} at {:.3}", cursor.name(), cursor.value()))
             .collect();
-        state.note(format!("{name}: cursors {}", cursors.join(", ")));
+        log_change(ui, format!("{name}: cursors {}", cursors.join(", ")));
     }
 }

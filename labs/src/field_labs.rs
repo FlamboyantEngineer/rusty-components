@@ -6,7 +6,7 @@ use rusty_components::{
     TextFieldType, Theme, ValidationMode, Validity, Variant, theme::Weight,
 };
 
-use crate::section::{caption, cycled, section};
+use crate::section::{caption, cycled, log, section};
 
 /// A row of fields, aligned at their tops so their labels line up, wrapping when narrow.
 fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
@@ -23,7 +23,6 @@ const TAKEN_NAMES: [&str; 3] = ["north", "south", "east"];
 /// What the field samples keep between frames.
 #[derive(Debug)]
 pub struct FieldState {
-    events: Vec<String>,
     input: [String; 6],
     /// The two independent drafts and what each last committed.
     drafts: [String; 2],
@@ -53,7 +52,6 @@ pub struct FieldState {
 impl Default for FieldState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             input: [
                 String::new(),
                 "Plain text".to_owned(),
@@ -95,29 +93,18 @@ impl Default for FieldState {
     }
 }
 
-impl FieldState {
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
-    }
-
-    /// Logs what a text field reported this frame, naming it `label`; a masked field's value
-    /// is never logged.
-    fn report(&mut self, label: &str, edit: &TextFieldResponse, masked: bool) {
-        if let Some(value) = &edit.committed {
-            if masked {
-                self.log(format!("{label}: committed (masked)"));
-            } else {
-                self.log(format!("{label}: committed “{value}”"));
-            }
-        }
-        if edit.reverted {
-            self.log(format!("{label}: reverted"));
+/// Logs what a text field reported this frame, naming it `label`; a masked field's value
+/// is never logged.
+fn report(ui: &Ui, label: &str, edit: &TextFieldResponse, masked: bool) {
+    if let Some(value) = &edit.committed {
+        if masked {
+            log(ui, format!("{label}: committed (masked)"));
+        } else {
+            log(ui, format!("{label}: committed “{value}”"));
         }
     }
-
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
+    if edit.reverted {
+        log(ui, format!("{label}: reverted"));
     }
 }
 
@@ -217,7 +204,7 @@ fn commit_section(ui: &mut Ui, state: &mut FieldState) {
                             committed.clone_from(value);
                             state.commits += 1;
                         }
-                        state.report(label, &edit, false);
+                        report(ui, label, &edit, false);
                     });
                 }
             });
@@ -286,17 +273,17 @@ fn validation_section(ui: &mut Ui, state: &mut FieldState) {
                     .description("A name or address.")
                     .width(260.0)
                     .show(ui);
-                state.report("Host", &edit, false);
+                report(ui, "Host", &edit, false);
                 let edit = TextField::new("Email", &mut state.email)
                     .kind(TextFieldType::Email)
                     .width(260.0)
                     .show(ui);
-                state.report("Email", &edit, false);
+                report(ui, "Email", &edit, false);
                 let edit = TextField::new("Address", &mut state.url)
                     .kind(TextFieldType::Url)
                     .width(260.0)
                     .show(ui);
-                state.report("Address", &edit, false);
+                report(ui, "Address", &edit, false);
             });
             row(ui, |ui| {
                 let edit = TextField::new("Unique name", &mut state.name)
@@ -314,14 +301,14 @@ fn validation_section(ui: &mut Ui, state: &mut FieldState) {
                     })
                     .width(260.0)
                     .show(ui);
-                state.report("Unique name", &edit, false);
+                report(ui, "Unique name", &edit, false);
                 let edit = TextField::new("Code", &mut state.code)
                     .min_length(4)
                     .validation_mode(ValidationMode::Blur)
                     .description("Checked once you leave it.")
                     .width(260.0)
                     .show(ui);
-                state.report("Code", &edit, false);
+                report(ui, "Code", &edit, false);
                 let mut pending = "checking".to_owned();
                 let _ = TextField::new("Pending", &mut pending)
                     .pending(true)
@@ -354,7 +341,7 @@ fn masked_section(ui: &mut Ui, state: &mut FieldState) {
                     .width(260.0)
                     .show(ui);
                 state.secret_debug = format!("{edit:?}");
-                state.report("Access key", &edit, true);
+                report(ui, "Access key", &edit, true);
             });
             caption(ui, &format!("Diagnostics: {}", state.secret_debug));
         },
@@ -380,7 +367,7 @@ fn states_section(ui: &mut Ui, state: &mut FieldState) {
                 let edit = TextField::new("Long host", &mut state.long_host)
                     .width(260.0)
                     .show(ui);
-                state.report("Long host", &edit, false);
+                report(ui, "Long host", &edit, false);
             });
         },
     );
@@ -406,7 +393,7 @@ fn frame_section(ui: &mut Ui, state: &mut FieldState) {
                     })
                     .width(240.0)
                     .show(ui);
-                state.report("Search", &edit, false);
+                report(ui, "Search", &edit, false);
                 let edit = TextField::new("Amount", &mut state.amount)
                     .end_adornment(|ui| {
                         let theme = Theme::of(ui);
@@ -418,13 +405,13 @@ fn frame_section(ui: &mut Ui, state: &mut FieldState) {
                     })
                     .width(180.0)
                     .show(ui);
-                state.report("Amount", &edit, false);
+                report(ui, "Amount", &edit, false);
                 let edit = TextField::new("Restorable", &mut state.restore)
                     .show_restore_button(true)
                     .description("Edit, then press the arrow.")
                     .width(240.0)
                     .show(ui);
-                state.report("Restorable", &edit, false);
+                report(ui, "Restorable", &edit, false);
             });
             row(ui, |ui| {
                 let edit = TextField::new("Notes", &mut state.note)
@@ -433,7 +420,7 @@ fn frame_section(ui: &mut Ui, state: &mut FieldState) {
                     .show_count(true)
                     .width(360.0)
                     .show(ui);
-                state.report("Notes", &edit, false);
+                report(ui, "Notes", &edit, false);
             });
         },
     );

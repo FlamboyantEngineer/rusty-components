@@ -38,7 +38,7 @@ use crate::picker_labs::PickerState;
 use crate::registry::Lab;
 use crate::rich_text_labs::RichTextState;
 use crate::scroll_labs::ScrollState;
-use crate::section::{caption, row, section};
+use crate::section::{caption, log, open_event_log, row, section, show_events};
 use crate::settings_labs;
 use crate::simple_field_labs::SimpleFieldState;
 use crate::text_labs::TextState;
@@ -46,46 +46,16 @@ use crate::text_labs::TextState;
 impl Lab {
     /// Draws the lab, then what its samples reported.
     pub fn show(self, ui: &mut Ui, state: &mut State) {
+        open_event_log(ui, self);
         self.draw(ui, state);
-        let events: Vec<&String> = state
-            .events
-            .iter()
-            .chain(state.layout.events())
-            .chain(state.fields.events())
-            .chain(state.simple_fields.events())
-            .chain(state.editing.events())
-            .chain(state.forms.events())
-            .chain(state.number_field.events())
-            .chain(state.navigation.events())
-            .chain(state.list.events())
-            .chain(state.card.events())
-            .chain(state.chart.events())
-            .chain(state.display.events())
-            .chain(state.people.events())
-            .chain(state.scroll.events())
-            .chain(state.arrange.events())
-            .chain(state.collection.events())
-            .chain(state.overlay.events())
-            .collect();
-        if !events.is_empty() {
-            section(
-                ui,
-                "Events",
-                "What the samples reported, newest first.",
-                |ui| {
-                    for event in events.iter().rev().take(6) {
-                        caption(ui, event);
-                    }
-                },
-            );
-        }
+        show_events(ui);
     }
 }
 
 /// What the samples keep between frames.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct State {
-    events: Vec<String>,
+    pub basic: BasicState,
     pub layout: LayoutState,
     pub fields: FieldState,
     pub simple_fields: SimpleFieldState,
@@ -119,6 +89,11 @@ pub struct State {
     pub motion: crate::motion_lab::MotionState,
     pub emoji: EmojiState,
     pub overlay: OverlayState,
+}
+
+/// What this file's samples keep between frames.
+#[derive(Debug)]
+pub struct BasicState {
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -141,43 +116,9 @@ pub struct State {
     progress: f32,
 }
 
-impl Default for State {
+impl Default for BasicState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
-            layout: LayoutState::default(),
-            fields: FieldState::default(),
-            simple_fields: SimpleFieldState::default(),
-            editing: EditingState::default(),
-            forms: FormState::default(),
-            settings: settings_labs::SettingsState::default(),
-            pickers: PickerState::default(),
-            files: FileState::default(),
-            assets: asset_lab::AssetState::default(),
-            data_views: data_view_labs::DataViewState::default(),
-            canvas: CanvasState::default(),
-            number_field: NumberFieldState::default(),
-            navigation: NavigationState::default(),
-            list: ListState::default(),
-            card: CardState::default(),
-            attribution: AttributionState::default(),
-            chart: ChartState::default(),
-            display: DisplayState::default(),
-            people: PeopleState::default(),
-            collection: CollectionState::default(),
-            scroll: ScrollState::default(),
-            arrange: ArrangeState::default(),
-            codes: CodeState::default(),
-            text: TextState::default(),
-            pdf: PdfState::default(),
-            code_editor: code_editor_labs::CodeEditorState::default(),
-            expression: expression_labs::ExpressionState::default(),
-            rich_text: RichTextState::default(),
-            conversation: ConversationState::default(),
-            characters: CharacterState::default(),
-            motion: crate::motion_lab::MotionState::default(),
-            emoji: EmojiState::default(),
-            overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
@@ -202,13 +143,7 @@ impl Default for State {
     }
 }
 
-impl State {
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
-    }
-}
-
-pub fn button(ui: &mut Ui, state: &mut State) {
+pub fn button(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Variants",
@@ -220,7 +155,7 @@ pub fn button(ui: &mut Ui, state: &mut State) {
                         .add(Button::new(variant.name()).variant(variant))
                         .clicked()
                     {
-                        state.log(format!("Clicked {}", variant.name()));
+                        log(ui, format!("Clicked {}", variant.name()));
                     }
                 }
             });
@@ -303,7 +238,7 @@ pub fn button(ui: &mut Ui, state: &mut State) {
                     .clicked()
                 {
                     state.pending_until = now + 1.5;
-                    state.log("Saving for 1.5 s");
+                    log(ui, "Saving for 1.5 s");
                 }
                 let _ = ui.add(Button::new("Pending").pending(true));
                 let _ = ui.add(Button::icon(Glyph::ArrowPath, "Refresh").pending(true));
@@ -345,7 +280,7 @@ pub fn button(ui: &mut Ui, state: &mut State) {
                 .show(ui);
             for (response, name) in clicked.iter().zip(["Cancel", "Save draft", "Publish"]) {
                 if response.clicked() {
-                    state.log(format!("Clicked {name}"));
+                    log(ui, format!("Clicked {name}"));
                 }
             }
             ui.add_space(8.0);
@@ -373,7 +308,7 @@ pub fn button(ui: &mut Ui, state: &mut State) {
     });
 }
 
-pub fn link(ui: &mut Ui, state: &mut State) {
+pub fn link(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Underline",
@@ -386,7 +321,7 @@ pub fn link(ui: &mut Ui, state: &mut State) {
                     (Underline::None, "Never underlined"),
                 ] {
                     if ui.add(Link::new(name).underline(underline)).clicked() {
-                        state.log(format!("Followed {name}"));
+                        log(ui, format!("Followed {name}"));
                     }
                 }
             });
@@ -480,7 +415,7 @@ pub fn badge(ui: &mut Ui) {
     );
 }
 
-pub fn checkbox(ui: &mut Ui, state: &mut State) {
+pub fn checkbox(ui: &mut Ui, state: &mut BasicState) {
     section(ui, "States", "", |ui| {
         row(ui, |ui| {
             let [unchecked, checked, mixed, invalid, disabled, _] = &mut state.checks;
@@ -506,7 +441,7 @@ pub fn checkbox(ui: &mut Ui, state: &mut State) {
         |ui| {
             for (value, label) in [(0, "Every change"), (1, "Daily digest"), (2, "Never")] {
                 if ui.add(Radio::new(&mut state.radio, value, label)).changed() {
-                    state.events.push(format!("Picked {label}"));
+                    log(ui, format!("Picked {label}"));
                 }
             }
             ui.add_space(6.0);
@@ -522,7 +457,7 @@ pub fn checkbox(ui: &mut Ui, state: &mut State) {
     );
 }
 
-pub fn switch(ui: &mut Ui, state: &mut State) {
+pub fn switch(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Sizes",
@@ -540,16 +475,14 @@ pub fn switch(ui: &mut Ui, state: &mut State) {
             .add(Switch::new(&mut state.word_wrap, "Wrap long lines"))
             .changed()
         {
-            state
-                .events
-                .push(format!("Wrap long lines: {}", state.word_wrap));
+            log(ui, format!("Wrap long lines: {}", state.word_wrap));
         }
         let _ = ui.add(Switch::new(&mut state.minimap, "Show the minimap"));
         ui.add_enabled(false, Switch::new(&mut state.word_wrap, "Disabled"));
     });
 }
 
-pub fn segmented(ui: &mut Ui, state: &mut State) {
+pub fn segmented(ui: &mut Ui, state: &mut BasicState) {
     section(ui, "Sizes", "", |ui| {
         for size in Size::ALL {
             let _ = ui.add(
@@ -580,7 +513,7 @@ pub fn segmented(ui: &mut Ui, state: &mut State) {
 /// The tabs of the reorder and close sample.
 const OPEN_TABS: [&str; 6] = ["Start", "Drafts", "Ideas", "Later", "Archive", "Shared"];
 
-pub fn tabs(ui: &mut Ui, state: &mut State) {
+pub fn tabs(ui: &mut Ui, state: &mut BasicState) {
     section(ui, "With a panel", "", |ui| {
         let _ = ui.add(Tabs::new(
             &mut state.tab,
@@ -706,7 +639,7 @@ pub fn tooltips(ui: &mut Ui) {
     );
 }
 
-fn menu_rows(menu: &mut Menu<'_>, state: &mut State) {
+fn menu_rows(menu: &mut Menu<'_>, state: &mut BasicState) {
     menu.section("Edit");
     let _ = menu.add(
         MenuItem::new("Cut")
@@ -742,7 +675,7 @@ fn menu_rows(menu: &mut Menu<'_>, state: &mut State) {
     );
 }
 
-pub fn menu(ui: &mut Ui, state: &mut State) {
+pub fn menu(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Rows",
@@ -763,7 +696,7 @@ pub fn menu(ui: &mut Ui, state: &mut State) {
     );
 }
 
-pub fn dropdown(ui: &mut Ui, state: &mut State) {
+pub fn dropdown(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Triggers",
@@ -793,7 +726,7 @@ pub fn dropdown(ui: &mut Ui, state: &mut State) {
                     picked
                 });
                 if let Some(Some(label)) = picked {
-                    state.log(format!("Chose {label}"));
+                    log(ui, format!("Chose {label}"));
                 }
                 let _ = DropdownMenu::from_button(Button::new("Options").variant(Variant::Primary))
                     .show(ui, |menu| menu_rows(menu, state));
@@ -826,7 +759,7 @@ pub fn dropdown(ui: &mut Ui, state: &mut State) {
                     let _ = menu.submenu(MenuItem::new("Go to page").inset(true), |menu| {
                         for page in 1..=60 {
                             if menu.item(format!("Page {page}")).clicked() {
-                                state.log(format!("Chose page {page}"));
+                                log(ui, format!("Chose page {page}"));
                             }
                         }
                     });
@@ -852,7 +785,7 @@ pub fn dropdown(ui: &mut Ui, state: &mut State) {
     );
 }
 
-pub fn context(ui: &mut Ui, state: &mut State) {
+pub fn context(ui: &mut Ui, state: &mut BasicState) {
     section(ui, "Right-click the area", "", |ui| {
         let theme = Theme::of(ui);
         let (rect, response) = ui.allocate_exact_size(
@@ -895,12 +828,12 @@ pub fn context(ui: &mut Ui, state: &mut State) {
             }
             picked
         }) {
-            state.log(format!("Chose {label}"));
+            log(ui, format!("Chose {label}"));
         }
     });
 }
 
-pub fn menubar(ui: &mut Ui, state: &mut State) {
+pub fn menubar(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Application menus",
@@ -950,7 +883,7 @@ pub fn menubar(ui: &mut Ui, state: &mut State) {
     );
 }
 
-pub fn select(ui: &mut Ui, state: &mut State) {
+pub fn select(ui: &mut Ui, state: &mut BasicState) {
     let fruits = ["Apple", "Banana", "Cherry", "Pear", "Watermelon"];
     section(
         ui,
@@ -966,9 +899,7 @@ pub fn select(ui: &mut Ui, state: &mut State) {
                         )
                         .changed()
                     {
-                        state
-                            .events
-                            .push(format!("Picked {}", state.fruit.unwrap_or("none")));
+                        log(ui, format!("Picked {}", state.fruit.unwrap_or("none")));
                     }
                 }
             });
@@ -989,7 +920,7 @@ pub fn select(ui: &mut Ui, state: &mut State) {
     });
 }
 
-pub fn progress(ui: &mut Ui, state: &mut State) {
+pub fn progress(ui: &mut Ui, state: &mut BasicState) {
     section(
         ui,
         "Spinner",

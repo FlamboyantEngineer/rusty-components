@@ -11,12 +11,11 @@ use rusty_components::{
     TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
 };
 
-use crate::section::{caption, cycled, row, section};
+use crate::section::{caption, cycled, log, row, section};
 
 /// What the overlay samples keep between frames.
 #[derive(Debug)]
 pub struct OverlayState {
-    events: Vec<String>,
     expanded: bool,
     accordion: Vec<String>,
     accordion_multiple: bool,
@@ -74,7 +73,6 @@ impl Default for OverlayState {
             ToastOptions::default(),
         );
         Self {
-            events: Vec::new(),
             expanded: true,
             accordion: vec!["shipping".to_owned()],
             accordion_multiple: false,
@@ -103,17 +101,6 @@ impl Default for OverlayState {
             tour_step: 0,
             tour_non_modal: false,
         }
-    }
-}
-
-impl OverlayState {
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
-    }
-
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
     }
 }
 
@@ -146,7 +133,10 @@ pub fn disclosure(ui: &mut Ui, state: &mut OverlayState) {
                     );
                 });
             if response.changed {
-                state.log(format!("Release details expanded: {}", response.expanded));
+                log(
+                    ui,
+                    format!("Release details expanded: {}", response.expanded),
+                );
             }
             Disclosure::new("end", "Indicator at the end")
                 .indicator_position(IndicatorPosition::End)
@@ -214,7 +204,7 @@ pub fn disclosure(ui: &mut Ui, state: &mut OverlayState) {
                 });
             if before != state.accordion {
                 let keys = state.accordion.join(", ");
-                state.log(format!("Accordion open: [{keys}]"));
+                log(ui, format!("Accordion open: [{keys}]"));
             }
         },
     );
@@ -248,7 +238,7 @@ pub fn popover(ui: &mut Ui, state: &mut OverlayState) {
                         }
                     });
                 if let Some(reason) = response.closed {
-                    state.log(format!("Filters closed: {reason:?}"));
+                    log(ui, format!("Filters closed: {reason:?}"));
                 }
                 let trigger = ui.add(Button::new("With arrow"));
                 let _ = Popover::new("arrow")
@@ -301,7 +291,7 @@ pub fn popover(ui: &mut Ui, state: &mut OverlayState) {
                         },
                     );
                 if let Some(reason) = response.closed {
-                    state.log(format!("Share closed: {reason:?}"));
+                    log(ui, format!("Share closed: {reason:?}"));
                 }
             });
             ui.add_space(120.0);
@@ -413,10 +403,10 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         });
     if response.action == Some(DialogActionKind::Primary) {
         state.dialog_open = false;
-        state.log("Invites sent");
+        log(ui, "Invites sent");
     }
     if let Some(reason) = response.closed {
-        state.log(format!("Invite dialog closed: {reason:?}"));
+        log(ui, format!("Invite dialog closed: {reason:?}"));
     }
     let saving = state.saving_until.is_some_and(|until| now < until);
     if let Some(until) = state.saving_until
@@ -424,7 +414,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
     {
         state.saving_until = None;
         state.form_dialog = false;
-        state.log("Profile saved");
+        log(ui, "Profile saved");
     }
     if saving {
         ctx.request_repaint();
@@ -449,7 +439,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         });
     match response.action {
         Some(DialogActionKind::Primary) => state.saving_until = Some(now + 1.0),
-        Some(DialogActionKind::Secondary) => state.log("Preview"),
+        Some(DialogActionKind::Secondary) => log(ui, "Preview"),
         _ => {}
     }
     let _ = Dialog::new("sheet")
@@ -513,7 +503,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         if outcome == ConfirmOutcome::Confirm {
             state.confirm_open = false;
         }
-        state.log(format!("Confirmation: {outcome:?}"));
+        log(ui, format!("Confirmation: {outcome:?}"));
     }
     if let Some(outcome) = ConfirmDialog::new("news", "Backups are on")
         .message("Your workspace is backed up every night.")
@@ -555,7 +545,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
             if ui.add(Button::new("Leave this page")).clicked()
                 && guard.confirm_leave(ui.ctx()) == LeaveCheck::Clean
             {
-                state.log("Left: nothing was dirty");
+                log(ui, "Left: nothing was dirty");
             }
         },
     );
@@ -568,7 +558,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
             LeaveDecision::Discard(_) => state.unsaved_dirty = [false, false],
             LeaveDecision::Stay | LeaveDecision::Leave => {}
         }
-        state.log(format!("Leave: {decision:?}"));
+        log(ui, format!("Leave: {decision:?}"));
     }
 }
 
@@ -638,7 +628,7 @@ pub fn drawer(ui: &mut Ui, state: &mut OverlayState) {
             ));
         });
     if let Some(reason) = response.closed {
-        state.log(format!("Drawer closed: {reason:?}"));
+        log(ui, format!("Drawer closed: {reason:?}"));
     }
 }
 
@@ -706,10 +696,10 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
     );
     let response = ToastRegion::new(&state.queue).show(&ctx);
     for key in response.actions {
-        state.log(format!("Toast action: {key:?}"));
+        log(ui, format!("Toast action: {key:?}"));
     }
     for key in state.queue.take_closed() {
-        state.log(format!("Toast closed: {key:?}"));
+        log(ui, format!("Toast closed: {key:?}"));
     }
     section(
         ui,
@@ -841,12 +831,12 @@ pub fn tour(ui: &mut Ui, state: &mut OverlayState) {
         .non_modal(state.tour_non_modal)
         .show(&ctx, &mut state.tour_open, &mut state.tour_step);
     if let Some(step) = response.step_changed {
-        state.log(format!("Tour step {}", step + 1));
+        log(ui, format!("Tour step {}", step + 1));
     }
     if response.finished {
-        state.log("Tour finished");
+        log(ui, "Tour finished");
     }
     if let Some(step) = response.skipped {
-        state.log(format!("Tour skipped at step {}", step + 1));
+        log(ui, format!("Tour skipped at step {}", step + 1));
     }
 }

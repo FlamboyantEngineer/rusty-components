@@ -12,12 +12,11 @@ use rusty_components::{
     Switch, TextMatch, TextMatchQuery, Tone, with_text_match,
 };
 
-use crate::section::{caption, cycled, row, section};
+use crate::section::{caption, cycled, log, row, section};
 
 /// What the collection samples keep between frames.
 #[derive(Debug)]
 pub struct CollectionState {
-    events: Vec<String>,
     page: usize,
     short_page: usize,
     pagination_enabled: bool,
@@ -35,7 +34,6 @@ pub struct CollectionState {
 impl Default for CollectionState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             page: 6,
             short_page: 2,
             pagination_enabled: true,
@@ -49,13 +47,6 @@ impl Default for CollectionState {
             shape: SegmentShape::Linear,
             animate_run: 0,
         }
-    }
-}
-
-impl CollectionState {
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
     }
 }
 
@@ -251,7 +242,7 @@ pub fn pagination(ui: &mut Ui, state: &mut CollectionState) {
                 .show(ui)
                 .changed()
             {
-                state.events.push(format!("Page {}", state.page));
+                log(ui, format!("Page {}", state.page));
             }
             caption(ui, &format!("Showing page {} of 20", state.page));
         },
@@ -300,7 +291,7 @@ pub fn load_more(ui: &mut Ui, state: &mut CollectionState) {
                     .show(ui);
                 if response.load {
                     state.pending_until = now + 1.0;
-                    state.events.push("Loading 4 more messages".to_owned());
+                    log(ui, "Loading 4 more messages");
                 }
             } else {
                 caption(ui, "Every message is loaded.");
@@ -572,7 +563,7 @@ pub fn image(ui: &mut Ui, state: &mut CollectionState) {
                         .show_retry(true)
                         .show(ui);
                     if response.retried {
-                        state.events.push("Reloading the harbor picture".to_owned());
+                        log(ui, "Reloading the harbor picture");
                     }
                 });
                 ui.vertical(|ui| {

@@ -1,5 +1,7 @@
 //! The lab page's building blocks: a titled section with a short note over a framed stage.
 
+use std::collections::VecDeque;
+
 use egui::{Frame, Id, Margin, Pos2, Rect, RichText, Stroke, Ui};
 use rusty_components::{Theme, theme::Weight};
 
@@ -180,6 +182,62 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
     });
 }
 
+/// What the samples of the open lab reported, newest last.
+#[derive(Clone, Debug, Default)]
+struct EventLog {
+    lab: Option<Lab>,
+    events: VecDeque<String>,
+}
+
+fn with_event_log<R>(ui: &Ui, act: impl FnOnce(&mut EventLog) -> R) -> R {
+    let id = Id::unique("lab-event-log");
+    ui.data_mut(|data| act(data.get_temp_mut_or_default(id)))
+}
+
+/// Logs what a sample reported, for the lab's Events section, which keeps the newest six.
+pub fn log(ui: &Ui, event: impl Into<String>) {
+    let event = event.into();
+    with_event_log(ui, |log| {
+        log.events.push_back(event);
+        if log.events.len() > 6 {
+            log.events.pop_front();
+        }
+    });
+}
+
+/// Logs what a sample reports for as long as it holds: once, while nothing else happens.
+pub fn log_change(ui: &Ui, event: impl Into<String>) {
+    let event = event.into();
+    if with_event_log(ui, |log| log.events.back() != Some(&event)) {
+        log(ui, event);
+    }
+}
+
+/// Starts the log anew when another lab opens.
+pub fn open_event_log(ui: &Ui, lab: Lab) {
+    with_event_log(ui, |log| {
+        if log.lab != Some(lab) {
+            *log = EventLog {
+                lab: Some(lab),
+                events: VecDeque::new(),
+            };
+        }
+    });
+}
+
+/// The Events section, once a sample of the open lab has reported something.
+pub fn show_events(ui: &mut Ui) {
+    let events = with_event_log(ui, |log| log.events.clone());
+    if !events.is_empty() {
+        let note = "What the samples reported, newest first.";
+        section(ui, "Events", note, |ui| {
+            for event in events.iter().rev() {
+                caption(ui, event);
+            }
+        });
+    }
+}
+
 /// The first of a pair of samples, or the second when `second`.
 pub const fn either<T>(pair: &[T; 2], second: bool) -> &T {
     let [first, other] = pair;
@@ -261,6 +319,31 @@ mod tests {
         });
         output.textures_delta.clear();
         (sections, drawn)
+    }
+
+    // The log keeps the newest six events of the open lab, and another lab starts its own.
+    #[test]
+    fn the_event_log_follows_the_open_lab() {
+        let ctx = Context::default();
+        let mut run = |act: &dyn Fn(&Ui)| {
+            let mut events = VecDeque::new();
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                act(ui);
+                events = with_event_log(ui, |log| log.events.clone());
+            });
+            output.textures_delta.clear();
+            events
+        };
+        let kept = run(&|ui| {
+            open_event_log(ui, Lab::Button);
+            for n in 1..=8 {
+                log(ui, format!("event {n}"));
+            }
+            log_change(ui, "event 8");
+        });
+        assert_eq!(kept, [3, 4, 5, 6, 7, 8].map(|n| format!("event {n}")));
+        assert_eq!(run(&|ui| open_event_log(ui, Lab::Button)), kept);
+        assert!(run(&|ui| open_event_log(ui, Lab::Link)).is_empty());
     }
 
     // RC-LABS-1.7: scrolling a focused control out of view keeps it registered.

@@ -13,12 +13,11 @@ use rusty_components::{
     TreeNode, TreeState,
 };
 
-use crate::section::{caption, cycled, section};
+use crate::section::{caption, cycled, log, section};
 
 /// What the scroll samples keep between frames.
 #[derive(Debug)]
 pub struct ScrollState {
-    events: Vec<String>,
     log_lines: usize,
     outline_current: Option<String>,
     outline_jump: Option<f32>,
@@ -36,7 +35,6 @@ pub struct ScrollState {
 impl Default for ScrollState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             log_lines: 12,
             outline_current: None,
             outline_jump: None,
@@ -50,13 +48,6 @@ impl Default for ScrollState {
             looping: false,
             tree: TreeLabState::default(),
         }
-    }
-}
-
-impl ScrollState {
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
     }
 }
 
@@ -114,10 +105,10 @@ pub fn scroll_region(ui: &mut Ui, state: &mut ScrollState) {
                     list_rows(ui, 40);
                 });
             if response.top_reached {
-                state.events.push("Reached the top".to_owned());
+                log(ui, "Reached the top");
             }
             if response.bottom_reached {
-                state.events.push("Reached the bottom".to_owned());
+                log(ui, "Reached the bottom");
             }
             caption(
                 ui,
@@ -248,10 +239,10 @@ pub fn outline(ui: &mut Ui, state: &mut ScrollState) {
                     if let Some(followed) = &response.followed {
                         let index = headings.iter().position(|h| &h.id == followed);
                         state.outline_jump = index.and_then(|index| state.heading_tops.get(index).copied());
-                        state.events.push(format!("Followed {followed}"));
+                        log(ui, format!("Followed {followed}"));
                     }
                     if let Some((id, CurrentReason::Scroll)) = &response.current_change {
-                        state.events.push(format!("Current {id} (scroll)"));
+                        log(ui, format!("Current {id} (scroll)"));
                     }
                 });
                 ui.vertical(|ui| {
@@ -311,9 +302,7 @@ pub fn outline(ui: &mut Ui, state: &mut ScrollState) {
                     .default_current("events")
                     .show(ui);
                 if let Some(expanded) = response.expanded_change {
-                    state
-                        .events
-                        .push(format!("Expanded: {}", expanded.join(", ")));
+                    log(ui, format!("Expanded: {}", expanded.join(", ")));
                 }
             });
         },
@@ -421,16 +410,14 @@ pub fn navigation_rail(ui: &mut Ui, state: &mut ScrollState) {
                         })
                         .show(ui, |rail| rail_body(rail, &current));
                     if let Some(pressed) = response.pressed {
-                        state.events.push(format!("Opened {pressed}"));
+                        log(ui, format!("Opened {pressed}"));
                         state.rail_current = pressed;
                     }
                     if response.collapsed_changed {
-                        state
-                            .events
-                            .push(format!("Collapsed: {}", state.rail_collapsed));
+                        log(ui, format!("Collapsed: {}", state.rail_collapsed));
                     }
                     if let Some((group, open)) = response.group_toggled {
-                        state.events.push(format!("{group} open: {open}"));
+                        log(ui, format!("{group} open: {open}"));
                     }
                     ui.vertical(|ui| {
                         ui.add_space(16.0);
@@ -531,7 +518,7 @@ pub fn carousel(ui: &mut Ui, state: &mut ScrollState) {
                 .swiping(true)
                 .show(ui, slide);
             if let Some(index) = response.changed {
-                state.events.push(format!("Showing slide {}", index + 1));
+                log(ui, format!("Showing slide {}", index + 1));
             }
         },
     );
@@ -754,7 +741,6 @@ fn expanded_list(state: &TreeState) -> String {
 
 pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
     let state = &mut scroll.tree;
-    let events = &mut scroll.events;
     section(
         ui,
         "Files",
@@ -799,18 +785,21 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                         }
                     });
                 if let Some(action) = response.action {
-                    events.push(format!("Opened {action}"));
+                    log(ui, format!("Opened {action}"));
                     state.current = Some(action);
                 }
                 if let Some((id, name)) = response.renamed {
-                    events.push(format!("Renamed {id} to {name}"));
+                    log(ui, format!("Renamed {id} to {name}"));
                     rename_node(&mut state.files, &id, &name);
                 }
                 if let Some((id, entry)) = response.menu_action {
-                    events.push(format!("Menu {entry} on {id}"));
+                    log(ui, format!("Menu {entry} on {id}"));
                 }
                 if response.expanded_changed {
-                    events.push(format!("Expanded: {}", expanded_list(&state.files_state)));
+                    log(
+                        ui,
+                        format!("Expanded: {}", expanded_list(&state.files_state)),
+                    );
                 }
             });
         },
@@ -828,16 +817,19 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                     .selection_propagation(true)
                     .show(ui, &check_nodes(), &mut state.checks, |_, _| {});
                 if response.selection_changed {
-                    events.push(format!(
-                        "Selected: {}",
-                        state
-                            .checks
-                            .selected
-                            .iter()
-                            .cloned()
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
+                    log(
+                        ui,
+                        format!(
+                            "Selected: {}",
+                            state
+                                .checks
+                                .selected
+                                .iter()
+                                .cloned()
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    );
                 }
             });
         },
@@ -884,7 +876,7 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                 }
                 let response = tree.show(ui, &state.lazy, &mut state.lazy_state, |_, _| {});
                 for (id, reason) in response.load {
-                    events.push(format!("Load {id} ({reason:?})"));
+                    log(ui, format!("Load {id} ({reason:?})"));
                     state.failed = None;
                     state.loading_until.push((id, now + 1.2));
                 }
