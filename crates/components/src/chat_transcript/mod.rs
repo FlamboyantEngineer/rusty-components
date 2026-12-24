@@ -21,6 +21,7 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::common::flag;
+use crate::scroll_feed::{GAP, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
 use crate::{Announcer, Button, Glyph, Politeness, Spinner, Variant, motion, strings};
 
 pub(crate) use grouping::chat_timestamp;
@@ -207,10 +208,8 @@ pub struct ChatTranscript<'a> {
     overlay: Option<Slot<'a>>,
 }
 
-/// The log's padding (`.ui-chat-transcript__log > viewport { padding: 12px }`).
-const PADDING: f32 = 12.0;
-/// The feed's row gap (`gap: 12px`).
-const GAP: f32 = 12.0;
+/// How near the end counts as there.
+const END: f32 = 2.0;
 /// The history row's height and its padding below (`min-height: 24px; padding-block-end: 12px`).
 const HISTORY: f32 = 24.0 + 12.0;
 
@@ -437,15 +436,10 @@ impl<'a> ChatTranscript<'a> {
                 .find(|&i| self.key_at(i).is_some_and(|key| self.row_id(key) == f))
         });
         // Layout estimates.
-        let Estimates {
-            heights,
-            tops,
-            feed_bottom,
-            history,
-        } = self.estimates(&memory);
+        let (rows, history) = self.estimates(&memory);
         if !self.inert {
             let focus = (message_keys.as_slice(), focused_row);
-            self.keyboard(ui, &mut memory, focus, &tops, &mut out);
+            self.keyboard(ui, &mut memory, focus, &rows.tops, &mut out);
         }
         self.follow_focus_key(&mut memory, ui, (focused, focused_row));
         self.restore_lost_focus(&mut memory, ui, focused);
@@ -467,20 +461,18 @@ impl<'a> ChatTranscript<'a> {
         let index_of = |key: &str| self.index_of(key);
 
         // The anchor's spacer keeps the scroll range (RC-CHAT-TRANSCRIPT-1.5).
-        let anchor_index = memory.anchor.as_deref().and_then(index_of);
-        if memory.anchor.is_some() && anchor_index.is_none() {
-            memory.anchor = None;
+        let anchor_index = memory.feed.anchor.as_deref().and_then(index_of);
+        if memory.feed.anchor.is_some() && anchor_index.is_none() {
+            memory.feed.anchor = None;
         }
         let kept_space = memory.kept_space;
-        let spacer = |feed_bottom: f32, anchor_top: Option<f32>| {
-            anchor_top.map_or(kept_space, |top| {
-                (viewport - PADDING - (feed_bottom - (top - PADDING))).max(0.0)
-            })
+        let reserve = |bottom: f32, anchor_top: Option<f32>| {
+            anchor_top.map_or(kept_space, |top| spacer(viewport, bottom, top))
         };
-        let top_at = |index: usize| tops.get(index).copied().unwrap_or(feed_bottom);
-        let height_at = |index: usize| heights.get(index).copied().unwrap_or_default();
+        let top_at = |index: usize| rows.top(index).unwrap_or(rows.bottom);
+        let height_at = |index: usize| rows.heights.get(index).copied().unwrap_or_default();
         let content_estimate =
-            feed_bottom + spacer(feed_bottom, anchor_index.map(top_at)) + PADDING;
+            rows.bottom + reserve(rows.bottom, anchor_index.map(top_at)) + PADDING;
 
         // Where the view starts this frame.
         let max_offset = |content: f32| (content - viewport).max(0.0);
@@ -498,8 +490,8 @@ impl<'a> ChatTranscript<'a> {
         let forced = self.forced_rows(&memory, highlighted);
         let shown = if self.virtualized {
             window(
-                &tops,
-                &heights,
+                &rows.tops,
+                &rows.heights,
                 offset_used..offset_used + viewport,
                 &forced,
             )
@@ -530,7 +522,7 @@ impl<'a> ChatTranscript<'a> {
         } else {
             Some(message_keys.len())
         };
-        let mut measured: Vec<Option<(f32, f32)>> = vec![None; self.entries.len()];
+        let mut measured: Vec<Option<Span>> = vec![None; self.entries.len()];
         let mut anchor_top = None;
         let mut feed_end = PADDING + history;
         let label = self
@@ -635,13 +627,13 @@ impl<'a> ChatTranscript<'a> {
                         if let Some(slot) = measured.get_mut(index) {
                             *slot = Some((content_top, bottom - top));
                         }
-                        if memory.anchor.as_deref() == Some(entry.key.as_ref()) {
+                        if memory.feed.anchor.as_deref() == Some(entry.key.as_ref()) {
                             anchor_top = Some(content_top);
                         }
                         index += 1;
                     }
                     feed_end = ui.min_rect().max.y - origin;
-                    let space = spacer(feed_end, anchor_top);
+                    let space = reserve(feed_end, anchor_top);
                     if space > 0.0 {
                         ui.add_space(space);
                     }
@@ -657,17 +649,11 @@ impl<'a> ChatTranscript<'a> {
 
         // Measurements.
         self.remember_heights(&mut memory, &measured);
-        let previous_limit = (memory.content - memory.viewport).max(0.0);
-        memory.viewport = viewport;
-        memory.content = content;
-        let limit = max_offset(content);
-
         // The reader's own scrolling (RC-CHAT-TRANSCRIPT-1.2).
-        let moved = (scrolled_to - offset_used).abs();
-        // An offset past last frame's end is clamped to it before the content grows.
-        let clamped = offset_used > scrolled_to && scrolled_to >= previous_limit.min(limit) - 0.5;
-        let at_bottom = scrolled_to >= limit - 2.0;
-        if moved >= 1.0 && !clamped {
+        let scrolled = (memory.feed).measure((offset_used, scrolled_to), (content, viewport), END);
+        let limit = scrolled.limit;
+        let at_bottom = scrolled.at_end;
+        if scrolled.by_reader {
             follow_reader(&mut memory, at_bottom);
         }
         stop_at_press(ui, &mut memory, log_rect, at_bottom);
@@ -679,52 +665,46 @@ impl<'a> ChatTranscript<'a> {
         let measured_at = |index: usize| measured.get(index).copied().flatten();
         let actual_top = |key: &str| index_of(key).and_then(measured_at).map(|(t, _)| t);
         // A reply that fills the anchor's reserve is followed from then on.
-        if let Some(top) = memory.anchor.as_deref().and_then(actual_top) {
-            memory.kept_space = spacer(feed_end, Some(top));
-            if memory.kept_space <= 0.0 && memory.following {
-                memory.anchor = None;
+        if let Some(top) = memory.feed.anchor.as_deref().and_then(actual_top) {
+            memory.kept_space = spacer(viewport, feed_end, top);
+            if memory.kept_space <= 0.0 && memory.feed.following {
+                memory.feed.anchor = None;
             }
         }
         let gliding = memory.glide.is_some();
-        let rows = Measured {
+        let drawn = Measured {
             index_of: &index_of,
             span_at: &measured_at,
             actual_top: &actual_top,
         };
         let target = self.settle_target(
             &mut memory,
-            &rows,
-            (scrolled_to, moved < 1.0),
+            &drawn,
+            (scrolled_to, scrolled.still),
             (viewport, limit),
             now,
         );
-        if let Some(target) = target {
-            let target = target.clamp(0.0, limit);
-            if (target - scrolled_to).abs() > 0.5 {
-                next = target;
-                // A glide to the end moves on over the next frames; one that brings a message to the
-                // top keeps it where it is while rows appear above it.
-                if !gliding || memory.anchor.is_some() {
-                    ctx.request_discard("chat transcript settles its scroll position");
-                }
-                ctx.request_repaint();
+        if let Some(to) = settle(target, scrolled_to, limit) {
+            next = to;
+            // A glide to the end moves on over the next frames; one that brings a message to the
+            // top keeps it where it is while rows appear above it.
+            if !gliding || memory.feed.anchor.is_some() {
+                ctx.request_discard("chat transcript settles its scroll position");
             }
+            ctx.request_repaint();
         }
-        memory.offset = next;
+        memory.feed.offset = next;
         // Once the anchor lets go, the space below shrinks to what the view still shows, so
         // scrolling back down stops at the conversation's end.
-        if memory.anchor.is_none() {
+        if memory.feed.anchor.is_none() {
             memory.kept_space = glide::trim(memory.kept_space, next + viewport, feed_end, PADDING);
         }
         // The first message in view, to keep the reader's place (RC-CHAT-TRANSCRIPT-4.2).
-        memory.place = measured
-            .iter()
-            .enumerate()
-            .find(|(_, m)| m.is_some_and(|(t, h)| t + h > next + PADDING))
-            .and_then(|(i, m)| Some((self.key_owned(i)?, (*m)?.0 - next)));
+        let keys = self.entries.iter().map(|entry| Some(entry.key.as_ref()));
+        (memory.feed).keep_place(keys.zip(measured.iter().copied()), next, next + PADDING);
 
         // Focus a row asked for.
-        self.focus_pending(&mut memory, &ctx, &rows, (next, scrolled_to, limit));
+        self.focus_pending(&mut memory, &ctx, &drawn, (next, scrolled_to, limit));
 
         // Older history near the top (RC-CHAT-TRANSCRIPT-4.1).
         if self.has_older && !self.loading_older && !self.inert {
@@ -736,7 +716,7 @@ impl<'a> ChatTranscript<'a> {
             let estimated: &dyn Fn(usize) -> f32 = &top_at;
             let rows = (measured.as_slice(), estimated);
             self.unread_bar(ui, &mut memory, log_rect, rows, next, &message_keys);
-            let at_bottom = next >= limit - 2.0;
+            let at_bottom = next >= limit - END;
             if !at_bottom && memory.glide.is_none() && !self.entries.is_empty() {
                 let unseen = memory.unseen.len();
                 let label = if unseen > 0 {
@@ -748,24 +728,10 @@ impl<'a> ChatTranscript<'a> {
                     Button::new(label).start_glyph(Glyph::ArrowDown)
                 } else {
                     Button::icon(Glyph::ArrowDown, label)
-                }
-                .variant(Variant::Outline)
-                .size(Size::Sm);
-                let size = vec2(log_rect.width(), tokens.control_height_sm);
-                let rect =
-                    Rect::from_min_size(pos2(log_rect.min.x, log_rect.max.y - 12.0 - size.y), size);
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(Layout::top_down(Align::Center)),
-                );
-                if child
-                    .push_id(self.id.with("jump"), |ui| ui.add(button))
-                    .inner
-                    .clicked()
-                {
-                    memory.following = true;
-                    memory.anchor = None;
+                };
+                if jump_button(ui, log_rect, false, self.id.with("jump"), button) {
+                    memory.feed.following = true;
+                    memory.feed.anchor = None;
                     memory.unseen.clear();
                     memory.pending_focus = message_keys.last().and_then(|&i| self.key_owned(i));
                     ctx.request_repaint();
@@ -869,8 +835,8 @@ impl<'a> ChatTranscript<'a> {
         }
         memory.highlighted = highlighted.map(str::to_owned);
         if let Some(key) = highlighted {
-            memory.following = false;
-            memory.anchor = None;
+            memory.feed.following = false;
+            memory.feed.anchor = None;
             memory.focus_center = true;
             memory.pending_focus = Some(key.to_owned());
             memory.quiet_focus = ctx.text_edit_focused().then(|| key.to_owned());
@@ -933,39 +899,21 @@ impl<'a> ChatTranscript<'a> {
         }
     }
 
-    /// The layout's estimates: each row's height as measured, else the average, and the tops
-    /// they give below the history line.
-    fn estimates(&self, memory: &Memory) -> Estimates {
+    /// The rows laid out below the history line, each as tall as measured, else as the average;
+    /// and that line's height.
+    fn estimates(&self, memory: &Memory) -> (Rows, f32) {
         let average = memory.average_height();
-        let heights: Vec<f32> = self
-            .entries
-            .iter()
-            .map(|e| {
-                memory
-                    .heights
-                    .get(e.key.as_ref())
-                    .copied()
-                    .unwrap_or(average)
-            })
-            .collect();
+        let height_of = |entry: &TranscriptEntry<'_>| {
+            let measured = memory.heights.get(entry.key.as_ref());
+            measured.copied().unwrap_or(average)
+        };
+        let heights = self.entries.iter().map(height_of).collect();
         let history = if self.has_older || self.loading_older {
             HISTORY
         } else {
             0.0
         };
-        let mut tops = Vec::with_capacity(heights.len());
-        let mut y = PADDING + history;
-        for height in &heights {
-            tops.push(y);
-            y += height + GAP;
-        }
-        let feed_bottom = if heights.is_empty() { y } else { y - GAP };
-        Estimates {
-            heights,
-            tops,
-            feed_bottom,
-            history,
-        }
+        (Rows::stack(PADDING + history, heights), history)
     }
 
     /// Where the view starts this frame: at a row to focus, at the anchor, gliding or following
@@ -978,7 +926,7 @@ impl<'a> ChatTranscript<'a> {
         (viewport, max): (f32, f32),
         now: f64,
     ) -> f32 {
-        if pending.is_some() || !(anchor.is_some() || memory.following) {
+        if pending.is_some() || !(anchor.is_some() || memory.feed.following) {
             memory.glide = None;
         }
         if let Some(index) = pending {
@@ -986,29 +934,19 @@ impl<'a> ChatTranscript<'a> {
                 memory,
                 top_at(index),
                 height_at(index),
-                memory.offset,
+                memory.feed.offset,
                 viewport,
             );
         }
-        if let Some(index) = anchor {
-            let offset = top_at(index) - PADDING;
-            return memory.glide.as_mut().map_or(offset, |glide| {
-                glide.follow(offset);
-                glide.at(offset, now).0
-            });
+        let place_top = |key: &str| self.index_of(key).map(top_at);
+        let target = (memory.feed).start(anchor.map(top_at), max, &place_top);
+        let Some(glide) = memory.glide.as_mut() else {
+            return target;
+        };
+        if anchor.is_some() {
+            glide.follow(target);
         }
-        if let Some(glide) = memory.glide.as_mut() {
-            return glide.at(max, now).0;
-        }
-        if memory.following {
-            return max;
-        }
-        if let Some((key, delta)) = &memory.place
-            && let Some(index) = self.index_of(key)
-        {
-            return top_at(index) - delta;
-        }
-        memory.offset
+        glide.at(target, now).0
     }
 
     /// The rows drawn whatever the view shows (RC-CHAT-TRANSCRIPT-1.6): the focused, anchored,
@@ -1018,7 +956,7 @@ impl<'a> ChatTranscript<'a> {
         let mut forced: HashSet<usize> = HashSet::new();
         for key in [
             memory.focus_key.as_deref(),
-            memory.anchor.as_deref(),
+            memory.feed.anchor.as_deref(),
             memory.pending_focus.as_deref(),
             highlighted,
             self.kept,
@@ -1048,7 +986,7 @@ impl<'a> ChatTranscript<'a> {
     }
 
     /// Remembers the heights the drawn rows measured.
-    fn remember_heights(&self, memory: &mut Memory, measured: &[Option<(f32, f32)>]) {
+    fn remember_heights(&self, memory: &mut Memory, measured: &[Option<Span>]) {
         for (entry, m) in self.entries.iter().zip(measured) {
             if let Some((_, h)) = m {
                 memory.heights.insert(entry.key.to_string(), *h);
@@ -1066,35 +1004,22 @@ impl<'a> ChatTranscript<'a> {
         (viewport, limit): (f32, f32),
         now: f64,
     ) -> Option<f32> {
-        let gliding = memory.glide.is_some();
         if let Some(index) = memory.pending_focus.as_deref().and_then(rows.index_of)
             && let Some((top, h)) = (rows.span_at)(index)
         {
             return Some(self.focus_offset(memory, top, h, scrolled_to, viewport));
         }
-        if let Some(top) = memory.anchor.as_deref().and_then(rows.actual_top) {
-            return (memory.following || still).then(|| {
-                let target = top - PADDING;
-                if let Some(glide) = memory.glide.as_mut() {
-                    glide.follow(target);
-                }
-                Self::glide_to(memory, target, now)
-            });
+        let anchor_top = memory.feed.anchor.as_deref().and_then(rows.actual_top);
+        if anchor_top.is_some() && !(memory.feed.following || still) {
+            return None;
         }
-        if memory.following {
-            return Some(if gliding {
-                Self::glide_to(memory, limit, now)
-            } else {
-                limit
-            });
-        }
-        if still
-            && let Some((key, delta)) = &memory.place
-            && let Some(top) = (rows.actual_top)(key)
+        let target = (memory.feed).target(anchor_top, limit, still, rows.actual_top)?;
+        if anchor_top.is_some()
+            && let Some(glide) = memory.glide.as_mut()
         {
-            return Some(top - delta);
+            glide.follow(target);
         }
-        None
+        Some(Self::glide_to(memory, target, now))
     }
 
     /// Focuses the row asked for once it is measured, in place unless it is focused quietly;
@@ -1117,7 +1042,7 @@ impl<'a> ChatTranscript<'a> {
             crate::common::focus_in_place(ctx, self.row_id(&key));
         }
         if (next - scrolled_to).abs() <= 0.5 {
-            memory.following |= next >= limit - 2.0;
+            memory.feed.following |= next >= limit - END;
             memory.pending_focus = None;
             memory.quiet_focus = None;
             memory.focus_top = false;
@@ -1182,7 +1107,7 @@ impl<'a> ChatTranscript<'a> {
                     changes.older,
                 )));
         }
-        let at_bottom = memory.offset >= (memory.content - memory.viewport).max(0.0) - 2.0;
+        let at_bottom = memory.feed.offset >= memory.feed.limit() - END;
         for &index in &changes.arrivals {
             let Some(entry) = self.entries.get(index) else {
                 continue;
@@ -1192,19 +1117,19 @@ impl<'a> ChatTranscript<'a> {
             };
             if message.origin == ChatOrigin::Sent {
                 memory.sent = Some(entry.key.to_string());
-                memory.following = true;
+                memory.feed.following = true;
                 memory.unseen.clear();
                 // A steer keeps the view, and any anchor, where they are.
                 if self.scroll_mode == ScrollMode::Anchor && !self.steers(memory, index) {
-                    memory.anchor = Some(entry.key.to_string());
-                    memory.glide = glide_from.map(|time| Glide::new(memory.offset, time));
+                    memory.feed.anchor = Some(entry.key.to_string());
+                    memory.glide = glide_from.map(|time| Glide::new(memory.feed.offset, time));
                 }
                 continue;
             }
             if quiet {
                 continue;
             }
-            if !(at_bottom && memory.following) && memory.anchor.is_none() {
+            if !(at_bottom && memory.feed.following) && memory.feed.anchor.is_none() {
                 memory.unseen.insert(entry.key.to_string());
             }
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
@@ -1216,7 +1141,7 @@ impl<'a> ChatTranscript<'a> {
             }
         }
         if self.scroll_mode == ScrollMode::Follow {
-            memory.anchor = None;
+            memory.feed.anchor = None;
             memory.glide = None;
         }
         // Completions and failures of messages already there.
@@ -1308,7 +1233,7 @@ impl<'a> ChatTranscript<'a> {
                 memory.paging = None;
             } else if now - paging.at >= 0.15 {
                 memory.paging = None;
-                let view_top = memory.offset + PADDING;
+                let view_top = memory.feed.offset + PADDING;
                 let in_view = |&&index: &&usize| {
                     let (Some(key), Some(top)) = (self.key_at(index), tops.get(index)) else {
                         return false;
@@ -1335,8 +1260,8 @@ impl<'a> ChatTranscript<'a> {
             if let Some(&index) = target.and_then(|p| messages.get(p)) {
                 memory.pending_focus = self.key_owned(index);
                 memory.focus_top = top;
-                memory.following = false;
-                memory.anchor = None;
+                memory.feed.following = false;
+                memory.feed.anchor = None;
             }
         };
         let pressed = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -1358,16 +1283,16 @@ impl<'a> ChatTranscript<'a> {
             .find(|key| pressed(*key))
         {
             let down = key == Key::PageDown;
-            let step = (memory.viewport - 40.0).max(40.0);
-            let limit = (memory.content - memory.viewport).max(0.0);
-            memory.offset = if down {
-                (memory.offset + step).min(limit)
+            let step = page_step(memory.feed.viewport);
+            let limit = memory.feed.limit();
+            memory.feed.offset = if down {
+                (memory.feed.offset + step).min(limit)
             } else {
-                (memory.offset - step).max(0.0)
+                (memory.feed.offset - step).max(0.0)
             };
-            memory.following = memory.offset >= limit - 2.0;
-            memory.anchor = None;
-            memory.place = None;
+            memory.feed.following = memory.feed.offset >= limit - END;
+            memory.feed.anchor = None;
+            memory.feed.place = None;
             memory.paging = Some(Paging {
                 from: self.key_owned(current).unwrap_or_default(),
                 at: now,
@@ -1422,7 +1347,7 @@ impl<'a> ChatTranscript<'a> {
         ui: &mut Ui,
         memory: &mut Memory,
         log: Rect,
-        (measured, top): (&[Option<(f32, f32)>], &dyn Fn(usize) -> f32),
+        (measured, top): (&[Option<Span>], &dyn Fn(usize) -> f32),
         offset: f32,
         messages: &[usize],
     ) {
@@ -1504,8 +1429,8 @@ impl<'a> ChatTranscript<'a> {
         if jump.clicked() {
             memory.pending_focus = self.key_owned(first);
             memory.focus_top = true;
-            memory.following = false;
-            memory.anchor = None;
+            memory.feed.following = false;
+            memory.feed.anchor = None;
         }
     }
 
@@ -1515,7 +1440,7 @@ impl<'a> ChatTranscript<'a> {
         &self,
         ctx: &egui::Context,
         memory: &mut Memory,
-        measured: &[Option<(f32, f32)>],
+        measured: &[Option<Span>],
         offset: f32,
         viewport: f32,
         now: f64,
@@ -1567,19 +1492,10 @@ impl<'a> ChatTranscript<'a> {
     }
 }
 
-/// The layout's estimates of the rows' heights and tops, where the feed ends and the history
-/// line's height.
-struct Estimates {
-    heights: Vec<f32>,
-    tops: Vec<f32>,
-    feed_bottom: f32,
-    history: f32,
-}
-
 /// What the rows measured this frame, by place and by key.
 struct Measured<'m> {
     index_of: &'m dyn Fn(&str) -> Option<usize>,
-    span_at: &'m dyn Fn(usize) -> Option<(f32, f32)>,
+    span_at: &'m dyn Fn(usize) -> Option<Span>,
     actual_top: &'m dyn Fn(&str) -> Option<f32>,
 }
 
@@ -1590,7 +1506,7 @@ fn stop_at_press(ui: &Ui, memory: &mut Memory, log_rect: Rect, at_bottom: bool) 
         && ui.rect_contains_pointer(log_rect)
     {
         follow_reader(memory, at_bottom);
-        memory.place = None;
+        memory.feed.place = None;
     }
 }
 
@@ -1598,9 +1514,9 @@ fn stop_at_press(ui: &Ui, memory: &mut Memory, log_rect: Rect, at_bottom: bool) 
 /// bottom, and lets go of the anchor and of a row to center elsewhere.
 fn follow_reader(memory: &mut Memory, at_bottom: bool) {
     memory.glide = None;
-    memory.following = at_bottom;
+    memory.feed.following = at_bottom;
     if !at_bottom {
-        memory.anchor = None;
+        memory.feed.anchor = None;
     }
     memory.pending_focus.take_if(|_| memory.focus_center);
 }

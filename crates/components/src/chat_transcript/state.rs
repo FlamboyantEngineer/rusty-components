@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{ChatOrigin, ChatStatus, EntryKind, TranscriptEntry, glide::Glide};
+use crate::scroll_feed::Feed;
 
 /// How the messages changed since last frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -207,20 +208,13 @@ pub(crate) struct Memory {
     pub(crate) sent: Option<String>,
     /// Measured heights by key.
     pub(crate) heights: HashMap<String, f32>,
-    /// The scroll offset handed to the scroll area this frame.
-    pub(crate) offset: f32,
-    pub(crate) following: bool,
-    pub(crate) anchor: Option<String>,
+    pub(crate) feed: Feed,
     /// The glide bringing the anchor to the top, or the end once the reply fills the view.
     pub(crate) glide: Option<Glide>,
     /// The space below the feed: the anchor's reserve, then what the view still shows of it.
     pub(crate) kept_space: f32,
     /// Whether a reply was running last frame, to tell a steer from a new turn.
     pub(crate) was_replying: bool,
-    /// The first message in view and its top's distance below the view's top.
-    pub(crate) place: Option<(String, f32)>,
-    pub(crate) viewport: f32,
-    pub(crate) content: f32,
     /// The messages from others that arrived while the reader was away.
     pub(crate) unseen: HashSet<String>,
     /// The message holding the tab stop while focus is in the feed.
@@ -252,7 +246,10 @@ impl Memory {
         Self {
             started: false,
             conversation,
-            following: true,
+            feed: Feed {
+                following: true,
+                ..Feed::default()
+            },
             announced_at: f64::NEG_INFINITY,
             ..Self::default()
         }
@@ -261,12 +258,12 @@ impl Memory {
     /// Takes the message `old` under its new key.
     pub(crate) fn rename(&mut self, old: &str, new: &str) {
         let keys = [
-            self.anchor.as_mut(),
+            self.feed.anchor.as_mut(),
             self.focus_key.as_mut(),
             self.pending_focus.as_mut(),
             self.quiet_focus.as_mut(),
             self.reported.as_mut(),
-            self.place.as_mut().map(|(key, _)| key),
+            self.feed.place.as_mut().map(|(key, _)| key),
             self.candidate.as_mut().map(|(key, _)| key),
             self.paging.as_mut().map(|paging| &mut paging.from),
         ];

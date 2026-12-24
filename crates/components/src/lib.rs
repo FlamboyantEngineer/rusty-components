@@ -266,6 +266,8 @@ mod relative_time;
 #[cfg(feature = "rich-text")]
 mod rich_text;
 mod safe_url;
+#[cfg(feature = "conversation")]
+mod scroll_feed;
 mod scroll_region;
 mod search_field;
 mod search_pane;
