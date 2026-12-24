@@ -11,6 +11,8 @@ use rusty_components::{
     ValidationStatus, ValueDisplay,
 };
 
+use super::support::{Drive as _, primary, wheel_event};
+
 fn fruits() -> Vec<PickerOption> {
     ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
         .into_iter()
@@ -71,17 +73,12 @@ fn options(harness: &Harness<'_, Picks>) -> Vec<String> {
 
 fn trigger_text(harness: &Harness<'_, Picks>) -> String {
     harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .accesskit_node()
-        .value()
+        .value_of(Role::ComboBox, "Fruit")
         .unwrap_or_default()
 }
 
 fn open(harness: &mut Harness<'_, Picks>) {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .click();
-    harness.run();
+    harness.click(Role::ComboBox, "Fruit").run();
 }
 
 // RC-SELECT-FIELD-1.1, RC-SELECT-FIELD-2.1: the trigger is a combobox named by the field's label
@@ -108,10 +105,7 @@ fn picking_an_option_sets_the_value() {
             "Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear", "Quince"
         ]
     );
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Cherry")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Cherry").run();
     assert_eq!(harness.state().value.as_deref(), Some("cherry"));
     assert_eq!(harness.state().changes, 1);
     assert!(!harness.state().open);
@@ -124,18 +118,12 @@ fn picking_an_option_sets_the_value() {
 #[test]
 fn keys_open_move_and_pick() {
     let mut harness = single(|select| select);
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.press(Key::ArrowDown).run();
     assert!(harness.state().open);
     harness.key_press(Key::ArrowDown);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("banana"));
     assert!(!harness.state().open);
     let quince = harness
@@ -180,33 +168,26 @@ fn filter_focused(harness: &Harness<'_, Picks>) -> bool {
 #[test]
 fn arrow_keys_keep_focus_on_the_trigger() {
     let mut harness = between_buttons(false);
-    harness.key_press(Key::Tab);
-    harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
+    harness.press(Key::Tab).run();
     assert!(trigger_focused(&harness));
     for key in [Key::ArrowRight, Key::ArrowLeft] {
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         assert!(trigger_focused(&harness), "{key:?}");
         assert!(!harness.state().open);
     }
     for _ in 0..3 {
-        harness.key_press(Key::ArrowDown);
-        harness.run();
+        harness.press(Key::ArrowDown).run();
         assert!(trigger_focused(&harness));
         assert!(harness.state().open);
     }
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     assert!(trigger_focused(&harness));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("apricot"));
     assert!(trigger_focused(&harness));
     // The list closed with focus back on the trigger: the arrows open it again.
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     assert!(harness.state().open);
     assert!(trigger_focused(&harness));
 }
@@ -216,12 +197,8 @@ fn arrow_keys_keep_focus_on_the_trigger() {
 #[test]
 fn arrow_keys_keep_focus_on_a_read_only_trigger() {
     let mut harness = between_buttons(true);
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.press(Key::ArrowDown).run();
     assert!(trigger_focused(&harness));
     assert!(!harness.state().open);
 }
@@ -233,10 +210,8 @@ fn a_press_focuses_the_trigger_for_the_keys() {
     open(&mut harness);
     assert!(harness.state().open);
     assert!(trigger_focused(&harness));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("apricot"));
     assert!(!harness.state().open);
     // A second press closes the list and leaves focus on the trigger.
@@ -259,8 +234,7 @@ fn opening_a_searched_list_does_not_leave_the_field() {
     open(&mut harness);
     assert!(filter_focused(&harness));
     assert_eq!(harness.state().status, ValidationStatus::Valid);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
 }
 
@@ -271,10 +245,8 @@ fn escape_closes_without_a_change() {
     harness.state_mut().value = Some("pear".to_owned());
     harness.run();
     open(&mut harness);
-    harness.key_press(Key::ArrowUp);
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::Escape).run();
     assert!(!harness.state().open);
     assert_eq!(harness.state().value.as_deref(), Some("pear"));
     assert_eq!(harness.state().changes, 0);
@@ -306,7 +278,7 @@ fn the_search_box_filters_the_options() {
     assert_eq!(options(&harness), ["Apple", "Apricot"]);
     let mut harness = single(|select| select);
     open(&mut harness);
-    assert!(harness.query_by_label("Filter Fruit").is_none());
+    assert!(!harness.shows_label("Filter Fruit"));
 }
 
 // RC-SELECT-FIELD-3.5, RC-SELECT-FIELD-3.6: returning to the trigger and typing opens
@@ -315,8 +287,7 @@ fn the_search_box_filters_the_options() {
 fn typing_on_the_trigger_continues_in_the_filter() {
     let mut harness = single(|select| select.filterable(true));
     open(&mut harness);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     harness.event(egui::Event::Text("a".into()));
     harness.run();
     assert!(filter_focused(&harness));
@@ -339,23 +310,14 @@ fn typing_on_the_trigger_continues_in_the_filter() {
 fn multiple_toggles_options_and_shows_chips() {
     let mut harness = multiple(|select| select);
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Apple")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Pear")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Apple").run();
+    harness.click(Role::ListBoxOption, "Pear").run();
     assert!(harness.state().open);
     assert_eq!(harness.state().values, ["apple", "pear"]);
     assert_eq!(trigger_text(&harness), "2 selected");
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Apple")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Apple").run();
     assert_eq!(harness.state().values, ["pear"]);
-    assert!(harness.query_by_label("Remove Pear").is_some());
+    assert!(harness.shows_label("Remove Pear"));
 }
 
 // RC-SELECT-FIELD-4.2: a chip's remove button takes its value out.
@@ -364,8 +326,7 @@ fn a_chip_removes_its_value() {
     let mut harness = multiple(|select| select);
     harness.state_mut().values = vec!["apple".to_owned(), "cherry".to_owned()];
     harness.run();
-    harness.get_by_label("Remove Apple").click();
-    harness.run();
+    harness.click_label("Remove Apple").run();
     assert_eq!(harness.state().values, ["cherry"]);
     assert_eq!(harness.state().changes, 1);
 }
@@ -377,19 +338,14 @@ fn a_press_on_a_row_keeps_the_keyboard() {
     for filterable in [false, true] {
         let mut harness = multiple(move |select| select.filterable(filterable));
         open(&mut harness);
-        harness
-            .get_by_role_and_label(Role::ListBoxOption, "Banana")
-            .click();
-        harness.run();
+        harness.click(Role::ListBoxOption, "Banana").run();
         assert_eq!(harness.state().values, ["banana"], "{filterable}");
         assert!(
             harness.ctx.memory(egui::Memory::focused).is_some(),
             "{filterable}"
         );
-        harness.key_press(Key::ArrowDown);
-        harness.run();
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::ArrowDown).run();
+        harness.press(Key::Enter).run();
         assert_eq!(harness.state().values, ["banana", "cherry"], "{filterable}");
     }
 }
@@ -411,29 +367,19 @@ fn a_press_on_a_row_keeps_the_keyboard_on_a_page_that_reads_the_focus() {
             },
             (Vec::new(), 0),
         );
-        harness
-            .get_by_role_and_label(Role::ComboBox, "Fruit")
-            .click();
-        harness.run();
+        harness.click(Role::ComboBox, "Fruit").run();
         let row = harness.get_by_role_and_label(Role::ListBoxOption, "Banana");
         let at = row.rect().center();
         harness.event(egui::Event::PointerMoved(at));
         harness.run();
         for pressed in [true, false] {
-            harness.event(egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            });
+            harness.event(primary(at, pressed));
             harness.run();
         }
         assert_eq!(harness.state().0, ["banana"], "{filterable}");
         assert!(harness.state().1 > 0, "the page read the focused widget");
-        harness.key_press(Key::ArrowDown);
-        harness.run();
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::ArrowDown).run();
+        harness.press(Key::Enter).run();
         assert_eq!(harness.state().0, ["banana", "cherry"], "{filterable}");
     }
 }
@@ -445,15 +391,9 @@ fn max_values_blocks_further_choices() {
     harness.state_mut().values = vec!["apple".to_owned(), "cherry".to_owned()];
     harness.run();
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Mango")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Mango").run();
     assert_eq!(harness.state().values, ["apple", "cherry"]);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Apple")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Apple").run();
     assert_eq!(harness.state().values, ["cherry"]);
 }
 
@@ -461,11 +401,10 @@ fn max_values_blocks_further_choices() {
 #[test]
 fn the_clear_button_empties_the_value() {
     let mut harness = single(|select| select.clearable(true));
-    assert!(harness.query_by_label("Clear Fruit").is_none());
+    assert!(!harness.shows_label("Clear Fruit"));
     harness.state_mut().value = Some("pear".to_owned());
     harness.run();
-    harness.get_by_label("Clear Fruit").click();
-    harness.run();
+    harness.click_label("Clear Fruit").run();
     assert_eq!(harness.state().value, None);
     assert_eq!(harness.state().changes, 1);
 }
@@ -476,12 +415,9 @@ fn required_reports_an_empty_value() {
     let mut harness = single(|select| select.required(true));
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
-    assert!(harness.query_by_label("A value is required.").is_some());
+    assert!(harness.shows_label("A value is required."));
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Apple")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Apple").run();
     assert_eq!(harness.state().status, ValidationStatus::Valid);
 }
 
@@ -530,11 +466,8 @@ fn groups_list_their_options() {
     );
     open(&mut harness);
     assert_eq!(options(&harness), ["Fig", "Plum", "Mint"]);
-    assert!(harness.query_by_label("Herbs").is_some());
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Mint")
-        .click();
-    harness.run();
+    assert!(harness.shows_label("Herbs"));
+    harness.click(Role::ListBoxOption, "Mint").run();
     assert_eq!(harness.state().value.as_deref(), Some("mint"));
 }
 
@@ -585,8 +518,7 @@ fn tree_rows(harness: &Harness<'_, Picks>) -> Vec<String> {
 }
 
 fn press_row(harness: &mut Harness<'_, Picks>, label: &str) {
-    harness.get_by_role_and_label(Role::TreeItem, label).click();
-    harness.run();
+    harness.click(Role::TreeItem, label).run();
 }
 
 // RC-SELECT-FIELD-9.2, RC-SELECT-FIELD-9.6: the open tree shows its roots; pressing a branch row
@@ -643,23 +575,16 @@ fn tree_selectable_branches_choose_expanded_branches() {
 fn tree_arrow_keys_expand_and_collapse() {
     let mut harness = tree_single(|select| select);
     open(&mut harness);
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(tree_rows(&harness), ["Europe", "Norway", "France", "Asia"]);
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("oslo"));
     open(&mut harness);
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(tree_rows(&harness), ["Europe", "Norway", "France", "Asia"]);
 }
 
@@ -687,10 +612,8 @@ fn tree_multiple_propagates_through_branches() {
     assert_eq!(trigger_text(&harness), "1 selected");
     let norway = harness.get_by_role_and_label(Role::TreeItem, "Norway");
     assert_eq!(norway.accesskit_node().is_selected(), Some(true));
-    harness.key_press(Key::Escape);
-    harness.run();
-    harness.get_by_label("Remove Norway").click();
-    harness.run();
+    harness.press(Key::Escape).run();
+    harness.click_label("Remove Norway").run();
     assert_eq!(harness.state().values, Vec::<String>::new());
 }
 
@@ -736,25 +659,16 @@ fn the_wheel_scrolls_a_long_list() {
             },
             None,
         );
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Long")
-        .click();
-    harness.run_steps(5);
-    let before = harness.get_by_label("Option 0-3").rect();
+    harness.click(Role::ComboBox, "Long").run_steps(5);
+    let before = harness.rect_of_label("Option 0-3");
     harness.event(egui::Event::PointerMoved(before.center()));
     harness.run();
     for _ in 0..4 {
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -60.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(wheel_event(egui::vec2(0.0, -60.0)));
         harness.run();
     }
     harness.run_steps(30);
-    let after = harness.get_by_label("Option 0-3").rect();
+    let after = harness.rect_of_label("Option 0-3");
     assert!(
         after.top() < before.top() - 100.0,
         "{before:?} -> {after:?}"
@@ -768,10 +682,7 @@ struct Labels {
 }
 
 fn trigger_width(harness: &Harness<'_, Labels>) -> f32 {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .rect()
-        .width()
+    harness.rect_of(Role::ComboBox, "Fruit").width()
 }
 
 #[test]
@@ -830,23 +741,17 @@ fn a_long_list_names_every_option_and_keys_reach_the_hidden_ones() {
         Long::default(),
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.press(Key::ArrowDown).run();
     for _ in 0..3 {
         harness.step();
         assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 60);
     }
     // Opening highlights the first option; forty steps down reach the 41st.
     for _ in 0..40 {
-        harness.key_press(Key::ArrowDown);
-        harness.run();
+        harness.press(Key::ArrowDown).run();
     }
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("o41"));
 }
 
@@ -857,10 +762,7 @@ fn a_repeated_id_is_switched_off_at_once() {
     harness.state_mut().values = ["apple", "pear", "apple", "pear"].map(str::to_owned).into();
     harness.run();
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Apple")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Apple").run();
     assert_eq!(harness.state().values, ["pear"]);
 }
 
@@ -880,12 +782,10 @@ fn the_highlighted_option_is_the_active_one() {
         let mut harness = single(move |select| select.filterable(filterable));
         open(&mut harness);
         assert_eq!(active_option(&harness).as_deref(), Some("Apple"));
-        harness.key_press(Key::ArrowDown);
-        harness.run();
+        harness.press(Key::ArrowDown).run();
         assert_eq!(active_option(&harness).as_deref(), Some("Apricot"));
         assert_eq!(filterable, !trigger_focused(&harness));
-        harness.key_press(Key::Escape);
-        harness.run();
+        harness.press(Key::Escape).run();
         assert_eq!(active_option(&harness), None);
         assert!(trigger_focused(&harness));
     }
@@ -904,8 +804,7 @@ fn home_end_and_page_keys_move_the_highlight() {
             single(move |select| select.filterable(filterable).options(options.clone()));
         open(&mut harness);
         let mut press = |key: Key| {
-            harness.key_press(key);
-            harness.run();
+            harness.press(key).run();
             active_option(&harness)
                 .and_then(|label| label.strip_prefix("Option ")?.parse::<usize>().ok())
                 .unwrap_or_default()
@@ -931,10 +830,8 @@ fn chips_inside_the_frame() {
         let mut harness = multiple(build);
         harness.state_mut().values = vec!["apple".to_owned()];
         harness.run();
-        let field = harness
-            .get_by_role_and_label(Role::ComboBox, "Fruit")
-            .rect();
-        let chip = harness.get_by_label("Remove Apple").rect();
+        let field = harness.rect_of(Role::ComboBox, "Fruit");
+        let chip = harness.rect_of_label("Remove Apple");
         (field, chip)
     };
     let (field, chip) = chip_row(inside_chips);
@@ -979,8 +876,7 @@ fn tree_choice_keeps_the_field_around_it() {
     press_row(&mut harness, "Tokyo");
     assert_eq!(harness.state().value.as_deref(), Some("tokyo"));
     assert_eq!(trigger_text(&harness), "Tokyo");
-    harness.get_by_label("Clear Fruit").click();
-    harness.run();
+    harness.click_label("Clear Fruit").run();
     assert_eq!(harness.state().value, None);
 }
 
@@ -1020,20 +916,15 @@ fn a_list_of_disabled_options_is_not_empty() {
         None,
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .click();
-    harness.run();
-    assert!(harness.query_by_label("Quince").is_some());
-    assert!(harness.query_by_label("No results").is_none());
+    harness.click(Role::ComboBox, "Fruit").run();
+    assert!(harness.shows_label("Quince"));
+    assert!(!harness.shows_label("No results"));
 }
 
 /// Where the rows of the open long list show: 320 pixels at most, under the search box.
 fn list_rect(harness: &Harness<'_, Picks>) -> egui::Rect {
-    let search = harness.get_by_label("Filter Fruit").rect();
-    let trigger = harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .rect();
+    let search = harness.rect_of_label("Filter Fruit");
+    let trigger = harness.rect_of(Role::ComboBox, "Fruit");
     // The search box ends 6 pixels above the rows' own border.
     egui::Rect::from_x_y_ranges(
         trigger.x_range(),
@@ -1093,21 +984,18 @@ fn a_long_list_draws_the_options_near_the_view() {
         (Key::Home, "Option 1"),
         (Key::ArrowDown, "Option 2"),
     ] {
-        harness.key_press(key);
-        harness.run_steps(60);
+        harness.press(key).run_steps(60);
         assert_eq!(active_in_view(&harness), option);
         assert!(drawn(&harness) < 60, "{} options", drawn(&harness));
     }
     for _ in 0..3 {
-        harness.key_press(Key::PageDown);
-        harness.run_steps(60);
+        harness.press(Key::PageDown).run_steps(60);
         active_in_view(&harness);
     }
     harness.event(egui::Event::Text("4321".to_owned()));
     harness.run_steps(10);
     assert_eq!(active_in_view(&harness), "Option 4321");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("o4321"));
 }
 
@@ -1119,17 +1007,11 @@ fn the_wheel_brings_in_the_options_out_of_view() {
     harness.event(egui::Event::PointerMoved(list.center()));
     harness.run_steps(2);
     for _ in 0..20 {
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -200.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(wheel_event(egui::vec2(0.0, -200.0)));
         harness.run_steps(4);
     }
     harness.run_steps(60);
-    assert!(harness.query_by_label("Option 3").is_none());
+    assert!(!harness.shows_label("Option 3"));
     let shown = harness
         .query_all_by_role(Role::ListBoxOption)
         .filter(|row| list.contains_rect(row.rect()))

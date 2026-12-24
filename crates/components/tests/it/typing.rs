@@ -10,6 +10,8 @@ use rusty_components::{
     Textarea,
 };
 
+use super::support::{Drive as _, key_event};
+
 /// What two fields of one kind hold and reported.
 #[derive(Default)]
 struct Pair {
@@ -23,16 +25,6 @@ fn preedit(text: &str) -> Event {
         text: text.to_owned(),
         active_range_chars: None,
     })
-}
-
-fn key_event(key: Key, modifiers: Modifiers) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
 }
 
 /// Composes in the box named A, presses the box named B before the composition ends, and types
@@ -68,13 +60,11 @@ fn a_composition_cut_off_leaves_the_other_text_field_its_keys() {
     );
     cut_a_composition_off(&mut harness);
     harness.state_mut().reported.clear();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().reported, ["x"]);
     harness.event(Event::Text("y".to_owned()));
     harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().values[1], "x", "Escape reverts");
     assert_eq!(harness.state().reported, ["x"]);
 }
@@ -91,8 +81,7 @@ fn a_composition_cut_off_ends_in_every_field() {
         harness.event(Event::Text("one".to_owned()));
         harness.run();
         harness.state_mut().reported.clear();
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::Enter).run();
         harness.state().reported.clone()
     }
     let mut search = Harness::new_ui_state(
@@ -292,10 +281,7 @@ fn combobox() -> Harness<'static, Option<String>> {
         None,
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
     harness
 }
 
@@ -310,10 +296,7 @@ fn filtered_select() -> Harness<'static, Option<String>> {
         None,
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .click();
-    harness.run();
+    harness.click(Role::ComboBox, "Fruit").run();
     harness
 }
 
@@ -438,10 +421,7 @@ fn records(form: impl Fn(&mut egui::Ui, &mut Records) + 'static) -> Harness<'sta
 }
 
 fn choose_second(harness: &mut Harness<'_, Records>) {
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Second").run();
 }
 
 // RC-FIELD-6.4: pressing another record ends the edit before the press can change what the form
@@ -501,8 +481,7 @@ fn choosing_another_record_commits_the_draft_to_the_first() {
     for (index, form) in forms.into_iter().enumerate() {
         let mut harness = records(form);
         if index == 2 {
-            harness.get_by_label("Edit Name alpha").click();
-            harness.run();
+            harness.click_label("Edit Name alpha").run();
         }
         focus_text(&mut harness);
         one_frame(&mut harness, [press(Key::End)]);
@@ -562,10 +541,7 @@ fn start(form: impl Fn(&mut egui::Ui, &mut Pages) + 'static) -> Harness<'static,
 }
 
 fn choose(harness: &mut Harness<'_, Pages>) {
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Second").run();
     assert_eq!(harness.state().shown, 1, "the second record shows");
 }
 
@@ -579,10 +555,7 @@ fn choosing_another_record_commits_the_document_to_the_first() {
             .commits
             .extend(edit.committed.map(|document| (shown, text_of(&document))));
     });
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .focus();
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Notes").run();
     one_frame(&mut harness, [text_event("x")]);
     choose(&mut harness);
     let state = harness.state();
@@ -604,16 +577,10 @@ fn choosing_another_record_commits_the_date_to_the_first() {
                 state.commits.push((shown, date));
             }
         });
-        harness
-            .get_by_role_and_label(Role::SpinButton, "Day, Due")
-            .focus();
-        harness.run();
+        harness.focus(Role::SpinButton, "Day, Due").run();
         one_frame(&mut harness, [press(Key::ArrowUp)]);
         if open {
-            harness
-                .get_by_role_and_label(Role::Button, "Calendar")
-                .click();
-            harness.run();
+            harness.click(Role::Button, "Calendar").run();
         }
         choose(&mut harness);
         let state = harness.state();

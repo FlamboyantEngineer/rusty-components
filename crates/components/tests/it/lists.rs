@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Role, accesskit::Toggled, pos2};
+use egui::{Event, Key, Modifiers, Role, accesskit::Toggled, pos2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -12,6 +12,8 @@ use rusty_components::{
     Columns, DragTrigger, DropPosition, Grid, List, ListLoading, ListMove, ListRow, ListView,
     ListViewEntry, ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
 };
+
+use super::support::{Drive as _, primary, wheel_event};
 
 fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
     harness
@@ -50,22 +52,16 @@ fn reports() -> Reports {
 #[test]
 fn arrows_move_between_enabled_rows() {
     let mut harness = Harness::new_ui_state(fruit_list, reports());
-    harness.get_by_label("Apples").focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus_label("Apples").run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Pears"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Plums"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Plums"));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Apples"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Plums"));
     assert_eq!(harness.state().pressed, Vec::<String>::new());
 }
@@ -74,10 +70,8 @@ fn arrows_move_between_enabled_rows() {
 #[test]
 fn arrow_up_on_the_first_row_reports_the_start() {
     let mut harness = Harness::new_ui_state(fruit_list, reports());
-    harness.get_by_label("Apples").focus();
-    harness.run();
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.focus_label("Apples").run();
+    harness.press(Key::ArrowUp).run();
     assert!(harness.state().past_start);
     assert_eq!(focused_label(&harness).as_deref(), Some("Apples"));
 }
@@ -87,8 +81,7 @@ fn arrow_up_on_the_first_row_reports_the_start() {
 #[test]
 fn removing_the_focused_row_focuses_its_neighbour() {
     let mut harness = Harness::new_ui_state(fruit_list, reports());
-    harness.get_by_label("Apples").focus();
-    harness.run();
+    harness.focus_label("Apples").run();
     harness.state_mut().rows.retain(|row| *row != "Apples");
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Pears"));
@@ -101,10 +94,8 @@ fn removing_the_focused_row_focuses_its_neighbour() {
 #[test]
 fn action_rows_report_presses() {
     let mut harness = Harness::new_ui_state(fruit_list, reports());
-    harness.get_by_role_and_label(Role::Button, "Pears").click();
-    harness.run();
-    harness.get_by_label("Cherries").click();
-    harness.run();
+    harness.click(Role::Button, "Pears").run();
+    harness.click_label("Cherries").run();
     assert_eq!(harness.state().pressed, vec!["Pears".to_owned()]);
     assert!(
         harness
@@ -135,8 +126,7 @@ fn link_and_read_only_rows() {
     );
     let link = harness.get_by_role_and_label(Role::Link, "Plan, Today");
     assert_eq!(link.accesskit_node().toggled(), Some(Toggled::True));
-    harness.get_by_label("Notes").click();
-    harness.run();
+    harness.click_label("Notes").run();
     assert_eq!(harness.state(), &Vec::<String>::new());
 }
 
@@ -171,18 +161,10 @@ fn toggled_selection_uses_checkboxes_and_space() {
         },
         View::default(),
     );
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Select Pears")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Select Quinces")
-        .click();
-    harness.run();
-    harness.get_by_role_and_label(Role::Row, "Apples").focus();
-    harness.run();
-    harness.key_press(Key::Space);
-    harness.run();
+    harness.click(Role::CheckBox, "Select Pears").run();
+    harness.click(Role::CheckBox, "Select Quinces").run();
+    harness.focus(Role::Row, "Apples").run();
+    harness.press(Key::Space).run();
     let selected: Vec<&str> = harness
         .state()
         .selection
@@ -215,11 +197,9 @@ fn replaced_selection_follows_the_keys() {
         },
         View::default(),
     );
-    harness.get_by_role_and_label(Role::Row, "Pears").click();
+    harness.click(Role::Row, "Pears").run();
     harness.run();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Plums"));
     let selected: Vec<&str> = harness
@@ -229,8 +209,7 @@ fn replaced_selection_follows_the_keys() {
         .map(String::as_str)
         .collect();
     assert_eq!(selected, ["plums"]);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, vec!["plums".to_owned()]);
 }
 
@@ -257,13 +236,8 @@ fn typeahead_finds_rows_across_sections() {
         },
         View::default(),
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::RowHeader, "Late")
-            .is_some()
-    );
-    harness.get_by_role_and_label(Role::Row, "Apples").focus();
-    harness.run();
+    assert!(harness.shows(Role::RowHeader, "Late"));
+    harness.focus(Role::Row, "Apples").run();
     harness.event(egui::Event::Text("p".to_owned()));
     harness.run();
     harness.run();
@@ -287,18 +261,13 @@ fn keyboard_drag_reports_a_move() {
         },
         View::default(),
     );
-    harness.get_by_role_and_label(Role::Row, "Apples").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Row, "Apples").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Drag Apples"));
     // The drag starts at the first spot that moves the row: before Quinces.
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(
         harness.state().moves,
         vec![ListMove {
@@ -308,16 +277,7 @@ fn keyboard_drag_reports_a_move() {
         }]
     );
     // The list draws the order it is given.
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Row, "Apples")
-            .rect()
-            .top()
-            < harness
-                .get_by_role_and_label(Role::Row, "Pears")
-                .rect()
-                .top()
-    );
+    assert!(harness.rect_of(Role::Row, "Apples").top() < harness.rect_of(Role::Row, "Pears").top());
 }
 
 // RC-LIST-ROW-3.6: a long list draws only the rows in view and asks for more at its end.
@@ -337,19 +297,10 @@ fn long_lists_draw_the_rows_in_view() {
         View::default(),
     );
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Packet 1")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Packet 400")
-            .is_none()
-    );
+    assert!(harness.shows(Role::Row, "Packet 1"));
+    assert!(!harness.shows(Role::Row, "Packet 400"));
     assert!(!harness.state().load_more);
-    harness.get_by_role_and_label(Role::Row, "Packet 1").focus();
-    harness.run();
+    harness.focus(Role::Row, "Packet 1").run();
     harness.key_press(Key::End);
     // The list scrolls the row in, animated, before focusing it.
     harness.run_steps(12);
@@ -368,7 +319,7 @@ fn empty_lists_show_their_empty_state() {
             |_, _| (),
         );
     });
-    assert!(harness.query_by_label("Nothing here").is_some());
+    assert!(harness.shows_label("Nothing here"));
 }
 
 // RC-LIST-ROW-1.2: a list with no row to stop at (empty, or every row disabled) is at rest.
@@ -418,19 +369,15 @@ fn shift_and_control_arrows_extend_and_keep_the_selection() {
         let keys: Vec<&str> = harness.state().selection.iter().map(|k| &**k).collect();
         keys.join("")
     };
-    harness.get_by_role_and_label(Role::Row, "C").click();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
-    harness.run();
+    harness.click(Role::Row, "C").run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("D"));
     assert_eq!(selected(&harness), "cd");
     for expected in ["c", "bc"] {
-        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
-        harness.run();
+        harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
         assert_eq!(selected(&harness), expected);
     }
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::ArrowUp).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("A"));
     assert_eq!(selected(&harness), "bc");
 }
@@ -466,8 +413,7 @@ fn typeahead_takes_spaces_restarts_after_a_miss_and_ignores_accents() {
         View::default(),
     );
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "Apples").focus();
-    harness.run();
+    harness.focus(Role::Row, "Apples").run();
     type_keys(&mut harness, "new y");
     assert_eq!(focused_label(&harness).as_deref(), Some("New York"));
     assert!(harness.state().selection.is_empty());
@@ -500,7 +446,7 @@ fn rows_selected_apart_drop_together_beside_one_of_them() {
     );
     harness.state_mut().selection = ["a", "c"].map(str::to_owned).into();
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "Row a").focus();
+    harness.focus(Role::Row, "Row a");
     for key in [Key::ArrowRight, Key::Enter, Key::ArrowDown, Key::Enter] {
         harness.run();
         harness.key_press(key);
@@ -534,25 +480,17 @@ fn a_row_held_at_the_edge_scrolls_the_list() {
         View::default(),
     );
     harness.run();
-    let from = harness
-        .get_by_role_and_label(Role::Row, "Row 2")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::Row, "Row 2").center();
     let edge = pos2(from.x, 200.0);
     harness.event(Event::PointerMoved(from));
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: from,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(from, true));
     harness.step();
     harness.event(Event::PointerMoved(edge));
     for _ in 0..120 {
         harness.step();
     }
-    let last = harness.get_by_role_and_label(Role::Row, "Row 40").rect();
+    let last = harness.rect_of(Role::Row, "Row 40");
     assert!(last.top() < 200.0, "the last row came into view: {last:?}");
     // The dragged row left the view long ago; the drop still lands under the pointer.
     harness.event(button(edge, false));
@@ -565,12 +503,7 @@ fn a_row_held_at_the_edge_scrolls_the_list() {
 }
 
 fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
+    primary(at, pressed)
 }
 
 /// Presses at `from` and moves to `to` in steps, leaving the button down.
@@ -641,9 +574,7 @@ fn movable_list(state: Movable) -> Harness<'static, Movable> {
 }
 
 fn row_rect(harness: &Harness<'_, Movable>, row: usize) -> egui::Rect {
-    harness
-        .get_by_role_and_label(Role::Row, &format!("Row {row}"))
-        .rect()
+    harness.rect_of(Role::Row, &format!("Row {row}"))
 }
 
 fn list_move(key: usize, target: usize, position: DropPosition) -> ListMove {
@@ -667,10 +598,7 @@ fn pointer_drags_move_rows_both_ways() {
         harness.run();
         let grab = |harness: &Harness<'_, Movable>, row: usize| match trigger {
             DragTrigger::Row => row_rect(harness, row).center(),
-            DragTrigger::Handle => harness
-                .get_by_label(&format!("Drag Row {row}"))
-                .rect()
-                .center(),
+            DragTrigger::Handle => harness.rect_of_label(&format!("Drag Row {row}")).center(),
         };
         let below = |rect: egui::Rect| egui::pos2(rect.center().x, rect.bottom() - 4.0);
         let above = |rect: egui::Rect| egui::pos2(rect.center().x, rect.top() + 4.0);
@@ -743,20 +671,10 @@ fn a_drag_ends_without_its_row() {
     let to = from + egui::vec2(0.0, 30.0);
     drag_to(&mut harness, from, to);
     for _ in 0..12 {
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -120.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(wheel_event(egui::vec2(0.0, -120.0)));
         harness.run();
     }
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Row 3")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Row, "Row 3"));
     harness.event(button(to, false));
     harness.run();
     let moves = &harness.state().moves;
@@ -803,17 +721,9 @@ fn long_lists_draw_in_unbounded_containers() {
             });
         });
         harness.run();
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Row, "Packet 0")
-                .is_some()
-        );
+        assert!(harness.shows(Role::Row, "Packet 0"));
         if row_height > 1.0 {
-            assert!(
-                harness
-                    .query_by_role_and_label(Role::Row, "Packet 149")
-                    .is_none()
-            );
+            assert!(!harness.shows(Role::Row, "Packet 149"));
         }
     }
 }
@@ -871,12 +781,8 @@ fn a_keyboard_drag_ends_with_its_handles_focus() {
     let mut harness = movable_list(Movable::new(5, DragTrigger::Handle));
     harness.run();
     let to_handle = |harness: &mut Harness<'_, Movable>, row: usize| {
-        harness
-            .get_by_role_and_label(Role::Row, &format!("Row {row}"))
-            .focus();
-        harness.run();
-        harness.key_press(Key::ArrowRight);
-        harness.run();
+        harness.focus(Role::Row, &format!("Row {row}")).run();
+        harness.press(Key::ArrowRight).run();
         assert_eq!(
             focused_label(harness),
             Some(format!("Drag Row {row}")),
@@ -884,25 +790,18 @@ fn a_keyboard_drag_ends_with_its_handles_focus() {
         );
     };
     to_handle(&mut harness, 1);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(accent_lines(&harness), 1, "a drag is under way");
-    harness.get_by_role_and_label(Role::Row, "Row 3").click();
-    harness.run();
+    harness.click(Role::Row, "Row 3").run();
     assert_eq!(accent_lines(&harness), 0);
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().moves, Vec::new(), "Enter starts a new drag");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(accent_lines(&harness), 0);
     assert_eq!(focused_label(&harness).as_deref(), Some("Drag Row 3"));
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::Enter).run();
     assert_eq!(
         harness.state().moves,
         vec![list_move(3, 4, DropPosition::After)]
@@ -916,8 +815,7 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
     for count in [6, 150] {
         let mut harness = movable_list(Movable::new(count, DragTrigger::Handle));
         harness.run();
-        harness.get_by_role_and_label(Role::Row, "Row 2").focus();
-        harness.run();
+        harness.focus(Role::Row, "Row 2").run();
         harness.state_mut().rows.retain(|row| *row != 2);
         harness.run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Row 3"), "{count}");
@@ -925,8 +823,7 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
         harness.state_mut().rows.retain(|row| *row < 2);
         harness.run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Row 1"));
-        harness.key_press(Key::ArrowUp);
-        harness.run();
+        harness.press(Key::ArrowUp).run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Row 0"));
         // Focus elsewhere stays there, and Tab comes back to the row's neighbour.
         harness.ctx.memory_mut(|memory| {
@@ -936,8 +833,7 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
         harness.state_mut().rows = vec![5, 1];
         harness.run();
         assert_eq!(focused_label(&harness), None);
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Row 1"));
     }
 }
@@ -995,8 +891,7 @@ fn a_named_list_of_rows() {
     });
     harness.run();
     harness.get_by_role_and_label(Role::List, "Pages");
-    harness.get_by_label("Notes").focus();
-    harness.run();
+    harness.focus_label("Notes").run();
     assert!(harness.get_by_label("Notes").is_focused());
 }
 
@@ -1020,7 +915,7 @@ fn divided_list(ui: &mut egui::Ui, loading: &mut Option<ListLoading>) {
 fn dividers_separators_and_loading() {
     let mut harness = Harness::new_ui_state(divided_list, None);
     harness.run();
-    let row = |label: &str| harness.get_by_label(label).rect();
+    let row = |label: &str| harness.rect_of_label(label);
     let (beta, gamma) = (row("Beta"), row("Gamma"));
     assert!(
         (gamma.top() - beta.bottom() - 9.0).abs() < 1.0,
@@ -1070,8 +965,8 @@ fn trailing_controls_follow_the_primary_control() {
         0.0,
     );
     harness.run();
-    let primary = harness.get_by_role_and_label(Role::Button, "Report").rect();
-    let remove = harness.get_by_role_and_label(Role::Button, "Remove").rect();
+    let primary = harness.rect_of(Role::Button, "Report");
+    let remove = harness.rect_of(Role::Button, "Remove");
     let end = *harness.state();
     assert!(remove.left() >= primary.right(), "{primary:?} {remove:?}");
     assert!((end - remove.right() - 8.0).abs() < 1.5, "{remove:?} {end}");
@@ -1117,12 +1012,7 @@ fn row_sizes() {
         });
     });
     harness.run();
-    let height = |label: &str| {
-        harness
-            .get_by_role_and_label(Role::Button, label)
-            .rect()
-            .height()
-    };
+    let height = |label: &str| harness.rect_of(Role::Button, label).height();
     assert!((height("md") - 40.0).abs() < 0.5, "{}", height("md"));
     assert!((height("sm") - 32.0).abs() < 0.5, "{}", height("sm"));
     assert!((height("xs") - 24.0).abs() < 0.5, "{}", height("xs"));
@@ -1144,7 +1034,7 @@ fn header_and_footer_lines() {
     });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let primary = harness.get_by_role_and_label(Role::Button, "Report").rect();
+    let primary = harness.rect_of(Role::Button, "Report");
     let text = painted(&harness);
     let line = |word: &str| text.iter().find(|(painted, _, _)| painted == word).cloned();
     let header = line("Shared folder");
@@ -1180,13 +1070,10 @@ fn handles_and_checkboxes_lead_the_row() {
         View::default(),
     );
     harness.run();
-    let row = harness.get_by_role_and_label(Role::Row, "Row a").rect();
-    let handle = harness.get_by_label("Drag Row a").rect();
+    let row = harness.rect_of(Role::Row, "Row a");
+    let handle = harness.rect_of_label("Drag Row a");
     // The checkbox answers 2 px around its mark.
-    let check = harness
-        .get_by_role_and_label(Role::CheckBox, "Select Row a")
-        .rect()
-        .shrink(2.0);
+    let check = harness.rect_of(Role::CheckBox, "Select Row a").shrink(2.0);
     let text = crate::drawing::painted_text(&harness, "Row a").rect;
     assert!(
         (handle.left() - (row.left() + 8.0)).abs() < 0.5,
@@ -1301,8 +1188,7 @@ fn numbered(
             BTreeSet::new(),
         );
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "Row 1").focus();
-    harness.run();
+    harness.focus(Role::Row, "Row 1").run();
     harness
 }
 
@@ -1319,8 +1205,7 @@ fn shift_with_no_anchor_grows_a_range() {
             .selection_behavior(SelectionBehavior::Replace)
     });
     for expected in [&["2"][..], &["2", "3"], &["2", "3", "4"]] {
-        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
-        harness.run();
+        harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
         assert_eq!(chosen(&harness), expected);
     }
 }
@@ -1337,8 +1222,7 @@ fn enter_selects_a_row_without_an_action() {
             },
         };
         let mut harness = numbered(3, configure);
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::Enter).run();
         assert_eq!(chosen(&harness), ["1"], "{behavior:?}");
     }
 }
@@ -1352,18 +1236,14 @@ fn page_keys_move_by_a_view_of_rows() {
             let label = focused_label(harness).expect("a focused row");
             label.trim_start_matches("Row ").parse().expect("a number")
         };
-        harness.key_press(Key::PageDown);
-        harness.run_steps(20);
+        harness.press(Key::PageDown).run_steps(20);
         let first = row(&harness);
         assert!((4..=8).contains(&first), "Page Down went to {first}");
-        harness.key_press(Key::PageDown);
-        harness.run_steps(20);
+        harness.press(Key::PageDown).run_steps(20);
         assert_eq!(row(&harness), 2 * first - 1);
-        harness.key_press(Key::PageUp);
-        harness.run_steps(20);
+        harness.press(Key::PageUp).run_steps(20);
         assert_eq!(row(&harness), first);
-        harness.key_press(Key::PageUp);
-        harness.run_steps(20);
+        harness.press(Key::PageUp).run_steps(20);
         assert_eq!(row(&harness), 1);
     }
 }
@@ -1394,16 +1274,8 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_list() {
             0.0,
         );
     harness.run();
-    let from = harness
-        .get_by_role_and_label(Role::Row, "Row 2")
-        .rect()
-        .center();
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let from = harness.rect_of(Role::Row, "Row 2").center();
+    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
     harness.step();
     harness.event(button(from, true));
@@ -1443,18 +1315,11 @@ fn ranges_keep_the_other_rows_and_escape_clears() {
         press(&mut harness, "Row 4", Modifiers::SHIFT);
         assert_eq!(chosen(&harness), ["1", "3", "4"], "{behavior:?}");
         press(&mut harness, "Row 1", Modifiers::COMMAND);
-        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
-        harness.run();
+        harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
         assert_eq!(chosen(&harness), ["2", "3"], "{behavior:?}");
-        harness.key_press(Key::Escape);
-        harness.run();
+        harness.press(Key::Escape).run();
         assert!(harness.state().is_empty(), "{behavior:?}");
-        assert!(
-            harness
-                .get_by_role_and_label(Role::Row, "Row 2")
-                .is_focused(),
-            "{behavior:?}"
-        );
+        assert!(harness.has_focus(Role::Row, "Row 2"), "{behavior:?}");
         harness.key_down_modifiers(Modifiers::SHIFT, Key::R);
         harness.event(egui::Event::Text("R".to_owned()));
         harness.run();
@@ -1469,9 +1334,7 @@ fn escape_keeps_the_last_row_of_a_list_that_needs_one() {
         list.selection_mode(SelectionMode::Multiple)
             .disallow_empty_selection(true)
     });
-    harness.get_by_role_and_label(Role::Row, "Row 1").click();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.click(Role::Row, "Row 1").run();
+    harness.press(Key::Escape).run();
     assert_eq!(chosen(&harness), ["1"]);
 }

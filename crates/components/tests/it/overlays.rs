@@ -1,7 +1,7 @@
 //! Behaviour of the overlays, driven through their accessibility tree as a user would: by role and
 //! label, with clicks and keys.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Role, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -12,6 +12,8 @@ use rusty_components::{
     LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastList, ToastOptions,
     ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
+
+use super::support::{Drive as _, primary};
 
 /// The label of the node with keyboard focus.
 fn focused(harness: &Harness<'_, impl Sized>) -> Option<String> {
@@ -52,17 +54,16 @@ fn disclosure_toggles_its_panel() {
     });
     let trigger = harness.get_by_role_and_label(Role::Button, "Details");
     assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(false));
-    assert!(harness.query_by_label("Hidden text").is_none());
+    assert!(!harness.shows_label("Hidden text"));
     trigger.click();
     harness.run();
     let trigger = harness.get_by_role_and_label(Role::Button, "Details");
     assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(true));
-    assert!(harness.query_by_label("Hidden text").is_some());
+    assert!(harness.shows_label("Hidden text"));
     trigger.focus();
     harness.run();
-    harness.key_press(Key::Space);
-    harness.run();
-    assert!(harness.query_by_label("Hidden text").is_none());
+    harness.press(Key::Space).run();
+    assert!(!harness.shows_label("Hidden text"));
 }
 
 // RC-DISCLOSURE-1.5, RC-DISCLOSURE-1.6: the trigger names its heading level; a disabled one does not
@@ -82,7 +83,7 @@ fn disabled_disclosure_keeps_its_state() {
     assert_eq!(trigger.accesskit_node().level(), Some(2));
     trigger.click();
     harness.run();
-    assert!(harness.query_by_label("Shown text").is_some());
+    assert!(harness.shows_label("Shown text"));
 }
 
 // RC-DISCLOSURE-2.2: controls beside the trigger never toggle it.
@@ -99,12 +100,9 @@ fn header_actions_do_not_toggle() {
                 ui.label("File list");
             });
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Add file")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Add file").run();
     assert_eq!(*harness.state(), 1);
-    assert!(harness.query_by_label("File list").is_none());
+    assert!(!harness.shows_label("File list"));
 }
 
 fn accordion(ui: &mut egui::Ui, multiple: bool) {
@@ -127,50 +125,36 @@ fn accordion(ui: &mut egui::Ui, multiple: bool) {
 #[test]
 fn accordion_expands_one_at_a_time() {
     let mut harness = harness((), |ui, ()| accordion(ui, false));
-    harness.get_by_role_and_label(Role::Button, "First").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
-    assert!(harness.query_by_label("First answer").is_none());
-    assert!(harness.query_by_label("Second answer").is_some());
+    harness.click(Role::Button, "First").run();
+    harness.click(Role::Button, "Second").run();
+    assert!(!harness.shows_label("First answer"));
+    assert!(harness.shows_label("Second answer"));
 }
 
 // RC-DISCLOSURE-3.2: with several allowed, they stay expanded together.
 #[test]
 fn accordion_allows_several() {
     let mut harness = harness((), |ui, ()| accordion(ui, true));
-    harness.get_by_role_and_label(Role::Button, "First").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
-    assert!(harness.query_by_label("First answer").is_some());
-    assert!(harness.query_by_label("Second answer").is_some());
+    harness.click(Role::Button, "First").run();
+    harness.click(Role::Button, "Second").run();
+    assert!(harness.shows_label("First answer"));
+    assert!(harness.shows_label("Second answer"));
 }
 
 // RC-DISCLOSURE-4.2: arrows move between the triggers, wrapping; Home and End go to the ends.
 #[test]
 fn accordion_arrows_move_between_triggers() {
     let mut harness = harness((), |ui, ()| accordion(ui, false));
-    harness.get_by_role_and_label(Role::Button, "First").focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::Button, "First").run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused(&harness).as_deref(), Some("Second"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(focused(&harness).as_deref(), Some("Third"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused(&harness).as_deref(), Some("First"));
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(focused(&harness).as_deref(), Some("Third"));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(focused(&harness).as_deref(), Some("First"));
 }
 
@@ -204,10 +188,7 @@ fn filters(ui: &mut egui::Ui, seen: &mut PopoverSeen) {
 #[test]
 fn popover_opens_as_a_named_dialog() {
     let mut harness = harness(PopoverSeen::default(), filters);
-    harness
-        .get_by_role_and_label(Role::Button, "Filters")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Filters").run();
     let _ = harness.get_by_role_and_label(Role::Dialog, "Filter results");
     assert_eq!(focused(&harness).as_deref(), Some("Filter results"));
 }
@@ -216,24 +197,11 @@ fn popover_opens_as_a_named_dialog() {
 #[test]
 fn escape_closes_the_popover_and_returns_focus() {
     let mut harness = harness(PopoverSeen::default(), filters);
-    harness
-        .get_by_role_and_label(Role::Button, "Filters")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Filter results")
-            .is_some()
-    );
-    harness.key_press(Key::Escape);
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Filter results")
-            .is_none()
-    );
+    harness.focus(Role::Button, "Filters").run();
+    harness.press(Key::Enter).run();
+    assert!(harness.shows(Role::Dialog, "Filter results"));
+    harness.press(Key::Escape).run();
+    assert!(!harness.shows(Role::Dialog, "Filter results"));
     assert_eq!(harness.state().closed, Some(CloseReason::Escape));
     assert_eq!(focused(&harness).as_deref(), Some("Filters"));
 }
@@ -242,39 +210,23 @@ fn escape_closes_the_popover_and_returns_focus() {
 #[test]
 fn popover_closes_from_its_button_and_content() {
     let mut harness = harness(PopoverSeen::default(), filters);
-    harness
-        .get_by_role_and_label(Role::Button, "Filters")
-        .click();
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "Close").click();
-    harness.run();
+    harness.click(Role::Button, "Filters").run();
+    harness.click(Role::Button, "Close").run();
     assert_eq!(harness.state().closed, Some(CloseReason::CloseButton));
-    harness
-        .get_by_role_and_label(Role::Button, "Filters")
-        .click();
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "Apply").click();
-    harness.run();
+    harness.click(Role::Button, "Filters").run();
+    harness.click(Role::Button, "Apply").run();
     assert!(harness.state().applied);
     assert_eq!(harness.state().closed, Some(CloseReason::Content));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Filter results")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Dialog, "Filter results"));
 }
 
 // RC-POPOVER-2.2, RC-OVERLAY-3.2: a modal popover keeps Tab inside it.
 #[test]
 fn modal_popover_traps_tab() {
     let mut harness = harness(PopoverSeen::default(), filters);
-    harness
-        .get_by_role_and_label(Role::Button, "Filters")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Filters").run();
     for _ in 0..4 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         let label = focused(&harness);
         assert!(
             matches!(label.as_deref(), Some("Filter results" | "Close" | "Apply")),
@@ -316,10 +268,7 @@ fn invite(ui: &mut egui::Ui, seen: &mut DialogSeen) {
 #[test]
 fn dialog_is_named_and_focuses_its_body() {
     let mut harness = harness(DialogSeen::default(), invite);
-    harness
-        .get_by_role_and_label(Role::Button, "Invite")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Invite").run();
     let dialog = harness.get_by_role_and_label(Role::Dialog, "Invite people");
     assert_eq!(
         dialog.accesskit_node().description().as_deref(),
@@ -338,37 +287,23 @@ fn dialog_is_named_and_focuses_its_body() {
 #[test]
 fn dialog_actions_report_and_cancel_closes() {
     let mut harness = harness(DialogSeen::default(), invite);
-    harness
-        .get_by_role_and_label(Role::Button, "Invite")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Send invites")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Invite").run();
+    harness.click(Role::Button, "Send invites").run();
     assert_eq!(harness.state().actions, [DialogActionKind::Primary]);
     assert!(harness.state().open);
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Cancel").run();
     assert!(!harness.state().open);
-    assert!(harness.query_by_label("Invite people").is_none());
+    assert!(!harness.shows_label("Invite people"));
 }
 
 // RC-DIALOG-2.1, RC-OVERLAY-3.3: Escape closes it and focus returns to the opener.
 #[test]
 fn escape_closes_the_dialog_and_returns_focus() {
     let mut harness = harness(DialogSeen::default(), invite);
-    harness
-        .get_by_role_and_label(Role::Button, "Invite")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::Button, "Invite").run();
+    harness.press(Key::Enter).run();
     assert!(harness.state().open);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(!harness.state().open);
     assert_eq!(harness.state().closed, Some(CloseReason::Escape));
     assert_eq!(focused(&harness).as_deref(), Some("Invite"));
@@ -378,12 +313,8 @@ fn escape_closes_the_dialog_and_returns_focus() {
 #[test]
 fn command_enter_runs_the_primary_action() {
     let mut harness = harness(DialogSeen::default(), invite);
-    harness
-        .get_by_role_and_label(Role::Button, "Invite")
-        .click();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run();
+    harness.click(Role::Button, "Invite").run();
+    harness.press_with(Modifiers::COMMAND, Key::Enter).run();
     assert_eq!(harness.state().actions, [DialogActionKind::Primary]);
 }
 
@@ -391,13 +322,9 @@ fn command_enter_runs_the_primary_action() {
 #[test]
 fn dialog_traps_tab() {
     let mut harness = harness(DialogSeen::default(), invite);
-    harness
-        .get_by_role_and_label(Role::Button, "Invite")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Invite").run();
     for _ in 0..5 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         let label = focused(&harness);
         assert!(
             matches!(
@@ -423,8 +350,7 @@ fn dismiss_disabled_dialog_stays_open() {
             });
         *saved += usize::from(out.action.is_some());
     });
-    harness.key_press(Key::Escape);
-    harness.run_steps(PASSES);
+    harness.press(Key::Escape).run_steps(PASSES);
     assert!(harness.state().0);
     let save = harness.get_by(|node| {
         let label = node.label().unwrap_or_default();
@@ -433,8 +359,7 @@ fn dismiss_disabled_dialog_stays_open() {
     save.focus();
     let at = save.rect().center();
     harness.run_steps(PASSES);
-    harness.key_press(Key::Enter);
-    harness.run_steps(PASSES);
+    harness.press(Key::Enter).run_steps(PASSES);
     harness.hover_at(at);
     harness.run_steps(PASSES);
     harness.drag_at(at);
@@ -442,12 +367,7 @@ fn dismiss_disabled_dialog_stays_open() {
     harness.drop_at(at);
     harness.run_steps(PASSES);
     assert_eq!(*harness.state(), (true, 0), "a pending action ran");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Cancel")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Cancel"));
 }
 
 // RC-DIALOG-5.3, RC-DIALOG-5.5: an error is an alert and a status is a status in the footer.
@@ -490,12 +410,9 @@ fn confirmation_focuses_cancel_and_reports() {
     });
     let _ = harness.get_by_role_and_label(Role::AlertDialog, "Delete this project?");
     assert_eq!(focused(&harness).as_deref(), Some("Cancel"));
-    harness
-        .get_by_role_and_label(Role::Button, "Delete")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Delete").run();
     assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
-    assert!(harness.query_by_label("Delete this project?").is_none());
+    assert!(!harness.shows_label("Delete this project?"));
 }
 
 // RC-DIALOG-21.4, RC-DIALOG-21.8: Escape cancels; without Cancel only the confirm action shows.
@@ -510,9 +427,8 @@ fn confirmation_escape_cancels() {
             *outcome = Some(chosen);
         }
     });
-    assert!(harness.query_by_label("Cancel").is_none());
-    harness.key_press(Key::Escape);
-    harness.run();
+    assert!(!harness.shows_label("Cancel"));
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().1, Some(ConfirmOutcome::Cancel));
 }
 
@@ -553,10 +469,9 @@ fn guarded(ui: &mut egui::Ui, state: &mut Guarded) {
 #[test]
 fn clean_editors_leave_at_once() {
     let mut harness = harness(Guarded::default(), guarded);
-    harness.get_by_role_and_label(Role::Button, "Leave").click();
-    harness.run();
+    harness.click(Role::Button, "Leave").run();
     assert_eq!(harness.state().check, Some(LeaveCheck::Clean));
-    assert!(harness.query_by_label("Unsaved changes").is_none());
+    assert!(!harness.shows_label("Unsaved changes"));
 }
 
 // RC-UNSAVED-1.2, RC-UNSAVED-2.2, RC-UNSAVED-2.3: dirty editors that can save are offered Save,
@@ -570,12 +485,10 @@ fn dirty_editors_can_save_then_leave() {
         },
         guarded,
     );
-    harness.get_by_role_and_label(Role::Button, "Leave").click();
-    harness.run();
+    harness.click(Role::Button, "Leave").run();
     assert_eq!(harness.state().check, Some(LeaveCheck::Asking));
-    assert!(harness.query_by_label("• Notes").is_some());
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    assert!(harness.shows_label("• Notes"));
+    harness.click(Role::Button, "Save").run();
     assert_eq!(harness.state().decision, Some(LeaveDecision::Leave));
 }
 
@@ -589,18 +502,12 @@ fn unsaveable_editor_offers_discard_or_stay() {
         },
         guarded,
     );
-    harness.get_by_role_and_label(Role::Button, "Leave").click();
-    harness.run();
-    assert!(harness.query_by_label("Save").is_none());
-    harness.get_by_role_and_label(Role::Button, "Stay").click();
-    harness.run();
+    harness.click(Role::Button, "Leave").run();
+    assert!(!harness.shows_label("Save"));
+    harness.click(Role::Button, "Stay").run();
     assert_eq!(harness.state().decision, Some(LeaveDecision::Stay));
-    harness.get_by_role_and_label(Role::Button, "Leave").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Discard")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Leave").run();
+    harness.click(Role::Button, "Discard").run();
     assert_eq!(
         harness.state().decision,
         Some(LeaveDecision::Discard(vec!["sheet".to_owned()]))
@@ -625,15 +532,10 @@ fn drawer_closes_by_escape_and_button() {
             });
     });
     let _ = harness.get_by_role_and_label(Role::Dialog, "Order details");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(!*harness.state());
-    harness
-        .get_by_role_and_label(Role::Button, "Details")
-        .click();
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "Close").click();
-    harness.run();
+    harness.click(Role::Button, "Details").run();
+    harness.click(Role::Button, "Close").run();
     assert!(!*harness.state());
 }
 
@@ -648,8 +550,7 @@ fn dismiss_disabled_drawer_ignores_escape() {
                 ui.label("Body");
             });
     });
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(*harness.state());
 }
 
@@ -722,10 +623,7 @@ fn dismiss_closes_a_toast() {
     let mut harness = harness(Vec::new(), move |ui, dismissed| {
         dismissed.extend(ToastList::new(&shown).show(ui).dismissed);
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Dismiss")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Dismiss").run();
     assert_eq!(*harness.state(), [key]);
     assert!(queue.toasts().iter().all(|(open, _)| *open != key));
 }
@@ -750,10 +648,10 @@ fn swiping_a_toast_springs_back_then_dismisses() {
             Vec::new(),
         );
     harness.run_steps(PASSES);
-    let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+    let title = harness.rect_of(Role::Status, "Saved");
     // The card's start padding, left of its glyph: no button or selectable text there.
     let grab = |harness: &Harness<'_, Vec<_>>| {
-        let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+        let title = harness.rect_of(Role::Status, "Saved");
         Pos2::new(900.0 - 16.0 - 400.0 + 4.0, title.center().y)
     };
     let start = grab(&harness);
@@ -762,7 +660,7 @@ fn swiping_a_toast_springs_back_then_dismisses() {
     assert!(harness.state().is_empty(), "released short, it is kept");
     assert!(queue.toasts().iter().any(|(open, _)| *open == key));
     assert_eq!(
-        harness.get_by_role_and_label(Role::Status, "Saved").rect(),
+        harness.rect_of(Role::Status, "Saved"),
         title,
         "released short, it springs back"
     );
@@ -780,12 +678,7 @@ fn swiping_a_toast_springs_back_then_dismisses() {
 /// Presses at `from`, drags `distance` toward the end in four moves, and releases.
 fn swipe<S>(harness: &mut Harness<'_, S>, from: Pos2, distance: f32) {
     let press = |harness: &mut Harness<'_, S>, pos: Pos2, pressed: bool| {
-        harness.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(primary(pos, pressed));
         harness.run_steps(2);
     };
     harness.event(Event::PointerMoved(from));
@@ -817,14 +710,8 @@ fn announcer_fills_its_live_regions() {
         }
         announcer.show(ui);
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Announce")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Announce")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Announce").run();
+    harness.click(Role::Button, "Announce").run();
     let ctx = harness.ctx.clone();
     let announcer = Announcer::new("announcer");
     assert_eq!(
@@ -853,8 +740,8 @@ fn loading_card_is_a_status() {
         );
     });
     let _ = harness.get_by_role_and_label(Role::Status, "Importing");
-    assert!(harness.query_by_label("42%").is_some());
-    assert!(harness.query_by_label("2 of 3").is_some());
+    assert!(harness.shows_label("42%"));
+    assert!(harness.shows_label("2 of 3"));
 }
 
 // RC-LOADING-3.1: a loading region disables its content.
@@ -872,10 +759,7 @@ fn loading_region_blocks_its_content() {
     assert!(refresh.accesskit_node().is_disabled());
     harness.state_mut().0 = false;
     harness.run_steps(PASSES);
-    harness
-        .get_by_role_and_label(Role::Button, "Refresh")
-        .click();
-    harness.run_steps(PASSES);
+    harness.click(Role::Button, "Refresh").run_steps(PASSES);
     assert_eq!(harness.state().1, 1);
 }
 
@@ -1008,16 +892,12 @@ fn tour_harness() -> Harness<'static, TourState> {
 fn tour_moves_through_its_steps() {
     let mut harness = tour_harness();
     let _ = harness.get_by_role_and_label(Role::Dialog, "Create");
-    assert!(harness.query_by_label("1 of 2").is_some());
-    assert!(harness.query_by_label("Back").is_none());
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run();
+    assert!(harness.shows_label("1 of 2"));
+    assert!(!harness.shows_label("Back"));
+    harness.click(Role::Button, "Next").run();
     assert_eq!(harness.state().step, 1);
-    assert!(harness.query_by_label("Back").is_some());
-    harness
-        .get_by_role_and_label(Role::Button, "Finish")
-        .click();
-    harness.run();
+    assert!(harness.shows_label("Back"));
+    harness.click(Role::Button, "Finish").run();
     assert!(harness.state().finished);
     assert!(!harness.state().open);
     assert_eq!(harness.state().step, 0);
@@ -1027,8 +907,7 @@ fn tour_moves_through_its_steps() {
 #[test]
 fn escape_skips_the_tour() {
     let mut harness = tour_harness();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(harness.state().skipped);
     assert!(!harness.state().open);
 }
@@ -1043,28 +922,23 @@ fn a_drawer_closed_during_a_swipe_opens_in_place() {
                 ui.label("Order body");
             });
     });
-    let body = harness.get_by_label("Order body").rect();
+    let body = harness.rect_of_label("Order body");
     let start = body.center() + vec2(0.0, 200.0);
-    let button = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let button = |pos, pressed| primary(pos, pressed);
     harness.event(egui::Event::PointerMoved(start));
     harness.event(button(start, true));
     harness.run();
     let end = start + vec2(80.0, 0.0);
     harness.event(egui::Event::PointerMoved(end));
     harness.run();
-    assert!(harness.get_by_label("Order body").rect().min.x > body.min.x + 40.0);
+    assert!(harness.rect_of_label("Order body").min.x > body.min.x + 40.0);
     *harness.state_mut() = false;
     harness.run();
     harness.event(button(end, false));
     harness.run();
     *harness.state_mut() = true;
     harness.run();
-    assert_eq!(harness.get_by_label("Order body").rect(), body);
+    assert_eq!(harness.rect_of_label("Order body"), body);
 }
 
 // RC-FOCUS-3.1, 3.2
@@ -1083,7 +957,7 @@ fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
             })
         },
         |harness| {
-            let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+            let title = harness.rect_of(Role::Status, "Saved");
             let from = Pos2::new(900.0 - 16.0 - 400.0 + 4.0, title.center().y);
             (from, from + vec2(120.0, 0.0))
         },
@@ -1101,7 +975,7 @@ fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
             })
         },
         |harness| {
-            let from = harness.get_by_label("Order body").rect().center() + vec2(0.0, 200.0);
+            let from = harness.rect_of_label("Order body").center() + vec2(0.0, 200.0);
             (from, from + vec2(250.0, 0.0))
         },
         |harness| harness.state().to_string(),
@@ -1112,12 +986,7 @@ fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
 fn press_at(harness: &mut Harness<'_, impl Sized>, pos: Pos2) {
     harness.event(Event::PointerMoved(pos));
     for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(primary(pos, pressed));
         harness.run();
     }
 }
@@ -1160,8 +1029,7 @@ fn closable(
 fn each_way_out_can_be_refused() {
     let corner = Pos2::new(4.0, 4.0);
     let mut escape_off = closable(false, (true, false), false);
-    escape_off.key_press(Key::Escape);
-    escape_off.run_steps(PASSES);
+    escape_off.press(Key::Escape).run_steps(PASSES);
     assert!(escape_off.state().open, "Escape is refused");
     press_at(&mut escape_off, corner);
     assert_eq!(escape_off.state().closed, Some(CloseReason::Outside));
@@ -1169,8 +1037,7 @@ fn each_way_out_can_be_refused() {
     let mut outside_off = closable(false, (false, true), false);
     press_at(&mut outside_off, corner);
     assert!(outside_off.state().open, "an outside press is refused");
-    outside_off.key_press(Key::Escape);
-    outside_off.run_steps(PASSES);
+    outside_off.press(Key::Escape).run_steps(PASSES);
     assert_eq!(outside_off.state().closed, Some(CloseReason::Escape));
 
     let mut alert = closable(true, (false, false), false);
@@ -1180,8 +1047,7 @@ fn each_way_out_can_be_refused() {
         alert.state().open,
         "an alert dialog refuses outside presses"
     );
-    alert.get_by_role_and_label(Role::Button, "Close").click();
-    alert.run_steps(PASSES);
+    alert.click(Role::Button, "Close").run_steps(PASSES);
     assert_eq!(alert.state().closed, Some(CloseReason::CloseButton));
 }
 
@@ -1201,7 +1067,7 @@ fn a_pending_action_can_be_left() {
         if way_out == "Escape" {
             harness.key_press(Key::Escape);
         } else {
-            harness.get_by_role_and_label(Role::Button, way_out).click();
+            harness.click(Role::Button, way_out);
         }
         harness.run_steps(PASSES);
         assert_eq!(harness.state().closed, Some(reason), "{way_out}");
@@ -1239,17 +1105,13 @@ fn the_content_runs_the_primary_action_and_closes() {
             }
         },
     );
-    let note = harness.get_by_label("3 files").rect();
-    let cancel = harness.get_by_role_and_label(Role::Button, "Cancel").rect();
+    let note = harness.rect_of_label("3 files");
+    let cancel = harness.rect_of(Role::Button, "Cancel");
     assert!(note.max.x <= cancel.min.x, "{note:?} {cancel:?}");
-    harness
-        .get_by_role_and_label(Role::Button, "Export now")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Export now").run();
     assert_eq!(harness.state().actions, [DialogActionKind::Primary]);
     assert!(harness.state().open);
-    harness.get_by_role_and_label(Role::Button, "Done").click();
-    harness.run();
+    harness.click(Role::Button, "Done").run();
     assert!(!harness.state().open);
     assert_eq!(harness.state().closed, Some(CloseReason::Content));
 }
@@ -1271,24 +1133,14 @@ fn a_confirmation_with_a_third_action_pending_and_failed() {
             );
         },
     );
-    let x = |label: &str| {
-        harness
-            .get_by_role_and_label(Role::Button, label)
-            .rect()
-            .center()
-            .x
-    };
+    let x = |label: &str| harness.rect_of(Role::Button, label).center().x;
     assert!(x("Cancel") < x("Don't save") && x("Don't save") < x("Save"));
     let _ = harness.get_by_role_and_label(Role::Alert, "Could not save");
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run_steps(PASSES);
+    harness.click(Role::Button, "Save").run_steps(PASSES);
     assert_eq!(harness.state().1, []);
     assert!(harness.state().0);
     // RC-DIALOG-2.4: Cancel still answers it.
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run_steps(PASSES);
+    harness.click(Role::Button, "Cancel").run_steps(PASSES);
     assert_eq!(harness.state().1, [ConfirmOutcome::Cancel]);
     assert!(!harness.state().0);
 }
@@ -1306,15 +1158,10 @@ fn placed_popover(build: impl Fn(Popover) -> Popover + 'static) -> (egui::Rect, 
                 });
         });
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Filters for the results")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Filters for the results").run();
     (
-        harness
-            .get_by_role_and_label(Role::Button, "Filters for the results")
-            .rect(),
-        harness.get_by_role_and_label(Role::Button, "Apply").rect(),
+        harness.rect_of(Role::Button, "Filters for the results"),
+        harness.rect_of(Role::Button, "Apply"),
     )
 }
 
@@ -1349,11 +1196,11 @@ fn a_controlled_popover_focuses_its_first_control() {
                 ui.add(Button::new("Blue"));
             });
     });
-    assert!(harness.query_by_label("Pick a color").is_none());
+    assert!(!harness.shows_label("Pick a color"));
     *harness.state_mut() = true;
     harness.run();
     harness.get_by_role_and_label(Role::Dialog, "Pick a color");
-    let panel = harness.get_by_role_and_label(Role::Button, "Red").rect();
+    let panel = harness.rect_of(Role::Button, "Red");
     assert!(panel.top() >= 220.0, "{panel:?}");
     assert_eq!(focused(&harness).as_deref(), Some("Red"));
 }
@@ -1372,18 +1219,11 @@ fn tour_returns_focus_and_remembers_it_was_done() {
             .show(ui.ctx(), open, step);
     });
     assert!(!Tour::completed(&harness.ctx, "intro"));
-    harness
-        .get_by_role_and_label(Role::Button, "Show me around")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::Button, "Show me around").run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert_ne!(focused(&harness).as_deref(), Some("Show me around"));
-    harness
-        .get_by_role_and_label(Role::Button, "Finish")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Finish").run();
     harness.run();
     assert_eq!(focused(&harness).as_deref(), Some("Show me around"));
     assert!(Tour::completed(&harness.ctx, "intro"));
@@ -1406,10 +1246,7 @@ fn a_non_modal_tour_leaves_the_page_usable() {
             .show(ui.ctx(), open, step);
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Try me")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Try me").run();
     assert_eq!(harness.state().2, 1);
     assert!(harness.state().0);
 }
@@ -1437,10 +1274,7 @@ fn hover_cards(enabled: bool) -> Harness<'static, ()> {
 }
 
 fn rest_on(harness: &Harness<'_, ()>, name: &str) {
-    let at = harness
-        .get_by_role_and_label(Role::Button, name)
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Button, name).center();
     harness.event(Event::PointerMoved(at));
 }
 
@@ -1452,21 +1286,18 @@ fn hover_card_waits_then_shows_and_switches_at_once() {
     let mut harness = hover_cards(true);
     rest_on(&harness, "Ana Lopez");
     harness.run_steps(8);
-    assert!(
-        harness.query_by_label("About Ana Lopez").is_none(),
-        "not before 600 ms"
-    );
+    assert!(!harness.shows_label("About Ana Lopez"), "not before 600 ms");
     harness.run_steps(6);
     harness.get_by_label("About Ana Lopez");
     rest_on(&harness, "Ben Okafor");
     harness.run_steps(2);
     harness.get_by_label("About Ben Okafor");
-    assert!(harness.query_by_label("About Ana Lopez").is_none());
+    assert!(!harness.shows_label("About Ana Lopez"));
     harness.event(Event::PointerMoved(Pos2::new(890.0, 690.0)));
     harness.run_steps(2);
     harness.get_by_label("About Ben Okafor");
     harness.run_steps(6);
-    assert!(harness.query_by_label("About Ben Okafor").is_none());
+    assert!(!harness.shows_label("About Ben Okafor"));
 }
 
 // RC-HOVER-CARD-1.4: a disabled hover card never opens.
@@ -1475,7 +1306,7 @@ fn a_disabled_hover_card_never_opens() {
     let mut harness = hover_cards(false);
     rest_on(&harness, "Ana Lopez");
     harness.run_steps(20);
-    assert!(harness.query_by_label("About Ana Lopez").is_none());
+    assert!(!harness.shows_label("About Ana Lopez"));
 }
 
 // RC-DRAWER-2.2, RC-DRAWER-4.2: each dismissal can be refused on its own; the footer follows the
@@ -1503,23 +1334,17 @@ fn drawer_refusals_and_its_footer() {
         })
     };
     let mut escape_off = drawer(true, false);
-    escape_off.key_press(Key::Escape);
-    escape_off.run();
+    escape_off.press(Key::Escape).run();
     assert!(*escape_off.state());
-    let body = escape_off.get_by_label("Order body").rect();
-    let done = escape_off
-        .get_by_role_and_label(Role::Button, "Done")
-        .rect();
+    let body = escape_off.rect_of_label("Order body");
+    let done = escape_off.rect_of(Role::Button, "Done");
     assert!(done.top() > body.bottom());
     press_at(&mut escape_off, Pos2::new(4.0, 4.0));
     assert!(!*escape_off.state(), "an outside press closes it");
     let mut outside_off = drawer(false, true);
     press_at(&mut outside_off, Pos2::new(4.0, 4.0));
     assert!(*outside_off.state());
-    outside_off
-        .get_by_role_and_label(Role::Button, "Done")
-        .click();
-    outside_off.run();
+    outside_off.click(Role::Button, "Done").run();
     assert!(!*outside_off.state());
 }
 
@@ -1533,9 +1358,7 @@ fn the_cover_takes_presses_and_a_short_load_shows_nothing() {
             .show(ui, |ui| ui.add(Button::new("Refresh")).clicked());
         *presses += u32::from(pressed);
     });
-    let refresh = harness
-        .get_by_role_and_label(Role::Button, "Refresh")
-        .rect();
+    let refresh = harness.rect_of(Role::Button, "Refresh");
     press_at(&mut harness, refresh.center());
     harness.run_steps(PASSES);
     assert_eq!(harness.state().1, 0);
@@ -1591,7 +1414,7 @@ fn the_toast_region_shows_the_newest_five() {
         .collect();
     assert_eq!(titles.len(), 5, "{titles:?}");
     assert!(!titles.iter().any(|title| title == "Note 1"), "{titles:?}");
-    let newest = harness.get_by_role_and_label(Role::Status, "Note 6").rect();
+    let newest = harness.rect_of(Role::Status, "Note 6");
     assert!(newest.right() <= 900.0 - 16.0 + 0.5, "{newest:?}");
     assert!(newest.left() >= 900.0 - 16.0 - 400.0 - 0.5, "{newest:?}");
 }
@@ -1653,7 +1476,7 @@ fn sheets_stand_against_their_edge() {
 
 /// The fill and border painted under a button.
 fn fill_under<S>(harness: &Harness<'_, S>, label: &str) -> Option<(egui::Color32, egui::Color32)> {
-    let button = harness.get_by_role_and_label(Role::Button, label).rect();
+    let button = harness.rect_of(Role::Button, label);
     harness
         .output()
         .shapes
@@ -1729,9 +1552,7 @@ fn disclosure_indicator_sits_at_the_start_or_the_end() {
                     ui.label("Hidden text");
                 });
         });
-        let trigger = harness
-            .get_by_role_and_label(Role::Button, "Details")
-            .rect();
+        let trigger = harness.rect_of(Role::Button, "Details");
         let title = text_at(&harness, "Details");
         let left = title.map(|title| title.left() - trigger.left());
         assert!(
@@ -1759,9 +1580,8 @@ fn disabled_accordion_disables_its_disclosures() {
         let trigger = harness.get_by_role_and_label(Role::Button, name);
         assert!(trigger.accesskit_node().is_disabled(), "{name} is enabled");
     }
-    harness.get_by_role_and_label(Role::Button, "First").click();
-    harness.run();
-    assert!(harness.query_by_label("First answer").is_none());
+    harness.click(Role::Button, "First").run();
+    assert!(!harness.shows_label("First answer"));
 }
 
 // RC-DISCLOSURE-4.1: Tab moves through the triggers and the content of the expanded panels, in
@@ -1786,8 +1606,7 @@ fn tab_runs_through_triggers_and_open_panels() {
     });
     let mut order = Vec::new();
     for _ in 0..4 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         order.extend(focused(&harness));
     }
     assert_eq!(order, ["First", "Inside first", "Second", "Third"]);
@@ -1905,10 +1724,7 @@ fn popover_content(build: fn(Popover) -> Popover) -> (egui::Rect, egui::Rect) {
             *seen = Some((ui.max_rect(), trigger.rect));
         });
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Columns")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Columns").run();
     harness
         .state()
         .unwrap_or((egui::Rect::NOTHING, egui::Rect::NOTHING))
@@ -2011,16 +1827,14 @@ fn one_step(step: TourStep) -> Harness<'static, (bool, usize)> {
 // screen's centre.
 #[test]
 fn tour_steps_place_against_their_target() {
-    let next = |harness: &Harness<'_, (bool, usize)>| {
-        harness.get_by_role_and_label(Role::Button, "Finish").rect()
-    };
+    let next = |harness: &Harness<'_, (bool, usize)>| harness.rect_of(Role::Button, "Finish");
     let above = one_step(
         TourStep::new("Above", "Over the box.")
             .target(TourTarget::Rect(SPOT))
             .placement(rusty_components::Placement::TOP),
     );
     let _ = above.get_by_role_and_label(Role::Dialog, "Above");
-    assert!(above.query_by_label("Over the box.").is_some());
+    assert!(above.shows_label("Over the box."));
     assert!(next(&above).bottom() < SPOT.top(), "{:?}", next(&above));
     let below = one_step(TourStep::new("Below", "Under the box.").target(TourTarget::Rect(SPOT)));
     assert!(next(&below).top() > SPOT.bottom(), "{:?}", next(&below));
@@ -2216,10 +2030,10 @@ fn control_enter_in_a_dialog_leaves_the_focused_control_alone() {
             Seen::default(),
         );
         harness.run_steps(PASSES);
-        harness.get_by_role_and_label(role, label).focus();
-        harness.run_steps(2);
-        harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
-        harness.run_steps(3);
+        harness.focus(role, label).run_steps(2);
+        harness
+            .press_with(egui::Modifiers::COMMAND, Key::Enter)
+            .run_steps(3);
         let seen = harness.state();
         assert_eq!(
             (seen.ran, seen.pressed, seen.open),
@@ -2243,15 +2057,10 @@ fn escape_gives_up_a_toasts_swipe() {
             *count += ToastRegion::new(&queue).show(ui.ctx()).dismissed.len();
         });
         harness.run_steps(PASSES);
-        let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+        let title = harness.rect_of(Role::Status, "Saved");
         // The card's start padding, left of its glyph: no button or selectable text there.
         let from = Pos2::new(harness.ctx.content_rect().right() - 412.0, title.center().y);
-        let press = |pos, pressed| Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
+        let press = |pos, pressed| primary(pos, pressed);
         let to = from + vec2(80.0, 0.0);
         for event in [
             Event::PointerMoved(from),
@@ -2263,8 +2072,7 @@ fn escape_gives_up_a_toasts_swipe() {
             harness.run_steps(2);
         }
         if escape {
-            harness.key_press(Key::Escape);
-            harness.run_steps(2);
+            harness.press(Key::Escape).run_steps(2);
         }
         harness.event(press(to, false));
         harness.run_steps(PASSES);

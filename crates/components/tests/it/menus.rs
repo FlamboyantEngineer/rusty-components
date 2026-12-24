@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{Button, DropdownMenu, MenuItem, Menubar, Select, context_menu};
 
+use super::support::{Drive as _, primary};
+
 /// Passes a menu takes to open, close or settle at most.
 const PASSES: usize = 20;
 
@@ -28,22 +30,19 @@ fn sized<S>(
 }
 
 fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
-    harness.key_press(key);
-    harness.run_steps(PASSES);
+    harness.press(key).run_steps(PASSES);
 }
 
 fn click<S>(harness: &mut Harness<'_, S>, label: &str) {
-    harness.get_by_label(label).click();
-    harness.run_steps(PASSES);
+    harness.click_label(label).run_steps(PASSES);
 }
 
 fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
-    harness.get_by_label(label).focus();
-    harness.run_steps(PASSES);
+    harness.focus_label(label).run_steps(PASSES);
 }
 
 fn shown<S>(harness: &Harness<'_, S>, label: &str) -> bool {
-    harness.query_by_label(label).is_some()
+    harness.shows_label(label)
 }
 
 /// The label of the node with keyboard focus.
@@ -54,7 +53,7 @@ fn focused<S>(harness: &Harness<'_, S>) -> Option<String> {
 }
 
 fn row<S>(harness: &Harness<'_, S>, label: &str) -> Rect {
-    harness.get_by_role_and_label(Role::MenuItem, label).rect()
+    harness.rect_of(Role::MenuItem, label)
 }
 
 // --- Choosing a row ------------------------------------------------------------------------------
@@ -82,8 +81,7 @@ fn choosing_a_row_with_the_keyboard_closes_the_menu() {
         let mut harness = harness(Vec::new(), commands);
         focus(&mut harness, "Pick");
         press(&mut harness, Key::Enter);
-        harness.get_by_label("Two").focus();
-        harness.run_steps(PASSES);
+        harness.focus_label("Two").run_steps(PASSES);
         press(&mut harness, key);
         assert_eq!(*harness.state(), ["Two"]);
         assert!(!shown(&harness, "Two"), "{key:?} closes the menu");
@@ -96,8 +94,7 @@ fn choosing_a_submenu_row_with_the_keyboard_closes_every_menu() {
     let mut harness = harness(Vec::new(), commands);
     focus(&mut harness, "Pick");
     press(&mut harness, Key::Enter);
-    harness.get_by_label("More").focus();
-    harness.run_steps(PASSES);
+    harness.focus_label("More").run_steps(PASSES);
     press(&mut harness, Key::ArrowRight);
     assert_eq!(focused(&harness).as_deref(), Some("Three"));
     press(&mut harness, Key::Enter);
@@ -217,7 +214,7 @@ fn a_menu_too_tall_for_either_side_keeps_its_place() {
 
 /// Whether the row `label` shows inside a window `height` px tall.
 fn in_view<S>(harness: &Harness<'_, S>, role: Role, label: &str, height: f32) -> bool {
-    let rect = harness.get_by_role_and_label(role, label).rect();
+    let rect = harness.rect_of(role, label);
     rect.top() >= 0.0 && rect.bottom() <= height
 }
 
@@ -460,8 +457,7 @@ fn a_menubar_is_one_tab_stop() {
     let mut walk = |keys: &[(Modifiers, Key)]| {
         let mut seen = Vec::new();
         for (modifiers, key) in keys {
-            harness.key_press_modifiers(*modifiers, *key);
-            harness.run_steps(PASSES);
+            harness.press_with(*modifiers, *key).run_steps(PASSES);
             seen.push(focused(&harness).unwrap_or_default());
         }
         seen
@@ -704,12 +700,10 @@ fn keys_open_a_context_menu() {
                 let _ = menu.item("Copy");
             });
         });
-        harness.key_press_modifiers(modifiers, key);
-        harness.run_steps(PASSES);
+        harness.press_with(modifiers, key).run_steps(PASSES);
         assert!(!shown(&harness, "Cut"), "an unfocused target keeps still");
         focus(&mut harness, "Target");
-        harness.key_press_modifiers(modifiers, key);
-        harness.run_steps(PASSES);
+        harness.press_with(modifiers, key).run_steps(PASSES);
         assert_eq!(focused(&harness).as_deref(), Some("Cut"), "{key:?}");
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Cut"));
@@ -870,12 +864,7 @@ fn rc_menu_2_1_rows_take_the_menus_size_and_wash_under_the_pointer() {
                     .any(|wash| wash.contains_rect(one.shrink(1.0))),
                 "hovered"
             );
-            harness.event(egui::Event::PointerButton {
-                pos: one.center(),
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: Modifiers::NONE,
-            });
+            harness.event(primary(one.center(), true));
             harness.run_steps(2);
             assert!(
                 washes(&harness, theme.pressed())
@@ -940,9 +929,7 @@ fn rc_menu_2_4_a_checked_row_with_a_glyph_keeps_both() {
     });
     click(&mut harness, "View");
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let grid = harness
-        .get_by_role_and_label(Role::MenuItemCheckBox, "Grid")
-        .rect();
+    let grid = harness.rect_of(Role::MenuItemCheckBox, "Grid");
     let inside: Vec<egui::epaint::ClippedShape> = harness
         .output()
         .shapes
@@ -1030,7 +1017,7 @@ fn rc_menu_3_5_the_chevron_turns_while_open() {
         .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
     harness.run_steps(PASSES);
     let chevron = |harness: &Harness<'_, Vec<&'static str>>| {
-        let trigger = harness.get_by_role_and_label(Role::Button, "Pick").rect();
+        let trigger = harness.rect_of(Role::Button, "Pick");
         let color = crate::drawing::painted_text(harness, "Pick").color;
         let inside: Vec<egui::epaint::ClippedShape> = harness
             .output()
@@ -1050,8 +1037,7 @@ fn rc_menu_3_5_the_chevron_turns_while_open() {
         color,
         "closed",
     );
-    harness.get_by_label("Pick").click();
-    harness.run_steps(3);
+    harness.click_label("Pick").run_steps(3);
     let (moving, _) = chevron(&harness);
     let half =
         crate::drawing::glyph_outline(rusty_components::Glyph::ChevronDown, icon, color, 0.5);
@@ -1084,8 +1070,8 @@ fn rc_menu_5_1_hovering_another_title_switches_menus() {
         });
     });
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let file = harness.get_by_role_and_label(Role::Button, "File").rect();
-    let edit = harness.get_by_role_and_label(Role::Button, "Edit").rect();
+    let file = harness.rect_of(Role::Button, "File");
+    let edit = harness.rect_of(Role::Button, "Edit");
     assert!(
         (file.center().y - edit.center().y).abs() < 0.5 && edit.left() > file.right(),
         "a row"

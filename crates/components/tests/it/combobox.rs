@@ -12,6 +12,8 @@ use rusty_components::{
     filter_picker_entries,
 };
 
+use super::support::Drive as _;
+
 fn fruits() -> Vec<PickerOption> {
     ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
         .into_iter()
@@ -58,14 +60,8 @@ fn single(build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static) -> Harness<'st
 }
 
 fn type_into(harness: &mut Harness<'_, Picks>, text: &str) {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .type_text(text);
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.type_in(Role::ComboBox, "Fruit", text).run();
 }
 
 fn options(harness: &Harness<'_, Picks>) -> Vec<String> {
@@ -99,16 +95,11 @@ fn arrows_and_enter_pick_an_option() {
     let mut harness = single(|combobox| combobox);
     type_into(&mut harness, "e");
     assert_eq!(options(&harness), ["Apple", "Cherry", "Pear", "Quince"]);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     let picks = harness.state();
     assert_eq!(picks.value.as_deref(), Some("pear"));
     assert_eq!(picks.text, "Pear");
@@ -129,10 +120,7 @@ fn arrows_and_enter_pick_an_option() {
 fn a_press_picks_an_option() {
     let mut harness = single(|combobox| combobox);
     type_into(&mut harness, "ban");
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Banana")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Banana").run();
     assert_eq!(harness.state().value.as_deref(), Some("banana"));
     assert_eq!(harness.state().text, "Banana");
 }
@@ -143,15 +131,13 @@ fn a_press_picks_an_option() {
 fn escape_reverts_or_keeps_the_text() {
     let mut harness = single(|combobox| combobox);
     type_into(&mut harness, "che");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().text, "");
     assert!(!harness.state().open);
 
     let mut harness = single(|combobox| combobox.allows_custom_value(true));
     type_into(&mut harness, "Durian");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().text, "Durian");
     assert_eq!(harness.state().value, None);
 }
@@ -172,13 +158,10 @@ fn empty_list_says_no_results() {
 fn clear_button_empties_the_value() {
     let mut harness = single(|combobox| combobox);
     type_into(&mut harness, "mango");
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("mango"));
-    harness.get_by_role_and_label(Role::Button, "Clear").click();
-    harness.run();
+    harness.click(Role::Button, "Clear").run();
     assert_eq!(harness.state().value, None);
     assert_eq!(harness.state().text, "");
     assert_eq!(
@@ -195,10 +178,7 @@ fn clear_button_empties_the_value() {
 #[test]
 fn list_button_opens_every_option() {
     let mut harness = single(|combobox| combobox);
-    harness
-        .get_by_role_and_label(Role::Button, "Show suggestions")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show suggestions").run();
     assert_eq!(options(&harness).len(), 7);
     assert_eq!(
         harness.state().opens,
@@ -210,10 +190,7 @@ fn list_button_opens_every_option() {
 #[test]
 fn disabled_combobox_stays_closed() {
     let mut harness = single(|combobox| combobox.enabled(false));
-    harness
-        .get_by_role_and_label(Role::Button, "Show suggestions")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show suggestions").run();
     assert_eq!(options(&harness), Vec::<String>::new());
 }
 
@@ -222,11 +199,10 @@ fn disabled_combobox_stays_closed() {
 fn add_row_reports_new_text() {
     let mut harness = single(|combobox| combobox.allows_create(true));
     type_into(&mut harness, "apple");
-    assert!(harness.query_by_label("Add “apple”").is_none());
+    assert!(!harness.shows_label("Add “apple”"));
     let mut harness = single(|combobox| combobox.allows_create(true));
     type_into(&mut harness, "Kiwi");
-    harness.get_by_label("Add “Kiwi”").click();
-    harness.run();
+    harness.click_label("Add “Kiwi”").run();
     assert_eq!(harness.state().created, ["Kiwi"]);
     assert!(!harness.state().open);
 }
@@ -236,8 +212,7 @@ fn add_row_reports_new_text() {
 fn auto_highlight_picks_the_first_match() {
     let mut harness = single(|combobox| combobox.auto_highlight(true));
     type_into(&mut harness, "an");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("banana"));
 }
 
@@ -247,8 +222,7 @@ fn inline_completion_fills_the_label() {
     let mut harness = single(|combobox| combobox.completes_inline(true));
     type_into(&mut harness, "ma");
     assert_eq!(harness.state().text, "mango");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("mango"));
     assert_eq!(harness.state().text, "Mango");
 }
@@ -273,16 +247,11 @@ fn multiple_combobox_shows_chips() {
     harness.run();
     harness.get_by_label("Pear");
     type_into(&mut harness, "ch");
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().values, ["pear", "cherry"]);
     assert!(harness.state().open);
-    harness
-        .get_by_role_and_label(Role::Button, "Remove Pear")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Remove Pear").run();
     assert_eq!(harness.state().values, ["cherry"]);
     assert_eq!(
         harness.state().changes.last(),
@@ -315,11 +284,7 @@ fn sections_head_their_options() {
     harness.get_by_role_and_label(Role::Heading, "Trees");
     harness.get_by_role_and_label(Role::Heading, "Herbs");
     type_into(&mut harness, "g");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Heading, "Herbs")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Heading, "Herbs"));
 }
 
 // RC-COMBOBOX-3.7: known options name a saved value the suggestions do not list.
@@ -364,8 +329,7 @@ fn field_validates_a_required_value() {
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Valid);
     type_into(&mut harness, "x");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
     harness.get_by_label("A value is required.");
 }
@@ -394,11 +358,9 @@ fn inline_completion_follows_every_key() {
         type_into(&mut harness, key);
         assert_eq!(harness.state().text.to_lowercase(), "mango", "after {key}");
     }
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.press(Key::Backspace).run();
     assert_eq!(harness.state().text, "mang");
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.press(Key::Backspace).run();
     assert_eq!(harness.state().text, "man");
 }
 
@@ -406,10 +368,7 @@ fn inline_completion_follows_every_key() {
 #[test]
 fn inline_completion_waits_for_a_composition() {
     let mut harness = completing(&["kiwi"]);
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
     for composed in ["k", "ki", "kiw"] {
         harness.event(preedit(composed));
         harness.run();
@@ -483,7 +442,7 @@ fn add_row_offers_a_label_with_another_separator() {
         });
         type_into(&mut harness, typed);
         let add = format!("Add “{typed}”");
-        assert_eq!(harness.query_by_label(&add).is_some(), offered, "{typed}");
+        assert_eq!(harness.shows_label(&add), offered, "{typed}");
     }
 }
 
@@ -500,12 +459,8 @@ fn holding(
 
 /// Replaces the input's text by `text`.
 fn retype(harness: &mut Harness<'_, Picks>, text: &str) {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     type_into(harness, text);
 }
 
@@ -516,8 +471,7 @@ fn custom_text_replaces_the_choice() {
         let mut harness = holding("mango", |combobox| combobox.allows_custom_value(true));
         assert_eq!(harness.state().text, "Mango");
         retype(&mut harness, "zz");
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         harness.run();
         assert_eq!(harness.state().text, "zz", "{key:?}");
         assert_eq!(harness.state().value, None, "{key:?}");
@@ -526,8 +480,7 @@ fn custom_text_replaces_the_choice() {
     // The chosen label typed again keeps the choice.
     let mut harness = holding("mango", |combobox| combobox.allows_custom_value(true));
     retype(&mut harness, "Mango");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("mango"));
     assert_eq!(harness.state().changes, []);
 }
@@ -548,35 +501,23 @@ fn opening_shows_the_chosen_option() {
         combobox.default_items(options)
     }
     let mut harness = holding("o30", build);
-    harness
-        .get_by_role_and_label(Role::Button, "Show suggestions")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show suggestions").run();
     harness.run();
     assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
-    let input = harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .rect();
-    let row = harness
-        .get_by_role_and_label(Role::ListBoxOption, "Item 30")
-        .rect();
+    let input = harness.rect_of(Role::ComboBox, "Fruit");
+    let row = harness.rect_of(Role::ListBoxOption, "Item 30");
     // The list scrolls within 320 px below the field.
     assert!(row.top() > input.bottom(), "{row:?} below {input:?}");
     assert!(
         row.bottom() < input.bottom() + 340.0,
         "{row:?} below {input:?}"
     );
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(highlighted(&harness).as_deref(), Some("Item 31"));
 
     let mut harness = holding("o30", build);
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
 }
 
@@ -598,10 +539,8 @@ fn a_repeated_id_is_switched_off_at_once() {
     );
     harness.run();
     type_into(&mut harness, "pear");
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().values, ["apple"]);
 }
 
@@ -646,15 +585,10 @@ fn the_list_floats_under_the_field_in_a_raised_panel() {
             Picks::default(),
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Show suggestions")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show suggestions").run();
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let input = harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .rect();
+    let input = harness.rect_of(Role::ComboBox, "Fruit");
     let rects = all_rects(&harness.output().shapes);
     let field = rects
         .iter()
@@ -720,7 +654,7 @@ fn a_chip_draws_its_options_icon_before_its_label() {
     harness.run();
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let chip = harness.get_by_role_and_label(Role::Label, "Sunny").rect();
+    let chip = harness.rect_of(Role::Label, "Sunny");
     let label = crate::drawing::painted_text(&harness, "Sunny").rect;
     let before_label: Vec<egui::epaint::ClippedShape> = harness
         .output()
@@ -763,10 +697,9 @@ fn a_list_of_disabled_options_is_not_empty() {
         None,
     );
     harness.run();
-    harness.get_by_label("Show suggestions").click();
-    harness.run();
-    assert!(harness.query_by_label("Quince").is_some());
-    assert!(harness.query_by_label("No results").is_none());
+    harness.click_label("Show suggestions").run();
+    assert!(harness.shows_label("Quince"));
+    assert!(!harness.shows_label("No results"));
 }
 
 // RC-COMBOBOX-1.3: a read-only combobox takes focus, so its text can be copied, and changes nothing.
@@ -775,14 +708,10 @@ fn a_read_only_combobox_takes_focus_and_keeps_its_text() {
     let mut harness = single(|combobox| combobox.read_only(true));
     harness.state_mut().value = Some("pear".to_owned());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
     let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
     assert!(input.is_focused());
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     harness.event(Event::Copy);
     harness.step();
     let copied =
@@ -796,8 +725,7 @@ fn a_read_only_combobox_takes_focus_and_keeps_its_text() {
     }
     harness.key_press(Key::Backspace);
     harness.key_press(Key::ArrowDown);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     let picks = harness.state();
     assert_eq!(picks.text, "Pear");
     assert_eq!(picks.value.as_deref(), Some("pear"));
@@ -878,9 +806,7 @@ fn rc_combobox_1_2_size_and_width() {
         );
         harness.run();
         let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
-        let input = harness
-            .get_by_role_and_label(Role::ComboBox, "Fruit")
-            .rect();
+        let input = harness.rect_of(Role::ComboBox, "Fruit");
         (frame_around(&harness, input), tokens)
     };
     let (md, tokens) = frame(None, None);
@@ -944,15 +870,10 @@ fn rc_combobox_5_5_the_list_header_sits_above_a_rule() {
             let _ = ui.add(rusty_components::Button::new("Show all"));
         })
     });
-    harness.get_by_label("Show suggestions").click();
-    harness.run();
+    harness.click_label("Show suggestions").run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let header = harness
-        .get_by_role_and_label(Role::Button, "Show all")
-        .rect();
-    let first = harness
-        .get_by_role_and_label(Role::ListBoxOption, "Apple")
-        .rect();
+    let header = harness.rect_of(Role::Button, "Show all");
+    let first = harness.rect_of(Role::ListBoxOption, "Apple");
     assert!(header.bottom() < first.top(), "{header:?} {first:?}");
     let rule = harness.output().shapes.iter().any(|clipped| {
         if let egui::Shape::LineSegment { points, stroke } = &clipped.shape {
@@ -972,8 +893,7 @@ fn rc_combobox_5_5_the_list_header_sits_above_a_rule() {
 fn rc_combobox_5_6_locking_closes_the_list_once() {
     for read_only in [false, true] {
         let mut harness = lockable(rusty_components::MenuTrigger::Input);
-        harness.get_by_label("Show suggestions").click();
-        harness.run();
+        harness.click_label("Show suggestions").run();
         assert!(harness.state().picks.open);
         if read_only {
             harness.state_mut().read_only = true;
@@ -1004,12 +924,8 @@ fn rc_combobox_5_6_locking_closes_the_list_once() {
 #[test]
 fn rc_combobox_6_1_open_reasons_include_focus_and_dismiss() {
     let mut harness = lockable(rusty_components::MenuTrigger::Focus);
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.press(Key::Escape).run();
     assert_eq!(
         harness.state().picks.opens,
         [

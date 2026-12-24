@@ -10,6 +10,8 @@ use rusty_components::{
     MessageReferenceVariant, MessageToken, TokenKind,
 };
 
+use super::support::{Drive as _, button_event};
+
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
 
 fn presentation(label_link: bool) -> MessageReferencePresentation {
@@ -79,27 +81,21 @@ fn follows_the_label_and_each_icon_link() {
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Group, "NOTE-4 Packing list Shared");
     harness
-        .get_by_role_and_label(Role::Link, "NOTE-4 Packing list")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Link, "NOTE-4 Packing list")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::Link, "Open in diagram editor")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Link, "Open in diagram editor")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::Link, "Open in text editor")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Link, "Open in text editor")
+        .run_steps(2);
     assert_eq!(
         harness.state().opened,
         ["#note-4", "#note-4/diagram", "#note-4/text"]
     );
     // A relative address is the host's to follow: the platform would take it for a file.
     assert_eq!(harness.state().urls, Vec::<(String, bool)>::new());
-    harness
-        .get_by_role_and_label(Role::Button, "Remove NOTE-4")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Remove NOTE-4").run_steps(2);
     assert_eq!(harness.state().removed, 1);
 }
 
@@ -108,11 +104,7 @@ fn follows_the_label_and_each_icon_link() {
 fn keeps_the_label_from_linking() {
     let mut harness = alone(false);
     harness.run_steps(2);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Link, "NOTE-4 Packing list")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Link, "NOTE-4 Packing list"));
     harness.get_by_role_and_label(Role::Link, "Open in diagram editor");
     harness.get_by_role_and_label(Role::Link, "Open in text editor");
 }
@@ -127,12 +119,8 @@ fn tabs_through_the_links_in_order() {
         "Open in diagram editor",
         "Open in text editor",
     ] {
-        harness.key_press(egui::Key::Tab);
-        harness.run_steps(2);
-        assert!(
-            harness.get_by_role_and_label(Role::Link, name).is_focused(),
-            "{name}"
-        );
+        harness.press(egui::Key::Tab).run_steps(2);
+        assert!(harness.has_focus(Role::Link, name), "{name}");
     }
 }
 
@@ -190,20 +178,15 @@ fn draws_reference_chips_in_both_formats() {
         let mut harness = in_text("See NOTE-4 and NOTE-9 first", format);
         harness.run_steps(3);
         harness
-            .get_by_role_and_label(Role::Link, "Open in text editor")
-            .click();
-        harness.run_steps(2);
+            .click(Role::Link, "Open in text editor")
+            .run_steps(2);
         assert_eq!(harness.state().clicked, ["#note-4/text"], "{format:?}");
         assert_eq!(
             harness.state().urls,
             Vec::<(String, bool)>::new(),
             "{format:?}"
         );
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Link, "NOTE-9")
-                .is_none()
-        );
+        assert!(!harness.shows(Role::Link, "NOTE-9"));
     }
 }
 
@@ -212,11 +195,7 @@ fn draws_reference_chips_in_both_formats() {
 fn drops_the_chip_links_inside_a_markdown_link() {
     let mut harness = in_text("[See NOTE-4 here](#outer)", ChatTextFormat::Markdown);
     harness.run_steps(3);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Link, "Open in diagram editor")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Link, "Open in diagram editor"));
     harness.get_by_role_and_label(Role::Link, "See NOTE-4 Packing list Shared here");
 }
 
@@ -412,11 +391,7 @@ fn draws_an_inline_reference_without_its_box() {
 fn puts_the_links_in_a_menu() {
     let mut harness = with_options(MessageReferenceVariant::Inline, Some("View in…"));
     harness.run_steps(2);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Link, "Open in diagram editor")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Link, "Open in diagram editor"));
     harness
         .query_all_by_role_and_label(Role::Button, "View in…")
         .nth(1)
@@ -425,9 +400,8 @@ fn puts_the_links_in_a_menu() {
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::MenuItem, "Open in diagram editor");
     harness
-        .get_by_role_and_label(Role::MenuItem, "Open in text editor")
-        .click();
-    harness.run_steps(3);
+        .click(Role::MenuItem, "Open in text editor")
+        .run_steps(3);
     assert_eq!(harness.state().urls, Vec::<(String, bool)>::new());
     assert_eq!(harness.state().clicked, ["#note-4/text".to_owned()]);
 }
@@ -446,18 +420,16 @@ fn opens_the_links_menu_as_a_context_menu() {
     let target = button.left_center() - egui::vec2(20.0, 0.0);
     harness.hover_at(target);
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: target,
-            button: egui::PointerButton::Secondary,
+        harness.event(button_event(
+            target,
+            egui::PointerButton::Secondary,
             pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        ));
     }
     harness.run_steps(3);
     harness
-        .get_by_role_and_label(Role::MenuItem, "Open in diagram editor")
-        .click();
-    harness.run_steps(3);
+        .click(Role::MenuItem, "Open in diagram editor")
+        .run_steps(3);
     assert_eq!(harness.state().clicked, ["#note-4/diagram".to_owned()]);
 }
 
@@ -533,8 +505,7 @@ fn a_reference_to_a_script_address_opens_nothing() {
         );
     harness.run_steps(2);
     for name in ["NOTE-4 Packing list", "Open"] {
-        harness.get_by_role_and_label(Role::Link, name).click();
-        harness.run_steps(2);
+        harness.click(Role::Link, name).run_steps(2);
     }
     let (opened, urls) = harness.state();
     assert_eq!(opened.as_slice(), [script, script]);
@@ -569,16 +540,14 @@ fn opens_addresses_with_a_scheme() {
             );
         harness.run_steps(2);
         harness
-            .get_by_role_and_label(Role::Link, "NOTE-4 Packing list")
-            .click();
-        harness.run_steps(2);
+            .click(Role::Link, "NOTE-4 Packing list")
+            .run_steps(2);
         for name in ["Desk", "Window"] {
             if let Some(menu) = menu {
-                harness.get_by_role_and_label(Role::Button, menu).click();
-                harness.run_steps(3);
-                harness.get_by_role_and_label(Role::MenuItem, name).click();
+                harness.click(Role::Button, menu).run_steps(3);
+                harness.click(Role::MenuItem, name);
             } else {
-                harness.get_by_role_and_label(Role::Link, name).click();
+                harness.click(Role::Link, name);
             }
             harness.run_steps(3);
         }
