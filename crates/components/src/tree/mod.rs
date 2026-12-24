@@ -29,7 +29,7 @@ use crate::{
     menu::{
         context_menu_shortcut, keyed_context_menu, keyed_context_menu_id, pointer_context_menu,
     },
-    menu_entries::show_entries_with_focus,
+    menu_entries::show_entries,
     strings,
 };
 
@@ -1261,11 +1261,11 @@ impl<'a> Tree<'a> {
         }
         // Read first: the menu takes the key that closes it.
         let escape = ui.input(|input| input.key_pressed(Key::Escape));
-        let content = |menu: &mut crate::Menu<'_>| show_entries_with_focus(menu, &entries, opening);
+        let content = |menu: &mut crate::Menu<'_>| show_entries(menu, &entries);
         let chosen = if keyed {
             keyed_context_menu(row, open_keys, content)
         } else {
-            pointer_context_menu(row, content)
+            pointer_context_menu(row, true, content)
         }
         .flatten();
         if chosen.is_some() || escape {

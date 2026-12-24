@@ -332,6 +332,7 @@ impl List<'_, '_> {
                         query: self.query,
                         tree: self.tree.and_then(|looks| looks.get(&option.id)).copied(),
                         blocked: self.full.is_some_and(|chosen| !chosen.contains(&option.id)),
+                        level: None,
                     },
                 );
                 if parts.expand.is_some_and(|part| part.clicked()) {

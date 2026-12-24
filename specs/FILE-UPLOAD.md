@@ -101,3 +101,6 @@ egui's loaders read).
   announces `<name> moved to position <n> of <count>`. The owner applies it
   (`FileUploadMove::apply`). While a drag runs, the dragged row dims and an accent line shows
   where it lands. Escape abandons the drag, and so does removing the dragged file.
+- **3.11** A list of more than 100 files draws only the rows in view, the dragged one, the one with
+  the focus and its neighbours; the others keep last frame's height and are left out of the
+  accessibility tree. Tab still walks through every file.

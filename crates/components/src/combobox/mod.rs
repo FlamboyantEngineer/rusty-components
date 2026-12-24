@@ -748,7 +748,7 @@ impl Combobox<'_> {
             pos2(frame_rect.left() + 8.0, frame_rect.top()),
             pos2(trailing.max(frame_rect.left() + 40.0), frame_rect.top()),
         );
-        let chip_height = chips::chip_height(self.size);
+        let chip_height = chips::chip_look(&theme, self.size).height;
         let has_chips = multiple && !ids.is_empty();
         // `.ui-combobox:has(.ui-combobox__chips) .ui-combobox__field { padding-block: 3px }`.
         let (pad_block, line_height) = if has_chips {

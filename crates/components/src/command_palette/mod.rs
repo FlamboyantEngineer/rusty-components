@@ -4,20 +4,16 @@
 
 mod entries;
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use egui::{
-    Color32, Context, Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Order, Rect, Response,
-    Sense, Stroke, Ui, UiBuilder,
-    accesskit::Role,
-    pos2,
-    text::{LayoutJob, TextFormat},
-    vec2,
+    Color32, Context, FontId, Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Order, Rect,
+    Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 pub use entries::{Command, CommandEntry, CommandFilter, rank_commands};
-use entries::{commands_in, find_command, resolve_page};
+use entries::{PaletteRow, Ranked, RowKind, commands_in, find_command, resolve_page, rows_of};
 
 use crate::common::access::accesskit_node;
 use crate::common::text_edit::BareText;
@@ -25,8 +21,11 @@ use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
     strings,
-    text_match::mark_color,
+    text_match::match_job,
 };
+
+/// A page of more commands than this draws only the rows in view (RC-COMMAND-PALETTE-2.9).
+const WINDOWED_COMMANDS: usize = 100;
 
 /// What a palette keeps between frames while open.
 #[derive(Clone, Debug, Default)]
@@ -46,6 +45,12 @@ struct PaletteState {
     search_focused: bool,
     /// The highlight moved by a key: scroll it into view.
     keyed: bool,
+    /// The commands the typed text keeps, ranked.
+    ranked: Option<Arc<Ranked>>,
+    /// How tall each kind of row draws.
+    heights: BTreeMap<RowKind, f32>,
+    /// The command whose row has the focus, by its place.
+    focused_row: Option<usize>,
 }
 
 /// What [`CommandPalette::show`] reports.
@@ -214,10 +219,15 @@ impl<'a> CommandPalette<'a> {
             close = Some(CloseReason::Trigger);
         }
         let (page, titles) = resolve_page(self.entries, &state.path);
+        let windowed = commands_in(page).len() > WINDOWED_COMMANDS;
+        let ranked = matches!(self.filter, Filter::Rank)
+            .then(|| Ranked::of(&mut state.ranked, page, &state.query));
         // A blank query keeps the page as it is: borrowed, not copied.
         let shown: Cow<'_, [CommandEntry]> = match &self.filter {
             _ if state.query.trim().is_empty() => Cow::Borrowed(page),
-            Filter::Rank => Cow::Owned(rank_commands(page, &state.query, None)),
+            Filter::Rank => ranked
+                .as_ref()
+                .map_or(Cow::Borrowed(page), |ranked| Cow::Borrowed(&ranked.shown)),
             Filter::Custom(filter) => Cow::Owned(rank_commands(page, &state.query, Some(*filter))),
             Filter::None => Cow::Borrowed(page),
         };
@@ -293,8 +303,7 @@ impl<'a> CommandPalette<'a> {
 
         let layer_id = id.with("layer");
         let label = self.label.clone();
-        let highlight = state.highlight.clone();
-        let keyed = state.keyed;
+        let rows = rows_of(&shown);
         let query = TextMatchQuery::new(&state.query);
         let mut lit_row: Option<Id> = None;
         let (_, outside) = blocking_layer(
@@ -363,18 +372,17 @@ impl<'a> CommandPalette<'a> {
                                         empty_row(ui, &theme, &self.empty);
                                     }
                                     Menu::rows(ui, self.size, |menu| {
-                                        if let Some(id_run) = entry_rows(
-                                            menu,
-                                            &theme,
+                                        let view = RowsView {
+                                            theme: &theme,
                                             id,
-                                            &shown,
-                                            &query,
-                                            highlight.as_deref(),
-                                            keyed,
-                                            &mut state.highlight,
-                                            &mut lit_row,
-                                        ) {
-                                            run = Some(id_run);
+                                            rows: &rows,
+                                            query: &query,
+                                            windowed,
+                                        };
+                                        let drawn = view.show(menu, &mut state);
+                                        lit_row = drawn.lit;
+                                        if drawn.pressed.is_some() {
+                                            run = drawn.pressed;
                                         }
                                     });
                                     if self.loading {
@@ -525,111 +533,136 @@ fn search_row(
 }
 
 /// The palette's rows: sections, separators and commands, the typed text marked in each label.
-/// Returns the command pressed.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
-)]
-fn entry_rows(
-    menu: &mut Menu<'_>,
-    theme: &Theme,
+struct RowsView<'v> {
+    theme: &'v Theme,
     id: Id,
-    entries: &[CommandEntry],
-    query: &TextMatchQuery,
-    highlight: Option<&str>,
-    keyed: bool,
-    next_highlight: &mut Option<String>,
-    lit_row: &mut Option<Id>,
-) -> Option<String> {
-    let mut pressed = None;
-    for entry in entries {
-        match entry {
-            CommandEntry::Separator => menu.separator(),
-            CommandEntry::Section { title, entries } => {
-                menu.section(title.clone());
-                if let Some(chosen) = entry_rows(
-                    menu,
-                    theme,
-                    id,
-                    entries,
-                    query,
-                    highlight,
-                    keyed,
-                    next_highlight,
-                    lit_row,
-                ) {
-                    pressed = Some(chosen);
-                }
-            }
-            CommandEntry::Command(command) => {
-                let lit = highlight == Some(command.id.as_str());
-                let mut item = MenuItem::new(marked(theme, &command.label, query))
-                    .tone(command.tone)
-                    .enabled(command.enabled)
-                    .highlighted(lit);
-                if let Some(glyph) = command.glyph {
-                    item = item.glyph(glyph);
-                }
-                if let Some(description) = &command.description {
-                    item = item.description(description.clone());
-                }
-                if let Some(shortcut) = &command.shortcut {
-                    item = item.shortcut(shortcut.clone());
-                }
-                let row_id = id.with(("command", &command.id));
-                let response: Response = menu.ui().push_id(row_id, |ui| ui.add(item)).inner;
-                if lit {
-                    let node_id = response.id;
-                    *lit_row = Some(node_id);
-                    accesskit_node(menu.ui().ctx(), node_id, &mut |node| {
-                        node.set_selected(true);
-                    });
-                    if keyed {
-                        response.scroll_to_me(None);
-                    }
-                }
-                if command.enabled
-                    && response.hovered()
-                    && menu.ui().input(|input| input.pointer.is_moving())
-                {
-                    *next_highlight = Some(command.id.clone());
-                }
-                if response.clicked() {
-                    pressed = Some(command.id.clone());
-                }
-            }
-        }
-    }
-    pressed
+    rows: &'v [PaletteRow<'v>],
+    query: &'v TextMatchQuery,
+    /// Only the rows in view draw.
+    windowed: bool,
 }
 
-/// `label` with each hit of the typed text marked (RC-COMMAND-PALETTE-2.4); the color is left
-/// to the row.
-fn marked(theme: &Theme, label: &str, query: &TextMatchQuery) -> LayoutJob {
-    let plain = TextFormat {
-        color: Color32::PLACEHOLDER,
-        ..TextFormat::default()
-    };
-    let mut job = LayoutJob::default();
-    let mut at = 0;
-    for hit in query.ranges(label) {
-        job.append(
-            label.get(at..hit.range.start).unwrap_or_default(),
-            0.0,
-            plain.clone(),
-        );
-        job.append(
-            label.get(hit.range.clone()).unwrap_or_default(),
-            0.0,
-            TextFormat {
-                background: mark_color(theme, hit.term),
-                ..plain.clone()
-            },
-        );
-        at = hit.range.end;
+/// What the rows reported.
+#[derive(Default)]
+struct RowsDrawn {
+    /// The command pressed.
+    pressed: Option<String>,
+    /// The highlighted row.
+    lit: Option<Id>,
+}
+
+/// `.ui-menu { gap: 1px }`.
+const ROW_GAP: f32 = 1.0;
+
+impl RowsView<'_> {
+    fn show(&self, menu: &mut Menu<'_>, state: &mut PaletteState) -> RowsDrawn {
+        let mut drawn = RowsDrawn::default();
+        let highlight = state.highlight.clone();
+        let focused = state.focused_row.take();
+        let row_height = Size::Md.control_height(self.theme.tokens);
+        // A row on either side of the view, so that Tab goes on past its edge.
+        let view = menu.ui().clip_rect().y_range().expand(row_height);
+        // The room of the rows left out since the last one drawn.
+        let mut skipped = 0.0;
+        for (place, row) in self.rows.iter().enumerate() {
+            let kind = row.kind();
+            let known = state.heights.get(&kind).copied();
+            let height = known.unwrap_or(row_height);
+            let top = menu.ui().cursor().min.y + skipped;
+            let lit = matches!(row, PaletteRow::Command(command) if highlight.as_ref() == Some(&command.id));
+            // The first row of a kind draws wherever it is, to learn how tall the others are.
+            if self.windowed
+                && known.is_some()
+                && !lit
+                && focused != Some(place)
+                && !view.intersects(egui::Rangef::new(top, top + height))
+            {
+                skipped += height + ROW_GAP;
+                continue;
+            }
+            skip(menu, &mut skipped);
+            let before = menu.ui().cursor().min.y;
+            match row {
+                PaletteRow::Separator => menu.separator(),
+                PaletteRow::Title(title) => menu.section(*title),
+                PaletteRow::Command(command) => {
+                    self.command(menu, place, command, lit, state, &mut drawn);
+                }
+            }
+            let measured = menu.ui().cursor().min.y - before - ROW_GAP;
+            if self.windowed && known.is_none_or(|known| (known - measured).abs() > 0.5) {
+                state.heights.insert(kind, measured);
+                let ctx = menu.ui().ctx();
+                crate::common::lay_out_again(ctx, known.is_none(), "a palette row's height");
+            }
+        }
+        skip(menu, &mut skipped);
+        drawn
     }
-    job.append(label.get(at..).unwrap_or_default(), 0.0, plain);
-    job
+
+    fn command(
+        &self,
+        menu: &mut Menu<'_>,
+        place: usize,
+        command: &Command,
+        lit: bool,
+        state: &mut PaletteState,
+        drawn: &mut RowsDrawn,
+    ) {
+        let label = match_job(
+            self.theme,
+            &command.label,
+            Some(self.query),
+            FontId::default(),
+            Color32::PLACEHOLDER,
+        );
+        let mut item = MenuItem::new(label)
+            .tone(command.tone)
+            .enabled(command.enabled)
+            .highlighted(lit);
+        if let Some(glyph) = command.glyph {
+            item = item.glyph(glyph);
+        }
+        if let Some(description) = &command.description {
+            item = item.description(description.clone());
+        }
+        if let Some(shortcut) = &command.shortcut {
+            item = item.shortcut(shortcut.clone());
+        }
+        // By its place among all rows, not among those drawn, so that scrolling keeps its focus.
+        let row_id = self.id.with(("command", place, &command.id));
+        let scope = UiBuilder::new().scope_id(row_id);
+        let response = menu.ui().scope_builder(scope, |ui| ui.add(item)).inner;
+        if response.has_focus() {
+            state.focused_row = Some(place);
+        }
+        if lit {
+            drawn.lit = Some(response.id);
+            accesskit_node(menu.ui().ctx(), response.id, &mut |node| {
+                node.set_selected(true);
+            });
+            if state.keyed {
+                response.scroll_to_me(None);
+            }
+        }
+        if command.enabled
+            && response.hovered()
+            && menu.ui().input(|input| input.pointer.is_moving())
+        {
+            state.highlight = Some(command.id.clone());
+        }
+        if response.clicked() {
+            drawn.pressed = Some(command.id.clone());
+        }
+    }
+}
+
+/// Takes the room of the rows left out.
+fn skip(menu: &mut Menu<'_>, skipped: &mut f32) {
+    if *skipped > 0.0 {
+        menu.ui().allocate_space(vec2(0.0, *skipped - ROW_GAP));
+        *skipped = 0.0;
+    }
 }
 
 /// `.ui-command-palette__empty`: muted, centred, `padding: 16px 8px`.

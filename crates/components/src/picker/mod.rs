@@ -16,9 +16,10 @@ use unicode_normalization::UnicodeNormalization as _;
 
 use crate::{
     Glyph, Placement, TextMatch, TextMatchQuery,
-    common::galley,
+    common::{focus_visible, galley},
     field::{FrameState, control_frame_shapes},
     overlay::Float,
+    strings,
     text_match::fold_base,
 };
 
@@ -366,6 +367,18 @@ pub(crate) struct RowLook<'q> {
     pub tree: Option<tree::TreeLook>,
     /// Shown disabled although the option is not: a multiple select at its cap.
     pub blocked: bool,
+    /// The row is an option of a cascader's level.
+    pub level: Option<LevelLook>,
+}
+
+/// What an option of a cascader's level adds (`.ui-cascader-field__option`): it holds the focus
+/// itself, fills when selected, and its description stays out of its name.
+#[derive(Clone, Copy)]
+pub(crate) struct LevelLook {
+    /// The option opens a deeper level, which a glyph at the row's end shows.
+    pub branch: bool,
+    /// Tab reaches the row.
+    pub tab_stop: bool,
 }
 
 /// What a press on an option row reached.
@@ -401,7 +414,7 @@ pub(crate) fn option_row(
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
         if !ui.is_rect_visible(rect) {
             ui.allocate_exact_size(rect.size(), Sense::hover());
-            let response = ui.interact(rect, id, row_sense(disabled));
+            let response = ui.interact(rect, id, row_sense(look, disabled));
             describe_row(ui, &response, option, look, disabled);
             return RowParts {
                 row: response,
@@ -431,8 +444,11 @@ pub(crate) fn option_row(
         + option.avatar.as_ref().map_or(0.0, |_| person_side + 8.0)
         + look.checkbox.map_or(0.0, |_| 16.0 + 8.0)
         + tree_lead;
-    let text_width = (width - 16.0 - lead).max(20.0);
-    let label_color = if look.selected && look.checkbox.is_none() {
+    // `.ui-cascader-field__branch-icon { width: 16px }`, 8 px after the label.
+    let branch = look.level.is_some_and(|level| level.branch);
+    let trail = if branch { 16.0 + 8.0 } else { 0.0 };
+    let text_width = (width - 16.0 - lead - trail).max(20.0);
+    let label_color = if look.selected && look.checkbox.is_none() && look.level.is_none() {
         tokens.accent_ink.color()
     } else {
         theme.text()
@@ -470,7 +486,7 @@ pub(crate) fn option_row(
         let mut job = egui::text::LayoutJob::simple(
             text.clone(),
             theme.font(tokens.font_size_sm, Weight::Regular),
-            fade(if look.highlighted {
+            fade(if look.highlighted && look.level.is_none() {
                 theme.text()
             } else {
                 theme.muted()
@@ -485,7 +501,7 @@ pub(crate) fn option_row(
     let height = (content_height + ROW_PADDING).max(min_height);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     ui.data_mut(|data| data.insert_temp(kept_id, (kept_key, height)));
-    let response = ui.interact(rect, id, row_sense(disabled));
+    let response = ui.interact(rect, id, row_sense(look, disabled));
     describe_row(ui, &response, option, look, disabled);
     let top = rect.center().y - content_height / 2.0;
     let first_line = top + label.size().y / 2.0;
@@ -507,8 +523,19 @@ pub(crate) fn option_row(
     }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter().clone();
-        if look.highlighted {
-            painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
+        let corner = rusty_theme::radius(tokens.radius_sm);
+        if look.level.is_some() && look.selected {
+            painter.rect_filled(rect, corner, theme.selected());
+        } else if look.highlighted || (look.level.is_some() && response.hovered() && !disabled) {
+            painter.rect_filled(rect, corner, theme.hover());
+        }
+        if look.level.is_some() && focus_visible(&response) {
+            crate::common::paint_focus_inset(&painter, rect, corner, &theme);
+        }
+        if branch {
+            let glyph_rect =
+                Rect::from_center_size(pos2(rect.right() - 16.0, first_line), Vec2::splat(16.0));
+            Glyph::ChevronRight.paint(&painter, glyph_rect, fade(theme.muted()));
         }
         if let (Some(tree), Some(button)) = (look.tree, &expand) {
             if button.hovered() {
@@ -551,7 +578,12 @@ pub(crate) fn option_row(
         if let Some(glyph) = option.icon {
             let glyph_rect = Align2::LEFT_CENTER
                 .anchor_size(pos2(x, top + label.size().y / 2.0), Vec2::splat(icon));
-            glyph.paint(&painter, glyph_rect, fade(theme.muted()));
+            let color = if look.level.is_some() {
+                theme.text()
+            } else {
+                theme.muted()
+            };
+            glyph.paint(&painter, glyph_rect, fade(color));
             x += icon + 8.0;
         }
         if let Some(avatar) = &option.avatar {
@@ -593,8 +625,12 @@ pub(crate) fn option_row(
 }
 
 /// The sense of an option row.
-fn row_sense(disabled: bool) -> Sense {
-    crate::common::mark_sense(!disabled)
+fn row_sense(look: &RowLook<'_>, disabled: bool) -> Sense {
+    if disabled {
+        Sense::hover()
+    } else {
+        crate::common::stop_sense(look.level.is_some_and(|level| level.tab_stop))
+    }
 }
 
 /// What a row's kept height was measured for: the option's texts and the list's width.
@@ -609,6 +645,7 @@ fn row_height_key(option: &PickerOption, look: &RowLook<'_>, width: f32) -> u64 
     look.size.hash(&mut hasher);
     look.checkbox.is_some().hash(&mut hasher);
     look.tree.map(|tree| tree.depth).hash(&mut hasher);
+    look.level.map(|level| level.branch).hash(&mut hasher);
     width.to_bits().hash(&mut hasher);
     hasher.finish()
 }
@@ -621,6 +658,29 @@ fn describe_row(
     look: &RowLook<'_>,
     disabled: bool,
 ) {
+    if let Some(level) = look.level {
+        // A branch is described as opening more options, outside its name.
+        crate::common::access::info_chosen(
+            response,
+            Role::ListBoxOption,
+            !disabled,
+            look.selected,
+            &option.label,
+        );
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            let opens = level.branch.then_some(strings::CASCADER_OPENS_LEVEL);
+            let described: Vec<&str> = option
+                .description
+                .as_deref()
+                .into_iter()
+                .chain(opens)
+                .collect();
+            if !described.is_empty() {
+                node.set_description(described.join(". "));
+            }
+        });
+        return;
+    }
     response.widget_info(|| {
         let mut name = option.label.clone();
         if let Some(suffix) = &option.suffix {
@@ -677,6 +737,33 @@ pub(crate) fn text_row(
     size: Size,
     action: Option<bool>,
 ) -> Response {
+    let role = match action {
+        Some(_) => Role::ListBoxOption,
+        None => Role::Label,
+    };
+    let min_height = size.control_height(Theme::of(ui).tokens);
+    line_row(
+        ui,
+        (id, role, text),
+        (size, ROW_PADDING / 2.0, min_height),
+        action,
+    )
+}
+
+/// A cascader level's loading, failure or empty message
+/// (`.ui-cascader-field__status { padding: 8px }`).
+pub(crate) fn status_row(ui: &mut Ui, id: Id, text: &str) -> Response {
+    line_row(ui, (id, Role::Status, text), (Size::Md, 8.0, 0.0), None)
+}
+
+/// A row of text alone, `pad` above and below and 8 px beside it: an `action` when it says whether
+/// it is highlighted, else muted.
+fn line_row(
+    ui: &mut Ui,
+    (id, role, text): (Id, Role, &str),
+    (size, pad, min_height): (Size, f32, f32),
+    action: Option<bool>,
+) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let font = theme.control_font(size, Weight::Regular);
@@ -685,17 +772,15 @@ pub(crate) fn text_row(
         egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width - 16.0);
     job.wrap.max_width = width - 16.0;
     let text_galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let height = (text_galley.size().y + ROW_PADDING).max(size.control_height(tokens));
+    let height = (text_galley.size().y + 2.0 * pad).max(min_height);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let response = if action.is_some() {
-        let response = ui.interact(rect, id, Sense::CLICK);
-        response.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, true, text));
-        response
+    let sense = if action.is_some() {
+        Sense::CLICK
     } else {
-        let response = ui.interact(rect, id, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-        response
+        Sense::hover()
     };
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| WidgetInfo::labeled(role, true, text));
     if action == Some(true) {
         ui.painter()
             .rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());

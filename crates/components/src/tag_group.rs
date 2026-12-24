@@ -351,8 +351,8 @@ pub(crate) struct TagsLayout<'t, 'e> {
 
 /// `.ui-tag-group__remove { width: 16px; height: 16px }`, `gap: 4px`, and the tag's end padding
 /// of 3px beside it.
-const REMOVE: f32 = 16.0;
-const REMOVE_END: f32 = 3.0;
+pub(crate) const REMOVE: f32 = 16.0;
+pub(crate) const REMOVE_END: f32 = 3.0;
 
 impl TagsLayout<'_, '_> {
     pub fn tag_id(&self, index: usize) -> Id {
@@ -521,18 +521,7 @@ impl TagsLayout<'_, '_> {
                 let remove = ui.interact(button, remove_id, Sense::CLICK);
                 let name = format!("{} {}", strings::REMOVE, tag.text);
                 remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-                if remove.hovered() {
-                    painter.circle_filled(button.center(), REMOVE / 2.0, theme.hover());
-                }
-                if remove.is_pointer_button_down_on() {
-                    painter.circle_filled(button.center(), REMOVE / 2.0, theme.pressed());
-                }
-                // `.ui-tag-group__remove .ui-icon { width: 12px; height: 12px }`.
-                Glyph::XMark.paint(
-                    &painter,
-                    Rect::from_center_size(button.center(), vec2(12.0, 12.0)),
-                    theme.muted(),
-                );
+                paint_remove(&painter, &remove, &theme);
                 if remove.clicked() {
                     remove_at = Some(vec![index]);
                 }
@@ -698,17 +687,31 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 }
 
 /// How one tag's body looks this frame.
-struct TagState {
-    tone: Tone,
-    usable: bool,
-    selected: bool,
+pub(crate) struct TagState {
+    pub tone: Tone,
+    pub usable: bool,
+    pub selected: bool,
     /// Hovered where a press selects it.
-    hovered: bool,
-    ring: bool,
+    pub hovered: bool,
+    pub ring: bool,
+}
+
+/// Paints a tag's remove button: its hover and press, and the cross.
+pub(crate) fn paint_remove(painter: &egui::Painter, button: &Response, theme: &Theme) {
+    let centre = button.rect.center();
+    if button.hovered() {
+        painter.circle_filled(centre, REMOVE / 2.0, theme.hover());
+    }
+    if button.is_pointer_button_down_on() {
+        painter.circle_filled(centre, REMOVE / 2.0, theme.pressed());
+    }
+    // `.ui-tag-group__remove .ui-icon { width: 12px; height: 12px }`.
+    let icon = Rect::from_center_size(centre, vec2(12.0, 12.0));
+    Glyph::XMark.paint(painter, icon, theme.muted());
 }
 
 /// Paints a tag's body and gives the painter for what it holds, faded when it is disabled.
-fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Painter {
+pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Painter {
     // `.ui-tag-group__tag[data-disabled] { opacity: var(--ref-disabled-opacity) }`.
     let mut painter = ui.painter().clone();
     if !look.usable {

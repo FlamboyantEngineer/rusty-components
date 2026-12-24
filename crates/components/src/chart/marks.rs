@@ -183,23 +183,25 @@ fn rows(marks: &[Mark]) -> Vec<Vec<usize>> {
 fn step(marks: &[Mark], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
     let pressed = |key| ui.input(|input| input.key_pressed(key) && !input.modifiers.any());
     if nav == Nav::Calendar {
-        let count = marks.len();
-        let offset = |by: isize| current.checked_add_signed(by).filter(|next| *next < count);
-        return if pressed(Key::ArrowUp) {
-            offset(-1)
+        // By day, not by place among the marks: a long calendar leaves days out of view out.
+        let day = marks.get(current)?.index;
+        let last = marks.last()?.index;
+        let to = if pressed(Key::ArrowUp) {
+            day.checked_sub(1)?
         } else if pressed(Key::ArrowDown) {
-            offset(1)
+            day + 1
         } else if pressed(Key::ArrowLeft) {
-            offset(-7)
+            day.checked_sub(7)?
         } else if pressed(Key::ArrowRight) {
-            offset(7)
+            day + 7
         } else if pressed(Key::Home) {
-            Some(current % 7)
+            day % 7
         } else if pressed(Key::End) {
-            Some(current + (count - 1 - current) / 7 * 7)
+            day + (last - day) / 7 * 7
         } else {
-            None
+            return None;
         };
+        return marks.binary_search_by_key(&to, |mark| mark.index).ok();
     }
     let Nav::Series { swap } = nav else {
         return None;

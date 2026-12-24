@@ -2,8 +2,8 @@
 //! progress or error, the owner's actions and a remove button (RC-FILE-UPLOAD-3).
 
 use egui::{
-    Align, FocusDirection, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, TextFormat, Ui,
-    UiBuilder, Vec2, WidgetInfo,
+    Align, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, TextFormat, Ui, UiBuilder, Vec2,
+    WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextWrapping},
@@ -14,7 +14,11 @@ use rusty_theme::{Size, Theme};
 use super::{FileStatus, FileUploadItem, FileUploadMove, Memory, file_glyph, tinted};
 use crate::{
     Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
-    common::drag_dropped,
+    common::{
+        focus_within,
+        memory::{keep_drawn, recall_drawn},
+        reorder::{RowDrag, alt_step, drop_line, row_under_pointer},
+    },
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
@@ -49,6 +53,16 @@ const PREVIEW: f32 = 24.0;
 /// `.ui-file-upload__file-media { max-width: 64px }`.
 const MEDIA: f32 = 64.0;
 
+/// A list of more files than this draws only the rows in view (RC-FILE-UPLOAD-3.11).
+const WINDOWED: usize = 100;
+
+/// What the height of a file's row depends on: the lines it shows, and for an error, which wraps,
+/// the width.
+fn row_shape(file: &FileUploadItem, width: f32) -> u64 {
+    let error = file.error.as_ref().map(|error| (error, width.to_bits()));
+    egui::util::hash((file.status() == FileStatus::Uploading, error))
+}
+
 /// Draws the list of files.
 pub(super) fn show(
     ui: &mut Ui,
@@ -79,13 +93,41 @@ pub(super) fn show(
         UiBuilder::new().layout(Layout::top_down(Align::Min)),
         |ui| {
             ui.spacing_mut().item_spacing.y = ROW_GAP;
+            let view = ui.clip_rect().y_range();
+            let focused = memory.focused.take();
+            let focused = focused.and_then(|id| files.iter().position(|file| file.id == id));
             for (index, file) in files.iter().enumerate() {
+                let kept_id = id.with(("row-height", &file.id));
+                let shape = row_shape(file, ui.available_width());
+                // The rows around the one with the focus stay, so that Tab goes on to them.
+                let held = memory.drag.is(&file.id)
+                    || memory.focus_remove.as_ref() == Some(&file.id)
+                    || focused.is_some_and(|focused| focused.abs_diff(index) <= 1);
+                if files.len() > WINDOWED
+                    && !held
+                    && let Some((of, height)) = recall_drawn::<(u64, f32)>(ui.ctx(), kept_id)
+                    && of == shape
+                {
+                    let size = vec2(ui.available_width(), height);
+                    let rect = Rect::from_min_size(ui.cursor().min, size);
+                    if !view.expand(height).intersects(rect.y_range()) {
+                        ui.allocate_space(size);
+                        rows.push(rect);
+                        continue;
+                    }
+                }
                 let row = ui
                     .push_id(id.with(("file", &file.id)), |ui| {
                         row(ui, file, options, memory)
                     })
                     .inner;
                 rows.push(row.rect);
+                if files.len() > WINDOWED {
+                    keep_drawn(ui.ctx(), kept_id, (shape, row.rect.height()));
+                }
+                if row.focused {
+                    memory.focused = Some(file.id.clone());
+                }
                 if row.remove {
                     memory.removing = Some((file.id.clone(), index));
                     removed = Some(file.id.clone());
@@ -115,8 +157,7 @@ pub(super) fn show(
     if options.reorderable && options.enabled && moved.is_none() {
         moved = drag_feedback(ui, files, &rows, memory);
     } else {
-        memory.drag = None;
-        memory.dropped = None;
+        memory.drag = RowDrag::default();
     }
     if let Some(step) = &moved
         && let (Some(from), Some(to)) = (
@@ -156,6 +197,8 @@ pub(super) fn show(
 struct Row {
     rect: Rect,
     remove: bool,
+    /// The focus is in the row.
+    focused: bool,
     /// Alt+ArrowDown (`true`) or Alt+ArrowUp (`false`) moved the row.
     keyed: Option<bool>,
 }
@@ -176,7 +219,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     } else {
         egui::Color32::TRANSPARENT
     };
-    let dragging = memory.drag.as_deref() == Some(file.id.as_str());
+    let dragging = memory.drag.is(&file.id);
     let radius = rusty_theme::radius(tokens.radius);
     // `padding: 4px 4px 4px 8px`, 4px at the start beside a handle.
     let start = if options.reorderable { 4 } else { 8 };
@@ -212,13 +255,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
                         .tab_stop(true)
                         .enabled(options.enabled),
                 );
-                if handle.drag_started() {
-                    memory.drag = Some(file.id.clone());
-                }
-                if handle.drag_stopped() {
-                    let drag = memory.drag.take();
-                    memory.dropped = drag.filter(|_| drag_dropped(&handle));
-                }
+                memory.drag.follow(&handle, &file.id);
                 keyed_widgets.push(handle);
             }
             preview(ui, file, options.preview);
@@ -275,36 +312,16 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     let label = file.name.clone();
     item.widget_info(|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
     // Alt+ArrowUp and Alt+ArrowDown anywhere in the row but a text control move it one place.
-    let focus_in_row = ui
-        .ctx()
-        .memory(egui::Memory::focused)
-        .and_then(|focused| ui.ctx().read_response(focused))
-        .is_some_and(|focused| rect.contains_rect(focused.rect))
-        || keyed_widgets.iter().any(Response::has_focus);
+    let focused =
+        focus_within(ui.ctx(), Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
     let mut keyed = None;
-    if options.reorderable && options.enabled && focus_in_row && !ui.ctx().text_edit_focused() {
-        keyed = ui.input(|input| {
-            let only_alt = input.modifiers.alt
-                && !input.modifiers.shift
-                && !input.modifiers.command
-                && !input.modifiers.ctrl;
-            if !only_alt {
-                None
-            } else if input.key_pressed(Key::ArrowUp) {
-                Some(false)
-            } else if input.key_pressed(Key::ArrowDown) {
-                Some(true)
-            } else {
-                None
-            }
-        });
-        if keyed.is_some() {
-            ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
-        }
+    if options.reorderable && options.enabled && focused && !ui.ctx().text_edit_focused() {
+        keyed = alt_step(ui, Key::ArrowUp, Key::ArrowDown);
     }
     Row {
         rect,
         remove,
+        focused,
         keyed,
     }
 }
@@ -390,17 +407,8 @@ fn drag_feedback(
     rows: &[Rect],
     memory: &mut Memory,
 ) -> Option<FileUploadMove> {
-    let pointer = crate::common::layer::interact_pos(ui);
-    let target = pointer.and_then(|pointer| {
-        rows.iter()
-            .position(|rect| rect.y_range().contains(pointer.y))
-    });
-    let dragged = memory
-        .dropped
-        .take()
-        .map(|id| (id, true))
-        .or_else(|| memory.drag.clone().map(|id| (id, false)))?;
-    let (key, dropped) = dragged;
+    let (key, dropped) = memory.drag.moving()?;
+    let target = row_under_pointer(ui, rows.iter().copied());
     // A file removed or replaced during the drag is never moved.
     let from = files.iter().position(|file| file.id == key)?;
     let to = target.filter(|to| *to != from)?;
@@ -416,14 +424,8 @@ fn drag_feedback(
             position,
         });
     }
-    let rect = *rows.get(to)?;
-    let y = match position {
-        DropPosition::Before => rect.min.y,
-        DropPosition::After => rect.max.y,
-    };
-    let theme = Theme::of(ui);
-    ui.painter()
-        .hline(rect.x_range(), y, Stroke::new(2.0, theme.accent()));
+    // `border-color: accent; box-shadow: 0 1px 0 accent`: two pixels over the edge.
+    drop_line(ui, *rows.get(to)?, to > from, (2.0, 0.0));
     ui.ctx().request_repaint();
     None
 }
