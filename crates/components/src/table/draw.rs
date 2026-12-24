@@ -209,16 +209,17 @@ type OptionsKey = (u64, usize, String);
 
 /// Records the commits of this pass in the table's edit history, then applies the step it waits
 /// for: each change whose row is still among the rows, nested ones included, and enabled, whose
-/// column still takes edits and whose cell still holds the value the entry left, reported back
-/// as a change for the owner to apply (RC-TABLE-17.1, RC-TABLE-17.3).
+/// column still takes edits and whose cell still holds the value the entry left, or will once the
+/// owner applies what was reported, reported back as a change for the owner to apply
+/// (RC-TABLE-17.1, RC-TABLE-17.3).
 fn step_history<T>(table: &mut Table<'_, T>, changes: &mut Vec<CellChange>) {
     let Some(history) = table.history.as_deref_mut() else {
         return;
     };
-    history.record(changes);
-    let Some(step) = history.take_pending() else {
+    if !history.needs_rows() {
+        history.record(changes);
         return;
-    };
+    }
     let forest = Forest::build(table.rows, table.child_rows.as_ref());
     let rows: BTreeMap<String, &T> = forest
         .rows
@@ -227,36 +228,22 @@ fn step_history<T>(table: &mut Table<'_, T>, changes: &mut Vec<CellChange>) {
         .collect();
     let columns = table.columns;
     let disabled = &table.disabled;
-    let applied = history.step(step, |entry| {
-        entry
-            .iter()
-            .filter(|change| {
-                let Some(row) = rows.get(&change.row) else {
-                    return false;
-                };
-                let Some(column) = columns.iter().find(|column| column.id == change.column) else {
-                    return false;
-                };
-                let expected = match step {
-                    Step::Undo => &change.value,
-                    Step::Redo => &change.before,
-                };
-                column.editable
-                    && !disabled.contains(&change.row)
-                    && (column.value)(row) == *expected
-            })
-            .cloned()
-            .collect()
-    });
-    changes.extend(applied.into_iter().map(|change| match step {
-        Step::Undo => CellChange {
-            row: change.row.clone(),
-            column: change.column.clone(),
-            before: change.value,
-            value: change.before,
-        },
-        Step::Redo => change,
-    }));
+    let held = |row: &str, column: &str| {
+        let column = columns.iter().find(|known| known.id == column)?;
+        Some((column.value)(rows.get(row)?))
+    };
+    history.settle(held);
+    history.record(changes);
+    let Some(step) = history.take_pending() else {
+        return;
+    };
+    let writes = |change: &CellChange| {
+        !disabled.contains(&change.row)
+            && columns
+                .iter()
+                .any(|column| column.id == change.column && column.editable)
+    };
+    changes.extend(history.apply(step, writes, held));
 }
 
 /// Which notice replaces the rows (RC-TABLE-6.1): an error wins over loading, loading over

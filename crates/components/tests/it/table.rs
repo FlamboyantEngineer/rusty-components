@@ -1255,6 +1255,25 @@ struct Ledger {
     disabled: Vec<String>,
     changes: Vec<CellChange>,
     history: EditHistory,
+    /// The owner saves first: changes wait here instead of going into the rows.
+    saves_first: bool,
+    /// The owner refuses changes to this value.
+    refuses: Option<CellValue>,
+}
+
+impl Ledger {
+    fn apply(&mut self, change: &CellChange) {
+        let Some(row) = self.rows.iter_mut().find(|row| row.id == change.row) else {
+            return;
+        };
+        match (change.column.as_str(), &change.value) {
+            ("name", CellValue::Text(text)) => row.name.clone_from(text),
+            ("color", CellValue::Text(text)) if text == "Green" => row.color = "Green",
+            ("color", CellValue::Text(_)) => row.color = "Red",
+            ("weight", CellValue::Number(number)) => row.weight = Some(*number as u32),
+            _ => {}
+        }
+    }
 }
 
 fn editing_table(rows: Vec<Fruit>) -> Harness<'static, Ledger> {
@@ -1303,15 +1322,10 @@ fn editing_table(rows: Vec<Fruit>) -> Harness<'static, Ledger> {
                         }
                     });
                 for change in response.cells_changed {
-                    let Some(row) = ledger.rows.iter_mut().find(|row| row.id == change.row) else {
-                        continue;
-                    };
-                    match (change.column.as_str(), &change.value) {
-                        ("name", CellValue::Text(text)) => row.name.clone_from(text),
-                        ("color", CellValue::Text(text)) if text == "Green" => row.color = "Green",
-                        ("color", CellValue::Text(_)) => row.color = "Red",
-                        ("weight", CellValue::Number(number)) => row.weight = Some(*number as u32),
-                        _ => {}
+                    if ledger.refuses.as_ref() == Some(&change.value) {
+                        ledger.history.refuse(std::slice::from_ref(&change));
+                    } else if !ledger.saves_first {
+                        ledger.apply(&change);
                     }
                     ledger.changes.push(change);
                 }
@@ -2751,4 +2765,65 @@ fn a_width_dragged_in_a_table_disabled_under_it_is_given_up() {
     harness.run();
     assert!(harness.state().state.widths.is_empty());
     assert_eq!(harness.state().reports, 0);
+}
+
+fn rename(harness: &mut Harness<'_, Ledger>, from: &str, to: &str) {
+    focus_cell(harness, from, 1);
+    press(harness, Key::F2);
+    type_into_editor(harness, "Name", to);
+    press(harness, Key::Enter);
+}
+
+/// The names reported so far, oldest first.
+fn reported_names(harness: &Harness<'_, Ledger>) -> Vec<String> {
+    let changes = harness.state().changes.iter();
+    changes.filter_map(|change| change.value.text()).collect()
+}
+
+#[test]
+fn undo_before_the_owner_applied_an_edit_reverts_that_edit() {
+    // RC-TABLE-17.3
+    let mut harness = editing_table(fruit());
+    harness.run();
+    rename(&mut harness, "Apple", "Pear");
+    harness.state_mut().saves_first = true;
+    rename(&mut harness, "Banana", "Plantain");
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(
+        reported_names(&harness),
+        ["Pear", "Plantain", "Banana", "Apple"],
+        "several undos in a row revert several entries"
+    );
+    // The answers arrive in order, and redo starts from what they left.
+    for change in harness.state().changes.clone().iter().skip(1) {
+        harness.state_mut().apply(change);
+        harness.run();
+    }
+    command(&mut harness, Modifiers::COMMAND, Key::Y);
+    assert_eq!(
+        reported_names(&harness).last().map(String::as_str),
+        Some("Pear")
+    );
+    // A value set elsewhere ends the wait: the entry no longer applies.
+    harness.state_mut().rows[0].name = "Quince".to_owned();
+    harness.run();
+    let count = harness.state().changes.len();
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(harness.state().changes.len(), count);
+}
+
+#[test]
+fn undo_never_reports_a_value_the_owner_refused() {
+    // RC-TABLE-17.4
+    let mut harness = editing_table(fruit());
+    harness.run();
+    harness.state_mut().refuses = Some("Bad".into());
+    rename(&mut harness, "Banana", "Bad");
+    assert!(!harness.state().history.can_undo());
+    rename(&mut harness, "Banana", "Plantain");
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(reported_names(&harness), ["Bad", "Plantain", "Banana"]);
+    harness.get_by_role_and_label(Role::RowHeader, "Banana");
+    assert!(!harness.state().history.can_undo());
 }

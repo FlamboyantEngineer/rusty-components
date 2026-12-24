@@ -355,11 +355,20 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **17.3** An entry finds its cells by row key and column id among the table's rows, nested ones
   included, whatever their order, page or filter, and applies only the cells whose row is still
   there and enabled, whose column is still editable, and that still hold the value the entry left
-  (`value` to undo, `before` to redo), so a change made elsewhere since is never overwritten. The
+  (`value` to undo, `before` to redo), so a change made elsewhere since is never overwritten. While
+  the owner has yet to put a value the table reported into its rows, as when it saves first, the
+  cell counts as holding the last value reported, until the rows hold it or another value arrives:
+  undo asked before an edit lands reverts that edit, several undos in a row revert several entries,
+  and a further edit's `before` is that value. The
   applied part moves to the other side; an entry none of whose cells apply is dropped and the step
   moves on to the next one. `EditHistory::with_limit` (100 by default) keeps the latest entries,
   the oldest going first; `clear` forgets every entry, such as when the owner replaces its rows.
   `can_undo` counts entries, not whether they still apply.
+- **17.4** An owner that will not put a reported change into its rows says so with
+  `EditHistory::refuse(&changes)`, in the same pass or once its server answered. The change leaves
+  the history, whether it was an edit, an undo or a redo; the cell no longer counts as holding it,
+  and an edit made on top of it undoes to the value before it, so undo and redo never report a
+  refused value.
 
 ## RC-TABLE-18 Pinned rows
 
