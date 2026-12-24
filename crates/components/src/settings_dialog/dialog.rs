@@ -37,6 +37,29 @@ pub struct SettingsDialogState<V> {
     asking: bool,
 }
 
+/// Why a Save was refused: the section whose page shows the message, and the message
+/// (RC-SETTINGS-DIALOG-4.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsError {
+    /// The section the refused value belongs to.
+    pub section: String,
+    /// What the reader reads on its page.
+    pub message: String,
+}
+
+impl SettingsError {
+    /// A refusal shown on `section`'s page.
+    pub fn new(section: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            section: section.into(),
+            message: message.into(),
+        }
+    }
+}
+
+/// Checks a save mode dialog's draft when Save is pressed: `Err` keeps the dialog open.
+type Validate<'a, V> = Box<dyn FnMut(&mut V) -> Result<(), SettingsError> + 'a>;
+
 impl<V> Default for SettingsDialogState<V> {
     fn default() -> Self {
         Self {
@@ -58,6 +81,11 @@ impl<V> SettingsDialogState<V> {
     pub fn asking(&self) -> bool {
         self.asking
     }
+
+    /// The refusal the last Save met, which its section's page shows.
+    pub fn refusal(&self) -> Option<&SettingsError> {
+        self.view.refusal.as_ref()
+    }
 }
 
 /// What [`SettingsDialog::show`] reports.
@@ -67,21 +95,25 @@ pub struct SettingsDialogResponse {
     pub changed: Option<String>,
     /// Save wrote the draft to the values this frame.
     pub saved: bool,
+    /// [`SettingsDialog::validate`] refused this frame's Save: the dialog stays open with its
+    /// draft.
+    pub refused: Option<SettingsError>,
     /// The dialog closed this frame.
     pub closed: bool,
 }
 
 /// A settings view in a dialog (`SettingsDialog`, RC-SETTINGS-DIALOG-4).
 #[must_use = "show it with `.show(ctx, &mut state, &mut values, control)`"]
-pub struct SettingsDialog<'a> {
+pub struct SettingsDialog<'a, V> {
     id: Id,
     sections: &'a [SettingsSection],
     title: Option<String>,
     size: DialogSize,
     apply_mode: SettingsApplyMode,
+    validate: Option<Validate<'a, V>>,
 }
 
-impl<'a> SettingsDialog<'a> {
+impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
     /// A dialog keyed by `id_salt` of `sections`.
     pub fn new(
         id_salt: impl std::hash::Hash + std::fmt::Debug,
@@ -93,7 +125,20 @@ impl<'a> SettingsDialog<'a> {
             title: None,
             size: DialogSize::Xl,
             apply_mode: SettingsApplyMode::Immediate,
+            validate: None,
         }
+    }
+
+    /// Checks the draft when Save is pressed in save mode, and may tidy it. An `Err` keeps the
+    /// dialog open with the draft, opens the error's section and shows its message there, and
+    /// [`SettingsDialogResponse::saved`] stays false (RC-SETTINGS-DIALOG-4.3). Without it, Save
+    /// always writes the draft.
+    pub fn validate(
+        mut self,
+        validate: impl FnMut(&mut V) -> Result<(), SettingsError> + 'a,
+    ) -> Self {
+        self.validate = Some(Box::new(validate));
+        self
     }
 
     /// The title; "Settings" by default.
@@ -115,7 +160,7 @@ impl<'a> SettingsDialog<'a> {
     }
 
     /// Shows the dialog while `state.open`, `control` drawing each setting's control.
-    pub fn show<V: Clone + PartialEq>(
+    pub fn show(
         self,
         ctx: &Context,
         state: &mut SettingsDialogState<V>,
@@ -127,7 +172,7 @@ impl<'a> SettingsDialog<'a> {
 
     /// [`SettingsDialog::show`], with `page` drawing the custom pages
     /// ([`SettingsView::show_with_pages`]).
-    pub fn show_with_pages<V: Clone + PartialEq>(
+    pub fn show_with_pages(
         self,
         ctx: &Context,
         state: &mut SettingsDialogState<V>,
@@ -138,8 +183,8 @@ impl<'a> SettingsDialog<'a> {
         self.show_dyn(ctx, state, values, &mut control, Some(&mut page))
     }
 
-    fn show_dyn<V: Clone + PartialEq>(
-        self,
+    fn show_dyn(
+        mut self,
         ctx: &Context,
         state: &mut SettingsDialogState<V>,
         values: &mut V,
@@ -150,6 +195,7 @@ impl<'a> SettingsDialog<'a> {
         if !state.open {
             state.draft = None;
             state.asking = false;
+            state.view.refusal = None;
             return result;
         }
         let save = self.apply_mode == SettingsApplyMode::Save;
@@ -196,12 +242,31 @@ impl<'a> SettingsDialog<'a> {
             response.changed
         });
         result.changed = shown.inner.flatten();
+        if result.changed.is_some() {
+            // The reader is changing what was refused.
+            state.view.refusal = None;
+        }
         if save && shown.action == Some(DialogActionKind::Primary) {
-            if let Some(draft) = state.draft.take() {
-                *values = draft;
-                result.saved = true;
+            let checked = match (state.draft.as_mut(), self.validate.as_mut()) {
+                (Some(draft), Some(validate)) => validate(draft),
+                (Some(_) | None, None) | (None, Some(_)) => Ok(()),
+            };
+            match checked {
+                Ok(()) => {
+                    if let Some(draft) = state.draft.take() {
+                        *values = draft;
+                        result.saved = true;
+                    }
+                    state.open = false;
+                }
+                // The dialog stays with its draft, on the page of what was refused.
+                Err(refusal) => {
+                    state.view.open(self.sections, &refusal.section);
+                    state.view.query.clear();
+                    state.view.refusal = Some(refusal.clone());
+                    result.refused = Some(refusal);
+                }
             }
-            state.open = false;
         }
         // Ask before dropping a changed draft; the dialog stays (RC-SETTINGS-DIALOG-4.2).
         if dirty
@@ -225,6 +290,7 @@ impl<'a> SettingsDialog<'a> {
         if !state.open {
             state.draft = None;
             state.asking = false;
+            state.view.refusal = None;
             result.closed = true;
         }
         result

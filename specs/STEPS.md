@@ -35,6 +35,11 @@
   half the column, in which a longer label wraps; `stacked` puts values under labels.
 - **1.3** `columns` 1 to 4 split the rows; below 704 px one column. `RowSpan` lets a row take
   several columns or the full width.
+- **1.4** `DescriptionRow::truncate(true)` keeps a long value, such as an address, on one line
+  cut with an ellipsis to the row's width, and shows the whole value in a tooltip while the
+  pointer rests on the row; the row's name keeps the whole value. A value that fits shows no
+  tooltip. Off by default. In ui-components a row's value is a `Label` with `truncate`
+  (UIC-LABEL-1.3), which shows the same truncation tooltip.
 
 ## RC-RELATIVE-TIME-1 Words
 

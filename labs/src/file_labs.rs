@@ -628,7 +628,7 @@ fn sample_png() -> Vec<u8> {
 /// Signature pad: every mode with a sample image upload, a drawn signature against its saved
 /// one, and read-only and disabled pads.
 pub fn signature_pad(ui: &mut Ui, state: &mut FileState) {
-    egui_extras::install_image_loaders(ui.ctx());
+    rusty_components::install_picture_loader(ui.ctx());
     section(
         ui,
         "Draw, type or give an image",

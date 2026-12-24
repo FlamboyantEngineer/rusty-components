@@ -243,7 +243,7 @@ pub fn description_list(ui: &mut Ui, state: &mut PeopleState) {
     section(
         ui,
         "Facts",
-        "Labels and values on shared tracks, or values under labels; one column below 704 px.",
+        "Labels and values on shared tracks, or values under labels; one column below 704 px. The address is truncated: hover it for the whole value.",
         |ui| {
             ui.add(
                 DescriptionList::new([
@@ -256,6 +256,11 @@ pub fn description_list(ui: &mut Ui, state: &mut PeopleState) {
                         "Quarterly figures for the northern region, with the notes from the planning meeting and the open questions.",
                     )
                     .span(RowSpan::Full),
+                    DescriptionRow::new(
+                        "Address",
+                        "Flat 4, 221 Long Meadow Road, Riverside Business Park, Northfield",
+                    )
+                    .truncate(true),
                     DescriptionRow::new("Size", "2.4 MB"),
                     DescriptionRow::new("Format", "Spreadsheet"),
                 ])
