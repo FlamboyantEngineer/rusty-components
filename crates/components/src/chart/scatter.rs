@@ -9,8 +9,8 @@ use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
 use super::{Options, Spread, format, frame_options, series, series_color, values_summary};
-use crate::Tone;
 use crate::layout::length_or;
+use crate::{Tone, common::setters};
 
 /// One observation: an x, a y and an optional label. A coordinate that is not a finite number
 /// draws nothing.
@@ -146,16 +146,11 @@ impl ScatterChart {
         self
     }
 
-    /// Names the x axis in names, tooltips and the table, `x` by default.
-    pub fn x_label(mut self, label: impl Into<String>) -> Self {
-        self.x_label = label.into();
-        self
-    }
-
-    /// Names the y axis, `y` by default.
-    pub fn y_label(mut self, label: impl Into<String>) -> Self {
-        self.y_label = label.into();
-        self
+    setters! {
+        /// Names the x axis in names, tooltips and the table, `x` by default.
+        x_label(label: impl Into<String>) = label.into();
+        /// Names the y axis, `y` by default.
+        y_label(label: impl Into<String>) = label.into();
     }
 
     frame_options!();

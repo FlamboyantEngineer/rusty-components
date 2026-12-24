@@ -8,6 +8,7 @@ use egui::{Id, Ui};
 
 use crate::{
     PickerEntry, PickerOption, SelectField, SelectFieldResponse,
+    common::setters,
     field_value::{FieldOptions, field_option_setters},
     strings,
 };
@@ -207,23 +208,14 @@ impl<'a> TimeZoneField<'a> {
         self
     }
 
-    /// The instant the offsets are read at, in seconds since 1970 (UTC), read to the quarter
-    /// hour; without one the options show their identifiers alone.
-    pub fn reference_time(mut self, instant: f64) -> Self {
-        self.reference = Some(instant);
-        self
-    }
-
-    /// The trigger's text without a value.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Adds a button that clears the zone.
-    pub fn clearable(mut self, clearable: bool) -> Self {
-        self.clearable = clearable;
-        self
+    setters! {
+        /// The instant the offsets are read at, in seconds since 1970 (UTC), read to the quarter
+        /// hour; without one the options show their identifiers alone.
+        reference_time(instant: f64) => reference = Some(instant);
+        /// The trigger's text without a value.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Adds a button that clears the zone.
+        clearable(clearable: bool) = clearable;
     }
 
     /// Adds a caller's error message.

@@ -21,8 +21,8 @@ pub use stream::ChannelStream;
 use super::frame::{self, Parts, Table};
 use super::viewport::{self, AxisScale, ViewOptions, ViewResponse, ViewState, viewport_options};
 use super::{Options, Reference, XValue, frame_options};
-use crate::MenuItem;
 use crate::menu::context_menu;
+use crate::{MenuItem, common::setters};
 
 /// A movable vertical line: a measuring cursor or a marker (RC-CHART-15.2, 15.3).
 #[derive(Clone, Debug, PartialEq)]
@@ -45,16 +45,11 @@ impl ChartCursor {
         }
     }
 
-    /// Names the line; by default its id names it.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Keeps the line from being deleted; it still moves.
-    pub fn permanent(mut self, permanent: bool) -> Self {
-        self.permanent = permanent;
-        self
+    setters! {
+        /// Names the line; by default its id names it.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Keeps the line from being deleted; it still moves.
+        permanent(permanent: bool) = permanent;
     }
 
     /// The line's id.
@@ -401,53 +396,24 @@ impl LinkedLineChart {
         self
     }
 
-    /// The cursors, held by the host: pass back [`LinkedResponse::cursors`] to follow the
-    /// reader's moves, insertions and deletions.
-    pub fn cursors(mut self, cursors: Vec<ChartCursor>) -> Self {
-        self.cursors = Some(cursors);
-        self
-    }
-
-    /// The cursors shown first; by default A and B at the ends of the capture.
-    pub fn default_cursors(mut self, cursors: Vec<ChartCursor>) -> Self {
-        self.default_cursors = Some(cursors);
-        self
-    }
-
-    /// The markers, held by the host.
-    pub fn markers(mut self, markers: Vec<ChartCursor>) -> Self {
-        self.markers = Some(markers);
-        self
-    }
-
-    /// The markers shown first.
-    pub fn default_markers(mut self, markers: Vec<ChartCursor>) -> Self {
-        self.default_markers = markers;
-        self
-    }
-
-    /// The zoomed or moved y ranges by channel id, held by the host; an empty list resets them.
-    pub fn y_ranges(mut self, ranges: Vec<(String, (f64, f64))>) -> Self {
-        self.y_ranges = Some(ranges);
-        self
-    }
-
-    /// Lets Ctrl+wheel over a y axis zoom it (RC-CHART-15.7).
-    pub fn allows_y_zoom(mut self, allows: bool) -> Self {
-        self.allows_y_zoom = allows;
-        self
-    }
-
-    /// Lets Ctrl+drag over a y axis move it, its zero snapping to the middle (RC-CHART-15.8).
-    pub fn allows_y_pan(mut self, allows: bool) -> Self {
-        self.allows_y_pan = allows;
-        self
-    }
-
-    /// Shows the readings table under the plots (the default) or leaves it to the host.
-    pub fn show_readings(mut self, show: bool) -> Self {
-        self.show_readings = show;
-        self
+    setters! {
+        /// The cursors, held by the host: pass back [`LinkedResponse::cursors`] to follow the
+        /// reader's moves, insertions and deletions.
+        cursors(cursors: Vec<ChartCursor>) = Some(cursors);
+        /// The cursors shown first; by default A and B at the ends of the capture.
+        default_cursors(cursors: Vec<ChartCursor>) = Some(cursors);
+        /// The markers, held by the host.
+        markers(markers: Vec<ChartCursor>) = Some(markers);
+        /// The markers shown first.
+        default_markers(markers: Vec<ChartCursor>) = markers;
+        /// The zoomed or moved y ranges by channel id, held by the host; an empty list resets them.
+        y_ranges(ranges: Vec<(String, (f64, f64))>) = Some(ranges);
+        /// Lets Ctrl+wheel over a y axis zoom it (RC-CHART-15.7).
+        allows_y_zoom(allows: bool) = allows;
+        /// Lets Ctrl+drag over a y axis move it, its zero snapping to the middle (RC-CHART-15.8).
+        allows_y_pan(allows: bool) = allows;
+        /// Shows the readings table under the plots (the default) or leaves it to the host.
+        show_readings(show: bool) = show;
     }
 
     /// Each row's height in the rows layout, 32 by default.

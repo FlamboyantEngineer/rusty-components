@@ -9,7 +9,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Button, DropdownMenu, FilterCondition, FilterField, Glyph, Popover, Variant,
     common::{focus_visible, paint_focus_inset},
@@ -78,17 +81,12 @@ impl<'a> FilterBar<'a> {
         }
     }
 
-    /// Names the bar's group; "Filters" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
-    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
+    setters! {
+        /// Names the bar's group; "Filters" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
+        /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+        now(now: f64) = Some(now);
     }
 
     /// Draws the bar.

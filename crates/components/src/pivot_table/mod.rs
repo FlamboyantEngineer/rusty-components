@@ -20,7 +20,7 @@ pub use pivot::{
     PivotResult, PivotRow, PivotValue, pivot,
 };
 
-use crate::{CellValue, SortDescriptor, SortDirection, Table, TableState};
+use crate::{CellValue, SortDescriptor, SortDirection, Table, TableState, common::setters};
 use columns::{Line, PivotColumns, lines};
 
 type FormatKey<'a> = Box<dyn Fn(&PivotKey) -> String + 'a>;
@@ -48,25 +48,16 @@ impl<'a> PivotField<'a> {
         }
     }
 
-    /// Writes a key of the field in row and column headers, in place of the key as text
-    /// (`formatKey`, RC-PIVOT-TABLE-2.2).
-    pub fn format_key(mut self, format: impl Fn(&PivotKey) -> String + 'a) -> Self {
-        self.format_key = Some(Box::new(format));
-        self
-    }
-
-    /// Writes the field's aggregated values, except counts, in place of a plain number with
-    /// grouped thousands (`formatOptions`, RC-PIVOT-TABLE-2.3).
-    pub fn format(mut self, format: impl Fn(f64) -> String + 'a) -> Self {
-        self.format = Some(Box::new(format));
-        self
-    }
-
-    /// The aggregation the field takes when it moves into the values; `Count` by default
-    /// (`aggregate`, RC-PIVOT-TABLE-3.3).
-    pub fn aggregate(mut self, aggregate: PivotAggregate) -> Self {
-        self.aggregate = aggregate;
-        self
+    setters! {
+        /// Writes a key of the field in row and column headers, in place of the key as text
+        /// (`formatKey`, RC-PIVOT-TABLE-2.2).
+        format_key(format: impl Fn(&PivotKey) -> String + 'a) = Some(Box::new(format));
+        /// Writes the field's aggregated values, except counts, in place of a plain number with
+        /// grouped thousands (`formatOptions`, RC-PIVOT-TABLE-2.3).
+        format(format: impl Fn(f64) -> String + 'a) = Some(Box::new(format));
+        /// The aggregation the field takes when it moves into the values; `Count` by default
+        /// (`aggregate`, RC-PIVOT-TABLE-3.3).
+        aggregate(aggregate: PivotAggregate) = aggregate;
     }
 
     /// The field's id.
@@ -224,52 +215,27 @@ impl<'a, T> PivotTable<'a, T> {
         }
     }
 
-    /// The owner's revision of the records: a number that changes whenever the records, or
-    /// what `read` returns for them, change. While it holds, the pivot is kept between passes
-    /// and worked out again only when the revision, the record count or the layout changes;
-    /// without it, or while a value uses a caller's aggregation, the records are pivoted on every
-    /// pass (RC-PIVOT-TABLE-1.4).
-    pub fn revision(mut self, revision: u64) -> Self {
-        self.revision = Some(revision);
-        self
-    }
-
-    /// The row height, as the table's `size` (RC-PIVOT-TABLE-2.7).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Keeps the header rows in view while the groups scroll (`stickyHeader`).
-    pub fn sticky_header(mut self, sticky: bool) -> Self {
-        self.sticky_header = sticky;
-        self
-    }
-
-    /// Scrolls the groups past this height, drawing only those in view.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = Some(height);
-        self
-    }
-
-    /// The records are loading: the table says so, and a sort keeps its column meanwhile
-    /// (`loadingState`).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// What the table reads without records (`emptyState`).
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty_text = Some(text.into());
-        self
-    }
-
-    /// Shows the field chooser above the table, moving fields between the rows, columns and values
-    /// and picking each value's aggregation (`fieldChooser`, RC-PIVOT-TABLE-3).
-    pub fn field_chooser(mut self, chooser: bool) -> Self {
-        self.field_chooser = chooser;
-        self
+    setters! {
+        /// The owner's revision of the records: a number that changes whenever the records, or
+        /// what `read` returns for them, change. While it holds, the pivot is kept between passes
+        /// and worked out again only when the revision, the record count or the layout changes;
+        /// without it, or while a value uses a caller's aggregation, the records are pivoted on every
+        /// pass (RC-PIVOT-TABLE-1.4).
+        revision(revision: u64) = Some(revision);
+        /// The row height, as the table's `size` (RC-PIVOT-TABLE-2.7).
+        size(size: Size) = size;
+        /// Keeps the header rows in view while the groups scroll (`stickyHeader`).
+        sticky_header(sticky: bool) = sticky;
+        /// Scrolls the groups past this height, drawing only those in view.
+        max_height(height: f32) = Some(height);
+        /// The records are loading: the table says so, and a sort keeps its column meanwhile
+        /// (`loadingState`).
+        loading(loading: bool) = loading;
+        /// What the table reads without records (`emptyState`).
+        empty_text(text: impl Into<String>) = Some(text.into());
+        /// Shows the field chooser above the table, moving fields between the rows, columns and values
+        /// and picking each value's aggregation (`fieldChooser`, RC-PIVOT-TABLE-3).
+        field_chooser(chooser: bool) = chooser;
     }
 
     /// Draws the pivot table and applies the reader's sorting, expanding and layout changes to

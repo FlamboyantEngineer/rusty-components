@@ -14,7 +14,7 @@ use rusty_theme::{Theme, Weight};
 
 pub use model::{MatrixRelation, set_relation, toggle_relation};
 
-use crate::common::reveal::RevealingScroll as _;
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::{
     Glyph, MenuItem, Tone,
     common::{focus_visible, paint_focus_inset},
@@ -83,18 +83,13 @@ impl RelationKind {
         }
     }
 
-    /// The mark's tone.
-    #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// The mark's glyph.
-    #[must_use]
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// The mark's tone.
+        #[must_use]
+        tone(tone: Tone) = tone;
+        /// The mark's glyph.
+        #[must_use]
+        glyph(glyph: Glyph) = Some(glyph);
     }
 }
 
@@ -313,22 +308,13 @@ impl<'a> RelationMatrix<'a> {
         }
     }
 
-    /// What the corner header reads, naming the rows (`Items` by default).
-    pub fn rows_label(mut self, label: impl Into<String>) -> Self {
-        self.rows_label = label.into();
-        self
-    }
-
-    /// The kinds of relation, how their marks read and look.
-    pub fn kinds(mut self, kinds: &'a [RelationKind]) -> Self {
-        self.kinds = kinds;
-        self
-    }
-
-    /// How long column labels fit (RC-RELATION-MATRIX-1.4).
-    pub fn column_labels(mut self, labels: ColumnLabels) -> Self {
-        self.column_labels = labels;
-        self
+    setters! {
+        /// What the corner header reads, naming the rows (`Items` by default).
+        rows_label(label: impl Into<String>) = label.into();
+        /// The kinds of relation, how their marks read and look.
+        kinds(kinds: &'a [RelationKind]) = kinds;
+        /// How long column labels fit (RC-RELATION-MATRIX-1.4).
+        column_labels(labels: ColumnLabels) = labels;
     }
 
     /// The width of a column, 32 points by default.
@@ -343,18 +329,13 @@ impl<'a> RelationMatrix<'a> {
         self
     }
 
-    /// Reports presses, Enter and Space on body cells in
-    /// [`RelationMatrixResponse::cell_action`] (RC-RELATION-MATRIX-2.2).
-    pub fn cell_actions(mut self, on: bool) -> Self {
-        self.cell_actions = on;
-        self
-    }
-
-    /// Gives each body cell a menu of kinds and Remove relation, reported in
-    /// [`RelationMatrixResponse::relation_change`] (RC-RELATION-MATRIX-2.4).
-    pub fn relation_menu(mut self, on: bool) -> Self {
-        self.relation_menu = on;
-        self
+    setters! {
+        /// Reports presses, Enter and Space on body cells in
+        /// [`RelationMatrixResponse::cell_action`] (RC-RELATION-MATRIX-2.2).
+        cell_actions(on: bool) = on;
+        /// Gives each body cell a menu of kinds and Remove relation, reported in
+        /// [`RelationMatrixResponse::relation_change`] (RC-RELATION-MATRIX-2.4).
+        relation_menu(on: bool) = on;
     }
 
     /// Gives the row and column headers a menu of these groups, reported in

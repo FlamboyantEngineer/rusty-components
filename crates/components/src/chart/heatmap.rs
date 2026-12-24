@@ -1,7 +1,7 @@
 //! Calendar heatmap (RC-CHART-11).
 
-use crate::common::access;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access, setters};
 use std::collections::BTreeMap;
 use std::hash::Hash;
 
@@ -127,16 +127,11 @@ impl CalendarHeatmap {
         self
     }
 
-    /// The first day drawn, by default the first given day.
-    pub fn start(mut self, date: Date) -> Self {
-        self.start = Some(date);
-        self
-    }
-
-    /// The last day drawn, by default the last given day.
-    pub fn end(mut self, date: Date) -> Self {
-        self.end = Some(date);
-        self
+    setters! {
+        /// The first day drawn, by default the first given day.
+        start(date: Date) = Some(date);
+        /// The last day drawn, by default the last given day.
+        end(date: Date) = Some(date);
     }
 
     /// The weekday that starts each column: 0 for Sunday (the default) to 6 for Saturday.
@@ -151,16 +146,11 @@ impl CalendarHeatmap {
         self
     }
 
-    /// The value at or below which a day is level 0; zero, or a lower value, by default.
-    pub fn min_value(mut self, value: f64) -> Self {
-        self.min_value = Some(value);
-        self
-    }
-
-    /// The value at or above which a day is the top level; the highest value by default.
-    pub fn max_value(mut self, value: f64) -> Self {
-        self.max_value = Some(value);
-        self
+    setters! {
+        /// The value at or below which a day is level 0; zero, or a lower value, by default.
+        min_value(value: f64) = Some(value);
+        /// The value at or above which a day is the top level; the highest value by default.
+        max_value(value: f64) = Some(value);
     }
 
     /// The widest a day's square may be, 14 by default; it shrinks to fit, down to 8.

@@ -11,8 +11,8 @@ use super::scale::{Band, Linear, tick_count};
 use super::{
     Options, Reference, Spread, format, frame_options, series, series_color, values_summary,
 };
-use crate::Tone;
 use crate::layout::length_or;
+use crate::{Tone, common::setters};
 
 /// One series of a bar chart: a value per category; a value that is not finite draws no bar.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,16 +126,11 @@ impl BarChart {
         self
     }
 
-    /// Grouped or stacked bars.
-    pub fn layout(mut self, layout: BarLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Vertical or horizontal bars.
-    pub fn orientation(mut self, orientation: BarOrientation) -> Self {
-        self.orientation = orientation;
-        self
+    setters! {
+        /// Grouped or stacked bars.
+        layout(layout: BarLayout) = layout;
+        /// Vertical or horizontal bars.
+        orientation(orientation: BarOrientation) = orientation;
     }
 
     /// The drawing's height in points, 240 by default; one that is not finite or is below zero
@@ -145,16 +140,11 @@ impl BarChart {
         self
     }
 
-    /// Fixes the value axis's low end.
-    pub fn min_value(mut self, value: f64) -> Self {
-        self.min_value = Some(value);
-        self
-    }
-
-    /// Fixes the value axis's high end.
-    pub fn max_value(mut self, value: f64) -> Self {
-        self.max_value = Some(value);
-        self
+    setters! {
+        /// Fixes the value axis's low end.
+        min_value(value: f64) = Some(value);
+        /// Fixes the value axis's high end.
+        max_value(value: f64) = Some(value);
     }
 
     /// Adds a reference line or band along the value axis.

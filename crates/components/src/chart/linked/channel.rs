@@ -5,9 +5,9 @@ use std::sync::{Arc, OnceLock};
 use super::state::{
     Bus, BusValue, ChannelState, ClockEdge, Radix, SampleMark, Sampling, StateStyle, States,
 };
-use crate::chart::Spread;
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
+use crate::{chart::Spread, common::setters};
 
 /// One acquired sample: x, y (not finite when missing) and optional error limits.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -435,16 +435,12 @@ impl LinkedChannel {
         self.samples.drop_first(start);
     }
 
-    /// The amplitude's unit, written after the channel's name and in its readout column.
-    pub fn unit(mut self, unit: impl Into<String>) -> Self {
-        self.unit = Some(unit.into());
-        self
-    }
-
-    /// Writes amplitudes on the axis and in the readout.
-    pub fn format_y(mut self, format_y: impl Fn(f64) -> String + Send + Sync + 'static) -> Self {
-        self.format_y = Some(Arc::new(format_y));
-        self
+    setters! {
+        /// The amplitude's unit, written after the channel's name and in its readout column.
+        unit(unit: impl Into<String>) = Some(unit.into());
+        /// Writes amplitudes on the axis and in the readout.
+        format_y(format_y: impl Fn(f64) -> String + Send + Sync + 'static)
+            = Some(Arc::new(format_y));
     }
 
     /// Fixes the y axis's full range instead of fitting the data.

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
-use crate::{CellValue, compare_cell_values};
+use crate::{CellValue, common::setters, compare_cell_values};
 
 /// The value a group's records share in a row or column field (`PivotKey`).
 #[derive(Clone, Debug, PartialEq)]
@@ -191,18 +191,13 @@ impl PivotValue {
         }
     }
 
-    /// Heads the value's columns with `label`.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Names the value `id`.
-    #[must_use]
-    pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
+    setters! {
+        /// Heads the value's columns with `label`.
+        #[must_use]
+        label(label: impl Into<String>) = Some(label.into());
+        /// Names the value `id`.
+        #[must_use]
+        id(id: impl Into<String>) = Some(id.into());
     }
 }
 
