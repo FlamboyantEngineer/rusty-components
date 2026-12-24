@@ -174,10 +174,12 @@ view, the keyboard's value) and returns a `ChartResponse`.
   that still do not fit scroll sideways under the scale. Month names label each month's first column
   (when the next is at least 3 columns away) and weekday names every other row, 4 px from the edge,
   in muted `--ref-font-size-sm`; the days start after the widest weekday name (measured as the axes
-  measure, RC-CHART-4.6) plus 12 px and 18 px below the top. At most ten years (3,660 days) draw:
-  where the days lie further apart, the ten years at the `end` or the `start` the host fixed, else
-  the ten years that hold the most given days, so a stray placeholder day does not push the others
-  out.
+  measure, RC-CHART-4.6) plus 12 px and 18 px below the top. `start` and `end`
+  together draw any span; one longer than twenty years (7,305 days) draws, and gives assistive
+  technology, only the weeks in view, the current day's and the first and last. A bound the host
+  leaves out never stretches the drawing over more than twenty years, so a stray placeholder day
+  cannot fill it: with one bound it takes the furthest given day within twenty years of it, with
+  none the twenty years that hold the most given days, the latest of equals.
 - **11.2** A value's level runs from 0 (at or below `min_value`, zero or the lowest value) to
   `levels` (4, at most 100) (at or above `max_value`, the highest value), each level an equal step;
   its square is `--ref-category-0` mixed into the canvas at level / levels. A day given without a

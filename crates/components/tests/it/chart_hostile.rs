@@ -2,7 +2,10 @@
 //! values too close together, far-off days): every frame ends and still reads.
 
 use egui::{Event, Role, Vec2, pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap, ChartEvent, Columns,
     Date, DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries, LinkedChannel,
@@ -326,7 +329,7 @@ fn charts_shorter_than_their_margins_draw() {
     }
 }
 
-// RC-CHART-11.1: days further apart than ten years draw the ten years that hold the most of
+// RC-CHART-11.1: days further apart than twenty years draw the twenty years that hold the most of
 // them; the table still lists every one.
 #[test]
 fn a_far_off_day_leaves_the_others_drawn() {
@@ -349,26 +352,106 @@ fn a_far_off_day_leaves_the_others_drawn() {
                 continue;
             }
             let days = harness.query_all_by_role(Role::Image).count();
-            assert!(days <= 3660, "{far}: {days} days");
+            assert!(days <= 7306, "{far}: {days} days");
             let name = format!("{}: 3", near(4).medium());
             let _ = harness.get_by_role_and_label(Role::Image, &name);
         }
     }
 }
 
-// RC-CHART-11.1: a start or an end the host fixes stays; the other end gives way.
+/// A year of readings around `middle`, with the bounds a test gives.
+fn heatmap_between(middle: Date, start: Option<Date>, end: Option<Date>) -> Harness<'static> {
+    drawn(vec2(900.0, 400.0), move |ui| {
+        let mut heatmap = CalendarHeatmap::new("days", "Daily readings").days([
+            (Date::from_days(-700_000), 9.0),
+            (middle, 3.0),
+            (Date::from_days(2_900_000), 9.0),
+        ]);
+        if let Some(start) = start {
+            heatmap = heatmap.start(start);
+        }
+        if let Some(end) = end {
+            heatmap = heatmap.end(end);
+        }
+        let _ = heatmap.show(ui);
+    })
+}
+
+// RC-CHART-11.1: with one bound the other is the furthest given day within twenty years of it.
 #[test]
-fn a_fixed_end_keeps_its_ten_years() {
-    let end = Date::new(2025, 6, 30).expect("a date");
-    let harness = drawn(vec2(900.0, 400.0), move |ui| {
-        let _ = CalendarHeatmap::new("days", "Daily readings")
-            .days([(end, 3.0)])
-            .start(Date::new(1, 1, 1).expect("a date"))
-            .end(end)
-            .show(ui);
-    });
-    let _ = harness.get_by_role_and_label(Role::Image, "Jun 30, 2025: 3");
-    assert!(harness.query_all_by_role(Role::Image).count() <= 3660);
+fn a_bound_left_out_stays_within_twenty_years() {
+    let middle = Date::new(2015, 6, 30).expect("a date");
+    let bound = |year| Date::new(year, 6, 30);
+    for (start, end) in [(bound(2000), None), (None, bound(2030))] {
+        let harness = heatmap_between(middle, start, end);
+        let days = harness.query_all_by_role(Role::Image).count();
+        let expected = start.map_or_else(
+            || bound(2030).expect("a date").days() - middle.days(),
+            |start| middle.days() - start.days(),
+        );
+        assert_eq!(
+            i64::try_from(days),
+            Ok(expected + 1),
+            "{start:?} to {end:?}"
+        );
+        let _ = harness.get_by_role_and_label(Role::Image, "Jun 30, 2015: 3");
+    }
+}
+
+// RC-CHART-11.1: a start with an end draws the span the host asks for, however long, making only
+// the weeks in view, and the keyboard reaches both of its ends.
+#[test]
+fn a_span_the_host_asks_for_draws_whole() {
+    let year = |year| Date::new(year, 1, 1).expect("a date");
+    for (start, end, values) in [
+        (year(1925), year(2025), "1 value, from 3 to 3"),
+        (year(1), year(9999), "3 values, from 3 to 9"),
+    ] {
+        let mut harness = heatmap_between(year(2020), Some(start), Some(end));
+        let days = end.days() - start.days() + 1;
+        let figure = harness.get_by_role_and_label(Role::Figure, "Daily readings");
+        assert_eq!(
+            figure.accesskit_node().description(),
+            Some(format!("{days} days, {values}")),
+        );
+        let drawn = harness.query_all_by_role(Role::Image).count();
+        assert!((500..1200).contains(&drawn), "{drawn} squares");
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        for _ in 0..4 {
+            if focused_day(&harness).is_some() {
+                break;
+            }
+            harness.key_press(egui::Key::Tab);
+            harness.run_steps(2);
+        }
+        assert_eq!(focused_day(&harness), Some(start));
+        for (key, by) in [
+            (egui::Key::ArrowRight, 7),
+            (egui::Key::ArrowRight, 14),
+            (egui::Key::ArrowDown, 15),
+            (egui::Key::ArrowLeft, 8),
+            (egui::Key::Home, 1),
+            (egui::Key::End, (days - 2) / 7 * 7 + 1),
+            (egui::Key::ArrowLeft, (days - 2) / 7 * 7 - 6),
+        ] {
+            harness.key_press(key);
+            harness.run_steps(3);
+            assert_eq!(focused_day(&harness), Some(start.add_days(by)), "{key:?}");
+        }
+    }
+}
+
+/// The day whose square has the focus.
+fn focused_day(harness: &Harness<'_>) -> Option<Date> {
+    let focused = harness
+        .query_all_by_role(Role::Image)
+        .find(egui_kittest::Node::is_focused)?;
+    let label = focused.accesskit_node().label()?;
+    let name = label.split_once(':')?.0.to_owned();
+    (-720_000..3_000_000)
+        .map(Date::from_days)
+        .find(|date| date.medium() == name)
 }
 
 // RC-CHART-11.2: a heatmap shades at most a hundred levels.
