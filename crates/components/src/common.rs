@@ -332,23 +332,29 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
-/// The closed outline of `rect`, for a dashed border.
-pub(crate) fn rect_outline(rect: Rect) -> [egui::Pos2; 5] {
-    [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
-    ]
+/// The closed outline of `rect` with the corners `corner`, for a dashed border.
+pub(crate) fn rect_outline(rect: Rect, corner: CornerRadius) -> Vec<egui::Pos2> {
+    let mut points = Vec::new();
+    egui::epaint::tessellator::path::rounded_rectangle(
+        &mut points,
+        egui::epaint::RoundedRect::new(rect, corner),
+    );
+    points.extend(points.first().copied());
+    points
 }
 
-/// The outline of `rect` dashed all the way round from its top left corner.
-pub(crate) fn dashed_rect(rect: Rect, stroke: Stroke, dash: f32, gap: f32) -> Vec<egui::Shape> {
-    egui::Shape::dashed_line(&rect_outline(rect), stroke, dash, gap)
+/// The outline of `rect` dashed all the way round, along the corners `corner` of what it frames.
+pub(crate) fn dashed_rect(
+    rect: Rect,
+    corner: CornerRadius,
+    stroke: Stroke,
+    dash: f32,
+    gap: f32,
+) -> Vec<egui::Shape> {
+    egui::Shape::dashed_line(&rect_outline(rect, corner), stroke, dash, gap)
 }
 
-/// A dashed line along `path`, whose segments run level or upright. A segment that reaches far out
+/// A dashed line along `path`, whose long segments run level or upright. One that reaches far out
 /// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
 /// axis would otherwise make millions of dashes.
 #[cfg(any(feature = "data-views", feature = "charts"))]
@@ -386,8 +392,13 @@ pub(crate) fn dashed_line(
         // How far along the segment the near rectangle starts and ends.
         let along = |corner: egui::Pos2| (corner - from).dot(direction);
         let (low, high) = (along(near.min), along(near.max));
-        let start = (low.min(high).max(0.0) / period).floor() * period;
-        let end = low.max(high).min(length);
+        // A piece of a corner, which slants, is drawn whole.
+        let (start, end) = if length <= period {
+            (0.0, length)
+        } else {
+            let start = (low.min(high).max(0.0) / period).floor() * period;
+            (start, low.max(high).min(length))
+        };
         shapes.extend(egui::Shape::dashed_line(
             &[from + direction * start, from + direction * end],
             stroke,

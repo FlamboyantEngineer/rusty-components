@@ -46,7 +46,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   field fill and border at the base radius; the border in the dirty color while dirty (never while
   read-only or disabled, which offer no restore either), danger while invalid, warning while warning, and the focus color while focused; a 1 px focus outline
   outside the border while focused (shadcn: the focus halo, and a 3 px danger ring while
-  invalid); a dashed border and the inactive fill while read-only; the inactive fill, dimmed to
+  invalid); a dashed border, which follows the corners as every dashed frame does, and the
+  inactive fill while read-only; the inactive fill, dimmed to
   the disabled opacity, while disabled.
 
 ## RC-FIELD-3 Validation

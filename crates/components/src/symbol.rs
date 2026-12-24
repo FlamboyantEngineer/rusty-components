@@ -46,7 +46,13 @@ pub(crate) fn paint_symbol_frame(painter: &Painter, rect: Rect, frame: &SymbolFr
         return;
     }
     // `outline-style: dashed`: browsers draw dashes about three times the line's width.
-    painter.extend(dashed_rect(rect.expand(0.5), frame.border, 3.0, 3.0));
+    painter.extend(dashed_rect(
+        rect.expand(0.5),
+        rusty_theme::radius(frame.corner),
+        frame.border,
+        3.0,
+        3.0,
+    ));
 }
 
 /// The runs of dark modules along a row, as half-open ranges: one rectangle per run.

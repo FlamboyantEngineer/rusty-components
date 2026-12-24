@@ -1571,6 +1571,7 @@ impl<'a> MessageComposer<'a> {
             ));
             shapes.extend(dashed_rect(
                 root.shrink(0.5),
+                corner,
                 Stroke::new(1.0, theme.focus()),
                 4.0,
                 3.0,

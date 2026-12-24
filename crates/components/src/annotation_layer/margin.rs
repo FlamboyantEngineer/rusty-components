@@ -657,6 +657,7 @@ fn paint_card_frame(
         crate::field::dashed_frame(
             &mut shapes,
             rect.expand(OUTLINE_OFFSET + 1.0),
+            rusty_theme::radius(theme.tokens.radius + OUTLINE_OFFSET + 1.0),
             Stroke::new(1.0, theme.border_strong()),
         );
         ui.painter().extend(shapes);

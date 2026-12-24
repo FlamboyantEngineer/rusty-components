@@ -6,7 +6,7 @@ mod list;
 mod rules;
 
 use egui::{
-    Align, Color32, CornerRadius, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Shape, Stroke,
+    Align, Color32, CornerRadius, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -763,16 +763,8 @@ pub(crate) fn paint_border(
     dashed: bool,
 ) {
     if dashed {
-        let mut points = Vec::new();
-        egui::epaint::tessellator::path::rounded_rectangle(
-            &mut points,
-            egui::epaint::RoundedRect::new(rect.shrink(0.5), radius),
-        );
-        if let Some(first) = points.first().copied() {
-            points.push(first);
-        }
-        ui.painter()
-            .extend(Shape::dashed_line(&points, stroke, 4.0, 3.0));
+        let border = crate::common::dashed_rect(rect.shrink(0.5), radius, stroke, 4.0, 3.0);
+        ui.painter().extend(border);
     } else {
         ui.painter()
             .rect_stroke(rect, radius, stroke, StrokeKind::Inside);

@@ -537,7 +537,7 @@ impl Strip<'_> {
         shapes.push(Shape::rect_filled(rect, corner, fill));
         let stroke = Stroke::new(1.0, border);
         if linked {
-            dashed_frame(&mut shapes, rect, stroke);
+            dashed_frame(&mut shapes, rect, corner, stroke);
         } else {
             shapes.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
         }

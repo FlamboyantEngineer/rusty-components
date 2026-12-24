@@ -332,7 +332,7 @@ pub(crate) fn paint_border(
 ) {
     if dashed {
         let mut shapes = Vec::new();
-        crate::field::dashed_frame(&mut shapes, rect, stroke);
+        crate::field::dashed_frame(&mut shapes, rect, corner, stroke);
         painter.extend(shapes);
     } else {
         painter.rect_stroke(rect, corner, stroke, StrokeKind::Inside);

@@ -498,7 +498,8 @@ impl Run<'_> {
         }
         if self.editable {
             // `outline: 1px dashed var(--ref-border-strong); outline-offset: 2px`.
-            let corners = rect_outline(rect.expand(OUTLINE_OFFSET + 0.5));
+            let outside = rusty_theme::radius(tokens.radius + OUTLINE_OFFSET);
+            let corners = rect_outline(rect.expand(OUTLINE_OFFSET + 0.5), outside);
             let stroke = Stroke::new(1.0, self.theme.border_strong());
             painter.extend(dashed_line(ui.clip_rect(), &corners, stroke, 3.0, 3.0));
         }

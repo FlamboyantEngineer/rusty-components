@@ -583,7 +583,7 @@ fn paint_square(
                 StrokeKind::Middle => 0.0,
                 StrokeKind::Outside => -border.width / 2.0,
             };
-            painter.extend(dashed_rect(square.shrink(inset), border, 2.0, 2.0));
+            painter.extend(dashed_rect(square.shrink(inset), corner, border, 2.0, 2.0));
         }
         DayState::Absent => {
             let border = Stroke::new(border.width, theme.disabled(border.color));

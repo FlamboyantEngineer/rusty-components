@@ -675,7 +675,7 @@ fn paint_node_box(
     }
     if source {
         let mut shapes = Vec::new();
-        crate::field::dashed_frame(&mut shapes, screen, Stroke::new(1.0, border));
+        crate::field::dashed_frame(&mut shapes, screen, corner, Stroke::new(1.0, border));
         painter.extend(shapes);
     } else if !state.bare {
         painter.rect_stroke(screen, corner, Stroke::new(1.0, border), StrokeKind::Inside);

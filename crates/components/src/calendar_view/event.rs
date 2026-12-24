@@ -408,7 +408,7 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
     if preview {
         // `[data-preview] { outline: 2px dashed var(--ref-accent); outline-offset: -2px }`.
         let stroke = Stroke::new(2.0, theme.accent());
-        painter.extend(dashed_rect(rect.shrink(1.0), stroke, 4.0, 3.0));
+        painter.extend(dashed_rect(rect.shrink(1.0), corner, stroke, 4.0, 3.0));
     } else if look.focused {
         paint_focus_halo(ui.painter(), rect, radius, theme);
     }

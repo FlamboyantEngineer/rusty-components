@@ -433,7 +433,7 @@ fn hotspot_button(ui: &Ui, id: egui::Id, hotspot: &Hotspot, canvas: Rect, theme:
     } else {
         // `border-style: dashed`.
         let stroke = Stroke::new(2.0, tone);
-        painter.extend(dashed_rect(rect.shrink(1.0), stroke, 6.0, 4.0));
+        painter.extend(dashed_rect(rect.shrink(1.0), corner, stroke, 6.0, 4.0));
     }
     if focus_visible(&response) {
         paint_focus_halo(painter, rect, corner, theme);

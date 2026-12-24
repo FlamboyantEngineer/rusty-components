@@ -1469,6 +1469,69 @@ fn read_only_marks_are_dashed() {
     assert_eq!(days(false).dashes, Vec::<egui::Color32>::new());
 }
 
+/// The ends of the dashes one pass of `draw` painted.
+fn dash_ends(draw: impl FnMut(&mut egui::Ui) + 'static) -> Vec<egui::Pos2> {
+    fn walk(shape: &egui::Shape, ends: &mut Vec<egui::Pos2>) {
+        if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, ends);
+            }
+        } else if let egui::Shape::LineSegment { points, .. } = shape {
+            ends.extend(points);
+        }
+    }
+    let mut harness = Harness::new_ui(draw);
+    harness.run();
+    let mut ends = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut ends);
+    }
+    ends
+}
+
+/// Asserts that dashes ending at `ends` run along a frame whose corners have `radius`.
+fn assert_rounded(ends: &[egui::Pos2], radius: f32, what: &str) {
+    let frame = egui::Rect::from_points(ends);
+    assert!(frame.width() > 10.0 && frame.height() > 10.0, "{what}");
+    // The dashes run half a pixel in from the edge.
+    let radius = (radius - 0.5).min(frame.height() / 2.0);
+    let straight = frame.shrink(radius);
+    for end in ends {
+        let from_corner = end.distance(straight.clamp(*end));
+        assert!(
+            (from_corner - radius).abs() < 0.6,
+            "{what}: {end:?} on {frame:?} with corners of {radius}"
+        );
+    }
+}
+
+// RC-FIELD-2.1, RC-BOOLEAN-FIELD-2.3: a dashed edge follows the corners of what it frames: the
+// pill of a switch, the corners of a checkbox and of a text field.
+#[test]
+fn a_dashed_edge_follows_the_corners() {
+    let marks = |variant| {
+        dash_ends(move |ui| {
+            let mut value = Some(true);
+            let field = BooleanField::new("Notify", &mut value).variant(variant);
+            let _ = field.read_only(true).show(ui);
+        })
+    };
+    let tokens = painted(|_| {}).1.tokens;
+    assert_rounded(&marks(BooleanVariant::Switch), tokens.radius_full, "switch");
+    assert_rounded(
+        &marks(BooleanVariant::Checkbox),
+        tokens.radius_sm,
+        "checkbox",
+    );
+    let field = dash_ends(|ui| {
+        let mut text = "Pear".to_owned();
+        let _ = rusty_components::TextField::new("Name", &mut text)
+            .read_only(true)
+            .show(ui);
+    });
+    assert_rounded(&field, tokens.radius, "text field");
+}
+
 // RC-BOOLEAN-FIELD-2.3: a read-only dropdown keeps focus and does not open.
 #[test]
 fn a_read_only_boolean_dropdown_stays_closed() {

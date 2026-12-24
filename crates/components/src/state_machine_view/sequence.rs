@@ -1123,7 +1123,12 @@ fn empty_note(
     }
     let corner = rusty_theme::radius(theme.tokens.radius_sm);
     let mut shapes = Vec::new();
-    crate::field::dashed_frame(&mut shapes, rect, Stroke::new(1.0, theme.border_strong()));
+    crate::field::dashed_frame(
+        &mut shapes,
+        rect,
+        corner,
+        Stroke::new(1.0, theme.border_strong()),
+    );
     ui.painter().extend(shapes);
     ui.painter()
         .galley(rect.min + EMPTY_PADDING, galley, theme.muted());
