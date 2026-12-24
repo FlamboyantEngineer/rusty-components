@@ -805,8 +805,8 @@ fn stock_list(ui: &mut Ui) {
     ];
     let _ = egui::Grid::new("stock-list").num_columns(8).show(ui, |ui| {
         for line in 0..30_usize {
-            caption(ui, cycled(&NAMES, line * 5 + 1));
-            caption(ui, cycled(&BEDS, line * 3 + 2));
+            caption(ui, cycled::<&str, _>(&NAMES, line * 5 + 1));
+            caption(ui, cycled::<&str, _>(&BEDS, line * 3 + 2));
             caption(ui, &format!("Lot {}", 1204 + line * 13));
             caption(ui, &format!("{} trays", 17 * (line + 3)));
             caption(ui, &format!("{}.{} kg", line + 4, line % 10));
