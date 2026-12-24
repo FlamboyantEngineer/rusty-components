@@ -3,11 +3,8 @@
 //! on its own thread, so the tests step frames until it has answered.
 
 use std::fmt::Write as _;
-use std::sync::{
-    Arc,
-    mpsc::{Receiver, RecvTimeoutError, channel},
-};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
 use egui_kittest::{
@@ -21,7 +18,12 @@ use rusty_components::{
     resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 
-use super::support::{Drive as _, button_event};
+use super::support::{Drive as _, button_event, copied_texts};
+
+use wakes::Wakes;
+
+#[path = "../../src/pdf_viewer/wakes.rs"]
+mod wakes;
 
 /// Three pages of 420 by 595 points.
 const REPORT: &[u8] = include_bytes!("../../../../labs/samples/seasonal-report.pdf");
@@ -271,45 +273,9 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
     )
 }
 
-/// The requests to repaint a harness's context, as the viewer's worker makes one when it finishes
-/// a job, so that a test waits on the worker rather than guessing how long it takes. Each says
-/// how long the repaint may wait.
-struct Wakes(Receiver<Duration>, Instant);
-
-impl Wakes {
-    fn of<S>(harness: &Harness<'_, S>) -> Self {
-        let (wake, wakes) = channel();
-        harness.ctx.set_repaint_observer(move |info| {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the test that waited may have finished: its wakes then go nowhere"
-            )]
-            let _: Result<(), _> = wake.send(info.delay);
-        });
-        Self(wakes, Instant::now())
-    }
-
-    /// Waits for the next request to repaint, and for as long as it asks to wait unless another
-    /// comes first; fails with `what` once 30 s have passed since watching.
-    #[track_caller]
-    fn next(&self, what: &str) {
-        let left = || Duration::from_secs(30).saturating_sub(self.1.elapsed());
-        // A request that is already waiting is received however late it is.
-        assert!(!left().is_zero(), "{what}");
-        let delay = self.0.recv_timeout(left());
-        assert!(delay.is_ok(), "{what}");
-        if let Ok(delay) = delay
-            && !delay.is_zero()
-        {
-            let woken = self.0.recv_timeout(delay.min(left()));
-            assert!(woken != Err(RecvTimeoutError::Disconnected), "{what}");
-        }
-    }
-}
-
 /// Steps frames until `done` holds, as the engine answers from its thread.
 fn wait(harness: &mut Harness<'static, Host>, done: impl Fn(&Host) -> bool) {
-    let wakes = Wakes::of(harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
     while !done(harness.state()) {
         wakes.next("the viewer did not settle");
@@ -432,7 +398,7 @@ fn rc_pdf_viewer_1_6_asks_for_the_password() {
     harness.run_steps(2);
     harness.click(Role::Button, "Open").run_steps(2);
     wait(&mut harness, |_| true);
-    let wakes = Wakes::of(&harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
     while !harness.shows_label("The password is incorrect. Try again.") {
         wakes.next("no refusal shown");
@@ -604,17 +570,7 @@ fn on_first_page(harness: &mut Harness<'static, Host>) -> impl Fn(Pos2) -> Pos2 
 fn copied(harness: &mut Harness<'static, Host>) -> Option<String> {
     harness.event(Event::Copy);
     harness.step();
-    harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            egui::OutputCommand::TextSelectionSettled(_)
-            | egui::OutputCommand::CopyImage(_)
-            | egui::OutputCommand::OpenUrl(_) => None,
-        })
+    copied_texts(harness).into_iter().next()
 }
 
 #[test]
@@ -874,7 +830,7 @@ fn rc_pdf_viewer_10_3_11_1_reads_the_outline_and_page_text() {
     let document = harness.state().document.clone().expect("an open document");
     assert_eq!(document.page_count(), 3);
     assert_eq!(document.page_text(9), PdfPageTextRead::NoSuchPage);
-    let wakes = Wakes::of(&harness);
+    let wakes = Wakes::of(&harness.ctx);
     let text = loop {
         if let PdfPageTextRead::Ready(text) = document.page_text(2) {
             break text;
@@ -1343,7 +1299,7 @@ fn rc_pdf_viewer_6_1_the_controls_are_one_tab_stop() {
 /// they never end.
 #[track_caller]
 fn assert_comes_to_rest(harness: &mut Harness<'static, Host>, what: &str) {
-    let wakes = Wakes::of(harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
     let mut frames = 0;
     while let Ok(delay) = wakes.0.recv_timeout(Duration::from_millis(400)) {
@@ -1483,7 +1439,7 @@ fn rc_pdf_viewer_2_3_the_document_and_a_new_one() {
                 page: 0,
             },
         );
-    let wakes = Wakes::of(&harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
     while harness.state().status != PdfStatus::Open {
         wakes.next("the document did not open");

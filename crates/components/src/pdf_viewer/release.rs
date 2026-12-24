@@ -112,7 +112,7 @@ mod tests {
 
     /// Shows the viewer until its document is open and a page is drawn.
     fn settle(ctx: &Context, source: &Arc<[u8]>, page: &mut usize) -> Shared {
-        let (start, wakes) = (std::time::Instant::now(), Wakes::of(ctx));
+        let wakes = Wakes::of(ctx);
         loop {
             let (shared, status) = pass(ctx, Some(source), page).expect("the viewer is shown");
             let drawn = !shared
@@ -123,7 +123,7 @@ mod tests {
             if drawn && status == PdfStatus::Open {
                 return shared;
             }
-            wakes.next(start, "the viewer did not settle");
+            wakes.next("the viewer did not settle");
         }
     }
 

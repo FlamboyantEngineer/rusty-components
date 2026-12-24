@@ -1,5 +1,6 @@
 //! Waits on the requests to repaint a context, as the engine's worker makes one when it finishes
-//! a job, so that a test waits on the worker rather than guessing how long it takes.
+//! a job, so that a test waits on the worker rather than guessing how long it takes. The viewer's
+//! behaviour tests (`tests/it/pdf_viewer.rs`) include this file too.
 
 use std::{
     sync::mpsc::{Receiver, RecvTimeoutError, channel},
@@ -10,7 +11,7 @@ use egui::Context;
 
 /// The requests to repaint one context, from when it was watched: each says how long the
 /// repaint may wait.
-pub(super) struct Wakes(Receiver<Duration>);
+pub(super) struct Wakes(pub(super) Receiver<Duration>, Instant);
 
 impl Wakes {
     /// Watches `ctx`, in place of any earlier watcher.
@@ -23,14 +24,14 @@ impl Wakes {
             )]
             let _: Result<(), _> = wake.send(info.delay);
         });
-        Self(wakes)
+        Self(wakes, Instant::now())
     }
 
     /// Waits for the next request to repaint, and for as long as it asks to wait unless another
-    /// comes first; fails with `what` once 30 s have passed since `start`.
+    /// comes first; fails with `what` once 30 s have passed since watching.
     #[track_caller]
-    pub(super) fn next(&self, start: Instant, what: &str) {
-        let left = || Duration::from_secs(30).saturating_sub(start.elapsed());
+    pub(super) fn next(&self, what: &str) {
+        let left = || Duration::from_secs(30).saturating_sub(self.1.elapsed());
         // A request that is already waiting is received however late it is.
         assert!(!left().is_zero(), "{what}");
         let delay = self.0.recv_timeout(left());
@@ -53,13 +54,13 @@ mod tests {
     #[should_panic(expected = "it comes to rest")]
     fn a_context_that_keeps_repainting_runs_out_of_time() {
         let ctx = Context::default();
-        let wakes = Wakes::of(&ctx);
-        let start = Instant::now()
+        let mut wakes = Wakes::of(&ctx);
+        wakes.1 = Instant::now()
             .checked_sub(Duration::from_mins(1))
             .expect("a minute ago");
         for _ in 0..10 {
             ctx.request_repaint();
-            wakes.next(start, "it comes to rest");
+            wakes.next("it comes to rest");
         }
     }
 }
