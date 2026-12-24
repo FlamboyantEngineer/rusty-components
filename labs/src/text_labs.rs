@@ -219,7 +219,7 @@ const DISPLAY_MATH: &[(&str, &str)] = &[
     ),
     (
         "Script, Fraktur and double-struck",
-        r"\mathcal{L}(f) \in \mathfrak{g} \otimes \mathbb{C}, \quad \mathbfcal{F} : \mathscr{A} \to \mathbb{N}, \quad \mathbffrak{S}_n",
+        r"\mathcal{L}(f) \in \mathfrak{g} \otimes \mathbb{C}, \quad \mathbfcal{F} : \mathcal{A} \to \mathbb{N}, \quad \mathbffrak{S}_n",
     ),
     (
         "Bold Greek",
