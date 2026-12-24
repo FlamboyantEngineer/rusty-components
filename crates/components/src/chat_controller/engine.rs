@@ -314,23 +314,10 @@ impl ChatController {
         if reply::is_closed(message) {
             return None;
         }
-        message.parts.iter().find_map(|part| match part {
-            ChatPart::ToolCall(tool)
-                if tool.call.id == target.part_id && is_awaiting_reader(part) =>
-            {
-                Some(tool.call.name.clone())
-            }
-            ChatPart::Text(_)
-            | ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
-        })
+        let waiting = message.parts.iter().filter(|part| is_awaiting_reader(part));
+        let mut calls = waiting.filter_map(ChatPart::as_tool_call);
+        let call = calls.find(|call| call.id == target.part_id)?;
+        Some(call.name.clone())
     }
 
     fn approve_with(&mut self, target: &ChatRequestTarget, decision: ApprovalDecision) {

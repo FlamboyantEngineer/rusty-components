@@ -227,6 +227,40 @@ impl ChatPart {
         }
     }
 
+    /// The call of a tool call.
+    #[must_use]
+    pub(crate) fn as_tool_call(&self) -> Option<&ToolCallData> {
+        match self {
+            Self::ToolCall(part) => Some(&part.call),
+            Self::Text(_)
+            | Self::Reasoning(_)
+            | Self::Question(_)
+            | Self::Plan(_)
+            | Self::Sources(_)
+            | Self::Files(_)
+            | Self::Code(_)
+            | Self::Diff(_)
+            | Self::Custom(_) => None,
+        }
+    }
+
+    /// The questions of a question card.
+    #[must_use]
+    pub(crate) fn as_question(&self) -> Option<&ChatQuestionData> {
+        match self {
+            Self::Question(part) => Some(part),
+            Self::Text(_)
+            | Self::Reasoning(_)
+            | Self::ToolCall(_)
+            | Self::Plan(_)
+            | Self::Sources(_)
+            | Self::Files(_)
+            | Self::Code(_)
+            | Self::Diff(_)
+            | Self::Custom(_) => None,
+        }
+    }
+
     /// The part's key: its kind and id, or its kind and position (RC-CHAT-PARTS-1.1).
     #[must_use]
     pub fn key(&self, index: usize) -> String {

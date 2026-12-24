@@ -825,21 +825,12 @@ impl Drawer<'_, '_> {
 
 /// The kind of a group's latest running tool call (`findRunningKind`).
 fn running_kind(steps: &[(usize, &ChatPart)]) -> Option<ChatToolKind> {
-    steps.iter().rev().find_map(|(_, step)| match step {
-        ChatPart::ToolCall(call) if call.call.status == ToolCallStatus::Running => {
-            Some(call.call.kind)
-        }
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::ToolCall(_)
-        | ChatPart::Question(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => None,
-    })
+    let mut calls = steps
+        .iter()
+        .rev()
+        .filter_map(|(_, step)| step.as_tool_call());
+    let running = calls.find(|call| call.status == ToolCallStatus::Running)?;
+    Some(running.kind)
 }
 
 /// Plain text with its line breaks and pills: `.ui-chat-parts__text[data-format='plain']
