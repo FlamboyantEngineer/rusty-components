@@ -9,6 +9,7 @@ use egui::{
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{common::column, strings};
 
 /// How serious an issue is.
@@ -121,7 +122,7 @@ impl Validation {
                 Issue::error(strings::VALUE_REQUIRED).with_validity(Validity::ValueMissing),
             );
         }
-        issues.sort_by_key(|issue| issue.severity == Severity::Warning);
+        issues.order_by_key(|issue| issue.severity == Severity::Warning);
         let first = |severity| issues.iter().find(|issue| issue.severity == severity);
         let (status, message) = if let Some(error) = first(Severity::Error) {
             (ValidationStatus::Invalid, Some(error.message.clone()))

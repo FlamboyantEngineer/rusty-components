@@ -23,6 +23,7 @@ pub(crate) mod reorder;
 pub(crate) mod reveal;
 pub(crate) mod rove;
 pub(crate) mod selection;
+pub(crate) mod sort;
 pub(crate) mod text_edit;
 pub(crate) mod touch;
 pub(crate) mod typing;

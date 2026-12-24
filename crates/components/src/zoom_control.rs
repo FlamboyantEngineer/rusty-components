@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, DropdownMenu, Glyph, MenuItem, Variant,
     common::{focus_visible, paint_focus_halo},
@@ -26,7 +27,7 @@ const PINCH: f32 = 200.0;
 /// Finite levels in ascending order without duplicates (RC-ZOOM-CONTROL-1.2).
 fn sorted_levels(levels: &[f64]) -> Vec<f64> {
     let mut sorted: Vec<f64> = levels.iter().copied().filter(|l| l.is_finite()).collect();
-    sorted.sort_by(f64::total_cmp);
+    sorted.order_by(f64::total_cmp);
     sorted.dedup();
     sorted
 }

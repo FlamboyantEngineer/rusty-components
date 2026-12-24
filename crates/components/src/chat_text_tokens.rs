@@ -5,6 +5,7 @@
 use egui::{Color32, Margin, text::TextFormat};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{MessageToken, TokenKind};
 
 // A marker is an interlinear annotation anchor, a separator, the token's position and a
@@ -37,7 +38,7 @@ pub(crate) fn list_text_tokens<'t>(
                 && text.is_char_boundary(range.end)
         })
         .collect();
-    sorted.sort_by_key(|token| token.range.start);
+    sorted.order_by_key(|token| token.range.start);
     let mut listed: Vec<&MessageToken> = Vec::new();
     for token in sorted {
         if listed

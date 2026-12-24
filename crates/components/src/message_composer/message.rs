@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::common::sort::OrderOnce as _;
 use crate::completion::spaced;
 use crate::text_mask::MaskEdit;
 use crate::token_text::shift_range;
@@ -158,7 +159,7 @@ impl ComposerMessage {
         let text = &self.text;
         self.tokens
             .retain(|t| text.get(t.range.clone()).is_some_and(|run| run == t.text()));
-        self.tokens.sort_by_key(|t| t.range.start);
+        self.tokens.order_by_key(|t| t.range.start);
         let mut end = 0;
         self.tokens.retain(|t| {
             let keep = t.range.start >= end;
@@ -243,7 +244,7 @@ impl ComposerMessage {
                 self.tokens.push(token.clone());
             }
         }
-        self.tokens.sort_by_key(|t| t.range.start);
+        self.tokens.order_by_key(|t| t.range.start);
     }
 }
 

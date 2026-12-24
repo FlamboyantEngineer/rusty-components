@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
+use crate::common::sort::OrderOnce as _;
 use crate::{CellValue, compare_cell_values};
 
 /// The value a group's records share in a row or column field (`PivotKey`).
@@ -335,7 +336,7 @@ impl Pivoting<'_> {
                 members.push(record);
             }
         }
-        groups.sort_by(|a, b| compare_pivot_keys(&a.0, &b.0));
+        groups.order_by(|a, b| compare_pivot_keys(&a.0, &b.0));
         groups
     }
 

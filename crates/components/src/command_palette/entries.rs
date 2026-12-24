@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::common::sort::OrderOnce as _;
 use crate::{Glyph, MatchOptions, Tone, normalize_match_text};
 
 /// One entry of a command palette.
@@ -232,7 +233,7 @@ fn rank_entries(
     let mut run: Vec<(u32, &Command)> = Vec::new();
     let flush = |run: &mut Vec<(u32, &Command)>, kept: &mut Vec<CommandEntry>| {
         // A stable sort keeps ties in their given order.
-        run.sort_by_key(|(score, _)| *score);
+        run.order_by_key(|(score, _)| *score);
         kept.extend(
             run.drain(..)
                 .map(|(_, command)| CommandEntry::Command(command.clone())),

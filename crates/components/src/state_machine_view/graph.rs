@@ -11,6 +11,7 @@ use rusty_theme::{Theme, Weight};
 use super::{
     StateMachineState, StateMachineTransition, StateMachineTransitionRequest, describe_state,
 };
+use crate::common::sort::OrderOnce as _;
 use crate::{
     DiagramCanvas, DiagramEdge, DiagramNode, DiagramNodeState, DiagramPort, DiagramPortSide,
     DiagramView, LayeredEdge, LayeredNode, Orientation, layout_layered_graph, strings,
@@ -323,7 +324,7 @@ fn placed(
     }
     // The initial state leads, so the layout starts from it.
     let mut ordered: Vec<&StateMachineState> = states.iter().collect();
-    ordered.sort_by_key(|state| Some(state.id.as_str()) != initial);
+    ordered.order_by_key(|state| Some(state.id.as_str()) != initial);
     let layout = layout_layered_graph(
         &ordered
             .iter()

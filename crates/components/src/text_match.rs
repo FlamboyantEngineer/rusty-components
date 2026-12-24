@@ -6,6 +6,7 @@
 //! a letter's combining marks.
 
 use crate::common::access::info_labeled;
+use crate::common::sort::OrderOnce as _;
 use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
@@ -291,7 +292,7 @@ pub fn find_term_ranges<S: AsRef<str>>(
             from = next;
         }
     }
-    hits.sort_by_key(|hit| (hit.range.start, hit.term));
+    hits.order_by_key(|hit| (hit.range.start, hit.term));
     let mut merged: Vec<MatchRange> = Vec::with_capacity(hits.len());
     for hit in hits {
         match merged.last_mut() {

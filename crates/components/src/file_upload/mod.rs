@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, DropPosition, Glyph, InlineError,
     common::{file_drop::is_file_target, galley},
@@ -814,7 +815,7 @@ fn read_folder(path: &std::path::Path, files: &mut Vec<OfferedFile>) -> Result<(
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<Result<_, _>>()
         .map_err(failed)?;
-    entries.sort();
+    entries.order_by(Ord::cmp);
     for entry in entries {
         // The entry itself, not what a link leads to: a link to a folder may lead out of the
         // dropped one or back up into it.

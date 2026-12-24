@@ -6,6 +6,7 @@ mod pairing;
 
 use std::collections::HashMap;
 
+use crate::common::sort::OrderOnce as _;
 use crate::diff::{DiffKind, DiffWork, WordDiffHunk, diff_sequences, diff_words};
 use pairing::{MAX_PAIRING_WORK, pair_similar};
 
@@ -436,7 +437,7 @@ fn have_same_marks(old_block: &DocumentBlock, new_block: &DocumentBlock) -> bool
             .filter(|mark| mark.end > mark.start)
             .map(|mark| (mark.kind, mark.start, mark.end, mark.href.clone()))
             .collect();
-        marks.sort();
+        marks.order_by(Ord::cmp);
         marks
     };
     normalize(old_block) == normalize(new_block)

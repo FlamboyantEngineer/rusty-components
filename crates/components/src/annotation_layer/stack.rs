@@ -1,6 +1,8 @@
 //! Places annotation cards in a margin beside their anchors without overlap
 //! (`stack-cards.ts`, RC-ANNOTATION-LAYER-2.2 and 2.8).
 
+use crate::common::sort::OrderOnce as _;
+
 /// What the cards before the current one do where they do not fit between the margin's top and
 /// the current card's anchor (`CardCrowding`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -54,7 +56,7 @@ pub fn stack_annotation_cards(
         .filter_map(|card| card.anchor_top.map(|top| (card, top)))
         .collect();
     // A stable sort keeps the given order of anchors at the same top.
-    anchored.sort_by(|a, b| a.1.total_cmp(&b.1));
+    anchored.order_by(|a, b| a.1.total_cmp(&b.1));
     let mut tops: Vec<f32> = anchored.iter().map(|(_, top)| *top).collect();
     let current_index = anchored
         .iter()

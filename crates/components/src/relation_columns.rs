@@ -13,6 +13,7 @@ use crate::breadcrumb::{Breadcrumb, Crumb};
 use crate::common::access::widget_info;
 use crate::common::galley;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::sort::OrderOnce as _;
 use crate::feedback::EmptyState;
 use crate::list_view::{ListView, ListViewEntry, ListViewItem, SelectionBehavior, SelectionMode};
 
@@ -391,7 +392,7 @@ fn columns_path(columns: &[RelationColumn]) -> RelationPath {
             .iter()
             .filter(|column| column.direction == Some(direction))
             .collect();
-        side.sort_by_key(|column| column.depth);
+        side.order_by_key(|column| column.depth);
         *path.side_mut(direction) = side
             .iter()
             .filter_map(|column| column.selected.clone())

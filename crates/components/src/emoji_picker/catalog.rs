@@ -2,6 +2,8 @@
 //! filters that choose what a picker offers (ui-components `emoji-catalog.ts`,
 //! `emoji-filter.ts`; RC-EMOJI-PICKER-2, RC-EMOJI-PICKER-4, RC-EMOJI-PICKER-5).
 
+use crate::common::sort::OrderOnce as _;
+
 use std::sync::{Arc, OnceLock};
 
 /// The standard emoji categories, in browsing order (`EmojiCategory`).
@@ -507,7 +509,7 @@ pub fn filter_native_emoji(
         .cloned()
         .collect();
     if filter.categories.is_some() {
-        offered.sort_by_key(|item| rank(item.category));
+        offered.order_by_key(|item| rank(item.category));
     }
     offered
 }

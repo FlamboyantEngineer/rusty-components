@@ -11,6 +11,7 @@ use super::{
     clock_date,
     value::{date_bound, display_date},
 };
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
     field::{FrameState, control_frame_shapes},
@@ -281,7 +282,7 @@ impl<'a> MultiDateField<'a> {
                 next.remove(at);
             } else {
                 next.push(day);
-                next.sort();
+                next.order_by(Ord::cmp);
             }
             changed = true;
         }

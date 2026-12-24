@@ -12,6 +12,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Placement, PlacementAlign,
     common::press::pressed_within,
@@ -163,7 +164,7 @@ pub fn match_completions<'c>(completions: &'c [Completion], query: &str) -> Vec<
             score_completion(&completion.label, query).map(|score| (score, completion))
         })
         .collect();
-    scored.sort_by_key(|(score, _)| *score);
+    scored.order_by_key(|(score, _)| *score);
     scored
         .into_iter()
         .map(|(_, completion)| completion)

@@ -50,17 +50,15 @@ pub fn resolve_overflow_count(
 /// The positions of items in the order they are kept: the highest priority first, then from the
 /// kept end (UIC-OVERFLOW-LIST-1.5).
 fn keep_order(priorities: &[i32], count: usize, collapse_from: CollapseFrom) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..count).collect();
     let priority = |index: usize| priorities.get(index).copied().unwrap_or(0);
-    order.sort_by(|&left, &right| {
+    crate::common::sort::positions(count, &mut |left, right| {
         priority(right)
             .cmp(&priority(left))
             .then(match collapse_from {
                 CollapseFrom::End => left.cmp(&right),
                 CollapseFrom::Start => right.cmp(&left),
             })
-    });
-    order
+    })
 }
 
 /// The items kept in a row, by position in `sizes` and in their order: as many as fit in keep

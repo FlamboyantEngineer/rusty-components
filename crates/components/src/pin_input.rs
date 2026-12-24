@@ -9,6 +9,7 @@ use egui::{
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Issue, Validation, Validity,
     ascii_digits::to_ascii_digits,
@@ -735,7 +736,7 @@ fn draw_cells(
             }
         }
     }
-    cells.sort_by_key(|cell| cell.4);
+    cells.order_by_key(|cell| cell.4);
     let mut rings = Vec::new();
     let mut bodies = Vec::new();
     for (cell_rect, start, end, held, has_focus) in cells {

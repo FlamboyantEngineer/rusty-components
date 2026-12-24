@@ -6,6 +6,7 @@ use egui::{Id, RichText, Ui};
 use rusty_theme::{Theme, Weight};
 
 use super::{Timeline, TimelineItem, TimelineItemKind, TimelineResponse, TimelineRow};
+use crate::common::sort::OrderOnce as _;
 use crate::{
     CellValue, ColumnAlign, SelectionMode, Table, TableColumn, TableSlot, TableState, strings,
 };
@@ -40,7 +41,7 @@ fn entries<'a>(rows: &'a [TimelineRow], items: &'a [TimelineItem]) -> Vec<Entry<
             Some((*at, Entry { item, row }))
         })
         .collect();
-    entries.sort_by_key(|(at, entry)| (*at, entry.item.start));
+    entries.order_by_key(|(at, entry)| (*at, entry.item.start));
     entries.into_iter().map(|(_, entry)| entry).collect()
 }
 

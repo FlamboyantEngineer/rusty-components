@@ -6,6 +6,7 @@ use std::{collections::HashMap, ops::Range};
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
 use crate::Severity;
+use crate::common::sort::OrderOnce as _;
 
 /// A problem in the source, as the caller reports it (`CodeDiagnostic`). Lines are numbered as
 /// the gutter numbers them (from `first_line_number`); columns count characters from 1.
@@ -187,7 +188,7 @@ pub(crate) fn marks(source: &str, diagnostics: &[CodeDiagnostic], first_line: us
             })
         })
         .collect();
-    marks.sort_by_key(|mark| (mark.range.start, mark.range.end));
+    marks.order_by_key(|mark| (mark.range.start, mark.range.end));
     // The marks come in order, so each is counted from the one before.
     let (mut at, mut chars) = (0, 0);
     for mark in &mut marks {

@@ -12,6 +12,7 @@ use super::{
     tree::{Content, Node, Scalar, Step},
     value::{is_equal, to_text},
 };
+use crate::common::sort::OrderOnce as _;
 use crate::strings;
 
 /// A JSON Schema `type`.
@@ -484,7 +485,7 @@ pub(crate) fn validate(node: &Node, schema: &JsonSchema) -> Vec<SchemaIssue> {
         }
         issues.append(&mut new_issues);
     }
-    issues.sort_by_key(|issue| issue.start);
+    issues.order_by_key(|issue| issue.start);
     issues.truncate(MAX_ISSUES);
     issues
 }

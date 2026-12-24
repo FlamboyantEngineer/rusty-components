@@ -3,6 +3,7 @@
 //! RC-STATE-MACHINE-VIEW-4 to 6).
 
 use crate::common::access;
+use crate::common::sort::OrderOnce as _;
 use std::collections::HashMap;
 
 use egui::accesskit::{AriaCurrent, Toggled};
@@ -1025,7 +1026,7 @@ fn paint_routes(
     };
     // Outgoing lines over ordinary ones, the selected line over those (RC-STATE-MACHINE-VIEW-4.4).
     let mut routes: Vec<&Route> = pass.layout.routes.iter().collect();
-    routes.sort_by_key(priority);
+    routes.order_by_key(priority);
     let painter = ui.painter();
     for route in routes {
         let stroke = if priority(&route) > 0 {

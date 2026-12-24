@@ -8,6 +8,7 @@ use rusty_theme::Size;
 use super::engine::BlockId;
 use super::{RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
+use crate::common::sort::OrderOnce as _;
 use crate::completion_list::{Completion, CompletionList, ListKeys, score_completion};
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
@@ -135,7 +136,7 @@ pub fn match_insert_items<'i>(items: &'i [InsertMenuItem], query: &str) -> Vec<&
         .iter()
         .filter_map(|item| item.score(query).map(|score| (score, item)))
         .collect();
-    scored.sort_by_key(|(score, _)| *score);
+    scored.order_by_key(|(score, _)| *score);
     scored.into_iter().map(|(_, item)| item).collect()
 }
 

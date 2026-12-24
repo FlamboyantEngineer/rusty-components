@@ -10,6 +10,7 @@ use super::{
     CellValue,
     rows::{SortKey, compare_keys, format_number, sort_key},
 };
+use crate::common::sort::OrderOnce as _;
 use crate::strings;
 
 /// One grouping of [`super::Table::group_by`] (`groupBy` entries).
@@ -213,7 +214,7 @@ pub(super) fn group_rows<'a, T>(
                 }),
             }
         }
-        buckets.sort_by(|left, right| {
+        buckets.order_by(|left, right| {
             let empty = (left.kind == Kind::Empty).cmp(&(right.kind == Kind::Empty));
             if empty != Ordering::Equal {
                 return empty;

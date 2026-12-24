@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Announcer, Button, CommentImageData, CommentTextSegment, Glyph, ImageResolver, InlineError,
     MentionCandidate, Variant,
@@ -875,7 +876,7 @@ fn draft_tokens(text: &str, mentions: bool, pictures: Option<&Pictures<'_>>) -> 
                 image.range.start < mention.range.end && mention.range.start < image.range.end
             })
         }));
-        tokens.sort_by_key(|token| token.range.start);
+        tokens.order_by_key(|token| token.range.start);
     }
     tokens
 }

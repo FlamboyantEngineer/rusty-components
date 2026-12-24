@@ -11,6 +11,7 @@ use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::viewport::{self, AxisScale, ViewOptions, ViewResponse, ViewState, viewport_options};
 use super::{Options, frame_options};
 use crate::common::galley;
+use crate::common::sort::OrderOnce as _;
 
 /// One event: a point at `start`, or an interval from `start` to an inclusive `end`.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,7 +129,7 @@ impl EventChart {
             .enumerate()
             .filter(|(_, event)| event.is_valid())
             .collect();
-        events.sort_by(|(_, a), (_, b)| a.start.total_cmp(&b.start));
+        events.order_by(|(_, a), (_, b)| a.start.total_cmp(&b.start));
         events
     }
 

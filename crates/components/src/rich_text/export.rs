@@ -2,6 +2,7 @@
 //! `serializeRichTextHtml` and `serializeRichTextText` write them with the default schema. They
 //! read the document's JSON, which the schema already accepted, so they need no engine.
 
+use crate::common::sort::OrderOnce as _;
 use serde_json::Value;
 
 /// The marks in the order they nest, outermost first (the default schema's order): a link wraps
@@ -78,7 +79,7 @@ fn marks(node: &Value) -> Vec<&Value> {
     let mut marks: Vec<&Value> = node["marks"]
         .as_array()
         .map_or_else(Vec::new, |marks| marks.iter().collect());
-    marks.sort_by_key(|mark| {
+    marks.order_by_key(|mark| {
         MARK_ORDER
             .iter()
             .position(|name| *name == kind(mark))

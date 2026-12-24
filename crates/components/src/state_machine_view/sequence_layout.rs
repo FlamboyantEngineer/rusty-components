@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use egui::{Pos2, Vec2, pos2};
 
 use super::StateMachineTransition;
+use crate::common::sort::OrderOnce as _;
 use crate::layout::length_or;
 
 /// A sequence's state size, `xs` to `xl` (`size`).
@@ -421,7 +422,7 @@ pub(crate) fn layout_sequence(input: &LayoutInput<'_>) -> SequenceLayout {
             })
         })
         .collect();
-    routes.sort_by(|a, b| compare(a, b, input.transitions));
+    routes.order_by(|a, b| compare(a, b, input.transitions));
     attach_routes(&mut routes, &states, &index_of, input.transitions);
     for forward in [true, false] {
         let mut side: Vec<&mut Route> = routes

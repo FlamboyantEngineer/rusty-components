@@ -8,6 +8,7 @@ use super::state::{
 use crate::chart::Spread;
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
+use crate::common::sort::OrderOnce as _;
 
 /// One acquired sample: x, y (not finite when missing) and optional error limits.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,7 +119,7 @@ fn ordered<T>(items: impl IntoIterator<Item = T>, x: impl Fn(&T) -> f64) -> Vec<
         .into_iter()
         .filter(|item| x(item).is_finite())
         .collect();
-    items.sort_by(|a, b| x(a).total_cmp(&x(b)));
+    items.order_by(|a, b| x(a).total_cmp(&x(b)));
     items
 }
 
