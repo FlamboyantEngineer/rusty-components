@@ -395,7 +395,7 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
                             ui.add(Badge::new(bed));
                         }
                     });
-                apply(state, &response);
+                apply(ui, state, &response);
             });
         },
     );
