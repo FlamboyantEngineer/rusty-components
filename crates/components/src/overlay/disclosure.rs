@@ -312,45 +312,12 @@ fn panel<R>(
     indicator: IndicatorPosition,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    let theme = Theme::of(ui);
     // `.ui-disclosure__panel { transition: height var(--ref-duration) ease }`.
-    let openness = crate::motion::toggle(
-        ui.ctx(),
-        id.with("openness"),
-        expanded,
-        theme.tokens.duration,
-        crate::motion::Ease::Smooth,
-    );
-    // The pass that opens it draws the content too, still clipped to nothing: focus a form moved
-    // into it stays.
-    if openness <= 0.0 && !expanded {
-        return None;
-    }
-    let height_id = id.with("height");
-    let full = memory::load::<f32>(ui.ctx(), height_id);
-    let top = ui.cursor().min;
-    let width = ui.available_width();
-    // A panel not measured yet shows nothing while it opens: this pass measures it.
-    let clip_height = match full {
-        _ if openness >= 1.0 => f32::INFINITY,
-        Some(full) => full * openness,
-        None => 0.0,
-    };
-    let builder = panel_builder(ui, id, indicator);
-    let mut child = ui.new_child(builder);
-    let clip = Rect::from_min_size(top, vec2(width, clip_height)).intersect(ui.clip_rect());
-    child.set_clip_rect(clip);
-    let inner = content(&mut child);
-    let measured = child.min_rect().height() + 8.0;
-    if full.is_none_or(|full| (full - measured).abs() > 0.5) {
-        memory::store(ui.ctx(), height_id, measured);
-    }
-    let shown = if openness < 1.0 {
-        measured * openness
-    } else {
-        measured
-    };
-    ui.allocate_rect(Rect::from_min_size(top, vec2(width, shown)), Sense::hover());
+    let opening = (expanded, Theme::of(ui).tokens.duration);
+    let room = (panel_builder(ui, id, indicator), 8.0);
+    let (inner, _, height) = crate::motion::reveal_in(ui, id, opening, room, content)?;
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_rect(Rect::from_min_size(ui.cursor().min, size), Sense::hover());
     Some(inner)
 }
 

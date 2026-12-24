@@ -261,48 +261,54 @@ pub(crate) fn reveal<R>(
     seconds: f32,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    crate::common::upright(ui, |ui| reveal_upright(ui, id, open, seconds, content))
+    crate::common::upright(ui, |ui| {
+        let room = ui.available_rect_before_wrap();
+        let builder = egui::UiBuilder::new()
+            .max_rect(room.with_max_y(f32::INFINITY))
+            .layout(egui::Layout::top_down(egui::Align::Min));
+        let shown = reveal_in(ui, id, (open, seconds), (builder, 0.0), content);
+        shown.map(|(inner, size, height)| {
+            let size = egui::vec2(size.x, height);
+            ui.advance_cursor_after_rect(Rect::from_min_size(room.min, size));
+            inner
+        })
+    })
 }
 
-#[cfg(feature = "conversation")]
-/// [`reveal`] in a layout that runs down from the top left.
-fn reveal_upright<R>(
+/// Draws `content` from the corner of `builder`'s room while `open`, or while it still closes, its
+/// height easing over `seconds` and the content clipped to it. `around` is the space above and
+/// below the content that opens with it. The pass that opens it draws the content too, still
+/// clipped to nothing: focus moved into it stays. Returns what `content` returned, its size, and
+/// the height that shows; the caller allocates that.
+pub(crate) fn reveal_in<R>(
     ui: &mut Ui,
     id: Id,
-    open: bool,
-    seconds: f32,
+    (open, seconds): (bool, f32),
+    (builder, around): (egui::UiBuilder, f32),
     content: impl FnOnce(&mut Ui) -> R,
-) -> Option<R> {
+) -> Option<(R, Vec2, f32)> {
     let openness = toggle(ui.ctx(), id.with("openness"), open, seconds, Ease::Smooth);
-    if openness <= 0.0 {
+    if openness <= 0.0 && !open {
         return None;
     }
     let height_id = id.with("height");
     let full: Option<f32> = memory::load(ui.ctx(), height_id);
-    let top = ui.cursor().min;
-    let width = ui.available_width();
     // A panel not measured yet shows nothing while it opens: this pass measures it.
     let clip = match full {
         _ if openness >= 1.0 => f32::INFINITY,
         Some(full) => full * openness,
         None => 0.0,
     };
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(Rect::from_min_size(top, egui::vec2(width, f32::INFINITY)))
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.shrink_clip_rect(Rect::from_min_size(top, egui::vec2(width, clip)));
+    let room = egui::vec2(ui.available_width(), clip);
+    let mut child = ui.new_child(builder);
+    child.shrink_clip_rect(Rect::from_min_size(ui.cursor().min, room));
     let inner = content(&mut child);
-    let height = child.min_rect().height();
+    let size = child.min_rect().size();
+    let height = size.y + around;
     if full.is_none_or(|full| (full - height).abs() > 0.5) {
         memory::store(ui.ctx(), height_id, height);
     }
-    ui.advance_cursor_after_rect(Rect::from_min_size(
-        top,
-        egui::vec2(child.min_rect().width(), height.min(clip)),
-    ));
-    Some(inner)
+    Some((inner, size, height * openness.min(1.0)))
 }
 
 #[cfg(test)]
