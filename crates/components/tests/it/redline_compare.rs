@@ -12,6 +12,8 @@ use rusty_components::{
     RedlineDecision, RedlineDecisions, RedlineResolution,
 };
 
+use super::support::{Drive as _, wheel_event};
+
 struct Host {
     old: Vec<DocumentBlock>,
     new: Vec<DocumentBlock>,
@@ -81,11 +83,7 @@ fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
 fn rows_read_their_changes() {
     let mut harness = harness(host(RedlineCompareLayout::Inline, false));
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Handbook changes")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Handbook changes"));
     assert!(
         harness
             .query_all_by_label("1 added, 1 removed, 2 changed, 1 moved")
@@ -126,20 +124,17 @@ fn steps_between_changes() {
     harness.run();
     let previous = harness.get_by_label("Previous change");
     assert!(previous.accesskit_node().is_disabled());
-    harness.get_by_label("Next change").click();
-    harness.run();
+    harness.click_label("Next change").run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Changed: Paragraph")
     );
     assert_eq!(harness.state().current.as_deref(), Some("id:s:meet"));
-    harness.key_press(Key::N);
-    harness.run();
+    harness.press(Key::N).run();
     // The second change is the formatting change of "gloves"; the moved block's old position
     // is skipped.
     assert_eq!(harness.state().current.as_deref(), Some("id:s:gloves"));
-    harness.key_press(Key::P);
-    harness.run();
+    harness.press(Key::P).run();
     assert_eq!(harness.state().current.as_deref(), Some("id:s:meet"));
 }
 
@@ -148,15 +143,13 @@ fn steps_between_changes() {
 fn jumps_between_moved_positions() {
     let mut harness = harness(host(RedlineCompareLayout::Split, false));
     harness.run();
-    harness.get_by_label("Go to new position").click();
-    harness.run();
+    harness.click_label("Go to new position").run();
     harness.run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Moved here: Paragraph")
     );
-    harness.get_by_label("Go to old position").click();
-    harness.run();
+    harness.click_label("Go to old position").run();
     harness.run();
     assert_eq!(
         focused_label(&harness).as_deref(),
@@ -256,8 +249,7 @@ fn long_comparisons_draw_the_rows_in_view() {
     let drawn = rows(&long);
     assert!(drawn < 60, "only those in view: {drawn}");
     assert!(long.query_by_label_contains("Paragraph 139").is_none());
-    long.get_by_label("Next change").click();
-    long.run();
+    long.click_label("Next change").run();
     long.run();
     assert_eq!(long.state().current.as_deref(), Some("id:s:p130"));
     assert_eq!(
@@ -266,9 +258,7 @@ fn long_comparisons_draw_the_rows_in_view() {
         "the far row drew to take focus"
     );
     // The rows above kept their heights: the scrolled content still ends where it did.
-    let near = long
-        .get_by_role_and_label(Role::ListItem, "Changed: Paragraph")
-        .rect();
+    let near = long.rect_of(Role::ListItem, "Changed: Paragraph");
     assert!(
         near.top() > 0.0 && near.bottom() < 600.0,
         "brought into view: {near:?}"
@@ -306,13 +296,7 @@ fn rows_out_of_view_take_their_new_heights() {
     // The rows in view after a turn of the wheel, with where they stand.
     let below = |harness: &mut Harness<'_, Shape>| {
         harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -4000.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(wheel_event(egui::vec2(0.0, -4000.0)));
         harness.run_steps(120);
         harness
             .query_all_by_role(Role::ListItem)

@@ -11,6 +11,8 @@ use rusty_components::{
 };
 use serde_json::{Value, json};
 
+use super::support::{Drive as _, primary, wheel_event};
+
 #[derive(Default)]
 struct Page {
     doc: RichTextDocument,
@@ -53,22 +55,17 @@ fn harness_with(page: Page) -> Harness<'static, Page> {
 }
 
 fn focus(harness: &mut Harness<'_, Page>) {
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .focus();
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Notes").run();
 }
 
 fn type_text(harness: &mut Harness<'_, Page>, text: &str) {
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .type_text(text);
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Notes", text)
+        .run();
 }
 
 fn press(harness: &mut Harness<'_, Page>, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.run();
+    harness.press_with(modifiers, key).run();
 }
 
 fn doc(json: Value) -> RichTextDocument {
@@ -183,10 +180,7 @@ fn outside_changes_are_one_undo_step_and_blur_commits() {
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(content(&harness)[0]["content"][0]["text"], "mine");
 
-    harness
-        .get_by_role_and_label(Role::TextInput, "Other")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Other").run();
     assert_eq!(harness.state().commits.len(), 1);
     assert_eq!(
         harness.state().commits[0].json()["content"][0]["content"][0]["text"],
@@ -231,15 +225,8 @@ fn a_press_focuses_the_document() {
     let mut harness = harness(doc(json!({ "type": "doc", "content": [
         { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
     ]})));
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-            .is_focused()
-    );
+    harness.click(Role::MultilineTextInput, "Notes").run();
+    assert!(harness.has_focus(Role::MultilineTextInput, "Notes"));
     type_text(&mut harness, "!");
     assert_eq!(
         content(&harness)[0]["content"][0]["text"]
@@ -314,10 +301,7 @@ fn the_block_type_select_changes_the_block() {
     );
     select.click();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Text")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Text").run();
     assert_eq!(content(&harness)[0]["type"], "paragraph");
 }
 
@@ -327,17 +311,13 @@ fn the_block_type_select_changes_the_block() {
 fn the_list_buttons_wrap_and_unwrap() {
     let mut harness = with_toolbars(paragraph("Peas"));
     focus(&mut harness);
-    harness.get_by_label("Bulleted list").click();
-    harness.run();
+    harness.click_label("Bulleted list").run();
     assert_eq!(content(&harness)[0]["type"], "bulletList");
-    harness.get_by_label("Task list").click();
-    harness.run();
+    harness.click_label("Task list").run();
     assert_eq!(content(&harness)[0]["type"], "taskList");
-    harness.get_by_label("Task list").click();
-    harness.run();
+    harness.click_label("Task list").run();
     assert_eq!(content(&harness)[0]["type"], "paragraph");
-    harness.get_by_label("Quote").click();
-    harness.run();
+    harness.click_label("Quote").run();
     assert_eq!(content(&harness)[0]["type"], "blockquote");
 }
 
@@ -350,9 +330,8 @@ fn the_link_editor_links_and_unlinks() {
     formatting(&harness).get_by_label("Link").click();
     harness.run();
     harness
-        .get_by_role_and_label(Role::TextInput, "Link address")
-        .type_text("example.org");
-    harness.run();
+        .type_in(Role::TextInput, "Link address", "example.org")
+        .run();
     press(&mut harness, Modifiers::NONE, Key::Enter);
     assert_eq!(
         content(&harness)[0]["content"][0]["marks"],
@@ -361,8 +340,7 @@ fn the_link_editor_links_and_unlinks() {
     press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
     formatting(&harness).get_by_label("Link").click();
     harness.run();
-    harness.get_by_label("Remove link").click();
-    harness.run();
+    harness.click_label("Remove link").run();
     assert_eq!(content(&harness)[0]["content"][0].get("marks"), None);
 }
 
@@ -371,14 +349,11 @@ fn the_link_editor_links_and_unlinks() {
 fn a_link_at_a_caret_inserts_the_address() {
     let mut harness = with_toolbars(json!({ "type": "doc", "content": [{ "type": "paragraph" }] }));
     focus(&mut harness);
-    harness.get_by_label("Link").click();
-    harness.run();
+    harness.click_label("Link").run();
     harness
-        .get_by_role_and_label(Role::TextInput, "Link address")
-        .type_text("name@example.org");
-    harness.run();
-    harness.get_by_label("Apply").click();
-    harness.run();
+        .type_in(Role::TextInput, "Link address", "name@example.org")
+        .run();
+    harness.click_label("Apply").run();
     assert_eq!(
         content(&harness)[0]["content"][0],
         json!({ "type": "text", "text": "mailto:name@example.org",
@@ -414,10 +389,7 @@ fn a_task_box_ticks_the_task() {
         ..Page::default()
     });
     read_only.run();
-    read_only
-        .get_by_role_and_label(Role::CheckBox, "Task done")
-        .click();
-    read_only.run();
+    read_only.click(Role::CheckBox, "Task done").run();
     assert_eq!(
         content(&read_only)[0]["content"][0]["attrs"]["checked"],
         false
@@ -430,11 +402,7 @@ fn a_task_box_ticks_the_task() {
 fn the_selection_toolbar_floats_over_selected_text() {
     let mut harness = with_toolbars(paragraph("Plant the peas"));
     focus(&mut harness);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Toolbar, "Selection formatting")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Toolbar, "Selection formatting"));
     press(&mut harness, Modifiers::COMMAND, Key::A);
     harness.run();
     let _toolbar = harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
@@ -449,17 +417,8 @@ fn the_selection_toolbar_floats_over_selected_text() {
     );
     press(&mut harness, Modifiers::NONE, Key::Escape);
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Toolbar, "Selection formatting")
-            .is_none()
-    );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(!harness.shows(Role::Toolbar, "Selection formatting"));
+    assert!(harness.has_focus(Role::MultilineTextInput, "Notes"));
 }
 
 // RC-RICH-TEXT-EDITOR-7.1, 7.2: a selection toolbar button formats the selection and sends focus
@@ -477,12 +436,7 @@ fn a_selection_toolbar_button_returns_focus() {
     );
     press(&mut harness, Modifiers::NONE, Key::Escape);
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::MultilineTextInput, "Notes"));
 }
 
 fn compose(harness: &mut Harness<'_, Page>, text: &str) {
@@ -501,10 +455,7 @@ fn a_composition_ends_when_focus_leaves() {
     focus(&mut harness);
     type_text(&mut harness, "abc ");
     compose(&mut harness, "n");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Other")
-        .click();
-    harness.run();
+    harness.click(Role::TextInput, "Other").run();
     focus(&mut harness);
     type_text(&mut harness, "hello");
     press(&mut harness, Modifiers::NONE, Key::Backspace);
@@ -561,10 +512,7 @@ fn a_committed_line_break_is_not_text() {
     assert_eq!(content(&harness), paragraphs(&["one!"]));
     // Left in the middle of a composition, the text it showed has no line break either.
     compose(&mut harness, "x\ny");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Other")
-        .click();
-    harness.run();
+    harness.click(Role::TextInput, "Other").run();
     assert_eq!(content(&harness), paragraphs(&["one!x y"]));
 }
 
@@ -591,20 +539,13 @@ fn a_press_ends_the_composition() {
     focus(&mut harness);
     type_text(&mut harness, "abc ");
     compose(&mut harness, "n");
-    let rect = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .rect();
+    let rect = harness.rect_of(Role::MultilineTextInput, "Notes");
     let at = rect.left_top() + egui::vec2(12.0, 20.0);
     let mut interrupted = false;
     harness.hover_at(at);
     harness.step();
     for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(primary(at, pressed));
         harness.step();
         interrupted |= harness
             .output()
@@ -685,8 +626,7 @@ fn tab_stops(second_read_only: bool) -> Vec<String> {
     );
     let mut stops = Vec::new();
     for _ in 0..40 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         let focused = harness
             .root()
             .children_recursive()
@@ -801,10 +741,7 @@ fn a_tools_tooltip_names_the_platforms_keys() {
         let bold = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::B);
         let bold = harness.ctx.format_shortcut(&bold);
         assert_eq!(bold.contains("Ctrl"), os == OperatingSystem::Windows);
-        assert!(
-            harness.query_by_label(&format!("Bold ({bold})")).is_some(),
-            "{bold}"
-        );
+        assert!(harness.shows_label(&format!("Bold ({bold})")), "{bold}");
     }
 }
 
@@ -846,13 +783,9 @@ fn own_controls(json: Value) -> Harness<'static, Page> {
 fn the_toolbar_row_sits_above_and_the_chrome_below() {
     let harness = own_controls(paragraph("Plant the peas"));
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let shout = harness.get_by_role_and_label(Role::Button, "Shout").rect();
-    let document = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .rect();
-    let bold = harness
-        .get_by_role_and_label(Role::Button, "Make bold")
-        .rect();
+    let shout = harness.rect_of(Role::Button, "Shout");
+    let document = harness.rect_of(Role::MultilineTextInput, "Notes");
+    let bold = harness.rect_of(Role::Button, "Make bold");
     assert!(shout.bottom() < document.top(), "{shout:?} {document:?}");
     assert!(bold.top() >= document.bottom(), "{bold:?} {document:?}");
     let rule = harness
@@ -890,18 +823,14 @@ fn own_controls_drive_the_editor() {
     let mut harness = own_controls(paragraph("Plant the peas"));
     focus(&mut harness);
     press(&mut harness, Modifiers::NONE, Key::End);
-    harness.get_by_role_and_label(Role::Button, "Shout").click();
-    harness.run();
+    harness.click(Role::Button, "Shout").run();
     assert_eq!(
         content(&harness)[0]["content"],
         json!([{ "type": "text", "text": "Plant the peas!" }]),
         "the caller's toolbar control inserts at the caret"
     );
     select_all(&mut harness);
-    harness
-        .get_by_role_and_label(Role::Button, "Make bold")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Make bold").run();
     assert_eq!(
         content(&harness)[0]["content"][0]["marks"],
         json!([{ "type": "bold" }]),
@@ -973,13 +902,7 @@ fn painted_paragraphs(harness: &Harness<'_, Page>) -> Vec<(String, egui::Rect)> 
 
 fn wheel_at(harness: &mut Harness<'_, Page>, at: egui::Pos2, delta: f32) {
     harness.hover_at(at);
-    harness.event(Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, delta),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, delta)));
     harness.run();
 }
 
@@ -989,9 +912,7 @@ fn wheel_at(harness: &mut Harness<'_, Page>, at: egui::Pos2, delta: f32) {
 #[test]
 fn a_bounded_document_scrolls_inside_its_frame() {
     let mut harness = long_editor(40, Some(160.0));
-    let field = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .rect();
+    let field = harness.rect_of(Role::MultilineTextInput, "Notes");
     assert!(field.height() <= 161.0, "bounded: {field:?}");
     let first = painted_paragraphs(&harness);
     wheel_at(&mut harness, field.center(), -60.0);
@@ -1003,9 +924,7 @@ fn a_bounded_document_scrolls_inside_its_frame() {
         "the wheel scrolls inside: {scrolled:?}"
     );
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-            .rect(),
+        harness.rect_of(Role::MultilineTextInput, "Notes"),
         field,
         "the frame stays"
     );
@@ -1023,9 +942,7 @@ fn a_bounded_document_scrolls_inside_its_frame() {
     assert!(thumb, "an overlay thumb along the frame's edge");
 
     let mut grown = long_editor(40, None);
-    let field = grown
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .rect();
+    let field = grown.rect_of(Role::MultilineTextInput, "Notes");
     assert!(field.height() > 400.0, "grows with its document: {field:?}");
     focus(&mut grown);
     press(&mut grown, Modifiers::COMMAND, Key::End);
@@ -1048,9 +965,7 @@ fn only_the_part_in_view_is_drawn() {
         "the part in view: {}",
         drawn.len()
     );
-    let field = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .rect();
+    let field = harness.rect_of(Role::MultilineTextInput, "Notes");
     assert!(
         field.height() > 300.0 * 10.0,
         "the rest keeps an estimated height: {field:?}"
@@ -1281,40 +1196,27 @@ fn a_dismissed_selection_toolbar_stays_hidden_while_the_text_scrolls() {
         paragraphs(&texts),
     );
     let shown = |harness: &Harness<'_, RichTextDocument>| {
-        harness
-            .query_by_role_and_label(Role::Toolbar, "Selection formatting")
-            .is_some()
+        harness.shows(Role::Toolbar, "Selection formatting")
     };
     let text = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
     text.focus();
     let over = text.rect().center();
     harness.run();
     for _ in 0..3 {
-        harness.key_press_modifiers(Modifiers::NONE, Key::ArrowDown);
-        harness.run();
+        harness.press_with(Modifiers::NONE, Key::ArrowDown).run();
     }
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowRight).run();
     harness.run();
     assert!(shown(&harness));
-    harness.key_press_modifiers(Modifiers::ALT, Key::F10);
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press_with(Modifiers::ALT, Key::F10).run();
+    harness.press(Key::Escape).run();
     assert!(!shown(&harness));
     harness.event(Event::PointerMoved(over));
-    harness.event(Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -20.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, -20.0)));
     harness.run();
     harness.run();
     assert!(!shown(&harness), "the same selection, scrolled");
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowRight).run();
     harness.run();
     assert!(shown(&harness), "another selection");
 }

@@ -12,6 +12,8 @@ use rusty_components::{
     RelationAxisOperation, RelationKind, RelationMatrix, Tone, set_relation, toggle_relation,
 };
 
+use super::support::{Drive as _, button_event};
+
 struct Desk {
     rows: Vec<MatrixItem>,
     columns: Vec<MatrixItem>,
@@ -86,12 +88,7 @@ fn right_click(harness: &mut Harness<'_, Desk>, at: Pos2) {
     harness.event(Event::PointerMoved(at));
     harness.run();
     for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(button_event(at, PointerButton::Secondary, pressed));
         harness.run();
     }
     harness.run();
@@ -121,8 +118,7 @@ fn one_tab_stop_moves_by_arrows_home_end_and_command() {
     // RC-RELATION-MATRIX-2.1
     let mut harness = matrix(desk());
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert!(focused(&harness, "Row 1, Col 1"));
     for (modifiers, key, label) in [
         (Modifiers::NONE, Key::ArrowRight, "Row 1, Col 2"),
@@ -134,13 +130,11 @@ fn one_tab_stop_moves_by_arrows_home_end_and_command() {
         (Modifiers::COMMAND, Key::Home, "Items"),
         (Modifiers::NONE, Key::ArrowRight, "Col 1"),
     ] {
-        harness.key_press_modifiers(modifiers, key);
-        harness.run();
+        harness.press_with(modifiers, key).run();
         harness.run();
         assert!(focused(&harness, label), "{label} has focus");
     }
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
     assert!(
         focused(&harness, "Col 1"),
         "Shift with an arrow does not move"
@@ -152,13 +146,11 @@ fn presses_and_enter_report_cell_actions_the_owner_applies() {
     // RC-RELATION-MATRIX-2.2
     let mut harness = matrix(desk());
     harness.run();
-    harness.get_by_label("Row 3, Col 2").click();
-    harness.run();
+    harness.click_label("Row 3, Col 2").run();
     harness.run();
     assert_eq!(value(&harness, "Row 3, Col 2").as_deref(), Some("Covers"));
     assert!(focused(&harness, "Row 3, Col 2"));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(value(&harness, "Row 3, Col 2"), None);
     assert_eq!(value(&harness, "Row 3").as_deref(), Some("No relations"));
 }
@@ -168,20 +160,17 @@ fn the_cell_menu_sets_a_kind_or_removes_the_relation() {
     // RC-RELATION-MATRIX-2.4
     let mut harness = matrix(desk());
     harness.run();
-    let cell = harness.get_by_label("Row 1, Col 1").rect().center();
+    let cell = harness.rect_of_label("Row 1, Col 1").center();
     right_click(&mut harness, cell);
-    harness.get_by_label("Partly covers").click();
-    harness.run();
+    harness.click_label("Partly covers").run();
     harness.run();
     assert_eq!(
         value(&harness, "Row 1, Col 1").as_deref(),
         Some("Partly covers")
     );
     assert!(focused(&harness, "Row 1, Col 1"));
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness.get_by_label("Remove relation").click();
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click_label("Remove relation").run();
     assert_eq!(value(&harness, "Row 1, Col 1"), None);
 }
 
@@ -190,15 +179,13 @@ fn header_menus_report_axis_actions() {
     // RC-RELATION-MATRIX-2.5
     let mut harness = matrix(desk());
     harness.run();
-    let row = harness.get_by_label("Row 1").rect().center();
+    let row = harness.rect_of_label("Row 1").center();
     right_click(&mut harness, row);
-    assert!(harness.query_by_label("Move up").is_some());
-    harness.get_by_label("Move down").click();
-    harness.run();
-    let column = harness.get_by_label("Col 3").rect().center();
+    assert!(harness.shows_label("Move up"));
+    harness.click_label("Move down").run();
+    let column = harness.rect_of_label("Col 3").center();
     right_click(&mut harness, column);
-    harness.get_by_label("Remove Col 3").click();
-    harness.run();
+    harness.click_label("Remove Col 3").run();
     assert_eq!(
         harness.state().axis,
         vec![
@@ -221,22 +208,19 @@ fn focus_follows_its_items_and_falls_back_to_their_place() {
     // RC-RELATION-MATRIX-2.3
     let mut harness = matrix(desk());
     harness.run();
-    harness.get_by_label("Row 2, Col 2").click();
-    harness.run();
+    harness.click_label("Row 2, Col 2").run();
     harness.run();
     harness.state_mut().rows.reverse();
     harness.run();
     harness.run();
     assert!(focused(&harness, "Row 2, Col 2"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     harness.run();
     assert!(focused(&harness, "Row 1, Col 2"), "rows now read 3, 2, 1");
     harness.state_mut().rows.pop();
     harness.run();
     harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     harness.run();
     assert!(
         focused(&harness, "Row 2, Col 1"),
@@ -254,16 +238,15 @@ fn large_matrices_draw_only_the_cells_in_view() {
     });
     harness.run();
     harness.get_by_label("Row 1, Col 1");
-    assert!(harness.query_by_label("Row 140, Col 1").is_none());
-    assert!(harness.query_by_label("Row 1, Col 100").is_none());
-    harness.get_by_label("Row 1, Col 1").focus();
-    harness.run();
+    assert!(!harness.shows_label("Row 140, Col 1"));
+    assert!(!harness.shows_label("Row 1, Col 100"));
+    harness.focus_label("Row 1, Col 1").run();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::End);
     for _ in 0..6 {
         harness.run();
     }
     assert!(focused(&harness, "Row 150, Col 120"));
-    assert!(harness.query_by_label("Row 1, Col 1").is_none());
+    assert!(!harness.shows_label("Row 1, Col 1"));
 }
 
 #[test]
@@ -280,12 +263,10 @@ fn a_matrix_filled_later_starts_on_its_first_cell() {
     harness.run();
     harness.state_mut().columns = columns;
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert!(focused(&harness, "Row 1, Col 1"));
     // A reload that empties it for a moment keeps the place and the focus.
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert!(focused(&harness, "Row 2, Col 1"));
     harness.state_mut().rows.clear();
     harness.run();
@@ -299,10 +280,8 @@ fn a_press_on_the_tab_stop_focuses_it() {
     // RC-RELATION-MATRIX-2.1
     let mut harness = matrix(desk());
     harness.run();
-    harness.get_by_label("Row 1, Col 1").click();
-    harness.run();
+    harness.click_label("Row 1, Col 1").run();
     assert!(focused(&harness, "Row 1, Col 1"));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert!(focused(&harness, "Row 1, Col 2"));
 }

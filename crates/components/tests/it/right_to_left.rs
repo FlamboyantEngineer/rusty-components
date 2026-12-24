@@ -17,6 +17,8 @@ use rusty_components::{
     WizardStep,
 };
 
+use super::support::Drive as _;
+
 pub(super) type Show = fn(&mut Ui);
 
 fn options() -> Vec<PickerOption> {
@@ -301,8 +303,8 @@ fn a_control_hugs_the_end_of_a_right_to_left_row() {
             });
         });
     harness.run();
-    let last = harness.get_by_label("Last").rect();
-    let new = harness.get_by_label("New").rect();
+    let last = harness.rect_of_label("Last");
+    let new = harness.rect_of_label("New");
     assert!(last.right() > 780.0, "{last:?}");
     let between = last.left() - new.right();
     assert!((120.0..150.0).contains(&between), "{new:?} {last:?}");
@@ -344,6 +346,6 @@ fn dialog_and_drawer_slots_take_any_control() {
             });
     });
     harness.run_steps(6);
-    let share = harness.get_by_label("Share").rect();
+    let share = harness.rect_of_label("Share");
     assert!(window.contains_rect(share), "{share:?}");
 }

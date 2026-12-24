@@ -8,6 +8,8 @@ use rusty_components::{
     SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
 };
 
+use super::support::{Drive as _, wheel_event};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Values {
     wifi: bool,
@@ -92,10 +94,7 @@ fn tree_opens_pages_and_branches_stand_for_their_first_page() {
     harness.get_by_label("Connections to other devices.");
     harness.get_by_role_and_label(Role::TreeItem, "Display");
     harness.get_by_label("Hardware");
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Device")
-        .click();
-    harness.run();
+    harness.click(Role::TreeItem, "Device").run();
     harness.get_by_role_and_label(Role::Heading, "Display");
     assert_eq!(harness.state().state.current.as_deref(), Some("display"));
 }
@@ -107,10 +106,7 @@ fn rows_carry_their_controls_and_report_changes() {
     let mut harness = view_harness(800.0, |_| {});
     harness.get_by_label("Nearby accessories.");
     harness.get_by_role_and_label(Role::Group, "Radios");
-    harness
-        .get_by_role_and_label(Role::Switch, "Bluetooth")
-        .click();
-    harness.run();
+    harness.click(Role::Switch, "Bluetooth").run();
     assert!(harness.state().values.bluetooth);
     assert_eq!(harness.state().changes, ["bluetooth"]);
 }
@@ -124,10 +120,7 @@ fn custom_page_mixes_its_content_with_rows() {
     harness.get_by_role_and_label(Role::Heading, "About");
     harness.get_by_label("Built in a custom layout.");
     harness.get_by_label("Device name");
-    harness
-        .get_by_role_and_label(Role::Button, "Rename")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Rename").run();
 }
 
 // RC-SETTINGS-DIALOG-2.1, 2.2: a query lists matching rows of every page under their section
@@ -137,20 +130,10 @@ fn search_lists_matching_rows_of_every_page() {
     let mut harness = view_harness(800.0, |lab| lab.state.query = "motion".to_owned());
     harness.get_by_role_and_label(Role::Group, "Search results");
     harness.get_by_role_and_label(Role::Group, "Device › Display");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Network")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Switch, "Reduce motion")
-        .click();
-    harness.run();
+    assert!(!harness.shows(Role::TreeItem, "Network"));
+    harness.click(Role::Switch, "Reduce motion").run();
     assert!(harness.state().values.motion);
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Display")
-        .click();
-    harness.run();
+    harness.click(Role::TreeItem, "Display").run();
     assert_eq!(harness.state().state.query, "");
     harness.get_by_role_and_label(Role::Heading, "Display");
 }
@@ -182,24 +165,16 @@ fn no_match_offers_to_clear_the_search() {
 #[test]
 fn narrow_view_shows_one_part_at_a_time() {
     let mut harness = view_harness(340.0, |_| {});
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Heading, "Network")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Network")
-        .click();
-    harness.run();
+    assert!(!harness.shows(Role::Heading, "Network"));
+    harness.click(Role::TreeItem, "Network").run();
     assert_eq!(harness.state().state.pane, SettingsPane::Page);
     assert!(harness.query_by_role(Role::Tree).is_none());
     harness.get_by_role_and_label(Role::Heading, "Network");
-    harness.get_by_role_and_label(Role::Button, "Back").click();
-    harness.run();
+    harness.click(Role::Button, "Back").run();
     assert_eq!(harness.state().state.pane, SettingsPane::Nav);
     harness.get_by_role_and_label(Role::Tree, "Preferences");
     let wide = view_harness(800.0, |_| {});
-    assert!(wide.query_by_role_and_label(Role::Button, "Back").is_none());
+    assert!(!wide.shows(Role::Button, "Back"));
 }
 
 #[derive(Default)]
@@ -241,16 +216,10 @@ fn dialog_harness(mode: SettingsApplyMode) -> Harness<'static, DialogLab> {
 fn dialog_applies_changes_at_once() {
     let mut harness = dialog_harness(SettingsApplyMode::Immediate);
     harness.get_by_role_and_label(Role::Dialog, "Settings");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Save")
-            .is_none()
-    );
-    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
-    harness.run();
+    assert!(!harness.shows(Role::Button, "Save"));
+    harness.click(Role::Switch, "Wi-Fi").run();
     assert!(harness.state().values.wifi);
-    harness.get_by_role_and_label(Role::Button, "Close").click();
-    harness.run();
+    harness.click(Role::Button, "Close").run();
     assert!(!harness.state().state.open);
     assert_eq!(harness.state().closes, 1);
 }
@@ -259,20 +228,14 @@ fn dialog_applies_changes_at_once() {
 #[test]
 fn save_mode_writes_the_draft_on_save() {
     let mut harness = dialog_harness(SettingsApplyMode::Save);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Close")
-            .is_none()
-    );
-    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
-    harness.run();
+    assert!(!harness.shows(Role::Button, "Close"));
+    harness.click(Role::Switch, "Wi-Fi").run();
     assert!(!harness.state().values.wifi, "the values wait for Save");
     assert_eq!(
         harness.state().state.draft().map(|draft| draft.wifi),
         Some(true)
     );
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert!(harness.state().values.wifi);
     assert_eq!(harness.state().saves, 1);
     assert!(!harness.state().state.open);
@@ -283,29 +246,18 @@ fn save_mode_writes_the_draft_on_save() {
 #[test]
 fn save_mode_asks_before_dropping_changes() {
     let mut harness = dialog_harness(SettingsApplyMode::Save);
-    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run();
+    harness.click(Role::Switch, "Wi-Fi").run();
+    harness.click(Role::Button, "Cancel").run();
     assert!(harness.state().state.open);
     harness.get_by_role_and_label(Role::AlertDialog, "Unsaved changes");
-    harness.get_by_role_and_label(Role::Button, "Stay").click();
-    harness.run();
+    harness.click(Role::Button, "Stay").run();
     assert!(harness.state().state.open);
     assert_eq!(
         harness.state().state.draft().map(|draft| draft.wifi),
         Some(true)
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Discard")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Cancel").run();
+    harness.click(Role::Button, "Discard").run();
     assert!(!harness.state().state.open);
     assert!(!harness.state().values.wifi);
     assert!(harness.state().state.draft().is_none());
@@ -326,19 +278,13 @@ fn long_sections() -> Vec<SettingsSection> {
 fn scroll_page(harness: &mut Harness<'_, ViewLab>) {
     harness.hover_at(pos2(600.0, 300.0));
     harness.run();
-    harness.event(egui::Event::MouseWheel {
-        source: egui::MouseWheelSource::Wheel,
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, -600.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(wheel_event(vec2(0.0, -600.0)));
     harness.run();
 }
 
 /// Asserts that the setting labelled `label` stands in the upper half of the view.
 fn assert_near_the_top(harness: &Harness<'_, ViewLab>, label: &str) {
-    let top = harness.get_by_label(label).rect().top();
+    let top = harness.rect_of_label(label).top();
     assert!((0.0..200.0).contains(&top), "{label} at {top}");
 }
 
@@ -362,10 +308,7 @@ fn a_page_and_a_search_show_from_their_top() {
         ("Section 0", "Setting 0-0"),
         ("Section 1", "Setting 1-0"),
     ] {
-        harness
-            .get_by_role_and_label(Role::TreeItem, section)
-            .click();
-        harness.run();
+        harness.click(Role::TreeItem, section).run();
         assert_near_the_top(&harness, first);
         scroll_page(&mut harness);
     }
@@ -380,25 +323,13 @@ fn a_page_that_replaces_the_tree_takes_focus_on_its_heading() {
         (800.0, Role::TreeItem, "Network", None),
     ] {
         let mut harness = view_harness(width, |_| {});
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Network")
-            .focus();
+        harness.focus(Role::TreeItem, "Network").run();
+        harness.press(egui::Key::Enter).run();
         harness.run();
-        harness.key_press(egui::Key::Enter);
-        harness.run();
-        harness.run();
-        assert!(
-            harness.get_by_role_and_label(role, label).is_focused(),
-            "at {width}"
-        );
+        assert!(harness.has_focus(role, label), "at {width}");
         if let Some(next) = next {
-            harness.key_press(egui::Key::Tab);
-            harness.run();
-            assert!(
-                harness
-                    .get_by_role_and_label(Role::Switch, next)
-                    .is_focused()
-            );
+            harness.press(egui::Key::Tab).run();
+            assert!(harness.has_focus(Role::Switch, next));
         }
     }
 }
@@ -415,9 +346,7 @@ fn branches_that_load_later_start_open() {
     harness.run();
     harness.run();
     assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Display")
-            .is_none(),
+        !harness.shows(Role::TreeItem, "Display"),
         "the reader's closing stands"
     );
     harness.state_mut().state.current = Some("display".to_owned());
@@ -446,34 +375,19 @@ fn stay_returns_the_focus_to_the_control() {
             (state, String::new()),
         );
     harness.run_steps(12);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
-        .focus();
-    harness.run_steps(4);
+    harness.focus(Role::TextInput, "Name").run_steps(4);
     harness.event(egui::Event::Text("x".to_owned()));
     harness.run_steps(4);
     for _ in 0..2 {
-        harness.key_press(egui::Key::Escape);
-        harness.run_steps(12);
+        harness.press(egui::Key::Escape).run_steps(12);
         assert!(harness.state().0.asking());
-        harness.get_by_role_and_label(Role::Button, "Stay").click();
-        harness.run_steps(12);
+        harness.click(Role::Button, "Stay").run_steps(12);
         assert!(harness.state().0.open && !harness.state().0.asking());
-        assert!(
-            harness
-                .get_by_role_and_label(Role::TextInput, "Name")
-                .is_focused()
-        );
+        assert!(harness.has_focus(Role::TextInput, "Name"));
     }
     // Escape in the question answers it with Stay.
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(12);
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(12);
+    harness.press(egui::Key::Escape).run_steps(12);
+    harness.press(egui::Key::Escape).run_steps(12);
     assert!(harness.state().0.open && !harness.state().0.asking());
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Name")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Name"));
 }

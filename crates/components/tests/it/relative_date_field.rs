@@ -11,6 +11,8 @@ use rusty_components::{
     ValidationStatus, Validity,
 };
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct State {
     value: Option<String>,
@@ -62,11 +64,7 @@ fn date(
 }
 
 fn trigger_text(harness: &Harness<'_, State>) -> String {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Due")
-        .accesskit_node()
-        .value()
-        .unwrap_or_default()
+    harness.value_of(Role::ComboBox, "Due").unwrap_or_default()
 }
 
 fn options(harness: &Harness<'_, State>) -> Vec<(String, bool)> {
@@ -80,8 +78,7 @@ fn options(harness: &Harness<'_, State>) -> Vec<(String, bool)> {
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness.get_by_role_and_label(Role::ComboBox, "Due").click();
-    harness.run();
+    harness.click(Role::ComboBox, "Due").run();
 }
 
 // RC-RELATIVE-DATE-FIELD-1.2: the trigger reads the value relative to now, the date after it;
@@ -90,7 +87,7 @@ fn open(harness: &mut Harness<'_, State>) {
 fn reads_the_value_relative_to_now() {
     let mut harness = date(Some("2026-03-06"), |field| field);
     assert_eq!(trigger_text(&harness), "Tomorrow");
-    assert!(harness.query_by_label("Mar 6, 2026").is_some());
+    assert!(harness.shows_label("Mar 6, 2026"));
     assert_eq!(harness.state().relation, Some(Relation::Future));
     harness.state_mut().value = Some("2026-03-02".to_owned());
     harness.run();
@@ -116,19 +113,13 @@ fn presets_commit_their_date() {
         ["Today", "Tomorrow", "Yesterday", "Next week", "Last week"]
             .map(|label| (label.to_owned(), false))
     );
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Next week")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Next week").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-12"));
     assert_eq!(harness.state().changes, 1);
     assert!(!harness.state().open);
     // Picking the value the field holds reports no change.
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Next week")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Next week").run();
     assert_eq!(harness.state().changes, 1);
 }
 
@@ -136,21 +127,15 @@ fn presets_commit_their_date() {
 #[test]
 fn keys_open_and_pick() {
     let mut harness = date(None, |field| field);
-    harness.get_by_role_and_label(Role::ComboBox, "Due").focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::ComboBox, "Due").run();
+    harness.press(Key::ArrowDown).run();
     assert!(harness.state().open);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-06"));
     assert!(!harness.state().open);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Escape).run();
     assert!(!harness.state().open);
 }
 
@@ -167,10 +152,7 @@ fn date_time_presets_keep_the_time() {
         State::default(),
     );
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Tomorrow")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Tomorrow").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-06T09:30"));
     harness.state_mut().value = Some("2026-03-05T07:10".to_owned());
     harness.run();
@@ -195,16 +177,10 @@ fn labels_and_computed_presets() {
         ["In a fortnight", "2 months ago", "End of the month"]
             .map(|label| (label.to_owned(), false))
     );
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "In a fortnight")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "In a fortnight").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-19"));
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "End of the month")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "End of the month").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-31"));
 }
 
@@ -226,10 +202,7 @@ fn range_presets() {
         ["Today", "Last 7 days", "Last 30 days", "Next 7 days"]
             .map(|label| (label.to_owned(), false))
     );
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Last 7 days")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "Last 7 days").run();
     assert_eq!(
         harness.state().range,
         Some(DateRange::new("2026-02-27", "2026-03-05"))
@@ -270,11 +243,8 @@ fn bounds_disable_presets() {
 fn the_calendar_picks() {
     let mut harness = date(None, |field| field.show_calendar(true));
     open(&mut harness);
-    assert!(harness.query_by_label("March 2026").is_some());
-    harness
-        .get_by_role_and_label(Role::Button, "Friday, March 20, 2026")
-        .click();
-    harness.run();
+    assert!(harness.shows_label("March 2026"));
+    harness.click(Role::Button, "Friday, March 20, 2026").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-20"));
     assert!(!harness.state().open);
 
@@ -290,14 +260,10 @@ fn the_calendar_picks() {
     );
     open(&mut harness);
     harness
-        .get_by_role_and_label(Role::Button, "Thursday, March 12, 2026")
-        .click();
-    harness.run();
+        .click(Role::Button, "Thursday, March 12, 2026")
+        .run();
     assert!(harness.state().open);
-    harness
-        .get_by_role_and_label(Role::Button, "Monday, March 9, 2026")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Monday, March 9, 2026").run();
     assert_eq!(
         harness.state().range,
         Some(DateRange::new("2026-03-09", "2026-03-12"))
@@ -318,16 +284,11 @@ fn locked_fields_stay_closed() {
     let mut harness = date(Some("2026-03-06"), |field| field.read_only(true));
     open(&mut harness);
     assert!(!harness.state().open);
-    assert!(harness.query_by_label("Mar 6, 2026").is_some());
+    assert!(harness.shows_label("Mar 6, 2026"));
     let mut harness = date(Some("2026-03-06"), |field| field.enabled(false));
     open(&mut harness);
     assert!(!harness.state().open);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::ComboBox, "Due")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::ComboBox, "Due"));
 }
 
 // RC-RELATIVE-DATE-FIELD-1.3: a preset whose day no value can hold is disabled, whatever its count.
@@ -383,23 +344,18 @@ fn any_count_has_words() {
 fn the_highlighted_preset_is_the_active_one() {
     let mut harness = date(None, |field| field);
     open(&mut harness);
-    harness.get_by_role_and_label(Role::ComboBox, "Due").focus();
-    harness.run();
-    let active = |harness: &Harness<'_, State>, name: &str| {
-        harness
-            .get_by_role_and_label(Role::ListBoxOption, name)
-            .is_focused()
-    };
+    harness.focus(Role::ComboBox, "Due").run();
+    let active =
+        |harness: &Harness<'_, State>, name: &str| harness.has_focus(Role::ListBoxOption, name);
     assert!(active(&harness, "Today"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert!(active(&harness, "Tomorrow"));
 }
 
 /// The text painted after the trigger, in the muted small type.
 fn absolute_after(harness: &Harness<'_, State>) -> Vec<String> {
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let trigger = harness.get_by_role_and_label(Role::ComboBox, "Due").rect();
+    let trigger = harness.rect_of(Role::ComboBox, "Due");
     crate::drawing::painted_texts(harness)
         .into_iter()
         .filter(|text| {
@@ -420,7 +376,7 @@ fn rc_relative_date_field_1_1_the_trigger_and_the_date() {
     assert_eq!(trigger_text(&harness), "Tomorrow");
     assert_eq!(absolute_after(&harness), ["Mar 6, 2026"]);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let trigger = harness.get_by_role_and_label(Role::ComboBox, "Due").rect();
+    let trigger = harness.rect_of(Role::ComboBox, "Due");
     let words = crate::drawing::painted_text(&harness, "Tomorrow").rect;
     let chevron = crate::drawing::points_in(&harness.output().shapes, theme.muted())
         .into_iter()
