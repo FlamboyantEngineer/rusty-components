@@ -44,6 +44,7 @@
 ## RC-TOAST-4 Swipe
 
 - **4.1** A toast in a region follows the pointer dragged toward the end.
-- **4.2** Released 50 px or more toward the end, it is dismissed; otherwise it springs back.
+- **4.2** Released 50 px or more toward the end, it is dismissed; otherwise it springs back,
+  as it does on Escape during the swipe.
 
 Differences from ui-components: no promise toasts; the host updates a pending toast itself.

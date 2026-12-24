@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Glyph, Spinner, Tone, Variant,
-    common::{drag, focus_visible},
+    common::{drag, drag_dropped, focus_visible},
 };
 
 /// The most toasts a queue keeps that would pass by themselves.
@@ -651,8 +651,9 @@ fn draw_toast(
             ui.data_mut(|data| data.insert_temp(drag_id, moved));
         }
         if card.drag_stopped() {
-            // Released 50 px or more toward the end: dismissed (RC-TOAST-4.2).
-            if travel >= 50.0 {
+            // Released 50 px or more toward the end: dismissed (RC-TOAST-4.2). Escape gives the
+            // swipe up (RC-FOCUS-3.2).
+            if travel >= 50.0 && drag_dropped(&card) {
                 queue.close(key);
                 response.dismissed.push(key);
             } else {
