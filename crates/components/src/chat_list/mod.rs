@@ -82,7 +82,8 @@ struct State {
 /// A list of conversations to open (`ChatList`, RC-CHAT-LIST-1).
 ///
 /// The host owns the conversations, the selection (or leaves it to the list) and what loads.
-/// The list fills the space it is given and scrolls its rows.
+/// Past 100 conversations it draws only the rows
+/// in view. The list fills the space it is given and scrolls its rows.
 #[must_use = "show it with `chat_list.show(ui)`"]
 pub struct ChatList<'a> {
     id_salt: IdSalt,
@@ -533,15 +534,26 @@ impl ChatList<'_> {
                                 });
                         }
                         let count = rows.len();
+                        let windowed = count > crate::list_view::AUTO_VIRTUALIZE_ROWS;
                         for (index, conversation) in rows.iter().enumerate() {
                             let key = conversation.id.as_str();
                             let height = row_height(&theme, conversation);
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(inner_width, height), Sense::hover());
+                            row_rects.push(rect);
+                            let is_end = index + 1 == count;
+                            if !is_end {
+                                ui.add_space(ROW_GAP);
+                            }
                             let tab = tab_stop.as_deref() == Some(key);
+                            let in_view = ui.is_rect_visible(rect);
+                            // The tab stop and a row being focused are there out of view too
+                            // (RC-CHAT-LIST-1.7).
+                            if windowed && !in_view && !tab && state.focus.as_deref() != Some(key) {
+                                continue;
+                            }
                             let sense = if tab { Sense::click() } else { Sense::CLICK };
                             let response = ui.interact(rect, row_id(key), sense);
-                            row_rects.push(rect);
                             if state.focus.as_deref() == Some(key) {
                                 response.request_focus();
                                 response.scroll_to_me(None);
@@ -580,15 +592,17 @@ impl ChatList<'_> {
                                 }
                             });
                             let background = ui.painter().add(Shape::Noop);
-                            paint_row(
-                                ui,
-                                rect,
-                                &RowPaint {
-                                    conversation,
-                                    query: marks.as_ref(),
-                                    time: time.as_deref(),
-                                },
-                            );
+                            if in_view {
+                                paint_row(
+                                    ui,
+                                    rect,
+                                    &RowPaint {
+                                        conversation,
+                                        query: marks.as_ref(),
+                                        time: time.as_deref(),
+                                    },
+                                );
+                            }
                             // The menu, by pointer or by keys (RC-CHAT-LIST-12).
                             let mut menu_open = false;
                             if self.has_menu(conversation)
@@ -627,11 +641,8 @@ impl ChatList<'_> {
                             }
                             // Edge fades: a veil of the canvas over the last two rows.
                             if self.edge_fades && show_load && index + 2 >= count {
-                                let amount = if index + 1 == count { 0.38 } else { 0.2 };
+                                let amount = if is_end { 0.38 } else { 0.2 };
                                 ui.painter().rect_filled(rect, corner, veil(&theme, amount));
-                            }
-                            if index + 1 < count {
-                                ui.add_space(ROW_GAP);
                             }
                         }
                         if loading_more {

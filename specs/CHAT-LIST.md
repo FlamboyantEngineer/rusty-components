@@ -24,6 +24,9 @@ and reduced motion for the activity dots.
   Load more row.
 - **1.6** The list fills the width and the height it is given (`height`, else the space left),
   down to none.
+- **1.7** Past 100 conversations, only the rows in view, the tab stop and a row being focused are
+  drawn. Keys, typed letters and focus reach every row and scroll it in. An avatar's picture is
+  fetched once its row comes into view, in a shorter list too.
 
 ## RC-CHAT-LIST-2 Rows
 
