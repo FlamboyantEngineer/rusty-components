@@ -308,7 +308,7 @@ pub fn button(ui: &mut Ui, state: &mut BasicState) {
     });
 }
 
-pub fn link(ui: &mut Ui, state: &mut BasicState) {
+pub fn link(ui: &mut Ui) {
     section(
         ui,
         "Underline",
@@ -747,6 +747,7 @@ pub fn dropdown(ui: &mut Ui, state: &mut BasicState) {
         "Hover a row with an arrow to open its submenu.",
         |ui| {
             row(ui, |ui| {
+                let mut chosen = None;
                 let _ = DropdownMenu::new("View").show(ui, |menu| {
                     let _ = menu.checkbox(&mut state.word_wrap, "Word wrap");
                     let _ = menu.checkbox(&mut state.minimap, "Minimap");
@@ -759,7 +760,7 @@ pub fn dropdown(ui: &mut Ui, state: &mut BasicState) {
                     let _ = menu.submenu(MenuItem::new("Go to page").inset(true), |menu| {
                         for page in 1..=60 {
                             if menu.item(format!("Page {page}")).clicked() {
-                                log(ui, format!("Chose page {page}"));
+                                chosen = Some(page);
                             }
                         }
                     });
@@ -769,6 +770,9 @@ pub fn dropdown(ui: &mut Ui, state: &mut BasicState) {
                         }
                     });
                 });
+                if let Some(page) = chosen {
+                    log(ui, format!("Chose page {page}"));
+                }
                 for size in [Size::Sm, Size::Lg] {
                     let _ = DropdownMenu::from_button(
                         Button::new(format!("Rows {}", size.name())).size(size),

@@ -483,7 +483,7 @@ fn seconds(value: f64) -> String {
 }
 
 /// The event chart: points and intervals on the numeric viewport.
-pub fn event_chart(ui: &mut Ui, state: &mut ChartState) {
+pub fn event_chart(ui: &mut Ui) {
     section(
         ui,
         "Event chart",

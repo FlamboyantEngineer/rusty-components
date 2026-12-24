@@ -83,7 +83,7 @@ labs! {
     Button "button" "Button" Actions labs::button(ui, &mut state.basic),
         "Labelled and icon-only commands, visual variants, sizes, pending states, toggles and groups.";
 
-    Link "link" "Link" Actions labs::link(ui, &mut state.basic),
+    Link "link" "Link" Actions labs::link(ui),
         "Inline and standalone links, underline modes and links that leave the app.";
 
     Badge "badge" "Badge" Display labs::badge(ui),
@@ -260,7 +260,7 @@ labs! {
     Form "form" "Form" Base form_labs::form(ui, &mut state.forms),
         "Fields validated together when the form is submitted.";
 
-    ProblemList "problem-list" "Problem list" EditingTools form_labs::problem_list(ui, &mut state.forms),
+    ProblemList "problem-list" "Problem list" EditingTools form_labs::problem_list(ui),
         "A summary of problems, each leading to its field.";
 
     FormLayout "form-layout" "Form layout" EditingTools form_labs::form_layout(ui, &mut state.forms),
@@ -422,7 +422,7 @@ labs! {
     Sparkline "sparkline" "Sparkline" ChartsAndDiagrams chart_labs::sparkline(ui),
         "Word-sized lines and areas with no axes, with gaps and markers.";
 
-    EventChart "event-chart" "Event chart" ChartsAndDiagrams chart_labs::event_chart(ui, &mut state.chart),
+    EventChart "event-chart" "Event chart" ChartsAndDiagrams chart_labs::event_chart(ui),
         "Points and intervals on a numeric axis that pans and zooms.";
 
     LinkedLineChart "linked-line-chart" "Linked line chart" ChartsAndDiagrams chart_labs::linked_line_chart(ui, &mut state.chart),
@@ -434,7 +434,7 @@ labs! {
     OverflowList "overflow-list" "Overflow list" Layout navigation_labs::overflow_list(ui, &mut state.navigation),
         "One row that keeps as many items as fit, the rest counted at one end, with priorities.";
 
-    NavigationMenu "navigation-menu" "Navigation menu" AppStructure navigation_labs::navigation_menu(ui, &mut state.navigation),
+    NavigationMenu "navigation-menu" "Navigation menu" AppStructure navigation_labs::navigation_menu(ui),
         "Site navigation: top-level links and items whose panels open on press or a resting mouse.";
 
     ActionRow "action-row" "Action row" Actions navigation_labs::action_row(ui, &mut state.navigation),
@@ -482,19 +482,19 @@ labs! {
     Bubble "bubble" "Bubble" Conversations display_labs::bubble(ui),
         "Message surfaces in seven variants on either side, grouped and with reactions.";
 
-    Message "message" "Message" Conversations display_labs::message(ui, &mut state.display),
+    Message "message" "Message" Conversations display_labs::message(ui),
         "Articles with avatars, headers, bubbles and footers on both sides of a conversation.";
 
     ExpandToggle "expand-toggle" "Expand toggle" Actions display_labs::expand_toggle(ui, &mut state.display),
         "The chevron that expands rows; leaves keep its box, pending rows show a spinner.";
 
-    CopyButton "copy-button" "Copy button" Actions display_labs::copy_button(ui, &mut state.display),
+    CopyButton "copy-button" "Copy button" Actions display_labs::copy_button(ui),
         "Copies a value, shows a check for two seconds and reads \"Copied\".";
 
     SaveStatus "save-status" "Save status" FeedbackAndStatus display_labs::save_status(ui, &mut state.display),
         "Where an editor's changes stand: unsaved, saving, saved, failed with Retry, offline.";
 
-    InlineError "inline-error" "Inline error" FeedbackAndStatus display_labs::inline_error(ui, &mut state.display),
+    InlineError "inline-error" "Inline error" FeedbackAndStatus display_labs::inline_error(ui),
         "Compact feedback after a failed operation, with Retry and suggested actions as links.";
 
     Banner "banner" "Banner" FeedbackAndStatus display_labs::banner(ui, &mut state.display),
@@ -503,7 +503,7 @@ labs! {
     EmptyState "empty-state" "Empty state" FeedbackAndStatus display_labs::empty_state(ui, &mut state.display),
         "What a panel shows in place of content: nothing yet, loading, or a failure.";
 
-    SectionHeader "section-header" "Section header" Display display_labs::section_header(ui, &mut state.display),
+    SectionHeader "section-header" "Section header" Display display_labs::section_header(ui),
         "Titled sections with descriptions and actions, nested heading levels and collapsible sections.";
 
     Avatar "avatar" "Avatar" People people_labs::avatar(ui),
@@ -536,7 +536,7 @@ labs! {
     LoadMore "load-more" "Load more" Actions collection_labs::load_more(ui, &mut state.collection),
         "Asks for the next page on press or as it scrolls into reach, with counts and a pending state.";
 
-    Image "image" "Image" Display collection_labs::image(ui, &mut state.collection),
+    Image "image" "Image" Display collection_labs::image(ui),
         "Pictures that own their request: placeholders while loading, a backup address, a fallback and Reload image.";
 
     TextMatch "text-match" "Text match" Setup collection_labs::text_match(ui, &mut state.collection),

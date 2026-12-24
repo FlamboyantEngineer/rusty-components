@@ -5,13 +5,12 @@
 
 use egui::Ui;
 use rusty_components::{
-    Avatar, Badge, BadgeVariant, Banner, BarChart, BarLayout, BarOrientation, BarSeries,
-    Breadcrumb, Button, ButtonGroup, CalendarHeatmap, Card, Checkbox, Choice, ChoiceGroup, Cluster,
-    Crumb, Date, DonutChart, DonutSegment, EmptyState, Glyph, InlineError, LineChart, LineSeries,
-    LineVariant, Link, NumberField, Pagination, PickerOption, ProgressBar, ScatterChart,
-    ScatterPoint, ScatterSeries, SearchField, SegmentedChoice, SelectField, Separator, Shortcut,
-    Size, Space, Sparkline, SparklineMarker, SparklineVariant, Stack, Switch, Tabs, TextField,
-    Tone, Underline, Variant,
+    Avatar, Badge, BadgeVariant, Banner, BarChart, BarLayout, BarOrientation, Breadcrumb, Button,
+    ButtonGroup, CalendarHeatmap, Card, Checkbox, Choice, ChoiceGroup, Cluster, Crumb, EmptyState,
+    Glyph, InlineError, LineChart, LineVariant, Link, NumberField, Pagination, PickerOption,
+    ProgressBar, ScatterChart, ScatterPoint, ScatterSeries, SearchField, SegmentedChoice,
+    SelectField, Separator, Shortcut, Size, Space, Sparkline, SparklineMarker, SparklineVariant,
+    Stack, Switch, Tabs, TextField, Tone, Underline, Variant,
 };
 
 use crate::chart_labs::{

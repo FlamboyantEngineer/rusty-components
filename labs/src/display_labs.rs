@@ -285,7 +285,7 @@ pub fn bubble(ui: &mut Ui) {
 }
 
 /// Messages with avatars, headers and footers, on both sides, one streaming.
-pub fn message(ui: &mut Ui, state: &mut DisplayState) {
+pub fn message(ui: &mut Ui) {
     section(
         ui,
         "Conversation",
@@ -398,7 +398,7 @@ pub fn expand_toggle(ui: &mut Ui, state: &mut DisplayState) {
 }
 
 /// Copy buttons in two variants and sizes.
-pub fn copy_button(ui: &mut Ui, state: &mut DisplayState) {
+pub fn copy_button(ui: &mut Ui) {
     section(
         ui,
         "Copy",
@@ -474,7 +474,7 @@ pub fn save_status(ui: &mut Ui, state: &mut DisplayState) {
 }
 
 /// Inline errors in each tone, pending, with Retry and suggested actions.
-pub fn inline_error(ui: &mut Ui, state: &mut DisplayState) {
+pub fn inline_error(ui: &mut Ui) {
     section(
         ui,
         "Tones",
@@ -665,7 +665,7 @@ pub fn empty_state(ui: &mut Ui, state: &mut DisplayState) {
 }
 
 /// Section headers and sections, nested and collapsible.
-pub fn section_header(ui: &mut Ui, state: &mut DisplayState) {
+pub fn section_header(ui: &mut Ui) {
     section(
         ui,
         "Header",

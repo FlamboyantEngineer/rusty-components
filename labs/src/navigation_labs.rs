@@ -237,7 +237,7 @@ pub fn overflow_list(ui: &mut Ui, state: &mut NavigationState) {
 }
 
 /// The navigation menu lab.
-pub fn navigation_menu(ui: &mut Ui, state: &mut NavigationState) {
+pub fn navigation_menu(ui: &mut Ui) {
     section(
         ui,
         "Site navigation",
@@ -326,7 +326,7 @@ fn edit_actions(state: &NavigationState) -> Vec<RowAction> {
     ]
 }
 
-fn apply(state: &mut NavigationState, response: &rusty_components::ActionRowResponse) {
+fn apply(ui: &Ui, state: &mut NavigationState, response: &rusty_components::ActionRowResponse) {
     if let Some(id) = &response.pressed {
         match id.as_str() {
             "bold" => state.bold = !state.bold,
@@ -364,7 +364,7 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
                 .show_with_lead(ui, &actions, |ui| {
                     ui.label("Twelve plum trees along the south wall");
                 });
-            apply(state, &response);
+            apply(ui, state, &response);
         },
     );
     section(
@@ -376,7 +376,7 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
             let response = ActionRow::new("toolbar")
                 .toolbar("Formatting")
                 .show(ui, &actions);
-            apply(state, &response);
+            apply(ui, state, &response);
         },
     );
     section(
@@ -392,7 +392,7 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
                     .show_with_lead(ui, &actions, |ui| {
                         ui.label("Row four");
                     });
-                apply(state, &response);
+                apply(ui, state, &response);
             });
         },
     );
@@ -502,6 +502,7 @@ pub fn trace(ui: &mut Ui, state: &mut NavigationState) {
         "Muted lines of what an agent did; the running step reads in the text color, a failed one \
          in danger, a pending one with its icon faded.",
         |ui| {
+            let mut toggled = None;
             Trace::new().show(ui, |trace| {
                 trace.line(
                     TraceLine::new("Read notes.txt")
@@ -524,7 +525,7 @@ pub fn trace(ui: &mut Ui, state: &mut NavigationState) {
                     },
                 );
                 if thought.trigger.clicked() {
-                    log_change(ui, format!("trace: details open {}", thought.expanded));
+                    toggled = Some(thought.expanded);
                 }
                 trace.collapsible(
                     TraceLine::new("Ran the sowing planner")
@@ -550,6 +551,9 @@ pub fn trace(ui: &mut Ui, state: &mut NavigationState) {
                         .status(TraceStatus::Error),
                 );
             });
+            if let Some(open) = toggled {
+                log_change(ui, format!("trace: details open {open}"));
+            }
         },
     );
 }
@@ -563,13 +567,7 @@ pub fn reaction_bar(ui: &mut Ui, state: &mut NavigationState) {
          who reacted.",
         |ui| {
             let response = ReactionBar::new(&state.reactions).show(ui);
-            if let Some((emoji, on)) = response.toggled {
-                toggle(&mut state.reactions, &emoji, on);
-                log_change(
-                    ui,
-                    format!("reactions: {emoji} {}", if on { "on" } else { "off" }),
-                );
-            }
+            react(ui, &mut state.reactions, response.toggled);
         },
     );
     section(ui, "Read-only and summary", "", |ui| {
@@ -584,14 +582,17 @@ pub fn reaction_bar(ui: &mut Ui, state: &mut NavigationState) {
             .presentation(ReactionPresentation::Summary)
             .label("Reaction summary")
             .show(ui);
-        if let Some((emoji, on)) = response.toggled {
-            toggle(&mut state.reactions, &emoji, on);
-            log_change(
-                ui,
-                format!("reactions: {emoji} {}", if on { "on" } else { "off" }),
-            );
-        }
+        react(ui, &mut state.reactions, response.toggled);
     });
+}
+
+/// Applies and logs what a reaction bar toggled.
+fn react(ui: &Ui, reactions: &mut Vec<Reaction>, toggled: Option<(String, bool)>) {
+    if let Some((emoji, on)) = toggled {
+        toggle(reactions, &emoji, on);
+        let state = if on { "on" } else { "off" };
+        log_change(ui, format!("reactions: {emoji} {state}"));
+    }
 }
 
 /// Applies a toggle as a host would: adds or removes the reader, and drops empty reactions.

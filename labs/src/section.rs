@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn the_event_log_follows_the_open_lab() {
         let ctx = Context::default();
-        let mut run = |act: &dyn Fn(&Ui)| {
+        let run = |act: &dyn Fn(&Ui)| {
             let mut events = VecDeque::new();
             let mut output = ctx.run_ui(RawInput::default(), |ui| {
                 act(ui);

@@ -8,18 +8,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::{Ui, text::LayoutJob};
 use rusty_components::{
-    Answers, Arrangement, BooleanField, Button, Checkbox, ConditionBuilder, ConditionCombinator,
-    ConditionGroup, ConditionMatcher, ConditionNode, ConditionRule, DateRange, Decimal, Disclosure,
-    EmptyNavigation, FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher,
-    FilterOperator, FilterOption, FilterRecordValue, FilterValue, FindBar, FindBarResponse,
-    FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode,
-    FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, FourSideLink, FourSidePropertyStrip,
-    FourSideValueAlign, FourSides, Glyph, Input, NumberBounds, PickerOption, Problem, ProblemList,
-    PropertyCard, PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance,
-    PropertyPanel, PropertyRow, PropertySection, PropertyStrip, PropertyStripCell, Question,
-    QuestionChoice, Questionnaire, ReplaceMode, SearchField, SearchPane, SearchPaneResponse,
-    SearchResult, SearchStatus, SelectField, Severity, Size, Switch, TextField, TextFieldType,
-    Theme, ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
+    Answers, Arrangement, BooleanField, Button, Checkbox, Command, CommandEntry, CommandPalette,
+    ConditionBuilder, ConditionCombinator, ConditionGroup, ConditionMatcher, ConditionNode,
+    ConditionRule, DateRange, Decimal, Disclosure, EmptyNavigation, FilterBar, FilterCondition,
+    FilterField, FilterFieldType, FilterMatcher, FilterOperator, FilterOption, FilterRecordValue,
+    FilterValue, FindBar, FindBarResponse, FindOption, FloatingToolbar, Form, FormLayout,
+    FormLayoutDesigner, FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType,
+    FormLayoutTypes, FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph,
+    Input, Issue, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
+    PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel, PropertyRow,
+    PropertySection, PropertyStrip, PropertyStripCell, Question, QuestionChoice, Questionnaire,
+    ReplaceMode, SearchField, SearchPane, SearchPaneResponse, SearchResult, SearchStatus,
+    SelectField, Severity, Size, Switch, TextField, TextFieldType, Theme, ToggleButton, Tone,
+    ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
 };
 
 use crate::picker_labs::lab_now;
@@ -528,13 +529,13 @@ pub fn form(ui: &mut Ui, state: &mut FormState) {
                         if value == Some(true) {
                             Vec::new()
                         } else {
-                            vec![rusty_components::Issue::error("Accept the terms to go on.")]
+                            vec![Issue::error("Accept the terms to go on.")]
                         }
                     })
                     .show(ui);
                 TextField::new("Account", &mut state.account)
                     .read_only(true)
-                    .validate(|_| vec![rusty_components::Issue::warning("Assigned by the system.")])
+                    .validate(|_| vec![Issue::warning("Assigned by the system.")])
                     .show(ui);
                 ui.horizontal(|ui| {
                     if ui
@@ -573,7 +574,7 @@ pub fn form(ui: &mut Ui, state: &mut FormState) {
                     TextField::new("Short name", short)
                         .validate(|text| {
                             if text.chars().count() < 3 {
-                                vec![rusty_components::Issue::error("Use 3 characters or more.")]
+                                vec![Issue::error("Use 3 characters or more.")]
                             } else {
                                 Vec::new()
                             }
@@ -634,7 +635,7 @@ fn contact_form(ui: &mut Ui, state: &mut FormState) {
 }
 
 /// The problem list lab.
-pub fn problem_list(ui: &mut Ui, state: &mut FormState) {
+pub fn problem_list(ui: &mut Ui) {
     let checks = [
         Problem::new("title", "The title is empty.").label("Title"),
         Problem::new("date", "The review date is in the past.")
@@ -956,9 +957,7 @@ fn property_input(ui: &mut Ui, label: &str, value: &mut String) {
 }
 
 /// The sample panel's sections, shared by the wide and the narrow panel.
-fn property_sections(ui: &mut Ui, state: &mut PropertyState<'_>) {
-    let values = &mut *state.values;
-    let log = &mut *state.log;
+fn property_sections(ui: &mut Ui, values: &mut PropertyLabState) {
     let _ = PropertySection::new("Layout").key("layout").show(ui, |ui| {
         let _ = PropertyRow::new("Width")
             .unit("px")
@@ -1080,12 +1079,6 @@ fn property_sections(ui: &mut Ui, state: &mut PropertyState<'_>) {
         });
 }
 
-/// What the sample panel edits and where it logs.
-struct PropertyState<'s> {
-    values: &'s mut PropertyLabState,
-    log: &'s mut Vec<String>,
-}
-
 /// The property panel lab.
 pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
     section(
@@ -1101,13 +1094,7 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
                     .placeholder("Filter properties")
                     .query(&mut query)
                     .show(ui, |ui| {
-                        property_sections(
-                            ui,
-                            &mut PropertyState {
-                                values: &mut state.property,
-                                log: &mut log,
-                            },
-                        );
+                        property_sections(ui, &mut state.property);
                     });
                 if panel.query_changed {
                     log(ui, format!("Filter: “{query}”"));
@@ -1128,13 +1115,7 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
                     .searchable(true)
                     .query(&mut query)
                     .show(ui, |ui| {
-                        property_sections(
-                            ui,
-                            &mut PropertyState {
-                                values: &mut state.property,
-                                log: &mut log,
-                            },
-                        );
+                        property_sections(ui, &mut state.property);
                     });
                 state.property.filtered_query = query;
             });
@@ -1151,13 +1132,7 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
                     .label("Narrow properties")
                     .query(&mut query)
                     .show(ui, |ui| {
-                        property_sections(
-                            ui,
-                            &mut PropertyState {
-                                values: &mut state.property,
-                                log: &mut log,
-                            },
-                        );
+                        property_sections(ui, &mut state.property);
                     });
                 state.property.narrow_query = query;
             });
@@ -1604,8 +1579,31 @@ fn filter_fields() -> Vec<FilterField> {
     ]
 }
 
-/// The sample tasks: title, status, hours, due day, owner, urgent.
-const TASKS: [(&str, &str, f64, &str, &str, bool); 6] = [
+/// A sample task: title, status, hours, due day, owner, urgent.
+type Task = (
+    &'static str,
+    &'static str,
+    f64,
+    &'static str,
+    &'static str,
+    bool,
+);
+
+/// What a filter reads of a task's field `id`.
+fn task_value((title, status, hours, due, owner, urgent): &Task, id: &str) -> FilterRecordValue {
+    match id {
+        "title" => FilterRecordValue::from(*title),
+        "status" => FilterRecordValue::from(*status),
+        "hours" => FilterRecordValue::Number(*hours),
+        "due" => FilterRecordValue::from(*due),
+        "owner" => FilterRecordValue::from(*owner),
+        "urgent" => FilterRecordValue::Boolean(*urgent),
+        _ => FilterRecordValue::Null,
+    }
+}
+
+/// The sample tasks.
+const TASKS: [Task; 6] = [
     (
         "Test the north bed soil",
         "open",
@@ -1680,17 +1678,7 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
             let kept: Vec<_> = TASKS
                 .iter()
                 .filter(|(title, ..)| title.to_lowercase().contains(&query))
-                .filter(|(title, status, hours, due, owner, urgent)| {
-                    matcher.matches(|id| match id {
-                        "title" => FilterRecordValue::from(*title),
-                        "status" => FilterRecordValue::from(*status),
-                        "hours" => FilterRecordValue::Number(*hours),
-                        "due" => FilterRecordValue::from(*due),
-                        "owner" => FilterRecordValue::from(*owner),
-                        "urgent" => FilterRecordValue::Boolean(*urgent),
-                        _ => FilterRecordValue::Null,
-                    })
-                })
+                .filter(|task| matcher.matches(|id| task_value(task, id)))
                 .collect();
             caption(ui, &format!("{} of {} tasks", kept.len(), TASKS.len()));
             for (title, status, hours, due, ..) in kept {
@@ -1796,17 +1784,7 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
             let matcher = ConditionMatcher::new(&lab.tree, &fields).time_zone("UTC");
             let kept: Vec<_> = TASKS
                 .iter()
-                .filter(|(title, status, hours, due, owner, urgent)| {
-                    matcher.matches(|id| match id {
-                        "title" => FilterRecordValue::from(*title),
-                        "status" => FilterRecordValue::from(*status),
-                        "hours" => FilterRecordValue::Number(*hours),
-                        "due" => FilterRecordValue::from(*due),
-                        "owner" => FilterRecordValue::from(*owner),
-                        "urgent" => FilterRecordValue::Boolean(*urgent),
-                        _ => FilterRecordValue::Null,
-                    })
-                })
+                .filter(|task| matcher.matches(|id| task_value(task, id)))
                 .collect();
             caption(
                 ui,
@@ -1864,7 +1842,7 @@ pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
          as the passage scrolls and hides while it is out of view. Tab into the toolbar and press \
          Escape to close it.",
         |ui| {
-            let theme = rusty_components::Theme::of(ui);
+            let theme = Theme::of(ui);
             let mut target = None;
             let scroll = egui::ScrollArea::vertical()
                 .id_salt("toolbar-passage")
@@ -1916,7 +1894,7 @@ pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
             let clip = scroll.inner_rect;
             let selected = lab.selected;
             let formats = selected.map(|index| lab.formats.entry(index).or_default());
-            let response = rusty_components::FloatingToolbar::new("format", "Format")
+            let response = FloatingToolbar::new("format", "Format")
                 .open(selected.is_some())
                 .target(target)
                 .clip(clip)
@@ -1924,20 +1902,15 @@ pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
                     if let Some(formats) = formats {
                         let [bold, italic, underline, link] = formats;
                         let glyphs = [
-                            (bold, rusty_components::Glyph::Bold, "Bold"),
-                            (italic, rusty_components::Glyph::Italic, "Italic"),
-                            (underline, rusty_components::Glyph::Underline, "Underline"),
-                            (link, rusty_components::Glyph::Link, "Link"),
+                            (bold, Glyph::Bold, "Bold"),
+                            (italic, Glyph::Italic, "Italic"),
+                            (underline, Glyph::Underline, "Underline"),
+                            (link, Glyph::Link, "Link"),
                         ];
                         for (on, glyph, label) in glyphs {
                             ui.add(
-                                rusty_components::ToggleButton::icon(on, glyph, label).button(
-                                    |button| {
-                                        button
-                                            .variant(rusty_components::Variant::Ghost)
-                                            .size(rusty_components::Size::Sm)
-                                    },
-                                ),
+                                ToggleButton::icon(on, glyph, label)
+                                    .button(|button| button.variant(Variant::Ghost).size(Size::Sm)),
                             );
                         }
                     }
@@ -1965,13 +1938,12 @@ pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
 struct PaletteLabState {
     open: bool,
     small_open: bool,
-    entries: Vec<rusty_components::CommandEntry>,
+    entries: Vec<CommandEntry>,
     last: Option<String>,
 }
 
 impl Default for PaletteLabState {
     fn default() -> Self {
-        use rusty_components::{Command, CommandEntry, Glyph};
         let entries = vec![
             CommandEntry::section(
                 "File",
@@ -2028,7 +2000,7 @@ impl Default for PaletteLabState {
             CommandEntry::Separator,
             Command::new("delete", "Delete file")
                 .glyph(Glyph::Trash)
-                .tone(rusty_components::Tone::Danger)
+                .tone(Tone::Danger)
                 .into(),
         ];
         Self {
@@ -2052,18 +2024,12 @@ pub fn command_palette(ui: &mut Ui, state: &mut FormState) {
         |ui| {
             ui.horizontal(|ui| {
                 if ui
-                    .add(
-                        rusty_components::Button::new("Open command palette")
-                            .start_glyph(rusty_components::Glyph::CommandLine),
-                    )
+                    .add(Button::new("Open command palette").start_glyph(Glyph::CommandLine))
                     .clicked()
                 {
                     lab.open = true;
                 }
-                if ui
-                    .add(rusty_components::Button::new("Small palette"))
-                    .clicked()
-                {
+                if ui.add(Button::new("Small palette")).clicked() {
                     lab.small_open = true;
                 }
             });
@@ -2076,14 +2042,13 @@ pub fn command_palette(ui: &mut Ui, state: &mut FormState) {
             );
         },
     );
-    let response = rusty_components::CommandPalette::new("lab-commands", &lab.entries)
-        .show(ui.ctx(), &mut lab.open);
+    let response = CommandPalette::new("lab-commands", &lab.entries).show(ui.ctx(), &mut lab.open);
     if let Some(action) = response.action {
         log(ui, format!("Ran {action}"));
         lab.last = Some(action);
     }
-    let small = rusty_components::CommandPalette::new("lab-small-commands", &lab.entries)
-        .size(rusty_components::Size::Sm)
+    let small = CommandPalette::new("lab-small-commands", &lab.entries)
+        .size(Size::Sm)
         .shortcut(None)
         .show(ui.ctx(), &mut lab.small_open);
     if let Some(action) = small.action {

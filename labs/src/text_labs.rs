@@ -2,10 +2,12 @@
 
 use egui::Ui;
 use rusty_components::{
-    AttachmentData, AttachmentList, AttachmentParts, AttachmentPartsSize, AttachmentStatus,
-    CodeBlock, CodeBlockVariant, CodeLineMark, CompareTreeNode, Glyph, Hotspot, ImageHotspots,
-    InlineTextDiff, InlineTextDiffView, MathDisplay, MathField, MathPreview, MediaItem,
-    MediaViewer, TextDiff, TextDiffLayout, TextDiffLine, Tone, TreeCompare, attachment_group,
+    AttachmentData, AttachmentList, AttachmentParts, AttachmentPartsSize, AttachmentStatus, Button,
+    CodeBlock, CodeBlockVariant, CodeLineMark, CompareTreeNode, DocumentBlock, Glyph, Hotspot,
+    ImageHotspots, InlineTextDiff, InlineTextDiffView, Markdown, MarkdownBlock, MarkupImagePolicy,
+    MathDisplay, MathField, MathPreview, MediaItem, MediaViewer, MergeConflictResolution,
+    MergeView, RedlineCompare, RedlineCompareLayout, RedlineDecision, RedlineDecisions, Switch,
+    TextDiff, TextDiffLayout, TextDiffLine, Tone, TreeCompare, attachment_group,
     inline_text_diff_excerpt, inline_word_diff,
 };
 
@@ -31,10 +33,10 @@ pub struct TextState {
     diff_current: Option<usize>,
     tree_changes_only: bool,
     merge_show_base: bool,
-    merge_resolutions: Vec<rusty_components::MergeConflictResolution>,
+    merge_resolutions: Vec<MergeConflictResolution>,
     merge_event: Option<String>,
     redline_split: bool,
-    redline_decisions: rusty_components::RedlineDecisions,
+    redline_decisions: RedlineDecisions,
     redline_event: Option<String>,
     markdown_images: bool,
     markdown_event: Option<String>,
@@ -63,7 +65,7 @@ impl Default for TextState {
             merge_resolutions: Vec::new(),
             merge_event: None,
             redline_split: false,
-            redline_decisions: rusty_components::RedlineDecisions::new(),
+            redline_decisions: RedlineDecisions::new(),
             redline_event: None,
             markdown_images: false,
             markdown_event: None,
@@ -588,10 +590,7 @@ pub fn media_viewer(ui: &mut Ui, state: &mut TextState) {
         "Lightbox",
         "Page with the buttons, thumbnails or arrow keys; zoom with the control, + and -, or the wheel; turn a picture.",
         |ui| {
-            if ui
-                .add(rusty_components::Button::new("Open the viewer"))
-                .clicked()
-            {
+            if ui.add(Button::new("Open the viewer")).clicked() {
                 state.viewer_open = true;
             }
             let mut render = |ui: &mut Ui, item: &MediaItem| {
@@ -696,15 +695,9 @@ pub fn text_diff(ui: &mut Ui, state: &mut TextState) {
         "Two versions of a plan, unified or side by side; move between changes with the arrows, n and p.",
         |ui| {
             ui.horizontal(|ui| {
-                ui.add(rusty_components::Switch::new(
-                    &mut state.diff_split,
-                    "Side by side",
-                ));
+                ui.add(Switch::new(&mut state.diff_split, "Side by side"));
                 ui.add_space(16.0);
-                ui.add(rusty_components::Switch::new(
-                    &mut state.diff_notes,
-                    "Line notes",
-                ));
+                ui.add(Switch::new(&mut state.diff_notes, "Line notes"));
             });
             ui.add_space(8.0);
             let layout = if state.diff_split {
@@ -889,17 +882,13 @@ pub fn merge_view(ui: &mut Ui, state: &mut TextState) {
         "Merge view",
         "Two edits of one plan merged three ways: take a side, both or the base, or edit a conflict's result.",
         |ui| {
-            ui.add(rusty_components::Switch::new(
-                &mut state.merge_show_base,
-                "Show the base",
-            ));
+            ui.add(Switch::new(&mut state.merge_show_base, "Show the base"));
             ui.add_space(8.0);
-            let response =
-                rusty_components::MergeView::new("lab-merge", MERGE_BASE, MERGE_OURS, MERGE_THEIRS)
-                    .show_base(state.merge_show_base)
-                    .label("Plan merge")
-                    .resolutions(&mut state.merge_resolutions)
-                    .show(ui);
+            let response = MergeView::new("lab-merge", MERGE_BASE, MERGE_OURS, MERGE_THEIRS)
+                .show_base(state.merge_show_base)
+                .label("Plan merge")
+                .resolutions(&mut state.merge_resolutions)
+                .show(ui);
             if let Some(result) = response.changed {
                 state.merge_event = Some(format!(
                     "{} unresolved; the result has {} lines.",
@@ -919,7 +908,7 @@ pub fn merge_view(ui: &mut Ui, state: &mut TextState) {
 }
 
 /// The handbook before the edit, for the redline compare lab.
-fn redline_old() -> Vec<rusty_components::DocumentBlock> {
+fn redline_old() -> Vec<DocumentBlock> {
     use rusty_components::{DocumentBlock as B, DocumentMark as M, DocumentMarkType as T};
     vec![
         B::heading(1, "Garden club handbook").id("title"),
@@ -939,7 +928,7 @@ fn redline_old() -> Vec<rusty_components::DocumentBlock> {
 }
 
 /// The handbook after the edit.
-fn redline_new() -> Vec<rusty_components::DocumentBlock> {
+fn redline_new() -> Vec<DocumentBlock> {
     use rusty_components::{DocumentBlock as B, DocumentMark as M, DocumentMarkType as T};
     vec![
         B::heading(1, "Garden club handbook").id("title"),
@@ -967,26 +956,23 @@ pub fn redline_compare(ui: &mut Ui, state: &mut TextState) {
         "Redline compare",
         "Two versions of a handbook compared block by block: press n and p to step between changes, accept or reject each.",
         |ui| {
-            ui.add(rusty_components::Switch::new(
-                &mut state.redline_split,
-                "Side by side",
-            ));
+            ui.add(Switch::new(&mut state.redline_split, "Side by side"));
             ui.add_space(8.0);
             let layout = if state.redline_split {
-                rusty_components::RedlineCompareLayout::Split
+                RedlineCompareLayout::Split
             } else {
-                rusty_components::RedlineCompareLayout::Inline
+                RedlineCompareLayout::Inline
             };
             let (old, new) = (redline_old(), redline_new());
-            let response = rusty_components::RedlineCompare::new("lab-redline", &old, &new)
+            let response = RedlineCompare::new("lab-redline", &old, &new)
                 .layout(layout)
                 .label("Handbook changes")
                 .decisions(&mut state.redline_decisions)
                 .show(ui);
             if let Some(resolution) = response.resolved {
                 let decision = match resolution.decision {
-                    rusty_components::RedlineDecision::Accepted => "Accepted",
-                    rusty_components::RedlineDecision::Rejected => "Rejected",
+                    RedlineDecision::Accepted => "Accepted",
+                    RedlineDecision::Rejected => "Rejected",
                 };
                 state.redline_event = Some(format!(
                     "{decision} the change to \"{}\"; {} of {} decided.",
@@ -1052,28 +1038,25 @@ pub fn markdown(ui: &mut Ui, state: &mut TextState) {
         "Markdown",
         "A guide in Markdown: heading links scroll, code blocks draw through Code block, and images load or stay links.",
         |ui| {
-            ui.add(rusty_components::Switch::new(
-                &mut state.markdown_images,
-                "Load images",
-            ));
+            ui.add(Switch::new(&mut state.markdown_images, "Load images"));
             ui.add_space(8.0);
             let images = if state.markdown_images {
-                rusty_components::MarkupImagePolicy::Show
+                MarkupImagePolicy::Show
             } else {
-                rusty_components::MarkupImagePolicy::Link
+                MarkupImagePolicy::Link
             };
-            let mut code = |ui: &mut Ui, block: &rusty_components::MarkdownBlock| {
-                let rusty_components::MarkdownBlock::CodeBlock { language, text } = block else {
+            let mut code = |ui: &mut Ui, block: &MarkdownBlock| {
+                let MarkdownBlock::CodeBlock { language, text } = block else {
                     return false;
                 };
-                let mut code_block = rusty_components::CodeBlock::new(text.trim_end());
+                let mut code_block = CodeBlock::new(text.trim_end());
                 if let Some(language) = language {
                     code_block = code_block.language(language.clone());
                 }
                 code_block.show(ui);
                 true
             };
-            let response = rusty_components::Markdown::new("lab-markdown", MARKDOWN)
+            let response = Markdown::new("lab-markdown", MARKDOWN)
                 .images(images)
                 .heading_id_prefix("guide-")
                 .render_block(&mut code)

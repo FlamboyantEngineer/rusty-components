@@ -517,7 +517,7 @@ pub(crate) fn install_lab_images(ctx: &Context) {
 }
 
 /// Images: loaded, loading with a placeholder, a backup address, a failure with a retry.
-pub fn image(ui: &mut Ui, state: &mut CollectionState) {
+pub fn image(ui: &mut Ui) {
     install_lab_images(ui.ctx());
     let size = vec2(240.0, 135.0);
     section(

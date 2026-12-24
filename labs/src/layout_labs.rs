@@ -3,11 +3,11 @@
 
 use egui::{Rect, RichText, Sense, Stroke, Ui, UiBuilder, vec2};
 use rusty_components::{
-    AppearanceMode, Badge, BadgeVariant, Button, Cluster, Columns, DockPane, DockPaneUi, DockPanel,
-    DockPosition, DockUserAppearance, DockUserMenu, Glyph, Grid, Menu, MenuItem, Orientation, Pane,
-    Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitTabs, SplitTabsNode, SplitView, Stack,
-    StatusBar, Theme, ToggleButton, Tone, ToolbarItem, ToolbarOverflow, ToolbarRow, Variant,
-    fixed_split, theme::Weight,
+    AppearanceMode, Badge, BadgeVariant, BarUi, Button, Cluster, Columns, DockPane, DockPaneUi,
+    DockPanel, DockPosition, DockUserAppearance, DockUserMenu, Glyph, Grid, Menu, MenuItem,
+    Orientation, Pane, Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitTabs, SplitTabsNode,
+    SplitView, Stack, StatusBar, Theme, ToggleButton, Tone, ToolbarItem, ToolbarOverflow,
+    ToolbarRow, Variant, fixed_split, theme::Weight,
 };
 
 use crate::section::{caption, cycled, log, row, section};
@@ -224,6 +224,18 @@ pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
 }
 
 /// Tools the overflow samples lay out.
+/// Ghost buttons named `tools` in the leading group and a Done button after them.
+fn tools_and_done(row: &mut BarUi<'_>, tools: &[&str]) {
+    row.leading(|ui| {
+        for name in tools {
+            let _ = ui.add(Button::new(*name).variant(Variant::Ghost).size(Size::Sm));
+        }
+    });
+    row.trailing(|ui| {
+        let _ = ui.add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
+    });
+}
+
 const TOOLS: [&str; 9] = [
     "Heading",
     "Bold",
@@ -314,16 +326,10 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
         |ui| {
             ui.allocate_ui(egui::vec2(300.0_f32.min(ui.available_width()), 0.0), |ui| {
                 ToolbarRow::new("wrapping").surface(true).show(ui, |row| {
-                    row.leading(|ui| {
-                        for name in ["Heading", "Bold", "Italic", "Underline", "Link", "Quote"] {
-                            let _ =
-                                ui.add(Button::new(name).variant(Variant::Ghost).size(Size::Sm));
-                        }
-                    });
-                    row.trailing(|ui| {
-                        let _ =
-                            ui.add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
-                    });
+                    tools_and_done(
+                        row,
+                        &["Heading", "Bold", "Italic", "Underline", "Link", "Quote"],
+                    );
                 });
             });
         },
@@ -337,18 +343,7 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                 ToolbarRow::new("scrolling")
                     .surface(true)
                     .overflow(ToolbarOverflow::Scroll)
-                    .show(ui, |row| {
-                        row.leading(|ui| {
-                            for name in TOOLS {
-                                let _ = ui
-                                    .add(Button::new(name).variant(Variant::Ghost).size(Size::Sm));
-                            }
-                        });
-                        row.trailing(|ui| {
-                            let _ = ui
-                                .add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
-                        });
-                    });
+                    .show(ui, |row| tools_and_done(row, &TOOLS));
             });
         },
     );
@@ -365,11 +360,11 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                             .priority(i32::from(*name == "Link"))
                     })
                     .collect();
-                ToolbarRow::new("more-menu")
+                let chosen = ToolbarRow::new("more-menu")
                     .surface(true)
                     .overflow(ToolbarOverflow::Menu)
                     .show(ui, |row| {
-                        let chosen = row.items(&items, |ui, item| {
+                        row.items(&items, |ui, item| {
                             if ui
                                 .add(
                                     Button::new(item.label.as_str())
@@ -380,11 +375,11 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                             {
                                 log(ui, format!("{} pressed", item.label));
                             }
-                        });
-                        if let Some(id) = chosen {
-                            log(ui, format!("{id} chosen from the menu"));
-                        }
+                        })
                     });
+                if let Some(id) = chosen {
+                    log(ui, format!("{id} chosen from the menu"));
+                }
             });
         },
     );
@@ -581,7 +576,7 @@ fn files_pane(pane: DockPaneUi<'_>) {
     });
 }
 
-fn details_pane(mut pane: DockPaneUi<'_>, state: &mut LayoutState) {
+fn details_pane(mut pane: DockPaneUi<'_>) {
     let id = pane.id().to_owned();
     match id.as_str() {
         "properties" => {
@@ -835,7 +830,7 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                     let details = details_panel("lab-details")
                         .default_size(280.0)
                         .min_main_size(240.0)
-                        .show(ui, |pane| details_pane(pane, state));
+                        .show(ui, details_pane);
                     report(ui, "Details", &details);
                     details.main(ui, |ui| {
                         let output = DockPanel::new("lab-output", "Output")
@@ -889,7 +884,7 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                             .size_range(120.0..=200.0)
                             .default_size(160.0)
                             .default_expanded(false)
-                            .show(ui, |pane| details_pane(pane, state));
+                            .show(ui, details_pane);
                         report(ui, position.name(), &response);
                         response.main(ui, |ui| {
                             egui::Frame::NONE
@@ -928,7 +923,7 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                 app_frame(ui, 300.0, |ui| {
                     let response = details_panel("lab-narrow")
                         .overlay_below(600.0)
-                        .show(ui, |pane| details_pane(pane, state));
+                        .show(ui, details_pane);
                     report(ui, "Narrow", &response);
                     response.main(ui, |ui| {
                         egui::Frame::NONE.inner_margin(12).show(ui, |ui| {
@@ -1000,7 +995,7 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                 let response = details_panel("lab-commands")
                     .default_size(260.0)
                     .collapse_below(420.0)
-                    .show(ui, |pane| details_pane(pane, state));
+                    .show(ui, details_pane);
                 report(ui, "Commands", &response);
                 response.main(ui, |ui| {
                     egui::Frame::NONE.inner_margin(12).show(ui, |ui| {

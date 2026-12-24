@@ -73,7 +73,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                         ui.label("Two hundred varieties, sorted by sowing month.");
                     });
                 if response.activated {
-                    log(ui, "card: opened the seed catalogue");
+                    log(right, "card: opened the seed catalogue");
                 }
             });
         },
@@ -137,7 +137,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     });
                 if let Some(expanded) = response.expand_requested {
                     state.expanded = expanded;
-                    log(ui, format!("card: expanded {expanded}"));
+                    log(left, format!("card: expanded {expanded}"));
                 }
                 Card::new("loading")
                     .title("Weather")
