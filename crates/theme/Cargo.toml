@@ -15,6 +15,9 @@ categories.workspace = true
 default = ["geist", "fallback-fonts"]
 ## Embeds Geist and Geist Mono (SIL Open Font License, fonts/OFL.txt) and installs them.
 geist = []
+## Embeds the script, Fraktur, double-struck and bold Greek letters of math (SIL Open Font License,
+## fonts/RustyMath-OFL.txt) and installs them in a family of their own.
+math = []
 ## Keeps egui's own text fonts (Hack and Ubuntu Light) as fallbacks for the glyphs Geist lacks.
 fallback-fonts = ["egui/default_fonts"]
 

@@ -32,12 +32,18 @@
   embedded (SIL Open Font License, `crates/theme/fonts/OFL.txt`) and installed ahead of the fonts
   the context has, egui's and the host's, which remain fallbacks. A font the host wants before Geist
   is added after `install`, with `Context::add_font`; `Context::set_fonts` replaces every font, so
-  it is called before `install`. Without the feature `install` changes no font. `Weight` picks the face.
+  it is called before `install`. Without the feature `install` leaves these families as they are. `Weight` picks the face.
   Until the fonts are installed, and from the pass after `set_fonts` has replaced them, every weight
   draws with the proportional family, so widgets never ask egui for a missing family.
 - **3.3** With the default `fallback-fonts` feature, egui's own text fonts (Hack and Ubuntu Light,
   egui's `default_fonts`) are compiled in and draw the glyphs Geist lacks. Without it, and without
   a host that turns `default_fonts` on, only Geist and the host's fonts draw.
+- **3.4** With the `math` feature, off by default and turned on by `rusty-components`' `math`, the
+  script, Fraktur, double-struck and bold Greek letters of math are embedded: 407 letters cut from
+  STIX Two Math by `tools/cut-math-font.py`, under the SIL Open Font License
+  (`crates/theme/fonts/RustyMath-OFL.txt`). `install` puts them in a family of their own, which
+  `math_family` answers, with or without `geist`, and in no other: ordinary text keeps its fonts and
+  the host's. It answers `None` until then, and once `set_fonts` has replaced the fonts.
 - **3.2** Lines of text are `line-height: 1.5` tall, as the reference document sets on its root:
   `Theme::line_height(size)` rounds 1.5 × the size (21 px at 14 px), and the style's
   `extra_text_line_spacing` adds what Geist's own line lacks at the body size, so plain labels

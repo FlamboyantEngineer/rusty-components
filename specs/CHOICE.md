@@ -11,6 +11,12 @@
 - **1.4** The label of a checkbox, a radio or a switch wraps in a column and in a wrapping row,
   making the row taller with the mark at its middle; in a plain row it stays on one line.
 
+- **1.5** A disabled box that is ticked or mixed is see-through in one piece: its edge is no darker
+  than its fill.
+- **1.6** A read-only box (RC-BOOLEAN-FIELD-2.3, RC-CHOICE-GROUP-4.1) has a dashed edge that follows
+  its corners. While it is ticked or mixed, one pixel of the ground shows between the dashes and the
+  fill, as on a switch (RC-SWITCH-1.3).
+
 ## RC-CHOICE-1 Radio
 
 - **1.1** A radio sets the bound value to its own on click and on Space; the current one draws a

@@ -16,6 +16,7 @@ pub enum Weight {
 
 const MEDIUM: &str = "rusty-medium";
 const STRONG: &str = "rusty-strong";
+const MATH: &str = "rusty-math";
 
 impl Weight {
     /// The font family that draws this weight. Without the `geist` feature every weight is the
@@ -33,11 +34,19 @@ impl Weight {
 /// [`Weight::family`] names, and Geist Mono as the monospace family, ahead of the fonts `ctx`
 /// has: egui's own and the host's, which stay as fallbacks for the glyphs Geist lacks. A font to
 /// draw before Geist is added after this, with `Context::add_font`; `Context::set_fonts` replaces
-/// every font, these too, so call it before. Without the `geist` feature it changes no font, and the
-/// host's fonts stand in, as they do for the stylesheets (RC-THEME-3.1).
+/// every font, these too, so call it before. Without the `geist` feature it changes none of them, and
+/// the host's fonts stand in, as they do for the stylesheets (RC-THEME-3.1). The `math` feature adds
+/// [`math_family`], which no text draws with (RC-THEME-3.4).
 pub fn install_fonts(ctx: &egui::Context) {
-    #[cfg(feature = "geist")]
-    ctx.set_fonts(with_geist(ctx.fonts(|fonts| fonts.definitions().clone())));
+    #[cfg(any(feature = "geist", feature = "math"))]
+    {
+        let fonts = ctx.fonts(|fonts| fonts.definitions().clone());
+        #[cfg(feature = "geist")]
+        let fonts = with_geist(fonts);
+        #[cfg(feature = "math")]
+        let fonts = with_math(fonts);
+        ctx.set_fonts(fonts);
+    }
     #[cfg(feature = "geist")]
     {
         if !weights_installed(ctx) {
@@ -88,6 +97,29 @@ pub(crate) fn installed_id() -> egui::Id {
 pub fn weights_installed(ctx: &egui::Context) -> bool {
     ctx.data(|data| data.get_temp(installed_id()))
         .unwrap_or(false)
+}
+
+/// The family of math's script, Fraktur, double-struck and bold Greek letters, which holds nothing
+/// else: ask for a letter with `has_glyph` first. `None` without the `math` feature, until
+/// [`install_fonts`] and once `Context::set_fonts` has replaced the fonts.
+pub fn math_family(ctx: &egui::Context) -> Option<FontFamily> {
+    let family = FontFamily::Name(MATH.into());
+    ctx.fonts(|fonts| fonts.definitions().families.contains_key(&family))
+        .then_some(family)
+}
+
+/// `fonts` with the math letters in their family: in no other, so that they never draw a letter of
+/// ordinary text that a font of the host has.
+#[cfg(feature = "math")]
+fn with_math(mut fonts: egui::FontDefinitions) -> egui::FontDefinitions {
+    let face = "Rusty Math";
+    // Cut from STIX Two Math by `tools/cut-math-font.py`.
+    let bytes = include_bytes!("../fonts/RustyMath-Regular.otf");
+    let data = std::sync::Arc::new(egui::FontData::from_static(bytes));
+    fonts.font_data.insert(face.to_owned(), data);
+    let family = FontFamily::Name(MATH.into());
+    fonts.families.insert(family, vec![face.to_owned()]);
+    fonts
 }
 
 /// `fonts` with the Geist faces first in their families. Installing again changes nothing.

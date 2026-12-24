@@ -4,7 +4,12 @@
 
 use std::error::Error as _;
 
-use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, mathml::push_mathml};
+use pulldown_latex::{
+    Parser, RenderConfig, Storage,
+    config::DisplayMode,
+    event::{Content, Event},
+    mathml::push_mathml,
+};
 
 use super::{MathDisplay, MathTypeset, guard};
 use crate::common::append;
@@ -48,10 +53,27 @@ fn parse(source: &str, display: MathDisplay) -> MathTypeset {
         },
         ..RenderConfig::default()
     };
+    let events = events.into_iter().map(|event| event.map(greek_mu));
     let mut mathml = String::new();
-    match push_mathml(&mut mathml, events.into_iter(), config) {
+    match push_mathml(&mut mathml, events, config) {
         Ok(()) => MathTypeset::Ready(with_attributes(&mathml)),
         Err(error) => MathTypeset::Invalid(sentence(&error.to_string())),
+    }
+}
+
+/// The parser reads `\mu` as the micro sign, which has no styled forms: the Greek letter has.
+fn greek_mu(event: Event<'_>) -> Event<'_> {
+    if let Event::Content(Content::Ordinary {
+        content: '\u{b5}',
+        stretchy,
+    }) = event
+    {
+        Event::Content(Content::Ordinary {
+            content: '\u{3bc}',
+            stretchy,
+        })
+    } else {
+        event
     }
 }
 

@@ -29,8 +29,8 @@ use crate::{
     sideways_scroll::scroll_sideways,
     strings,
 };
-use layout::layout_math;
 pub(crate) use layout::{MathBox, MathColors};
+use layout::{MathFaces, layout_math};
 
 /// The longest source a preview typesets, in characters, unless told otherwise.
 pub const DEFAULT_MATH_MAX_LENGTH: usize = 10_000;
@@ -130,16 +130,22 @@ pub(crate) fn lay_out(
     colors: MathColors,
 ) -> Arc<MathBox> {
     let probe = crate::common::atlas_probe(ui);
+    let letters = rusty_theme::math_family(ui.ctx());
     let inputs = (
         [Arc::as_ptr(math).addr(), Arc::as_ptr(&probe).addr()],
         [size.to_bits(), ui.ctx().pixels_per_point().to_bits()],
-        bold,
+        (bold, &letters),
         [colors.text, colors.canvas, colors.danger],
     );
     let probes = ui.ctx().missing_glyph_policy() == egui::MissingGlyphPolicy::Tofu;
     memo(ui.ctx(), id, &inputs, || KeptLayout {
         laid: ui.fonts_mut(|fonts| {
-            Arc::new(layout_math(fonts, math, size, bold.clone(), colors, probes))
+            let faces = MathFaces {
+                bold: bold.clone(),
+                letters: letters.clone(),
+                probes,
+            };
+            Arc::new(layout_math(fonts, math, size, faces, colors))
         }),
         _math: Arc::clone(math),
         _probe: Arc::clone(&probe),

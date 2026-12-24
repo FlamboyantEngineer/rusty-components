@@ -470,29 +470,136 @@ fn a_color_named_on_a_ground_stays() {
     assert_eq!(drawn, [("a".to_owned(), red), ("b".to_owned(), dark)]);
 }
 
-// RC-MATH-PREVIEW-1.1: a bold letter the bold face lacks is drawn twice, a little apart; one it
-// has, and a plain one, once.
+fn install_theme(harness: &mut Harness<'_, Shown>) {
+    rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+}
+
+/// Installs the theme, then takes the family of math's own letters out again, as a host does that
+/// replaces the fonts.
+fn install_without_math_letters(harness: &mut Harness<'_, Shown>) {
+    install_theme(harness);
+    // The fonts are in use from the next pass.
+    harness.step();
+    let ctx = &harness.ctx;
+    let mut fonts = ctx.fonts(|fonts| fonts.definitions().clone());
+    if let Some(family) = rusty_theme::math_family(ctx) {
+        fonts.families.remove(&family);
+    }
+    ctx.set_fonts(fonts);
+}
+
+// RC-MATH-PREVIEW-1.1: a bold letter no bold font has is drawn twice, a little apart; one the bold
+// face or the math letters have, and a plain one, once.
 #[test]
 fn bold_letters_without_a_bold_face_are_thickened() {
-    let copies = |source: &'static str| {
+    let copies = |source: &'static str, install: fn(&mut Harness<'_, Shown>)| {
         let mut harness = preview(source, 10_000);
-        rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+        install(&mut harness);
         harness.run_steps(3);
         let xs: Vec<f32> = runs(&harness).into_iter().map(|(_, _, at)| at.x).collect();
         let spread = xs.iter().fold(0.0, |most: f32, x| most.max(x - xs[0]));
         (xs.len(), spread)
     };
-    let (count, spread) = copies(r"\mathbf{\Sigma}");
-    assert_eq!(count, 2);
-    assert!((0.5..1.5).contains(&spread), "{spread}");
-    assert_eq!(copies(r"\boldsymbol{\alpha}").0, 2);
-    assert_eq!(copies(r"\Sigma").0, 1);
-    assert_eq!(copies(r"\mathbf{\Lambda}").0, 1, "the bold face has it");
-    assert_eq!(copies(r"\mathbf{A}").0, 1, "the bold face has it");
+    for (count, spread) in [
+        copies(r"\mathbf{\Sigma}", install_without_math_letters),
+        copies(r"\boldsymbol{\alpha}", install_without_math_letters),
+        copies(r"\mathbfsfup{\Sigma}", install_theme),
+    ] {
+        assert_eq!(count, 2);
+        assert!((0.5..1.5).contains(&spread), "{spread}");
+    }
+    for source in [
+        r"\Sigma",
+        r"\mathbf{A}",
+        r"\mathbf{\Sigma}",
+        r"\boldsymbol{\alpha}",
+    ] {
+        assert_eq!(copies(source, install_theme).0, 1, "{source}");
+    }
 }
 
-// RC-MATH-PREVIEW-1.1: script, Fraktur and double-struck letters, and the variants of Greek ones,
-// draw as themselves where the host draws the glyphs its fonts lack, as a browser does.
+/// The letters math draws, and the family that draws each run of them.
+fn faces(harness: &Harness<'_, Shown>) -> Vec<(String, egui::FontId)> {
+    let shapes = &harness.output().shapes;
+    let faces = shapes.iter().filter_map(|clipped| {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            let font = text.galley.job.sections.first()?.format.font_id.clone();
+            Some((text.galley.job.text.clone(), font))
+        } else {
+            None
+        }
+    });
+    faces.collect()
+}
+
+// RC-MATH-PREVIEW-1.1: every script, Fraktur, double-struck and bold Greek letter, and every
+// variant of a Greek one, draws as itself with the theme's fonts alone.
+#[test]
+fn styled_letters_draw_from_the_math_letters() {
+    let latin: String = ('A'..='Z').chain('a'..='z').collect();
+    let greek = r"\Gamma\Delta\Theta\Lambda\Xi\Pi\Sigma\Upsilon\Phi\Psi\Omega\nabla\alpha\beta\gamma\delta\zeta\eta\theta\iota\kappa\lambda\mu\nu\xi\pi\rho\sigma\tau\upsilon\chi\psi\omega\partial\epsilon\varepsilon\vartheta\varkappa\phi\varphi\varrho\varpi\varsigma";
+    let variants = r"\epsilon\vartheta\varkappa\phi\varrho\varpi\wp\aleph\beth\gimel\daleth\Re\Im";
+    for (command, letters, count) in [
+        (r"\mathcal", latin.as_str(), 52),
+        (r"\mathbfcal", &latin, 52),
+        (r"\mathfrak", &latin, 52),
+        (r"\mathbffrak", &latin, 52),
+        (r"\mathbb", &latin, 52),
+        (r"\mathbb", "0 1 2 3 4 5 6 7 8 9", 10),
+        (r"\mathbbit", "Ddeij", 5),
+        (r"\mathbf", greek, 43),
+        (r"\boldsymbol", greek, 43),
+        ("", variants, 13),
+    ] {
+        let source = if command.is_empty() {
+            letters.to_owned()
+        } else {
+            format!("{command}{{{letters}}}")
+        };
+        let mut harness = Harness::new_ui_state(
+            move |ui, _: &mut Shown| {
+                // egui's own fonts, which draw until the theme is installed, lack some letters.
+                if rusty_theme::math_family(ui.ctx()).is_some() {
+                    let _ = MathPreview::new(&source).show(ui);
+                }
+            },
+            Shown::default(),
+        );
+        rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+        harness.run_steps(3);
+        let family = rusty_theme::math_family(&harness.ctx).expect("the theme has math letters");
+        let drawn = faces(&harness);
+        let letters: usize = drawn.iter().map(|(run, _)| run.chars().count()).sum();
+        assert_eq!(letters, count, "{command}: {drawn:?}");
+        for (run, font) in drawn {
+            assert_eq!(font.family, family, "{command}: {run}");
+            let there = harness.ctx.fonts_mut(|fonts| fonts.has_glyphs(&font, &run));
+            assert!(there, "{command}: {run}");
+        }
+    }
+}
+
+// RC-MATH-PREVIEW-1.1: the math letters draw math's styled letters alone: its other letters, and
+// the ones beside a styled letter in a text, keep the theme's type.
+#[test]
+fn other_letters_keep_the_type_of_the_theme() {
+    let mut harness = preview(r"x + \mathbf{A} + \text{in ℝ too} + 2", 10_000);
+    rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+    harness.run_steps(3);
+    let family = rusty_theme::math_family(&harness.ctx).expect("the theme has math letters");
+    let from_math: Vec<String> = faces(&harness)
+        .into_iter()
+        .filter(|(_, font)| font.family == family)
+        .map(|(run, _)| run)
+        .collect();
+    assert_eq!(from_math, ["\u{211d}"]);
+    let all: String = runs(&harness).into_iter().map(|(run, _, _)| run).collect();
+    assert_eq!(all, "x+A+in \u{211d} too+2");
+}
+
+// RC-MATH-PREVIEW-1.1: without the math letters, script, Fraktur and double-struck letters, and
+// the variants of Greek ones, draw as themselves where the host draws the glyphs its fonts lack,
+// as a browser does.
 #[test]
 fn ornate_letters_draw_where_the_host_has_them() {
     use egui::{GlyphBitmap, GlyphRasterizer, RasterizedGlyph};
@@ -502,12 +609,12 @@ fn ornate_letters_draw_where_the_host_has_them() {
         runs.map(|(text, _, _)| text).collect()
     };
     let mut plain = preview(source, 10_000);
-    rusty_theme::install(&plain.ctx, rusty_theme::Flavor::Reference);
+    install_without_math_letters(&mut plain);
     plain.run_steps(3);
     assert_eq!(letters(&plain), "CBE\u{3c6}x");
 
     let mut harness = preview(source, 10_000);
-    rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+    install_without_math_letters(&mut harness);
     // Draws every letter but the Fraktur x, which it lacks too.
     harness
         .ctx

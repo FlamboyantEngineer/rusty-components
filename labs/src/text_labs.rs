@@ -218,6 +218,14 @@ const DISPLAY_MATH: &[(&str, &str)] = &[
         r"\mathbf{\Sigma} \boldsymbol{\alpha} + \mathbf{\nabla} \hbar + \mathfrak{C} \in \mathbb{E} \subset \mathbb{R}, \quad \epsilon \phi",
     ),
     (
+        "Script, Fraktur and double-struck",
+        r"\mathcal{L}(f) \in \mathfrak{g} \otimes \mathbb{C}, \quad \mathbfcal{F} : \mathcal{A} \to \mathbb{N}, \quad \mathbffrak{S}_n",
+    ),
+    (
+        "Bold Greek",
+        r"\mathbf{\Sigma} = \boldsymbol{\mu} \boldsymbol{\mu}^T + \boldsymbol{\epsilon}, \quad \mathbf{\nabla} \cdot \boldsymbol{\omega} = 0",
+    ),
+    (
         "Colors",
         r"\textcolor{red}{a + b} = \textcolor{#2f81f7}{c} \quad \colorbox{yellow}{note}",
     ),

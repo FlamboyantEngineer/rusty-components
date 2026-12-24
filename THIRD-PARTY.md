@@ -10,6 +10,7 @@ material ends up in an application's binary.
 | Material | Where | Origin | License |
 | --- | --- | --- | --- |
 | Geist Regular, Medium and SemiBold, Geist Mono Regular | `crates/theme/fonts/` | [Geist](https://github.com/vercel/geist-font), Copyright (c) 2023 Vercel, in collaboration with basement.studio | SIL Open Font License 1.1, [text](crates/theme/fonts/OFL.txt) |
+| Rusty Math: 407 script, Fraktur, double-struck and Greek letters cut from STIX Two Math 2.13 by `tools/cut-math-font.py`, which names the source commit | `crates/theme/fonts/RustyMath-Regular.otf` | [STIX Fonts](https://github.com/stipub/stixfonts), Copyright 2001-2021 The STIX Fonts Project Authors; portions Copyright (c) 1998-2003 MicroPress, Inc., with Reserved Font Name TM Math | SIL Open Font License 1.1, [text](crates/theme/fonts/RustyMath-OFL.txt) |
 | Design tokens, widget designs and behaviour, syntax rules, texts and the glyphs Heroicons lacks | `crates/theme/tokens.json`, `crates/theme/src/generated.rs`, `crates/components/src/` | `FlamboyantEngineer/ui-components`, the design source, of the same owner | distributed here under this repository's MIT license |
 | Glyph paths of the outline icons | `crates/components/src/glyph/generated.rs` | [Heroicons 2.2.0](https://github.com/tailwindlabs/heroicons), Copyright (c) Tailwind Labs, Inc. | MIT, text in the file |
 | Emoji names, tags and shortcodes | `crates/components/src/emoji_picker/generated.txt` | [Emojibase](https://emojibase.dev), through ui-components, Copyright (c) 2017-2019 Miles Johnson | MIT, text below |
@@ -36,6 +37,7 @@ without embedding any. The pictures in `docs/images/` are screenshots of the lab
 | Material | Feature | Crate | License |
 | --- | --- | --- | --- |
 | Geist and Geist Mono | `geist` | `rusty-theme` | SIL Open Font License 1.1 |
+| Rusty Math, cut from STIX Two Math | `math` | `rusty-theme` | SIL Open Font License 1.1 |
 | Hack | `fallback-fonts` | `epaint_default_fonts` | MIT, with parts under the Bitstream Vera License |
 | Ubuntu Light | `fallback-fonts` | `epaint_default_fonts` | Ubuntu Font Licence 1.0 |
 | Noto Emoji | `monochrome-emoji` | `epaint_default_fonts` | SIL Open Font License 1.1 |

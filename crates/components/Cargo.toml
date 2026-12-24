@@ -96,8 +96,8 @@ compare = []
 codes = []
 # The rich text editor, on the canvist engine.
 rich-text = ["dep:canvist", "dep:serde_json"]
-# The math preview, typesetting LaTeX.
-math = ["dep:pulldown-latex"]
+# The math preview, typesetting LaTeX, and the letters it styles (54 kB).
+math = ["dep:pulldown-latex", "rusty-theme/math"]
 # Code blocks, the code editor and its JSON editing, and the expression field.
 code = ["dep:regex-automata", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message

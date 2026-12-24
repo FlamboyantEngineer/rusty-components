@@ -125,6 +125,37 @@ fn install_without_geist_changes_no_font() {
     assert_eq!(Weight::Strong.family(), egui::FontFamily::Proportional);
 }
 
+// RC-THEME-3.4: the math letters stand in a family of their own, so ordinary text never draws from
+// them, and go when the host replaces the fonts.
+#[cfg(feature = "math")]
+#[test]
+fn math_letters_stand_apart_from_the_text_fonts() {
+    let ctx = egui::Context::default();
+    add_host_font(&ctx);
+    pass(&ctx);
+    assert_eq!(rusty_theme::math_family(&ctx), None);
+    install(&ctx, Flavor::Reference);
+    pass(&ctx);
+    let family = rusty_theme::math_family(&ctx).expect("installed with the theme");
+    let fonts = definitions(&ctx);
+    assert_eq!(fonts.families[&family], ["Rusty Math"]);
+    for (other, faces) in &fonts.families {
+        let has = faces.iter().any(|face| face == "Rusty Math");
+        assert_eq!(has, *other == family, "{other:?}: {faces:?}");
+    }
+    let font = egui::FontId::new(14.0, family);
+    let (letters, ascii) = ctx.fonts_mut(|fonts| {
+        let letters = "\u{212d}\u{1d49c}\u{1d538}\u{1d6c2}\u{3d5}";
+        let ascii = (' '..='~').any(|c| fonts.has_glyph(&font, c));
+        (fonts.has_glyphs(&font, letters), ascii)
+    });
+    assert!(letters, "script, Fraktur, double-struck and Greek letters");
+    assert!(!ascii, "no letter of ordinary text");
+    ctx.set_fonts(egui::FontDefinitions::default());
+    pass(&ctx);
+    assert_eq!(rusty_theme::math_family(&ctx), None);
+}
+
 // RC-THEME-3.1: the weights draw from their own Geist families.
 #[cfg(feature = "geist")]
 #[test]

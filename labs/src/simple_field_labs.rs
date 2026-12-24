@@ -520,7 +520,26 @@ pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                     .required(true)
                     .width(160.0)
                     .show(ui);
-                let _ = BooleanField::new("Disabled checkbox", &mut on)
+            });
+        },
+    );
+    section(
+        ui,
+        "Locked checkboxes",
+        "A read-only box has a dashed edge, ticked or not; a disabled one fades in one piece.",
+        |ui| {
+            row(ui, |ui| {
+                for (name, value) in [
+                    ("Read only, ticked", Some(true)),
+                    ("Read only, mixed", None),
+                    ("Read only, not ticked", Some(false)),
+                ] {
+                    let _ = BooleanField::new(name, &mut { value })
+                        .read_only(true)
+                        .width(160.0)
+                        .show(ui);
+                }
+                let _ = BooleanField::new("Disabled, ticked", &mut Some(true))
                     .enabled(false)
                     .width(160.0)
                     .show(ui);
