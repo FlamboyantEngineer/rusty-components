@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Rect, Response,
-    RichText, Sense, Stroke, StrokeKind, Ui, WidgetText,
+    RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
 };
 use rusty_theme::Theme;
 
@@ -125,6 +125,14 @@ impl Tone {
             Self::Danger => "danger",
         }
     }
+}
+
+/// Whether a part of `size` at the cursor shows, or is within about three rows of the view: a
+/// windowed list whose rows differ in height draws only these, so Tab reaches the next row.
+pub(crate) fn near_view(ui: &Ui, size: Vec2) -> bool {
+    /// Three rows of a list.
+    const NEAR: f32 = 96.0;
+    ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size).expand(NEAR))
 }
 
 /// Whether the widget has keyboard focus that the keyboard moved there, the egui reading of

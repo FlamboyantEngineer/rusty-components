@@ -318,3 +318,31 @@ fn retry_is_reached_with_tab() {
     harness.run();
     assert!(focused(&harness, "Outer isles"));
 }
+
+/// RC-CASCADER-FIELD-2.3: a level of more than 100 options draws those in view, and the keys reach
+/// every one.
+#[test]
+fn a_long_level_draws_the_options_in_view() {
+    let mut harness = field(None, |field| field);
+    harness.state_mut().options = (0..150)
+        .map(|n| CascaderOption::new(format!("o{n}"), format!("Option {n}")))
+        .collect();
+    harness.run();
+    open(&mut harness);
+    assert!(focused(&harness, "Option 0"));
+    let drawn = |harness: &Harness<'_, State>| {
+        harness
+            .get_all_by_role(Role::ListBoxOption)
+            .map(|option| option.accesskit_node().label().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    assert!((9..20).contains(&drawn(&harness).len()));
+    press(&mut harness, Key::End);
+    harness.run();
+    assert!(focused(&harness, "Option 149"));
+    let last = drawn(&harness);
+    assert!((9..20).contains(&last.len()), "{last:?}");
+    assert!(!last.contains(&"Option 100".to_owned()), "{last:?}");
+    press(&mut harness, Key::Enter);
+    assert_eq!(path(&harness), Some(vec!["o149"]));
+}

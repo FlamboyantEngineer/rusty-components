@@ -3,17 +3,23 @@
 //! `CascaderField`).
 
 use egui::{
-    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
-    common::{focus_visible, galley, press::pressed_within},
+    common::{
+        focus_visible, galley,
+        memory::{keep_drawn, recall_drawn},
+        near_view,
+        press::pressed_within,
+    },
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    list_view::AUTO_VIRTUALIZE_ROWS,
     overlay::{height_left, left_popup},
     picker::field_popup,
     strings,
@@ -815,7 +821,17 @@ impl<'a> CascaderField<'a> {
                     && path.get(level) == Some(&option.id)
             });
             let row_id = id.with(("option", level, option.id.as_str()));
+            // A long level draws the rows in view: another takes the room it took last.
+            if options.len() > AUTO_VIRTUALIZE_ROWS
+                && !focused
+                && let Some(size) = recall_drawn::<Vec2>(ui.ctx(), row_id)
+                && !near_view(ui, size)
+            {
+                ui.allocate_space(size);
+                continue;
+            }
             let response = option_row(ui, row_id, option, focused, active || chosen_leaf);
+            keep_drawn(ui.ctx(), row_id, response.rect.size());
             if focused && focus_now {
                 response.request_focus();
             }

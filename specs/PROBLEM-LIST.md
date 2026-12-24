@@ -21,6 +21,9 @@ Reference: ui-components `specs/PROBLEM-LIST.md`, `labs/reference/problem-list.c
   (RC-FORM-1.7), each targeting its field's control: in the default `Submit` mode it fills on the
   first submit and empties as the reader fixes the fields. `problems` wins over the form's;
   outside a form a list without `problems` is empty.
+- **1.5** Past 100 problems only the problems in view, about three past each edge, and the focused
+  one are drawn and in the accessibility tree; the others keep the room their text takes, so the
+  list keeps its height, and Tab walks on through them. The count covers every problem.
 
 ## RC-PROBLEM-LIST-2 Accessibility
 
