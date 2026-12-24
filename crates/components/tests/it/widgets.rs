@@ -1392,6 +1392,75 @@ fn a_read_only_switch_dashes_along_its_pill() {
     }
 }
 
+// RC-CHECKBOX-1.5: a disabled box that is ticked is one see-through shape, so its edge is no darker
+// than its fill.
+#[test]
+fn a_disabled_checkbox_has_no_darker_edge() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add_enabled(false, Checkbox::new(&mut true, "Alerts"));
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let row = harness
+        .get_by_role_and_label(Role::CheckBox, "Alerts")
+        .rect();
+    let shapes = track_shapes(&harness, row.shrink2(egui::vec2(0.0, 2.0)));
+    assert_eq!(shapes.len(), 1, "no edge over the fill: {shapes:?}");
+    assert_eq!(shapes[0].stroke.color, shapes[0].fill);
+    assert!(shapes[0].fill.a() < theme.accent().a(), "{shapes:?}");
+}
+
+// RC-CHECKBOX-1.6: a read-only box is edged in dashes that follow its corners, with a gap between
+// them and the fill of one that is ticked or mixed, in light and dark.
+#[test]
+fn a_read_only_checkbox_shows_its_dashes() {
+    use rusty_components::{BooleanField, Size};
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        for size in Size::ALL {
+            for value in [Some(false), Some(true), None] {
+                let mut harness = Harness::new_ui(move |ui| {
+                    let _ = BooleanField::new("Alerts", &mut value.clone())
+                        .size(size)
+                        .read_only(true)
+                        .show(ui);
+                });
+                harness.ctx.set_theme(theme);
+                harness.run();
+                let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+                let on = value != Some(false);
+                let (edge, fill) = if on {
+                    (theme.accent(), theme.accent())
+                } else {
+                    (theme.border_strong(), theme.canvas())
+                };
+                let what = format!("{size:?} {value:?}");
+                let ends = dash_ends_in(&harness, edge);
+                assert!(ends.len() >= 16, "{what}: {} ends", ends.len());
+                let edge = egui::Rect::from_points(&ends).expand(0.5);
+                assert!((edge.width() - size.mark_size(theme.tokens)).abs() < 0.6);
+                let boxes = track_shapes(&harness, edge.expand(0.5));
+                assert_eq!(boxes.len(), 1, "{what}: {boxes:?}");
+                assert_eq!(boxes[0].fill, fill, "{what}");
+                let inside = boxes[0].rect.left() - edge.left();
+                assert_eq!(inside > 1.5, on, "{what}: the fill starts {inside} in");
+            }
+        }
+    }
+}
+
+/// The ends of the one-pixel lines painted in `color`.
+fn dash_ends_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<egui::Pos2> {
+    let mut ends = Vec::new();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+            && stroke.color == color
+        {
+            ends.extend(points);
+        }
+    }
+    ends
+}
+
 // RC-CAROUSEL-1.3: the current thumbnail, and it alone, stands over an accent bar as wide as it,
 // which moves with the choice.
 #[test]

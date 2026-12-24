@@ -325,6 +325,28 @@ pub(crate) fn paint_border(
     }
 }
 
+/// Paints the box of a checkbox or the track of a switch that is `on` or not: `rect` in
+/// `fill` with the edge `stroke`, or with `dashes` along it where it is read-only.
+fn paint_box(
+    painter: &egui::Painter,
+    (rect, corner): (Rect, CornerRadius),
+    fill: egui::Color32,
+    stroke: Stroke,
+    on: bool,
+    dashes: Option<Vec<Shape>>,
+) {
+    let Some(dashes) = dashes else {
+        // One shape: the edge of a disabled box lies beside its see-through fill, not over it.
+        painter.rect(rect, corner, fill, stroke, StrokeKind::Inside);
+        return;
+    };
+    // The dashes share the fill's color while it is on: the fill keeps a pixel inside them, so
+    // they show on either ground.
+    let inset = if on { 2 } else { 0 };
+    painter.rect_filled(rect.shrink(f32::from(inset)), corner - inset, fill);
+    painter.extend(dashes);
+}
+
 /// Paints a checkbox's box and mark into `mark`, as [`Checkbox`] draws it, and returns its corner.
 pub(crate) fn paint_checkbox_mark(
     ui: &Ui,
@@ -348,9 +370,13 @@ pub(crate) fn paint_checkbox_mark(
     let (fill, border, glyph) = (fade(fill), fade(border), fade(theme.on_fill()));
     let corner = rusty_theme::radius(tokens.radius_sm);
     let painter = ui.painter();
-    painter.rect_filled(mark, corner, fill);
     let stroke = Stroke::new(1.0, border);
-    paint_border(painter, mark, corner, stroke, state.read_only);
+    let dashes = state.read_only.then(|| {
+        let mut dashes = Vec::new();
+        crate::field::dashed_frame(&mut dashes, mark, corner, stroke);
+        dashes
+    });
+    paint_box(painter, (mark, corner), fill, stroke, on, dashes);
     let inner = mark.shrink(2.0);
     if state.indeterminate {
         Glyph::Minus.paint_with_width(painter, inner, glyph, 2.5);
@@ -577,17 +603,10 @@ pub(crate) fn paint_switch(
     let painter = ui.painter();
     let corner = rusty_theme::radius(track.height() / 2.0);
     let stroke = Stroke::new(1.0, fade(border));
-    if look.read_only {
-        // The dashes of an on track share its fill's color: the fill keeps a pixel inside them,
-        // so they show on either ground.
-        let ground = if on { track.shrink(2.0) } else { track };
-        let ground_corner = rusty_theme::radius(ground.height() / 2.0);
-        painter.rect_filled(ground, ground_corner, fade(fill));
-        painter.extend(dashed_pill(track.shrink(0.5), stroke));
-    } else {
-        // One shape: the edge of a disabled track lies beside its see-through fill, not over it.
-        painter.rect(track, corner, fade(fill), stroke, StrokeKind::Inside);
-    }
+    let dashes = look
+        .read_only
+        .then(|| dashed_pill(track.shrink(0.5), stroke));
+    paint_box(painter, (track, corner), fade(fill), stroke, on, dashes);
     // `.ui-switch[data-pressed]`.
     if response.is_pointer_button_down_on() && !look.read_only {
         paint_focus_inset(painter, track, corner, theme);

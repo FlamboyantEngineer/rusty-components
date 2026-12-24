@@ -520,6 +520,14 @@ pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                     .required(true)
                     .width(160.0)
                     .show(ui);
+                let _ = BooleanField::new("Read-only checkbox", &mut on)
+                    .read_only(true)
+                    .width(160.0)
+                    .show(ui);
+                let _ = BooleanField::new("Read-only checkbox, off", &mut Some(false))
+                    .read_only(true)
+                    .width(160.0)
+                    .show(ui);
                 let _ = BooleanField::new("Disabled checkbox", &mut on)
                     .enabled(false)
                     .width(160.0)
