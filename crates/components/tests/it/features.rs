@@ -243,6 +243,8 @@ fn the_font_emoji_zone_and_persistence_features() {
     };
     turns_on("geist", "rusty-theme/geist");
     turns_on("fallback-fonts", "rusty-theme/fallback-fonts");
+    // RC-FEATURES-1.8
+    turns_on("math", "rusty-theme/math");
     turns_on("monochrome-emoji", "egui/monochrome_emoji_fonts");
     turns_on("color-emoji", "dep:twemoji-assets");
     turns_on("system-emoji", "dep:fontdb");
@@ -276,7 +278,7 @@ fn the_defaults_and_full() {
     assert_eq!(listed, every);
 }
 
-// RC-FEATURES-3.3, 3.4: the theme's defaults are its two fonts; the labs' `a11y` is off by
+// RC-FEATURES-3.3, 3.4: the theme's defaults are its two text fonts; the labs' `a11y` is off by
 // default.
 #[test]
 fn the_theme_and_lab_features() {
@@ -285,6 +287,7 @@ fn the_theme_and_lab_features() {
         theme.get("default"),
         Some(&vec!["geist".to_owned(), "fallback-fonts".to_owned()])
     );
+    assert!(theme.contains_key("math"), "{theme:?}");
     let labs = features(&read("../../labs/Cargo.toml"));
     assert!(labs.contains_key("a11y"), "{labs:?}");
     assert!(

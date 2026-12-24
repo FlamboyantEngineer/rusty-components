@@ -27,7 +27,8 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **1.7** `code` adds the [code block](CODE-BLOCK.md), the [code editor](CODE-EDITOR.md) with its
   JSON editing and the [expression field](EXPRESSION-FIELD.md). The
   [completion list](COMPLETION-LIST.md) is there without it.
-- **1.8** `math` adds the [math preview and math field](MATH-PREVIEW.md).
+- **1.8** `math` adds the [math preview and math field](MATH-PREVIEW.md), with the font of the letters
+  math styles (RC-THEME-3.4).
 - **1.9** `rich-text` adds the [rich text editor](RICH-TEXT-EDITOR.md).
 - **1.10** `pdf` adds the [PDF viewer](PDF-VIEWER.md) with the standard fonts. `pdf-cmaps` turns
   `pdf` on and adds the predefined character maps of Chinese, Japanese and Korean fonts, for files
@@ -58,7 +59,7 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **3.1** `geist` and `fallback-fonts` are on by default, and nothing else: features add up across a
   build, so a dependency that keeps the defaults brings no widget family with it.
 - **3.2** `full` turns on every feature but `persistence` and `system-time-zones`.
-- **3.3** `rusty-theme` has `geist` and `fallback-fonts`, both on by default.
+- **3.3** `rusty-theme` has `geist` and `fallback-fonts`, both on by default, and `math`, off by default.
 - **3.4** `rusty-labs` has `a11y`, off by default (specs/LABS.md, Tools and process).
 
 The lint gate compiles the crate with `full`, with the defaults, without them and with each feature

@@ -240,7 +240,7 @@ egui's included; features share crates, and `full` comes to 169.
 | `compare` | text, tree, block and redline comparison, merge view |  | 0 |  |
 | `codes` | QR code, barcode |  | 0 |  |
 | `rich-text` | the rich text editor | canvist, serde_json | 46 |  |
-| `math` | the math preview | pulldown-latex | 2 |  |
+| `math` | the math preview, with its script, Fraktur, double-struck and bold Greek letters | pulldown-latex | 2 | 54 kB for the letters |
 | `code` | code block, code editor, JSON editing, expression field | regex-automata, serde_json | 7 |  |
 | `conversation` | Markdown, chat, comments, composers, message scroller (with `code` and `compare`) | pulldown-cmark, jiff | 11 | Markdown alone 1.0 MB |
 | `time-zones` | the IANA time zone database on every platform, for `data-views` and `conversation` | jiff's bundle | 0 | 0.2 MB once zones are read |
@@ -249,7 +249,8 @@ egui's included; features share crates, and `full` comes to 169.
 | `persistence` (not in `full`) | split view and dock panel sizes kept by eframe | serde | 7 |  |
 | `system-time-zones` (not in `full`) | reads `/usr/share/zoneinfo` instead of bundling; use without `time-zones` |  | 0 |  |
 
-The bundled fonts lack many math signs (`∇`, `∈`, `∀`, `⇒`, `ℝ` and others, which draw as boxes):
+The bundled text fonts lack many math signs (`∇`, `∈`, `∀`, `⇒`, `ℝ` and others, which draw as boxes;
+the math preview has its own `ℝ` and other styled letters):
 an application that shows math turns on eframe's `system_fonts`, or adds a math font to
 `egui::FontDefinitions`.
 
@@ -287,7 +288,8 @@ cd tools && npm install && npm run sync   # rewrites the generated tokens and gl
 ## License
 
 [MIT](LICENSE). The embedded Geist fonts are under the SIL Open Font License 1.1
-([text](crates/theme/fonts/OFL.txt)), so `rusty-theme` is `MIT AND OFL-1.1`.
+([text](crates/theme/fonts/OFL.txt)), and so are the math letters, cut from STIX Two Math
+([text](crates/theme/fonts/RustyMath-OFL.txt)), so `rusty-theme` is `MIT AND OFL-1.1`.
 
 With the `color-emoji` feature an application ships Twemoji graphics, Copyright Twitter, Inc and
 other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/): it has

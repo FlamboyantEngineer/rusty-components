@@ -19,15 +19,21 @@ hook classes.
   Math wider than its room scrolls sideways inside its box by the wheel, a drag or, once focused,
   the arrows, Home and End; only while it overflows it joins the tab order and shows the focus
   ring inset. MathML is laid out with TeX's rules in the theme's type: single letters italic
-  (capital Greek upright), styled letters (`\mathbf`, `\mathbb`…) as bold or italic plain
-  letters, a bold one the bold face lacks (most Greek ones) drawn 0.06 em thicker, script, Fraktur
-  and double-struck letters and the variants of Greek ones (`\epsilon`, `\phi`) as themselves where
-  a font of the host or, on the web, the browser has them, operators spaced by their form (relations, binary operators, large operators,
+  (capital Greek upright), styled letters (`\mathbf`, `\mathit`…) as bold or italic plain
+  letters, operators spaced by their form (relations, binary operators, large operators,
   punctuation; none in scripts or for a leading sign), fractions and scripts shrinking by 0.71 a
   level down to half size, large operators enlarged and centered on the math axis with limits
   over and under in display style, fences, radicals, bars, braces and arrows drawn as strokes
   that stretch to their content, tables aligned by `columnalign` with `rowlines` and
   `columnlines`, and `menclose`, `mpadded`, `mphantom`, `mspace` and `merror`.
+  Script, Fraktur and double-struck letters, bold and bold italic Greek ones, the variants of Greek
+  ones (`\epsilon`, `\phi`) and the Hebrew ones draw as themselves on every platform, from the math
+  letters the theme installs with the `math` feature (RC-THEME-3.4). Where a host has replaced the
+  theme's fonts, they do so only if a font of the host or, on the web, the browser has them, and
+  are italic or bold plain letters otherwise. A bold letter no bold font has (Greek in `\mathbfsfup`
+  and `\mathbfsfit`, or marked by `mathvariant` in a renderer's own markup) is drawn 0.06 em
+  thicker. A letter such markup calls `script`, `fraktur` or `double-struck` by `mathvariant`
+  rather than by its character is a plain one.
 - **1.2** Source that does not typeset shows `mathInvalid` in the danger color and strong weight,
   then the renderer's reason, small and muted, then the source as written in small muted
   monospace; inline on one wrapping line, display stacked. A source longer than `max_length`

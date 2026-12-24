@@ -227,6 +227,15 @@ impl Style {
         }
     }
 
+    /// The text family that draws `variant`.
+    fn family(&self, variant: Variant) -> FontFamily {
+        match variant {
+            Variant::Bold | Variant::BoldItalic => self.bold.clone(),
+            Variant::Monospace => FontFamily::Monospace,
+            Variant::Upright | Variant::Italic => FontFamily::Proportional,
+        }
+    }
+
     /// The fraction rule's thickness, and the base of TeX's other clearances.
     fn rule(&self) -> f32 {
         (self.em() * 0.05).max(1.0)
@@ -245,16 +254,24 @@ fn colored<'s>(element: &MathElement, style: &'s Style) -> Cow<'s, Style> {
     }
 }
 
-/// Lays `math` out at `size`, the type size of level 0, with `bold` as the family of bold
-/// letters. `probes` lets it try what the host draws missing glyphs with; a host that wants a
-/// panic for them must not be asked.
+/// The families math draws in beside the theme's proportional and monospace ones.
+pub(crate) struct MathFaces {
+    /// Bold letters.
+    pub bold: FontFamily,
+    /// Script, Fraktur, double-struck and bold Greek letters, where the theme has installed them.
+    pub letters: Option<FontFamily>,
+    /// Lets the layout try what the host draws missing glyphs with; a host that wants a panic for
+    /// them must not be asked.
+    pub probes: bool,
+}
+
+/// Lays `math` out at `size`, the type size of level 0, in the theme's type and `faces`.
 pub(crate) fn layout_math(
     fonts: &mut FontsView<'_>,
     math: &MathElement,
     size: f32,
-    bold: FontFamily,
+    faces: MathFaces,
     colors: MathColors,
-    probes: bool,
 ) -> MathBox {
     let style = Style {
         base: size,
@@ -263,12 +280,13 @@ pub(crate) fn layout_math(
         display: math.attribute("display") == Some("block"),
         color: colors.text,
         named: false,
-        bold,
+        bold: faces.bold,
     };
     let mut layout = Layout {
         fonts,
         colors,
-        probes,
+        letters: faces.letters,
+        probes: faces.probes,
     };
     layout.element(math, &style)
 }
@@ -276,7 +294,9 @@ pub(crate) fn layout_math(
 struct Layout<'f, 'v> {
     fonts: &'f mut FontsView<'v>,
     colors: MathColors,
-    /// Letters the fonts lack may be tried (see [`layout_math`]).
+    /// The math letters' family (see [`MathFaces::letters`]).
+    letters: Option<FontFamily>,
+    /// Letters the fonts lack may be tried (see [`MathFaces::probes`]).
     probes: bool,
 }
 
@@ -459,46 +479,85 @@ impl Layout<'_, '_> {
         laid
     }
 
-    /// A run of text: math alphanumerics drawn as the letters they style, in the family that has
-    /// every glyph.
-    fn token(&mut self, text: &str, style: &Style, variant: Variant) -> MathBox {
-        let em = style.em();
-        let mut plain = String::with_capacity(text.len());
-        let mut variant = variant;
+    /// How `c` draws: the letter, the style it names, and whether the math letters' family draws
+    /// it rather than the text's fonts.
+    fn letter(&mut self, c: char, em: f32) -> (char, Option<Variant>, bool) {
+        if c.is_ascii() {
+            return (c, None, false);
+        }
+        if (ornate(c) || bold_greek(c)) && self.has_letter(c, em) {
+            return (c, Some(Variant::Upright), true);
+        }
+        if ornate(c) && self.draws(c, em) {
+            return (c, Some(Variant::Upright), false);
+        }
+        let (letter, styled) = plain_letter(c);
+        if self.has_letter(letter, em) && !self.text_has(letter, em) {
+            return (letter, styled, true);
+        }
+        let letter = match letter {
+            '\u{a0}' => ' ',
+            letter if self.draws(letter, em) => letter,
+            letter => common_form(letter),
+        };
+        (letter, styled, false)
+    }
+
+    /// A run of text: math alphanumerics drawn as themselves where a font has them, and as the
+    /// letters they style elsewhere, in the family that has every glyph.
+    fn token(&mut self, text: &str, style: &Style, mut variant: Variant) -> MathBox {
+        // The letters of the math family stand in runs of their own, with their variant.
+        let mut runs: Vec<(String, Option<Variant>)> = Vec::new();
         for c in text.chars() {
-            let (letter, styled) = plain_letter(c);
-            if ornate(c) && self.draws(c, em) {
-                plain.push(c);
-                variant = Variant::Upright;
+            if matches!(c, '\u{2061}'..='\u{2064}') {
                 continue;
             }
-            let letter = if self.draws(letter, em) {
-                letter
-            } else {
-                common_form(letter)
-            };
-            plain.push(if letter == '\u{a0}' { ' ' } else { letter });
-            if let Some(styled) = styled {
+            let (letter, styled, from_math) = self.letter(c, style.em());
+            let styled = styled.unwrap_or(variant);
+            if !from_math {
                 variant = styled;
             }
+            let own = from_math.then_some(styled);
+            match runs.last_mut() {
+                Some((run, last)) if *last == own => run.push(letter),
+                _ => runs.push((letter.to_string(), own)),
+            }
         }
-        let plain: String = plain
-            .chars()
-            .filter(|c| !matches!(c, '\u{2061}'..='\u{2064}'))
-            .collect();
-        if plain.is_empty() {
-            return MathBox::empty();
+        let mut laid: Option<MathBox> = None;
+        for (run, own) in runs {
+            let next = match (own, self.letters.clone()) {
+                (Some(own), Some(family)) => self.run(run, style, own, [family.clone(), family]),
+                _ => {
+                    let families = [style.family(variant), FontFamily::Proportional];
+                    self.run(run, style, variant, families)
+                }
+            };
+            if let Some(laid) = &mut laid {
+                let below = laid.ink_below.max(next.ink_below);
+                laid.push(next);
+                laid.ink_below = below;
+            } else {
+                laid = Some(next);
+            }
         }
-        let family = match variant {
-            Variant::Bold | Variant::BoldItalic => style.bold.clone(),
-            Variant::Monospace => FontFamily::Monospace,
-            Variant::Upright | Variant::Italic => FontFamily::Proportional,
-        };
+        laid.unwrap_or_default()
+    }
+
+    /// `text` in one `family` and variant, made bold by hand where a bold one draws the glyphs of
+    /// its `regular` family.
+    fn run(
+        &mut self,
+        text: String,
+        style: &Style,
+        variant: Variant,
+        [family, regular]: [FontFamily; 2],
+    ) -> MathBox {
+        let em = style.em();
         let italic = matches!(variant, Variant::Italic | Variant::BoldItalic);
-        let galley = self.letters(plain.clone(), family, em, italic, style.color);
+        let galley = self.letters(text.clone(), family, em, italic, style.color);
         let bold = matches!(variant, Variant::Bold | Variant::BoldItalic);
         let thicken = if bold {
-            let regular = self.letters(plain, FontFamily::Proportional, em, italic, style.color);
+            let regular = self.letters(text, regular, em, italic, style.color);
             if same_glyphs(&galley, &regular) {
                 em * SYNTHETIC_BOLD
             } else {
@@ -545,6 +604,21 @@ impl Layout<'_, '_> {
         self.fonts.layout_job(job)
     }
 
+    /// Whether the math letters' family has `c`.
+    fn has_letter(&mut self, c: char, em: f32) -> bool {
+        self.letters.as_ref().is_some_and(|family| {
+            let font = FontId::new(em, family.clone());
+            self.fonts.has_glyph(&font, c)
+        })
+    }
+
+    /// Whether the text's fonts have `c`.
+    fn text_has(&mut self, c: char, em: f32) -> bool {
+        [FontFamily::Proportional, FontFamily::Monospace]
+            .into_iter()
+            .any(|family| self.fonts.has_glyph(&FontId::new(em, family), c))
+    }
+
     /// Whether the fonts draw `c`, or what the host draws missing glyphs with (a browser, on the
     /// web) does: anything else comes out as the glyph of an unassigned character.
     fn draws(&mut self, c: char, em: f32) -> bool {
@@ -553,8 +627,7 @@ impl Layout<'_, '_> {
             return true;
         }
         let font = FontId::new(em, FontFamily::Proportional);
-        let monospace = FontId::new(em, FontFamily::Monospace);
-        if self.fonts.has_glyph(&font, c) || self.fonts.has_glyph(&monospace, c) {
+        if self.text_has(c, em) {
             return true;
         }
         if !self.probes {
@@ -1297,19 +1370,24 @@ fn same_glyphs(one: &Galley, other: &Galley) -> bool {
     glyphs(one).eq(glyphs(other))
 }
 
-/// A script, Fraktur or double-struck letter or digit: its form carries the meaning, and no other
-/// style of the plain letter looks like it.
+/// A script, Fraktur or double-struck letter or digit, or a Hebrew letter: its form carries the
+/// meaning, and no other style of the plain letter looks like it.
 fn ornate(c: char) -> bool {
     matches!(
         c,
         '\u{2102}' | '\u{210a}'..='\u{210d}' | '\u{2110}'..='\u{2112}' | '\u{2115}'
-            | '\u{2119}'..='\u{211d}' | '\u{2124}' | '\u{2128}' | '\u{212c}' | '\u{212d}'
-            | '\u{212f}'..='\u{2131}' | '\u{2133}' | '\u{2134}' | '\u{2145}'..='\u{2149}'
+            | '\u{2118}'..='\u{211d}' | '\u{2124}' | '\u{2128}' | '\u{212c}' | '\u{212d}'
+            | '\u{212f}'..='\u{2131}' | '\u{2133}'..='\u{2138}' | '\u{2145}'..='\u{2149}'
             | '\u{1d49c}'..='\u{1d59f}' | '\u{1d7d8}'..='\u{1d7e1}'
     )
 }
 
-/// A math alphanumeric symbol as the letter it styles, and its style: the theme's fonts have
+/// A bold or bold italic Greek letter with serifs, which the text's fonts have in one weight.
+fn bold_greek(c: char) -> bool {
+    matches!(c, '\u{1d6a8}'..='\u{1d6e1}' | '\u{1d71c}'..='\u{1d755}' | '\u{1d7ca}' | '\u{1d7cb}')
+}
+
+/// A math alphanumeric symbol as the letter it styles, and its style: the theme's text fonts have
 /// plain letters only.
 fn plain_letter(c: char) -> (char, Option<Variant>) {
     let code = u32::from(c);
