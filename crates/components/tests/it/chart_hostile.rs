@@ -180,11 +180,16 @@ fn bounds_that_are_not_finite_are_left_out() {
         &[f64::MAX, f64::MAX],
     ];
     for values in sets {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 2400.0))
+            .build_ui_state(
+                move |ui, bounds| every_chart(ui, values, *bounds),
+                (None, None),
+            );
         for low in ends {
             for high in ends {
-                let harness = drawn(vec2(600.0, 2400.0), move |ui| {
-                    every_chart(ui, values, (low, high));
-                });
+                *harness.state_mut() = (low, high);
+                harness.run_steps(2);
                 let texts = painted(&harness);
                 assert!(
                     !texts.iter().any(|t| t.contains("NaN") || t.contains('∞')),
