@@ -425,3 +425,37 @@ fn rc_chat_list_12_1_the_menu_is_named() {
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Menu, "Actions for Trip notes");
 }
+
+/// Types `text` a letter a frame on the first of the rows titled `titles`; gives the title focused
+/// after it.
+fn title_after_typing(titles: &[&str], text: &str) -> Option<String> {
+    let mut harness = harness(Host {
+        conversations: titles
+            .iter()
+            .map(|title| ChatConversation::new(*title, *title))
+            .collect(),
+        ..Host::default()
+    });
+    harness.run_steps(2);
+    let first = harness.query_all_by_role(Role::Row).next();
+    first?.focus();
+    harness.run_steps(2);
+    for letter in text.chars() {
+        harness.event(egui::Event::Text(letter.to_string()));
+        harness.step();
+    }
+    harness.run_steps(2);
+    focused_row(&harness)
+}
+
+// RC-CHAT-LIST-3.2, RC-LIST-ROW-3.2: typed letters ignore accents, and a letter that matches no
+// title ends the search, so the next one starts another.
+#[test]
+fn rc_chat_list_3_2_typeahead_ignores_accents_and_starts_over_after_a_miss() {
+    let titles = ["Apples", "\u{c9}clairs", "Notes"];
+    assert_eq!(
+        title_after_typing(&titles, "e").as_deref(),
+        Some("\u{c9}clairs")
+    );
+    assert_eq!(title_after_typing(&titles, "xn").as_deref(), Some("Notes"));
+}

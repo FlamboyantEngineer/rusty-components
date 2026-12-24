@@ -47,7 +47,8 @@ and reduced motion for the activity dots.
   (unless it has its own avatar), its unread count ("2 unread messages"), "muted", its status
   label, its activity and its time as shown; its last message is its description.
 - **3.2** Typing letters on a focused row moves focus to the next row whose title starts with
-  them; a pause of a second starts over.
+  them, as in a list view (RC-LIST-ROW-3.2): case and accents are ignored, letters within a
+  second of each other join one search, and a letter that matches no title ends the search.
 
 ## RC-CHAT-LIST-4 Selection
 

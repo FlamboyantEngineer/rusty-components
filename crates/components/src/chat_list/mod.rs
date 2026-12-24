@@ -8,8 +8,7 @@ mod model;
 mod row;
 
 use egui::{
-    Event, Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Shape, Ui, UiBuilder, pos2,
-    vec2,
+    Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Shape, Ui, UiBuilder, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -20,6 +19,7 @@ use row::{MIN_HEIGHT, PAD_X, RowPaint, paint_row, row_height, row_label, time_te
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{Typeahead, TypeaheadFold};
 use crate::relative_time::Clock;
 use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
 use crate::{
@@ -70,8 +70,7 @@ struct State {
     focus: Option<String>,
     /// Focus moved by keys, so its ring shows.
     keyboard: bool,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     /// Rows that fit the view, for Page Up and Page Down.
     page: usize,
     /// The Load more row had focus last frame.
@@ -309,10 +308,6 @@ impl ChatList<'_> {
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's input events: this reads only the ones it names, and egui adds more"
-    )]
     fn show_upright(mut self, ui: &mut Ui) -> ChatListResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -426,51 +421,16 @@ impl ChatList<'_> {
                 Step::PageUp => index.saturating_sub(page),
                 Step::PageDown => (index + page).min(end),
             });
-            let typed: Vec<String> = list.input(|input| {
-                input
-                    .events
-                    .iter()
-                    .filter_map(|event| match event {
-                        Event::Text(text) => Some(text.clone()),
-                        _ => None,
-                    })
-                    .collect()
+            // The space of a title being typed is a letter: the focused row takes no press.
+            let pause = crate::fit::TYPEAHEAD_PAUSE;
+            state.typeahead.hold_space(&list, pause);
+            let choose = list.input_mut(|input| {
+                crate::common::press::take(input, Modifiers::NONE, Key::Enter)
+                    || crate::common::press::take(input, Modifiers::NONE, Key::Space)
             });
-            let now = list.input(|input| input.time);
-            let mut found = None;
-            if now - state.typed_at > crate::fit::TYPEAHEAD_PAUSE {
-                state.typed.clear();
-            }
-            for text in typed {
-                // A space starts no search: it selects.
-                if state.typed.is_empty() && text.trim().is_empty() {
-                    continue;
-                }
-                state.typed.push_str(&text);
-                state.typed_at = now;
-                let typed = state.typed.to_lowercase();
-                // A first letter looks past the focused row; more letters refine from it.
-                let from = if state.typed.chars().count() == 1 {
-                    index + 1
-                } else {
-                    index
-                };
-                found = (0..keys.len())
-                    .map(|offset| (from + offset) % keys.len())
-                    .find(|&at| {
-                        rows.get(at)
-                            .is_some_and(|row| row.title.to_lowercase().starts_with(&typed))
-                    });
-            }
-            let choose = state.typed.is_empty()
-                && list.input_mut(|input| {
-                    crate::common::press::take(input, Modifiers::NONE, Key::Enter)
-                        || crate::common::press::take(input, Modifiers::NONE, Key::Space)
-                });
-            if !state.typed.is_empty() {
-                // The space belongs to the title being typed: the focused row takes no press.
-                list.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space));
-            }
+            let title = |at: usize| rows.get(at).map(|row| row.title.as_str());
+            let fold = TypeaheadFold::Lowercase;
+            let found = (state.typeahead).step(&list, pause, fold, index, keys.len(), title);
             if choose && let Some(key) = keys.get(index) {
                 out.selected = Some((*key).to_owned());
             }
