@@ -15,6 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use blocks::{ConflictMarkers, MergeConflictResolution, MergeViewResult, merge_view_result};
 
 use crate::common::access::accesskit_node;
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::{access::Describe as _, setters};
 use crate::{
     Button, MergeChunkKind, Textarea, Variant,
@@ -79,8 +80,19 @@ struct Memory {
     /// The offsets the panes had after the last sync.
     synced: [f32; 2],
     apply: [Option<f32>; 2],
+    /// The pane that moves, which the other one follows until it rests.
+    leader: Option<Leader>,
+    /// How wide the take actions of a conflict are, to stand at the end of its line.
+    takes: f32,
     /// The navigation's width last frame, to lay it out from the right.
     navigation: f32,
+}
+
+/// The pane the reader scrolls, or that glides to what took the focus.
+#[derive(Clone, Copy)]
+enum Leader {
+    Sides,
+    Result,
 }
 
 impl Memory {
@@ -318,7 +330,7 @@ impl<'a> MergeView<'a> {
             crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset);
         }
-        let output = scroll.show(ui, |ui| {
+        let output = scroll.show_revealing(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             let visible = ui.clip_rect();
             let top = ui.cursor().min.y;
@@ -402,7 +414,7 @@ impl<'a> MergeView<'a> {
             crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset);
         }
-        let output = scroll.show(ui, |ui| {
+        let output = scroll.show_revealing(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             let top = ui.cursor().min.y;
             // `.ui-merge-view__blocks { padding: 4px 0 }`.
@@ -507,7 +519,18 @@ impl<'a> MergeView<'a> {
                     .font(theme.font(tokens.font_size_sm, Weight::Regular))
                     .color(theme.muted()),
                 );
+                // `.ui-merge-view__actions { margin-inline-start: auto }`: one group at the end of the
+                // line, or of the next one where this one has no room.
+                if ui.available_size_before_wrap().x < memory.takes {
+                    ui.end_row();
+                }
                 ui.spacing_mut().item_spacing.x = 4.0;
+                let free = ui.available_size_before_wrap().x - memory.takes;
+                if memory.takes > 0.0 && free > 1.0 {
+                    // A hair less, so that rounding never wraps the last button.
+                    ui.add_space(free - 0.1);
+                }
+                let mut width = -4.0;
                 let takes = [
                     (
                         strings::merge_view_take(&self.titles[0]),
@@ -533,9 +556,14 @@ impl<'a> MergeView<'a> {
                             .size(Size::Sm),
                     );
                     memory.controls.push((button.id, conflict));
+                    width += button.rect.width() + 4.0;
                     if button.clicked() {
                         changed = Some(take);
                     }
+                }
+                if (memory.takes - width).abs() > 0.5 {
+                    memory.takes = width;
+                    ui.ctx().request_discard("the take actions were measured");
                 }
             });
             let mut text = conflict_text(&block.chunk, &resolution, markers);
@@ -593,20 +621,26 @@ impl<'a> MergeView<'a> {
         let [side, result] = memory.offsets;
         let [side_synced, result_synced] = memory.synced;
         let moved = |offset: f32, synced: f32| (offset - synced).abs() > 0.5;
+        let scrolled = (moved(side, side_synced), moved(result, result_synced));
+        // Where a pane lands that follows the other is no move of its own: answering it would
+        // stop the pane that leads on its way.
+        let leader = memory.leader.or(match scrolled {
+            (true, false) => Some(Leader::Sides),
+            (false, true) => Some(Leader::Result),
+            (true, true) | (false, false) => None,
+        });
         memory.synced = memory.offsets;
-        match (moved(side, side_synced), moved(result, result_synced)) {
-            (true, false) => {
-                let mapped = map_offset(side, &memory.side_tops, &memory.result_tops);
-                memory.apply[1] = Some(mapped);
-                memory.synced[1] = mapped;
+        memory.leader = None;
+        match (leader, scrolled) {
+            (Some(Leader::Sides), (true, _)) => {
+                memory.apply[1] = Some(map_offset(side, &memory.side_tops, &memory.result_tops));
             }
-            (false, true) => {
-                let mapped = map_offset(result, &memory.result_tops, &memory.side_tops);
-                memory.apply[0] = Some(mapped);
-                memory.synced[0] = mapped;
+            (Some(Leader::Result), (_, true)) => {
+                memory.apply[0] = Some(map_offset(result, &memory.result_tops, &memory.side_tops));
             }
-            (true, true) | (false, false) => return,
+            (Some(_) | None, _) => return,
         }
+        memory.leader = leader;
         ui.ctx().request_repaint();
     }
 }
