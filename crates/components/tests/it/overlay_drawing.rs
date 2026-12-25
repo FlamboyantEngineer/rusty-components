@@ -640,3 +640,48 @@ fn drawers_pad_their_header_body_and_footer() {
         "a border 12 px over the footer: {lines:?} {save:?}"
     );
 }
+
+// RC-DIALOG-1.2: the header's actions keep the control height the page has: a separator between
+// two of them shows, and egui's own buttons are as tall as in the body.
+#[test]
+fn a_dialog_header_keeps_the_height_of_its_actions() {
+    let mut harness = sized(true, |ui, open| {
+        let _ = Dialog::new("Report")
+            .header_actions(|ui| {
+                let _ = ui.button("Print");
+                ui.add(rusty_components::Separator::vertical());
+                let _ = ui.button("Share");
+            })
+            .show(ui.ctx(), open, |ui, _| {
+                let _ = ui.button("Inside");
+            });
+    });
+    harness.run_steps(12);
+    let theme = Theme::of_ctx(&harness.ctx);
+    let print = harness.rect_of(Role::Button, "Print");
+    let share = harness.rect_of(Role::Button, "Share");
+    let inside = harness.rect_of(Role::Button, "Inside");
+    assert!(
+        near(print.height(), inside.height()),
+        "{print:?} {inside:?}"
+    );
+    let between = share.right()..print.left();
+    let shapes = &harness.output().shapes;
+    let lines: Vec<Rect> = crate::drawing::painted_rects(shapes)
+        .into_iter()
+        .filter(|rect| rect.fill == theme.border())
+        .map(|rect| rect.rect)
+        .chain(shapes.iter().filter_map(|clipped| {
+            if let Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == theme.border()
+            {
+                Some(Rect::from_two_pos(points[0], points[1]))
+            } else {
+                None
+            }
+        }))
+        .filter(|line| between.contains(&line.center().x) && line.width() < 2.0)
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?} between {share:?} and {print:?}");
+    assert!(lines[0].height() > 10.0, "{lines:?}");
+}

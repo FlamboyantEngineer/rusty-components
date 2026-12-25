@@ -646,7 +646,7 @@ impl<'a> Dialog<'a> {
         let actions = self.header_actions.take();
         // The header is as tall as what it holds, not egui's control height: the body starts
         // 8 + 4 px under the title (RC-DIALOG-1.2).
-        ui.spacing_mut().interact_size.y = 0.0;
+        let control_height = std::mem::take(&mut ui.spacing_mut().interact_size.y);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let reserve =
@@ -684,6 +684,7 @@ impl<'a> Dialog<'a> {
                     parts.close_clicked = super::close_button(ui, dismiss);
                 }
                 if let Some(actions) = actions {
+                    ui.spacing_mut().interact_size.y = control_height;
                     actions(ui);
                 }
             });
