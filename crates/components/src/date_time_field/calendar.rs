@@ -87,6 +87,20 @@ pub(crate) fn page_header(
     .inner
 }
 
+/// `repeating-linear-gradient(135deg, transparent 0 4px, <color> 4px 5px)` over a square day: a
+/// 1 px line every 5 px along the diagonal. The last one, in the rounded corner, is left out.
+fn hatch(day: Rect, stroke: Stroke) -> impl Iterator<Item = Shape> {
+    let side = day.width();
+    (0_u8..)
+        .map(|line| (f32::from(line) * 5.0 + 4.5) * std::f32::consts::SQRT_2)
+        .take_while(move |along| *along < 2.0 * side - 3.0)
+        .map(move |along| {
+            let (far, near) = (along.min(side), (along - side).max(0.0));
+            let ends = [vec2(near, far), vec2(far, near)];
+            Shape::line_segment(ends.map(|end| day.min + end), stroke)
+        })
+}
+
 /// What the calendar is given.
 pub(crate) struct Calendar<'a> {
     pub id: Id,
@@ -111,6 +125,8 @@ pub(crate) struct Calendar<'a> {
     pub disabled: bool,
     /// Whether a day can be picked. A day within the bounds that cannot still takes focus.
     pub allowed: &'a dyn Fn(Date) -> bool,
+    /// The days the application refuses, such as weekends, which are faded and hatched.
+    pub unavailable: Option<&'a dyn Fn(Date) -> bool>,
     /// While a range is being chosen: its first day and the span the other end can reach.
     pub picking: Option<(Date, Date, Date)>,
     /// Days chosen one by one (a multi date field's set).
@@ -346,6 +362,9 @@ impl Calendar<'_> {
             let outside = date.month_start(0) != first;
             let reachable = first_day <= date && date <= last_day;
             let enabled = (self.allowed)(date) && reachable;
+            let refused = reachable
+                && !self.disabled
+                && self.unavailable.is_some_and(|refuses| refuses(date));
             let id = day_id(self.id, date);
             let sense = match (enabled, date == shown.focus && !self.disabled) {
                 (true, true) => Sense::click(),
@@ -409,12 +428,18 @@ impl Calendar<'_> {
             let painter = ui.painter();
             let corner = rusty_theme::radius(tokens.radius_sm);
             let ends_filled = selected && (!self.range || end);
+            // `[data-outside-month], [data-unavailable] { opacity: var(--ref-disabled-opacity) }`;
+            // a day a range cannot reach is muted alone.
+            let fade = |color| theme.faded(color, !outside && !refused);
             if ends_filled {
-                painter.rect_filled(rect, corner, theme.accent());
+                painter.rect_filled(rect, corner, fade(theme.accent()));
             } else if selected {
-                painter.rect_filled(rect, corner, theme.selected());
+                painter.rect_filled(rect, corner, fade(theme.selected()));
             } else if response.hovered() && enabled {
-                painter.rect_filled(rect, corner, theme.hover());
+                painter.rect_filled(rect, corner, fade(theme.hover()));
+            }
+            if refused && !outside {
+                painter.extend(hatch(rect, Stroke::new(1.0, fade(theme.border()))));
             }
             let today = self.today == Some(date);
             let color = if ends_filled {
@@ -424,6 +449,7 @@ impl Calendar<'_> {
             } else {
                 theme.text()
             };
+            let color = fade(color);
             let text = galley(
                 ui,
                 date.ymd().2.to_string(),

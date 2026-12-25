@@ -697,6 +697,7 @@ impl<'a> RelativeDateField<'a> {
                     bounds: (min, max),
                     disabled: false,
                     allowed: &allowed,
+                    unavailable: None,
                     picking: memory.anchor.map(|anchor| (anchor, first, last)),
                     set: &[],
                     presets: &[],

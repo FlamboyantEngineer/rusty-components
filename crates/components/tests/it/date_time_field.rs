@@ -11,6 +11,7 @@ use rusty_components::{
 };
 
 use super::assistive::{ask, reach};
+use super::drawing::painted_texts;
 use super::support::{Drive as _, Seen, calendar_button, focused_label, now};
 
 #[derive(Default)]
@@ -927,4 +928,34 @@ fn the_rule_beside_the_presets_stays_in_the_popup() {
         .collect();
     assert_eq!(rules.len(), 1, "one rule: {rules:?}");
     assert!(popup.contains_rect(rules[0]), "{:?} in {popup:?}", rules[0]);
+}
+
+// RC-DATE-TIME-FIELD-2.1: a refused day, a day of another month and a day outside the bounds look
+// different from one another and from a day to pick.
+#[test]
+fn days_that_cannot_be_picked_say_why() {
+    let mut harness = single(date, |field| {
+        field
+            .min_value("2026-03-03")
+            .unavailable(|date: Date| date.to_string() == "2026-03-12")
+    });
+    calendar_button(&harness).click();
+    harness.run();
+    let look = |name: &str| {
+        let day = harness.rect_of(Role::Button, name);
+        let mut texts = painted_texts(&harness).into_iter();
+        let number = texts.find(|text| day.contains(text.rect.center()));
+        let number = number.expect("the day has a number");
+        (number.color, lines_at(&harness, day.shrink(1.0)).len())
+    };
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let faded = theme.disabled(theme.muted());
+    assert_eq!(look("Wednesday, March 11, 2026"), (theme.text(), 0));
+    assert_eq!(
+        look("Monday, March 2, 2026"),
+        (theme.muted(), 0),
+        "too early"
+    );
+    assert_eq!(look("Thursday, April 2, 2026"), (faded, 0), "another month");
+    assert_eq!(look("Thursday, March 12, 2026"), (faded, 7), "refused");
 }

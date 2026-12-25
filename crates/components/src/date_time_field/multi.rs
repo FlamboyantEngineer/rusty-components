@@ -227,6 +227,7 @@ impl<'a> MultiDateField<'a> {
                         bounds: (min, max),
                         disabled,
                         allowed: &allowed,
+                        unavailable,
                         picking: None,
                         set: &dates,
                         presets: &[],

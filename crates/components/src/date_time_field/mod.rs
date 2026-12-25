@@ -845,6 +845,7 @@ impl DateTimeField<'_> {
                 bounds: (self.day_bound(false), self.day_bound(true)),
                 disabled: false,
                 allowed: &allowed,
+                unavailable: self.unavailable.as_deref(),
                 picking: self.picking(&run.memory),
                 set: &[],
                 presets: &presets,
