@@ -480,3 +480,130 @@ fn removing_a_filter_closes_its_editor() {
     assert!(harness.query_by_role(Role::Dialog).is_none());
     assert!(harness.has_focus(Role::Button, "Add filter"));
 }
+
+/// Which of `values` pass `operator` against `value` on the field named `field`.
+fn passing(
+    field: &str,
+    operator: FilterOperator,
+    value: &FilterValue,
+    values: &[FilterRecordValue],
+) -> Vec<usize> {
+    let fields = fields();
+    let condition = condition(field, operator, value.clone());
+    let field = fields.iter().find(|known| known.id == field);
+    let passes = |value: &FilterRecordValue| {
+        field.is_some_and(|field| matches_filter_condition(value, &condition, field))
+    };
+    let all = values.iter().enumerate();
+    all.filter(|(_, value)| passes(value))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+// RC-FILTER-BAR-3.1: each number operator and each date operator passes its own side of the value.
+#[test]
+fn every_comparison_passes_its_own_side() {
+    use FilterOperator as Operator;
+    let three = FilterValue::Number(Decimal::from(3));
+    let numbers = [2.0, 3.0, 4.0].map(FilterRecordValue::Number);
+    let table: [(Operator, &[usize]); 6] = [
+        (Operator::Equals, &[1]),
+        (Operator::NotEquals, &[0, 2]),
+        (Operator::LessThan, &[0]),
+        (Operator::AtMost, &[0, 1]),
+        (Operator::GreaterThan, &[2]),
+        (Operator::AtLeast, &[1, 2]),
+    ];
+    for (operator, expected) in table {
+        let passed = passing("count", operator, &three, &numbers);
+        assert_eq!(passed, expected, "{operator:?}");
+    }
+    let third = FilterValue::Date("2024-03-03".to_owned());
+    let days = ["2024-03-02", "2024-03-03", "2024-03-04"].map(text);
+    let table = [
+        (Operator::Before, 0),
+        (Operator::Equals, 1),
+        (Operator::After, 2),
+    ];
+    for (operator, expected) in table {
+        assert_eq!(
+            passing("due", operator, &third, &days),
+            [expected],
+            "{operator:?}"
+        );
+    }
+}
+
+// RC-FILTER-BAR-3.1: a text equals the whole value and starts with its beginning.
+#[test]
+fn text_equals_the_whole_and_starts_with_the_beginning() {
+    let tea = FilterValue::Text("tea".to_owned());
+    let texts = ["Tea", "Teapot", "Green tea"].map(text);
+    let table: [(FilterOperator, &[usize]); 4] = [
+        (FilterOperator::Equals, &[0]),
+        (FilterOperator::NotEquals, &[1, 2]),
+        (FilterOperator::StartsWith, &[0, 1]),
+        (FilterOperator::Contains, &[0, 1, 2]),
+    ];
+    for (operator, expected) in table {
+        assert_eq!(
+            passing("name", operator, &tea, &texts),
+            expected,
+            "{operator:?}"
+        );
+    }
+}
+
+// RC-FILTER-BAR-2.2: the editor of a filter shows the value it is given: both ends of a number
+// range, a date and a yes or no.
+#[test]
+fn editors_show_the_value_they_are_given() {
+    let mut harness = bar(vec![
+        condition(
+            "count",
+            FilterOperator::Between,
+            FilterValue::NumberRange(NumberBounds {
+                min: Some(Decimal::from(2)),
+                max: Some(Decimal::from(5)),
+            }),
+        ),
+        condition(
+            "due",
+            FilterOperator::Before,
+            FilterValue::Date("2024-03-09".to_owned()),
+        ),
+        condition("flag", FilterOperator::Equals, FilterValue::Boolean(false)),
+    ]);
+    harness.run();
+    let mut open = |at: usize| {
+        let chips = harness.get_all_by_role(Role::Button);
+        let chips: Vec<_> = chips
+            .filter(|chip| {
+                let name = chip.accesskit_node().label().unwrap_or_default();
+                ["Count", "Due", "Flagged"]
+                    .iter()
+                    .any(|field| name.starts_with(field))
+            })
+            .collect();
+        chips[at].click();
+        harness.run();
+        harness.run();
+        let values: Vec<String> = harness
+            .query_all_by(|node| {
+                [Role::SpinButton, Role::NumberInput, Role::TextInput].contains(&node.role())
+            })
+            .filter_map(|node| node.value())
+            .collect();
+        let chosen: Vec<String> = harness
+            .query_all_by_role(Role::RadioButton)
+            .filter(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+            .filter_map(|node| node.accesskit_node().label())
+            .collect();
+        harness.press(egui::Key::Escape).run();
+        harness.run();
+        (values, chosen)
+    };
+    assert_eq!(open(0).0, ["2", "5"]);
+    assert_eq!(open(1).0, ["3", "9", "2024"]);
+    assert_eq!(open(2).1, ["False"]);
+}

@@ -1321,3 +1321,17 @@ fn nodes_and_edges_out_of_view_draw_nothing() {
     assert_eq!(shapes(40, 5000.0), shapes(2, 5000.0), "out of view");
     assert!(shapes(5, 20.0) >= shapes(2, 20.0) + 6, "in view");
 }
+
+#[test]
+fn rc_diagram_canvas_4_1_space_selects_the_focused_node() {
+    let mut harness = canvas(true);
+    harness.run();
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Space, Modifiers::NONE);
+    assert_eq!(harness.state().selection.len(), 1);
+    let chosen = harness.state().selection.clone();
+    focus_node(&mut harness, "Inlet");
+    press_key(&mut harness, Key::Space, Modifiers::SHIFT);
+    assert_eq!(harness.state().selection.len(), 2, "Shift adds");
+    assert!(harness.state().selection.is_superset(&chosen));
+}

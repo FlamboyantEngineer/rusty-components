@@ -1753,3 +1753,38 @@ fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
 }
+
+// RC-BREADCRUMB-1.2, RC-BREADCRUMB-1.7: a crumb hidden in the menu opens its address too.
+#[test]
+fn a_hidden_crumb_opens_its_address() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 200.0))
+        .build_ui(|ui| {
+            let mut crumbs = trail();
+            crumbs[1] = Crumb::new("Garden").id("garden").url("#garden");
+            let _ = Breadcrumb::new(crumbs)
+                .overflow(BreadcrumbOverflow::Menu)
+                .show(ui);
+        });
+    harness.run();
+    harness.get_by_label_contains("more item").click();
+    harness.run();
+    let entry = harness.rect_of_label("Garden").center();
+    harness.event(egui::Event::PointerMoved(entry));
+    let mut opened = Vec::new();
+    for pressed in [true, false] {
+        harness.event(super::support::primary(entry, pressed));
+        for _ in 0..3 {
+            harness.step();
+            let commands = &harness.output().platform_output.commands;
+            opened.extend(commands.iter().filter_map(|command| {
+                if let egui::OutputCommand::OpenUrl(open) = command {
+                    Some(open.url.clone())
+                } else {
+                    None
+                }
+            }));
+        }
+    }
+    assert_eq!(opened, ["#garden"]);
+}

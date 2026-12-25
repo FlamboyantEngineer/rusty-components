@@ -794,3 +794,23 @@ fn a_split_keeps_the_caret_before_the_rest() {
     harness.run();
     assert_eq!(input(&harness), "aQ");
 }
+
+// RC-TAGS-INPUT-1.3: a field that allows duplicates takes the same tag twice.
+#[test]
+fn duplicates_are_taken_where_allowed() {
+    for (allowed, expected) in [(false, vec!["red"]), (true, vec!["red", "red"])] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, tags: &mut Vec<String>| {
+                let _ = TagsInput::new("Labels", tags)
+                    .allows_duplicates(allowed)
+                    .show(ui);
+            },
+            vec!["red".to_owned()],
+        );
+        harness.run();
+        harness.focus(Role::TextInput, "Labels").run();
+        harness.type_in(Role::TextInput, "Labels", "red").run();
+        harness.press(Key::Enter).run();
+        assert_eq!(*harness.state(), expected, "{allowed}");
+    }
+}

@@ -2720,3 +2720,45 @@ fn undo_reverts_every_edit_the_owner_still_holds() {
         ["Pear", "Plantain", "Banana", "Apple"]
     );
 }
+
+// RC-TABLE-4.2, RC-TABLE-4.3: leaving the resizer during a keyboard resize keeps the width, by
+// Tab as by a press elsewhere, and reports it once.
+#[test]
+fn leaving_the_resizer_keeps_the_width() {
+    for by_press in [false, true] {
+        let mut harness = table(desk());
+        harness.run();
+        harness.press(Key::Tab).run();
+        for key in [Key::ArrowUp, Key::ArrowRight, Key::Enter, Key::ArrowRight] {
+            harness.press(key).run();
+            harness.run();
+        }
+        assert!(focused(&harness, Role::Slider, "Resize Name"));
+        if by_press {
+            harness.click(Role::RowHeader, "Banana").run();
+        } else {
+            harness.press(Key::Tab).run();
+        }
+        harness.run();
+        assert_eq!(
+            harness.state().state.widths.get("name"),
+            Some(&170.0),
+            "{by_press}"
+        );
+        assert_eq!(harness.state().widths_changed, 1, "{by_press}");
+    }
+}
+
+// RC-TABLE-17.3: `clear` forgets the edits, so that nothing is left to undo.
+#[test]
+fn a_cleared_history_undoes_nothing() {
+    let mut harness = editing_table(fruit());
+    harness.run();
+    rename(&mut harness, "Apple", "Pear");
+    assert!(harness.state().history.can_undo());
+    harness.state_mut().history.clear();
+    assert!(!harness.state().history.can_undo());
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(reported_names(&harness), ["Pear"]);
+    assert_eq!(harness.state().rows[0].name, "Pear");
+}

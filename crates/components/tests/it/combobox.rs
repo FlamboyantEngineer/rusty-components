@@ -949,3 +949,18 @@ fn a_held_remove_button_draws_its_disc() {
     harness.run();
     assert!(harness.state().values.is_empty(), "letting go removes it");
 }
+
+// RC-COMBOBOX-2.2, RC-COMBOBOX-6.1: deleting the whole text of a single combobox clears its
+// choice, once.
+#[test]
+fn deleting_the_text_clears_the_choice() {
+    let mut harness = holding("pear", |combobox| combobox);
+    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.press(Key::End).run();
+    for left in [Some("pear"), Some("pear"), Some("pear"), None] {
+        harness.press(Key::Backspace).run();
+        assert_eq!(harness.state().value.as_deref(), left);
+    }
+    assert_eq!(harness.state().text, "");
+    assert_eq!(harness.state().changes, [ComboboxChangeReason::Clear]);
+}

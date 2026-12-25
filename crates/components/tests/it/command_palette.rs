@@ -516,3 +516,30 @@ fn a_long_page_scrolls_without_gaps() {
         assert!((0.5..=11.5).contains(&gap), "{rows:?}");
     }
 }
+
+// RC-COMMAND-PALETTE-2.1: a command draws its glyph before its label.
+#[test]
+fn a_command_draws_its_glyph() {
+    use rusty_components::Glyph;
+    let leading = |glyph: Option<Glyph>| {
+        let mut harness = harness();
+        let mut command = Command::new("tidy", "Tidy up");
+        if let Some(glyph) = glyph {
+            command = command.glyph(glyph);
+        }
+        harness.state_mut().entries = vec![command.into()];
+        open_from_notes(&mut harness);
+        harness.run_steps(4);
+        let label = super::drawing::painted_text(&harness, "Tidy up").rect;
+        let color = rusty_theme::Theme::of_ctx(&harness.ctx).text();
+        let row = egui::Rect::from_min_max(
+            egui::pos2(label.left() - 30.0, label.top() - 4.0),
+            egui::pos2(label.left(), label.bottom() + 4.0),
+        );
+        let shapes = &harness.output().shapes;
+        let points = super::drawing::points_in(shapes, color);
+        points.iter().filter(|point| row.contains(**point)).count()
+    };
+    assert_eq!(leading(None), 0);
+    assert!(leading(Some(Glyph::PencilSquare)) > 0);
+}

@@ -797,3 +797,53 @@ fn rc_chart_17_1_states_hold_until_the_next_sample() {
         "{heat} {fan}"
     );
 }
+
+/// Opens the menu of the secondary button at `at` and presses `items` in turn.
+fn choose_at(harness: &mut Harness<'_, Host>, at: Pos2, items: &[&str]) {
+    point_at(harness, at);
+    for pressed in [true, false] {
+        button(
+            harness,
+            at,
+            (PointerButton::Secondary, pressed),
+            Modifiers::NONE,
+        );
+    }
+    for item in items {
+        harness.run_steps(4);
+        harness.click_label(item);
+    }
+    harness.run_steps(4);
+}
+
+// RC-CHART-15.2: the plot's menu adds a marker where the pointer is and moves one here; its own
+// menu and the Delete key take it away.
+#[test]
+fn markers_are_placed_and_deleted_by_menu_and_key() {
+    let readings = || Host::new((0..=10).map(|i| (f64::from(i) * 10.0, 1.0)));
+    let mut harness = linked(readings(), |channel, _| bare(channel));
+    let plot = plot(&harness);
+    let across = |part: f32| pos2(plot.min.x + plot.width() * part, plot.center().y);
+    let marker = |harness: &Harness<'_, Host>| {
+        harness
+            .query_by_role_and_label(Role::Slider, "Marker M1")
+            .map(|slider| slider.rect())
+    };
+    assert_eq!(marker(&harness), None);
+    choose_at(&mut harness, across(0.53), &["Add marker", "Here"]);
+    let placed = marker(&harness).expect("a marker");
+    assert!(
+        (placed.center().x - across(0.53).x).abs() < 2.0,
+        "{placed:?}"
+    );
+    choose_at(&mut harness, across(0.25), &["Marker M1", "Here"]);
+    let moved = marker(&harness).expect("the marker").center();
+    assert!((moved.x - across(0.25).x).abs() < 2.0, "{moved:?}");
+    choose_at(&mut harness, moved, &["Delete marker"]);
+    assert_eq!(marker(&harness), None);
+
+    choose_at(&mut harness, across(0.53), &["Add marker", "Here"]);
+    harness.focus(Role::Slider, "Marker M1").run_steps(3);
+    harness.press(egui::Key::Delete).run_steps(3);
+    assert_eq!(marker(&harness), None);
+}

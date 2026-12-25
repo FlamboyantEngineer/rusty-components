@@ -400,3 +400,24 @@ fn a_long_grid_draws_the_cells_near_the_view() {
     long.press(Key::Enter).run();
     assert_eq!(long.state().chosen.len(), 1);
 }
+
+// RC-CHARACTER-GRID-1.3: Left goes back a cell and stops at the first; Up goes a row up, into
+// the section above, and stops in the first row.
+#[test]
+fn left_and_up_go_back() {
+    let mut harness = harness(2, &[]);
+    harness.run();
+    let step = |harness: &mut Harness<'_, Lab>, key: Key| {
+        harness.press(key).run();
+        super::support::focused_label(harness)
+    };
+    harness.focus(Role::Row, "Section sign").run();
+    let first = Some("Section sign".to_owned());
+    assert_ne!(step(&mut harness, Key::ArrowRight), first);
+    assert_eq!(step(&mut harness, Key::ArrowLeft), first);
+    assert_eq!(step(&mut harness, Key::ArrowLeft), first);
+    assert_eq!(step(&mut harness, Key::ArrowUp), first);
+    let below = step(&mut harness, Key::ArrowDown);
+    assert_ne!(below, first);
+    assert_eq!(step(&mut harness, Key::ArrowUp), first);
+}
