@@ -549,7 +549,7 @@ impl Strip<'_> {
             .enumerate()
             .map(|(index, reserved)| {
                 let icon_room = if self.icons.get(index).copied().flatten().is_some() {
-                    tokens.icon_size_sm + 6.0
+                    tokens.icon_size_lg + 6.0
                 } else {
                     0.0
                 };
@@ -720,8 +720,8 @@ impl Strip<'_> {
                     let color = tab_color(&theme, selected || hovered, enabled);
                     let label = tab_label(ui, &theme, (*label_text, reserved), font_size, selected);
                     let icon = self.icons.get(index).copied().flatten();
-                    // .ui-tabs__icon { width: icon-size-sm; margin-inline-end: 6px }
-                    let icon_room = icon.map_or(0.0, |_| tokens.icon_size_sm + 6.0);
+                    // .ui-tabs__icon is an Icon of 1rem; margin-inline-end: 6px.
+                    let icon_room = icon.map_or(0.0, |_| tokens.icon_size_lg + 6.0);
                     let close_room = mark.as_ref().map_or(0.0, |_| mark_room);
                     // The icon and label centre in the room left of the close mark.
                     let room =
@@ -737,8 +737,8 @@ impl Strip<'_> {
                         icon.paint(
                             &painter,
                             Rect::from_center_size(
-                                pos2(start.x + tokens.icon_size_sm / 2.0, rect.center().y),
-                                Vec2::splat(tokens.icon_size_sm),
+                                pos2(start.x + tokens.icon_size_lg / 2.0, rect.center().y),
+                                Vec2::splat(tokens.icon_size_lg),
                             ),
                             color,
                         );
