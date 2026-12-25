@@ -67,7 +67,8 @@
   `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)).
 - **1.9** The shadcn flavor draws `labs/shadcn/segmented-choice.css`: no frame and no lines between
   the segments, which are as tall as the control, 8 px padded (6 at `Xs`) in medium type. An invalid
-  group has a 3 px ring of 20% danger round it.
+  group has a 3 px ring of 20% danger round it. In dark the segments lie on the field fill, so the
+  chosen one, the selected color over it, is lighter than any ground the group stands on.
 
 ## RC-TABS-1 Tabs
 

@@ -912,6 +912,39 @@ struct SegmentedLook {
     invalid: bool,
 }
 
+/// What the segments lie on: a bordered frame, or in the shadcn look nothing but the ring of an
+/// invalid group and, in dark, the fill of the fields beside it, so that the chosen segment is the
+/// lightest part on any ground (RC-SEGMENTED-1.9).
+fn paint_segments_frame(ui: &Ui, frame: Rect, corner: CornerRadius, invalid: bool, theme: &Theme) {
+    let fade = |color| theme.faded(color, ui.is_enabled());
+    let painter = ui.painter();
+    match theme.flavor {
+        Flavor::Reference => {
+            let border = if invalid {
+                theme.tokens.danger.color()
+            } else {
+                theme.border()
+            };
+            let stroke = Stroke::new(1.0, fade(border));
+            painter.rect(
+                frame,
+                corner,
+                fade(theme.canvas()),
+                stroke,
+                StrokeKind::Inside,
+            );
+        }
+        Flavor::Shadcn => {
+            if theme.dark {
+                painter.rect_filled(frame, corner, fade(theme.tokens.field_fill.color()));
+            }
+            if invalid {
+                paint_invalid_halo(painter, frame, corner, theme);
+            }
+        }
+    }
+}
+
 /// The segments' drawing and keys, shared by every value type: reports the group's response and
 /// the index picked this frame.
 fn segmented_core(
@@ -999,22 +1032,7 @@ fn segmented_core(
     let corner = rusty_theme::radius(radius);
     let enabled = ui.is_enabled();
     let fade = |color| theme.faded(color, enabled);
-    if !shadcn {
-        let border = if invalid {
-            tokens.danger.color()
-        } else {
-            theme.border()
-        };
-        ui.painter().rect(
-            frame,
-            corner,
-            fade(theme.canvas()),
-            Stroke::new(1.0, fade(border)),
-            StrokeKind::Inside,
-        );
-    } else if invalid {
-        paint_invalid_halo(ui.painter(), frame, corner, &theme);
-    }
+    paint_segments_frame(ui, frame, corner, invalid, &theme);
     let count = labels.len();
     // The first and the last segment follow the frame's corners inside its border.
     let inner = if shadcn {

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use egui::{Color32, Rect, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::Harness;
 use rusty_components::{
     Badge, BadgeVariant, Banner, BooleanField, BooleanVariant, Button, Glyph, Issue,
     SegmentedChoice, SelectionMode, Size, Switch, Tabs, Tag, TagGroup, ToggleButton, Tone, Variant,
@@ -248,7 +248,8 @@ fn banners_follow_their_stylesheet() {
 fn tabs_follow_their_stylesheet() {
     for size in [Size::Sm, Size::Md, Size::Lg] {
         for (harness, theme) in shadcn(move |ui| {
-            let tabs = Tabs::new(&mut 0, [(0, "Code"), (1, "Issues")]).label("Views");
+            let mut current = 0;
+            let tabs = Tabs::new(&mut current, [(0, "Code"), (1, "Issues")]).label("Views");
             let _ = tabs.size(size).show(ui);
         }) {
             let what = format!("{size:?}, dark {}", theme.dark);
@@ -312,7 +313,8 @@ fn segments_follow_their_stylesheet() {
     for (size, padding) in sizes {
         for (harness, theme) in shadcn(move |ui| {
             ui.horizontal(|ui| {
-                let choice = SegmentedChoice::new(&mut 0, [(0, "All"), (1, "Any")]);
+                let mut current = 0;
+                let choice = SegmentedChoice::new(&mut current, [(0, "All"), (1, "Any")]);
                 ui.add(choice.label("Match").size(size).equal(false));
             });
         }) {
@@ -407,8 +409,8 @@ fn invalid_choices_have_a_ring() {
             assert_eq!(rings.len(), 1, "{variant:?}: {rings:?}");
             assert_eq!(rings[0].1, 3.0, "{variant:?}");
             let edges = rings_in(&harness.output().shapes, theme.tokens.danger.color());
-            let edged = edges.iter().any(|(rect, _)| *rect == rings[0].0);
-            assert_eq!(edged, variant == BooleanVariant::Switch, "{edges:?}");
+            let has_edge = edges.iter().any(|(rect, _)| *rect == rings[0].0);
+            assert_eq!(has_edge, variant == BooleanVariant::Switch, "{edges:?}");
         }
     }
 }
@@ -437,5 +439,39 @@ fn a_selected_tag_stands_out() {
             "dark {}: {on:?} on {off:?}: {seen}",
             theme.dark
         );
+    }
+}
+
+// RC-SEGMENTED-1.9: on the page, a surface and a raised card, the chosen segment stands out from
+// the ground more than the other one does.
+#[test]
+fn the_chosen_segment_stands_out_on_any_ground() {
+    for ground in [Theme::canvas, Theme::surface, Theme::raised] {
+        for (harness, theme) in shadcn(move |ui| {
+            let fill = ground(&Theme::of(ui));
+            egui::Frame::new().fill(fill).show(ui, |ui| {
+                ui.add(SegmentedChoice::new(&mut 0, [(0, "All"), (1, "Any")]));
+            });
+        }) {
+            let ground = ground(&theme);
+            // What lies under the middle of a segment's upper edge, over the ground.
+            let shown = |name: &str| {
+                let at =
+                    harness.rect_of(Role::RadioButton, name).center_top() + egui::vec2(0.0, 3.0);
+                painted_rects(&harness.output().shapes)
+                    .iter()
+                    .filter(|drawn| drawn.rect.contains(at))
+                    .fold(ground, |under, drawn| under.blend(drawn.fill))
+            };
+            let (chosen, other) = (shown("All"), shown("Any"));
+            let what = format!("dark {}: {chosen:?}, {other:?} on {ground:?}", theme.dark);
+            assert!(
+                contrast(chosen, ground) > contrast(other, ground) + 0.1,
+                "{what}"
+            );
+            if theme.dark {
+                assert!(chosen.r() > other.r() && other.r() > ground.r(), "{what}");
+            }
+        }
     }
 }
