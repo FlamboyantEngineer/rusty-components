@@ -547,6 +547,18 @@ fn loading_cover_fades_in() {
     let duration = theme.tokens.duration;
     harness.run_steps((duration / 0.05).ceil() as usize + 4);
     assert_eq!(cover_alpha(&harness), Some(full.a()));
+    // And out again once the work is done.
+    *harness.state_mut() = false;
+    harness.step();
+    harness.step();
+    let leaving = cover_alpha(&harness);
+    assert!(
+        leaving.is_some_and(|alpha| alpha > 0 && alpha < full.a()),
+        "the cover did not fade out: {leaving:?} of {}",
+        full.a()
+    );
+    harness.run_steps((duration / 0.05).ceil() as usize + 4);
+    assert_eq!(cover_alpha(&harness), None);
 }
 
 /// The filled rectangles in `shape`, nested ones included, that `keep` keeps.
