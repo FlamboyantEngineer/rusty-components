@@ -1850,3 +1850,19 @@ fn an_item_that_leaves_the_row_hands_its_focus_on() {
     let first = first.into_iter().find(|fruit| harness.shows_label(fruit));
     assert_eq!(heir.as_deref(), first);
 }
+
+// RC-ZOOM-CONTROL-1.4: the slider's groove ends flush with the thumb at the smallest and the
+// largest zoom.
+#[test]
+fn the_zoom_grooves_ends_are_the_thumbs() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ZoomControl::new(&mut 100.0).show(ui);
+    });
+    harness.run();
+    let slider = harness.rect_of(Role::Slider, "Zoom level");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let grooves = super::drawing::fills_in(&harness, theme.border_strong());
+    let groove = grooves.iter().find(|fill| slider.contains_rect(**fill));
+    let width = groove.map(egui::Rect::width);
+    assert_eq!(width, Some(slider.width()), "{grooves:?} in {slider:?}");
+}

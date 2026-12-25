@@ -372,8 +372,7 @@ impl<'a> ZoomControl<'a> {
         reach.describe(&response, index as f64);
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
-            let track_rect =
-                Rect::from_center_size(rect.center(), vec2(width - thumb + track, track));
+            let track_rect = Rect::from_center_size(rect.center(), vec2(width, track));
             painter.rect_filled(
                 track_rect,
                 rusty_theme::radius(tokens.radius_full.min(127.0)),
