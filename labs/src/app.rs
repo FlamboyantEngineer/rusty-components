@@ -454,12 +454,12 @@ mod tests {
         harness.get_by_role_and_label(Role::ComboBox, "Lab").click();
         harness.run();
         expect_search_focused(&harness, "Glyphs");
-        // Only the labs near the view are drawn; each says how many the list holds.
+        // Only the labs near the view are drawn; the list says how many it holds.
+        let option = harness.get_by_role_and_label(Role::ListBoxOption, "Glyphs");
+        let list = std::iter::successors(option.accesskit_node().parent(), |node| node.parent())
+            .find(|node| node.role() == Role::ListBox);
         assert_eq!(
-            harness
-                .get_by_role_and_label(Role::ListBoxOption, "Glyphs")
-                .accesskit_node()
-                .size_of_set(),
+            list.and_then(|list| list.size_of_set()),
             Some(Lab::ALL.len())
         );
     }
@@ -656,9 +656,24 @@ mod tests {
             right(&harness) > 500.0,
             "no sample is wider than the window"
         );
-        for label in harness.query_all_by_role(Role::Label) {
-            let text = label.accesskit_node().value().unwrap_or_default();
-            assert!(label.rect().right() <= 500.0, "{text}");
+        // The captions under the barcodes belong to the samples; the titles and notes do not.
+        for text in [
+            "Formats",
+            "Each format with and without its human-readable value.",
+            "Module width, height and quiet zone",
+            "One-point modules, a short symbol, and a wider quiet zone than the format needs.",
+            "Names and invalid values",
+            "A caller's name, then a wrong check digit, a character Code 128 cannot hold and a length UPC-A does not take.",
+        ] {
+            let right = harness
+                .query_all_by_role(Role::Label)
+                .filter(|label| label.accesskit_node().value().as_deref() == Some(text))
+                .map(|label| label.rect().right())
+                .reduce(f32::max);
+            assert!(
+                right.is_some_and(|right| right <= 500.0),
+                "{text}: {right:?}"
+            );
         }
         harness.hover_at(egui::pos2(250.0, 400.0));
         wheel(&mut harness, vec2(-900.0, 0.0));
