@@ -521,11 +521,14 @@ impl<'a> TreeCompare<'a> {
                     } else {
                         (Glyph::ArrowLeft, strings::TREE_GO_TO_OLD_POSITION)
                     };
+                    // `.ui-tree-compare__jump { color: var(--ref-info) }`.
+                    let info = Theme::of(ui).tokens.info.color();
                     if ui
                         .add(
                             Button::icon(glyph, label)
                                 .variant(Variant::Ghost)
-                                .size(Size::Xs),
+                                .size(Size::Xs)
+                                .content_color(info),
                         )
                         .clicked()
                     {
@@ -746,7 +749,7 @@ fn paint_row(
             (TreeChange::Removed, TreeCompareSide::Left)
             | (TreeChange::Added, TreeCompareSide::Right)
             | (TreeChange::Moved, _) => tone.map(|tone| theme.tint(tone, tokens.tint_subtle)),
-            (TreeChange::Changed, _) => Some(theme.tint(tokens.warning.color(), tokens.tint)),
+            (TreeChange::Changed, _) => Some(theme.tint(tokens.warning_fill.color(), tokens.tint)),
             _ => None,
         };
         if let Some(fill) = fill {
@@ -802,7 +805,7 @@ fn paint_row(
             TreeChange::Added => Glyph::Plus,
             TreeChange::Removed => Glyph::Minus,
             TreeChange::Changed => Glyph::PencilSquare,
-            TreeChange::Unchanged | TreeChange::Moved => Glyph::Pan,
+            TreeChange::Unchanged | TreeChange::Moved => Glyph::ArrowsUpDown,
         };
         let side_len = tokens.icon_size_sm;
         let center = pos2(inner.left() + cell + MARKER / 2.0, rect.center().y);
