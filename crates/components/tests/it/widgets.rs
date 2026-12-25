@@ -1543,3 +1543,33 @@ fn an_accent_bar_marks_the_current_thumbnail() {
         assert!(bars[0].top() > picture.bottom(), "{slide}: under it");
     }
 }
+
+// RC-TABS-1.3: a tab's icon is drawn before its label, in the label's color.
+#[test]
+fn tabs_draw_their_icons() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            let _ = Tabs::new(current, [(0, "Code"), (1, "Issues")])
+                .icons(vec![Some(rusty_components::Glyph::Users), None])
+                .show(ui);
+        },
+        0,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let side = theme.tokens.icon_size_sm;
+    let label = crate::drawing::painted_text(&harness, "Code");
+    let icon = egui::Rect::from_center_size(
+        egui::pos2(label.rect.left() - 6.0 - side / 2.0, label.rect.center().y),
+        egui::Vec2::splat(side + 4.0),
+    );
+    let mut shapes = harness.output().shapes.clone();
+    shapes.retain(|clipped| icon.contains_rect(clipped.shape.visual_bounding_rect()));
+    crate::drawing::assert_draws_glyph(
+        &crate::drawing::outline(&shapes, label.color),
+        rusty_components::Glyph::Users,
+        side,
+        label.color,
+        "the tab's icon",
+    );
+}
