@@ -72,7 +72,10 @@ pub(super) fn draw(
         .read_positions
         .iter()
         .filter(|(who, at)| at == &message.id && who != chat.current_user)
-        .map(|(who, _)| Avatar::new(chat.name_of(who)).color_key(who.clone()))
+        .map(|(who, _)| {
+            let avatar = chat.participant(who).map(super::ChatParticipant::avatar);
+            avatar.unwrap_or_else(|| Avatar::new(chat.name_of(who)))
+        })
         .collect();
     let mut view = ChatMessage::new(message.id.as_str())
         .row(row)

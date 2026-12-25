@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 
 use crate::{
-    AttachmentData, AttachmentStatus, ChatAuthor, ChatMessageData, ChatPart, ChatTextFormat,
-    ComposerMessage, MessageToken, PresenceStatus,
+    AttachmentData, AttachmentStatus, Avatar, AvatarShape, ChatAuthor, ChatMessageData, ChatPart,
+    ChatTextFormat, ComposerMessage, MessageToken, PresenceStatus,
 };
 
 /// Who takes part: a person or an assistant (`ChatParticipant.kind`).
@@ -58,10 +58,23 @@ impl ChatParticipant {
 
     /// The author a message of theirs shows.
     pub(crate) fn author(&self) -> ChatAuthor {
-        let author = ChatAuthor::new(self.name.clone()).color_key(self.id.clone());
-        match self.status {
-            Some(status) => author.status(status),
-            None => author,
+        ChatAuthor {
+            status: self.status,
+            shape: self.shape(),
+            ..ChatAuthor::new(self.name.clone())
+        }
+    }
+
+    /// Their avatar, colored by their name as everywhere else (RC-CHAT-1.13).
+    pub(crate) fn avatar(&self) -> Avatar {
+        Avatar::new(self.name.clone()).shape(self.shape())
+    }
+
+    /// The outline of their avatar: a rounded square for an assistant (`toMessageAuthor`).
+    fn shape(&self) -> AvatarShape {
+        match self.kind {
+            ParticipantKind::Person => AvatarShape::Circle,
+            ParticipantKind::Assistant => AvatarShape::Rounded,
         }
     }
 }

@@ -11,8 +11,8 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::{
-    Avatar, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus, RelativeTime,
-    Variant,
+    Avatar, AvatarShape, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus,
+    RelativeTime, Variant,
     common::{
         galley,
         memory::{keep_drawn, recall_drawn},
@@ -161,6 +161,8 @@ pub struct ChatAuthor {
     pub initials: Option<String>,
     /// The key the avatar's color is picked by, the name by default.
     pub color_key: Option<String>,
+    /// The avatar's outline: a circle by default, a rounded square for an assistant in a chat.
+    pub shape: AvatarShape,
     /// A presence shown on the avatar, and named with it.
     pub status: Option<PresenceStatus>,
 }
@@ -179,6 +181,8 @@ impl ChatAuthor {
         initials(initials: impl Into<String>) = Some(initials.into());
         /// The key the avatar's color is picked by.
         color_key(key: impl Into<String>) = Some(key.into());
+        /// The avatar's outline.
+        shape(shape: AvatarShape) = shape;
         /// A presence on the avatar (RC-CHAT-TRANSCRIPT-2.5).
         status(status: PresenceStatus) = Some(status);
     }
@@ -198,6 +202,7 @@ impl ChatAuthor {
             self.initials.as_ref(),
             self.color_key.as_ref(),
         )
+        .shape(self.shape)
         .size(Size::Sm);
         match self.status {
             Some(status) => avatar.status(status),

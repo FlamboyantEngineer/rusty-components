@@ -1337,12 +1337,9 @@ impl<'a> Chat<'a> {
                     self.participants
                         .iter()
                         .filter(|p| p.id != self.current_user)
-                        .map(|p| {
-                            let avatar = crate::Avatar::new(p.name.clone()).color_key(p.id.clone());
-                            match p.status {
-                                Some(status) => avatar.status(status),
-                                None => avatar,
-                            }
+                        .map(|p| match p.status {
+                            Some(status) => p.avatar().status(status),
+                            None => p.avatar(),
                         }),
                 );
             if let Some(title) = &self.title {
