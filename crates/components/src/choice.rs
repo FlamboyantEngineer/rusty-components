@@ -774,6 +774,7 @@ pub struct SegmentedChoice<'a, T: PartialEq + Clone> {
     equal: bool,
     icons: Option<Vec<Glyph>>,
     invalid: bool,
+    read_only: bool,
 }
 
 impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
@@ -793,6 +794,7 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
             equal: true,
             icons: None,
             invalid: false,
+            read_only: false,
         }
     }
 
@@ -815,6 +817,12 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
         self.invalid = invalid;
         self
     }
+
+    /// Keeps the segments in the tab order and leaves `current` alone.
+    pub(crate) fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
 }
 
 impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
@@ -833,6 +841,7 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
                 size: self.size,
                 equal: self.equal,
                 invalid: self.invalid,
+                read_only: self.read_only,
             },
             selected,
         );
@@ -894,6 +903,7 @@ struct SegmentedLook {
     size: Size,
     equal: bool,
     invalid: bool,
+    read_only: bool,
 }
 
 /// The segments' drawing and keys, shared by every value type: reports the group's response and
@@ -910,6 +920,7 @@ fn segmented_core(
         size,
         equal,
         invalid,
+        read_only,
     } = look;
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
@@ -1039,19 +1050,19 @@ fn segmented_core(
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
         });
         focus_clicked(&response);
-        if response.clicked() {
+        if response.clicked() && !read_only {
             pick = Some(index);
         }
         if response.has_focus() && pick.is_none() {
             // The segments take the arrow keys, which egui would otherwise use to move focus.
             if let Some(next) = Group::RADIOS.target(ui, id, index, count, |_| true) {
-                pick = Some(next);
+                pick = (!read_only).then_some(next);
                 moved = Some(next);
             }
         }
         let segment_corner = corner_at(index);
         let painter = ui.painter();
-        if !selected && response.hovered() && enabled {
+        if !selected && response.hovered() && enabled && !read_only {
             painter.rect_filled(rect, segment_corner, theme.hover());
         }
         if index > 0 {

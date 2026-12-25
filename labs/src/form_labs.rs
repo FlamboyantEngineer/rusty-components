@@ -1701,6 +1701,17 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
             }
         },
     );
+    section(
+        ui,
+        "Read-only",
+        "The first list's filters: each chip takes focus and is read, and nothing changes them.",
+        |ui| {
+            let _ = FilterBar::new("read", &fields, &mut lab.conditions)
+                .label("Read-only filters")
+                .read_only(true)
+                .show(ui);
+        },
+    );
 }
 
 /// Open or in-progress tasks that are urgent or take at least 3 hours, and not owned by Sam.
@@ -1799,6 +1810,17 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
         |ui| {
             let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree)
                 .now(lab_now())
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Read-only",
+        "The first tree: its fields take focus and are read, and nothing changes them.",
+        |ui| {
+            let _ = ConditionBuilder::new("read-tree", &fields, &mut lab.tree)
+                .label("Read-only conditions")
+                .read_only(true)
                 .show(ui);
         },
     );

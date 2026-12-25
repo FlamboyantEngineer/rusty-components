@@ -355,3 +355,43 @@ fn rows_are_as_dense_as_the_reference() {
         .height();
     assert!((height - 32.0).abs() < 0.5, "{height}");
 }
+
+// RC-TRANSFER-LIST-2.7: the rows of a read-only list take focus and its filters work, and nothing
+// is selected, moved or reordered.
+#[test]
+fn a_read_only_list_is_read_and_filtered_only() {
+    let mut harness = harness(&["apple", "date"], |list| {
+        list.read_only(true).reordering(true)
+    });
+    harness.run();
+    for name in [
+        "Move selected to Chosen",
+        "Move all to Chosen",
+        "Move selected to Available",
+        "Move all to Available",
+        "Move up",
+        "Move down",
+    ] {
+        assert!(harness.is_disabled(Role::Button, name), "{name}");
+    }
+    assert!(!harness.is_disabled(Role::Row, "Banana"));
+    harness.click(Role::Row, "Banana").run();
+    harness.press(Key::ArrowDown).run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("Cherry"));
+    harness.press(Key::Enter).run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
+    assert!(harness.shows_label("3 items"));
+    let (from, to) = (
+        harness.rect_of(Role::Row, "Date").center(),
+        harness.rect_of(Role::Row, "Apple").center_top(),
+    );
+    super::support::drag(&mut harness, from, to, 5);
+    harness.run();
+    harness.focus(Role::SearchInput, "Filter Available").run();
+    harness
+        .type_in(Role::SearchInput, "Filter Available", "crem")
+        .run();
+    assert_eq!(rows_of(&harness, TransferSide::Available), ["Crème"]);
+    assert_eq!(harness.state().value, ["apple", "date"]);
+    assert_eq!(harness.state().changes, 0);
+}

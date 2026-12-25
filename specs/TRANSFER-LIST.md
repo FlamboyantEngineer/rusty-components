@@ -56,6 +56,9 @@ press or Enter moves a row, and the chosen side can be reordered. Each side is a
   politely, "N items moved to <title>" (`1 item moved to …`), through `announcer` or the list's
   own; a move that takes nothing announces nothing, and reordering is not a move across. `changed`
   reports every change of the value.
+- **2.7** With `read_only(true)` both sides can be read: the rows take focus and scroll and the
+  filters work, but no row is selected, every move and reorder button is disabled, and Enter, a
+  double press and a drag move nothing.
 
 ## Not ported
 

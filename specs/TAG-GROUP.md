@@ -26,3 +26,5 @@ arrows.
   selection, multiple toggles. A selected tag is filled with the accent tint over the canvas, a selectable
   tag the strong border on hover; `selection_changed` reports a change.
 - **1.5** Keyboard focus draws the focus ring 1 pixel outside the tag.
+- **1.6** With `read_only(true)` the group is as one that is not `removable`: its tags take focus and
+  show which are selected, and presses and keys neither remove nor select one.

@@ -1,11 +1,11 @@
 //! Filter bar: structured filters as a row of chips that each open an editor, an add menu, a
 //! clear button and an optional search (`specs/FILTER-BAR.md`, after ui-components' `FilterBar`).
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, CursorIcon, Id, IdSalt, Layout, Rect, Response, Sense, Stroke, StrokeKind,
-    TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
+    Align, CornerRadius, CursorIcon, Galley, Id, IdSalt, Layout, Rect, Response, Sense, Stroke,
+    StrokeKind, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -57,6 +57,7 @@ pub struct FilterBar<'a> {
     conditions: &'a mut Vec<FilterCondition>,
     label: Option<String>,
     now: Option<f64>,
+    read_only: bool,
 }
 
 impl fmt::Debug for FilterBar<'_> {
@@ -81,6 +82,7 @@ impl<'a> FilterBar<'a> {
             conditions,
             label: None,
             now: None,
+            read_only: false,
         }
     }
 
@@ -90,6 +92,9 @@ impl<'a> FilterBar<'a> {
         /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
         /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
         now(now: f64) = Some(now);
+        /// Shows the filters without letting the reader change them: the chips take focus and open
+        /// nothing, and the add and clear buttons are disabled (RC-FILTER-BAR-2.6).
+        read_only(read_only: bool) = read_only;
     }
 
     /// Draws the bar.
@@ -131,6 +136,7 @@ impl<'a> FilterBar<'a> {
         let fields = self.fields;
         let conditions = self.conditions;
         let now = self.now;
+        let read_only = self.read_only;
         let label = self.label.unwrap_or_else(|| strings::FILTERS.to_owned());
         let mut changed = false;
         let mut removed = None;
@@ -142,7 +148,7 @@ impl<'a> FilterBar<'a> {
         let mut open = memory
             .open
             .clone()
-            .filter(|_| !crate::overlay::left_open(ui.ctx(), id));
+            .filter(|_| !read_only && !crate::overlay::left_open(ui.ctx(), id));
         // A controlled host that removed the open chip's condition closes its editor for good.
         if let Some((field, occurrence)) = &open
             && conditions
@@ -190,8 +196,12 @@ impl<'a> FilterBar<'a> {
                         let outcome = match field {
                             Some(field) => {
                                 let mut is_open = open.as_ref() == Some(&key);
-                                let outcome =
-                                    chip(ui, chip_id, field, condition, &mut is_open, now);
+                                let outcome = if read_only {
+                                    read_only_chip(ui, chip_id, field, condition);
+                                    ChipOutcome::default()
+                                } else {
+                                    chip(ui, chip_id, field, condition, &mut is_open, now)
+                                };
                                 if is_open {
                                     open = Some(key);
                                 } else if open.as_ref() == Some(&key) {
@@ -199,7 +209,7 @@ impl<'a> FilterBar<'a> {
                                 }
                                 outcome
                             }
-                            None => unavailable_chip(ui, &condition.field),
+                            None => unavailable_chip(ui, &condition.field, read_only),
                         };
                         changed |= outcome.changed;
                         if outcome.removed {
@@ -212,7 +222,8 @@ impl<'a> FilterBar<'a> {
                             .start_glyph(Glyph::Plus)
                             .variant(Variant::Ghost)
                             .content_color(Theme::of(ui).accent_ink())
-                            .size(Size::Sm),
+                            .size(Size::Sm)
+                            .enabled(!read_only),
                     )
                     .size(Size::Sm)
                     .show(ui, |menu| {
@@ -235,7 +246,8 @@ impl<'a> FilterBar<'a> {
                                 Button::new(strings::CLEAR_ALL_FILTERS)
                                     .variant(Variant::Ghost)
                                     .content_color(Theme::of(ui).muted())
-                                    .size(Size::Sm),
+                                    .size(Size::Sm)
+                                    .enabled(!read_only),
                             )
                             .clicked()
                     {
@@ -290,6 +302,63 @@ struct ChipOutcome {
     removed: bool,
 }
 
+/// A chip's text on one line, dimmed unless `enabled`, and as assistive technology reads it:
+/// `.ui-filter-bar__chip-button { max-width: 320px; text-overflow: ellipsis }`.
+fn chip_text(
+    ui: &Ui,
+    field: &FilterField,
+    condition: &FilterCondition,
+    enabled: bool,
+) -> (Arc<Galley>, String) {
+    let theme = Theme::of(ui);
+    let text = filter_condition_text(condition, field);
+    let ink = theme.faded(theme.text(), enabled);
+    let muted = theme.faded(theme.muted(), enabled);
+    let font = theme.control_font(Size::Sm, Weight::Regular);
+    let strong = theme.control_font(Size::Sm, Weight::Strong);
+    let mut job = LayoutJob::default();
+    job.append(&text.field, 0.0, TextFormat::simple(strong, ink));
+    job.append(
+        &format!(" {}", text.operator),
+        0.0,
+        TextFormat::simple(font.clone(), muted),
+    );
+    if !text.value.is_empty() {
+        job.append(
+            &format!(" {}", text.value),
+            0.0,
+            TextFormat::simple(font, ink),
+        );
+    }
+    let galley = one_line_job(ui, job, 320.0 - 2.0 * CHIP_PADDING);
+    (galley, text.joined())
+}
+
+/// A chip of a read-only bar: its text, dimmed as a disabled button's, which takes focus so that
+/// it can be read and does nothing else (RC-FILTER-BAR-2.6).
+fn read_only_chip(ui: &mut Ui, id: Id, field: &FilterField, condition: &FilterCondition) {
+    let theme = Theme::of(ui);
+    let (galley, joined) = chip_text(ui, field, condition, false);
+    let (frame, rect) = pill(ui, &theme, galley.size().x, false);
+    let sense = Sense::focusable_noninteractive();
+    let button = ui.interact(rect, id.with("button"), sense);
+    widget_info(&button, &|| {
+        WidgetInfo::labeled(egui::Role::Button, false, &joined)
+    });
+    let at = pos2(
+        rect.min.x + CHIP_PADDING,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(at, galley, theme.text());
+    let corner = rusty_theme::radius(theme.tokens.radius_full);
+    let dashed = !condition.is_complete(field);
+    paint_border(ui, frame.rect, corner, theme.border(), dashed);
+    if focus_visible(&button) {
+        paint_focus_inset(ui.painter(), rect, corner, &theme);
+    }
+    button.on_hover_cursor(CursorIcon::NotAllowed);
+}
+
 /// `.ui-filter-bar__chip`: a pill holding the chip's button and its remove button; the button
 /// opens the condition's editor in a popover titled by the field.
 fn chip(
@@ -302,27 +371,9 @@ fn chip(
 ) -> ChipOutcome {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    let text = filter_condition_text(condition, field);
     let incomplete = !condition.is_complete(field);
-    let font = theme.control_font(Size::Sm, Weight::Regular);
-    let mut job = LayoutJob::default();
-    let strong = theme.control_font(Size::Sm, Weight::Strong);
-    job.append(&text.field, 0.0, TextFormat::simple(strong, theme.text()));
-    job.append(
-        &format!(" {}", text.operator),
-        0.0,
-        TextFormat::simple(font.clone(), theme.muted()),
-    );
-    if !text.value.is_empty() {
-        job.append(
-            &format!(" {}", text.value),
-            0.0,
-            TextFormat::simple(font, theme.text()),
-        );
-    }
-    // `.ui-filter-bar__chip-button { max-width: 320px; text-overflow: ellipsis }`.
-    let galley = one_line_job(ui, job, 320.0 - 2.0 * CHIP_PADDING);
-    let (frame, button_rect) = pill(ui, &theme, galley.size().x);
+    let (galley, joined) = chip_text(ui, field, condition, true);
+    let (frame, button_rect) = pill(ui, &theme, galley.size().x, true);
     let corner = rusty_theme::radius(tokens.radius_full);
     let border = if *open {
         theme.accent()
@@ -330,7 +381,6 @@ fn chip(
         theme.border()
     };
     let button = crate::common::press::button(ui, button_rect, id.with("button"));
-    let joined = text.joined();
     let expanded = *open;
     widget_info(&button, &|| {
         WidgetInfo::labeled(egui::Role::Button, true, &joined)
@@ -386,6 +436,7 @@ fn chip(
                         width: 260.0,
                         density: crate::Density::Default,
                         gap: 8.0,
+                        read_only: false,
                         now,
                     },
                 )
@@ -399,12 +450,12 @@ fn chip(
 }
 
 /// A chip for a condition whose field the host no longer lists: its text and remove button.
-fn unavailable_chip(ui: &mut Ui, field: &str) -> ChipOutcome {
+fn unavailable_chip(ui: &mut Ui, field: &str, read_only: bool) -> ChipOutcome {
     let theme = Theme::of(ui);
     let text = strings::condition_field_unavailable(field);
     let font = theme.control_font(Size::Sm, Weight::Strong);
     let galley = crate::common::galley(ui, text.as_str(), font);
-    let (frame, text_rect) = pill(ui, &theme, galley.size().x);
+    let (frame, text_rect) = pill(ui, &theme, galley.size().x, !read_only);
     widget_info(&frame, &|| {
         WidgetInfo::labeled(egui::Role::Label, true, &text)
     });
@@ -413,6 +464,11 @@ fn unavailable_chip(ui: &mut Ui, field: &str) -> ChipOutcome {
         text_rect.center().y - galley.size().y / 2.0,
     );
     ui.painter().galley(at, galley, theme.muted());
+    if read_only {
+        let corner = rusty_theme::radius(theme.tokens.radius_full);
+        paint_border(ui, frame.rect, corner, theme.border(), true);
+        return ChipOutcome::default();
+    }
     let border = (theme.border(), true);
     ChipOutcome {
         changed: false,
@@ -424,12 +480,13 @@ fn unavailable_chip(ui: &mut Ui, field: &str) -> ChipOutcome {
 const CHIP_PADDING: f32 = 8.0;
 
 /// The filled pill of a chip with `text_width` of text, and the part of it the text stands in;
-/// the remove button follows.
-fn pill(ui: &mut Ui, theme: &Theme, text_width: f32) -> (Response, Rect) {
+/// the remove button follows when the chip is `removable`.
+fn pill(ui: &mut Ui, theme: &Theme, text_width: f32, removable: bool) -> (Response, Rect) {
     let height = Size::Sm.control_height(theme.tokens);
     let text = vec2(text_width + 2.0 * CHIP_PADDING, height);
     // `.ui-filter-bar__chip-remove { margin-inline-end: 2px }`, inside a 1-pixel border.
-    let size = vec2(text.x + height + 2.0 + 2.0, height + 2.0);
+    let remove = if removable { height + 2.0 } else { 0.0 };
+    let size = vec2(text.x + remove + 2.0, height + 2.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let corner = rusty_theme::radius(theme.tokens.radius_full);
     ui.painter().rect_filled(rect, corner, theme.surface());

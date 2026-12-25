@@ -675,3 +675,49 @@ fn editors_show_the_value_they_are_given() {
     assert_eq!(open(1).0, ["3", "9", "2024"]);
     assert_eq!(open(2).1, ["False"]);
 }
+
+// RC-FILTER-BAR-2.6: the chips of a read-only bar are reached and read, and nothing changes them.
+#[test]
+fn a_read_only_bar_is_read_and_not_changed() {
+    let conditions = vec![
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text("plan".to_owned()),
+        ),
+        condition("gone", FilterOperator::Equals, FilterValue::Null),
+    ];
+    let fields = fields();
+    let mut harness = Harness::new_ui_state(
+        move |ui, (read_only, conditions): &mut (bool, Vec<FilterCondition>)| {
+            let _ = FilterBar::new("filters", &fields, conditions)
+                .read_only(*read_only)
+                .show(ui);
+        },
+        (false, conditions.clone()),
+    );
+    harness.run();
+    harness.click(Role::Button, "Name contains plan").run();
+    assert!(harness.shows(Role::Dialog, "Name"));
+    harness.state_mut().0 = true;
+    harness.run();
+    assert!(!harness.shows(Role::Dialog, "Name"));
+    assert!(harness.shows_label("gone is no longer available"));
+    assert_eq!(
+        names_of(&harness, Role::Button),
+        ["Name contains plan", "Add filter", "Clear all"]
+    );
+    for name in ["Name contains plan", "Add filter", "Clear all"] {
+        assert!(harness.is_disabled(Role::Button, name), "{name}");
+        harness.click(Role::Button, name).run();
+    }
+    harness.press(egui::Key::Tab).run();
+    assert!(harness.has_focus(Role::Button, "Name contains plan"));
+    harness.press(egui::Key::Enter).run();
+    assert!(!harness.shows(Role::Dialog, "Name"));
+    assert_eq!(harness.state().1, conditions);
+    harness.state_mut().0 = false;
+    harness.run();
+    assert!(!harness.shows(Role::Dialog, "Name"));
+    assert!(harness.shows(Role::Button, "Remove filter Name contains plan"));
+}

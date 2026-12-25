@@ -38,6 +38,9 @@ carry its limits ([FILTER-BAR.md](FILTER-BAR.md)).
   "<id> is no longer available" for a rule whose field `fields` no longer lists.
 - **1.8** A secondary click on a rule or nested group opens the same actions as a context menu,
   the innermost node's only.
+- **1.9** With `read_only(true)` the rules can be read, not changed: their fields and
+  the "Match" choices are read-only and take focus, and the add buttons, the menus, the context menus and the
+  Alt+Arrow keys are off.
 
 ## RC-CONDITION-BUILDER-2 Matching
 

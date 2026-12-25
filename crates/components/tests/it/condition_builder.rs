@@ -539,3 +539,61 @@ fn the_menu_moves_a_node_up_and_down() {
     assert_eq!(ids(&harness.state().tree), before);
     assert_eq!(harness.state().changes, 2);
 }
+
+// RC-CONDITION-BUILDER-1.9: the fields of a read-only builder are reached and read, and no field,
+// button, menu or key changes the tree.
+#[test]
+fn a_read_only_builder_is_read_and_not_changed() {
+    let fields = fields();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, tree: &mut ConditionGroup| {
+                let _ = ConditionBuilder::new("conditions", &fields, tree)
+                    .read_only(true)
+                    .show(ui);
+            },
+            tree(),
+        );
+    harness.run();
+    for name in ["Add rule", "Add group", "Actions"] {
+        let mut buttons = harness.query_all_by_role_and_label(Role::Button, name);
+        assert!(
+            buttons.all(|button| button.accesskit_node().is_disabled()),
+            "{name}"
+        );
+    }
+    let first = |harness: &Harness<'_, ConditionGroup>, role, name: &str| {
+        let node = harness.query_all_by_role_and_label(role, name).next();
+        node.map(|node| node.rect().center())
+    };
+    let any = first(&harness, Role::RadioButton, "Any").expect("the choice");
+    let menu = first(&harness, Role::Button, "Actions").expect("a menu");
+    for at in [any, menu] {
+        for pressed in [true, false] {
+            harness.event(button_event(at, egui::PointerButton::Primary, pressed));
+        }
+        harness.run();
+    }
+    let menu = harness
+        .query_all_by_role_and_label(Role::Button, "Actions")
+        .next()
+        .map(|node| node.rect())
+        .expect("a menu");
+    let beside = egui::pos2(menu.left() - 3.0, menu.center().y);
+    harness.hover_at(beside);
+    for pressed in [true, false] {
+        harness.event(button_event(
+            beside,
+            egui::PointerButton::Secondary,
+            pressed,
+        ));
+    }
+    harness.run();
+    assert_eq!(harness.query_all_by_label("Duplicate").count(), 0);
+    harness.focus(Role::TextInput, "Value").run();
+    assert!(harness.has_focus(Role::TextInput, "Value"));
+    harness.event(egui::Event::Text("x".to_owned()));
+    harness.run();
+    assert_eq!(*harness.state(), tree());
+}
