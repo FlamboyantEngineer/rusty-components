@@ -734,6 +734,8 @@ fn rc_chart_15_5_the_overlay_draws_every_channel_in_one_plot() {
     assert!(current.min.y > voltage.max.y, "one under the other");
     let figure = harness.rect_of(Role::Figure, "Capture");
     assert!(figure.height() >= 320.0 - 0.5, "320 tall: {figure:?}");
+    // The 320 px hold the titles over the plot and the x axis under it.
+    assert!((240.0..=320.0).contains(&plot.height()), "{plot:?}");
     harness.hover_at(voltage.center());
     harness.run_steps(2);
     assert_eq!(
@@ -811,7 +813,7 @@ fn choose_at(harness: &mut Harness<'_, Host>, at: Pos2, items: &[&str]) {
     }
     for item in items {
         harness.run_steps(4);
-        harness.click_label(item);
+        harness.click(Role::MenuItem, item);
     }
     harness.run_steps(4);
 }
