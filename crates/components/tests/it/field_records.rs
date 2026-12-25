@@ -4,12 +4,14 @@
 use egui::{Event, Key, Role, Ui};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, CodeField, DateTimeField, Decimal, ExpressionField, FormatToolbar, NumberField,
-    PinInput, RichTextDocument, RichTextEditor, TagsInput, TextField,
+    Button, CodeField, Combobox, ComboboxField, DateTimeField, Decimal, ExpressionField,
+    FormatToolbar, NumberField, PinInput, RichTextDocument, RichTextEditor, SelectField, TagsInput,
+    TextField,
 };
 use serde_json::json;
 
-use super::support::Drive as _;
+use super::drawing::painted_rects;
+use super::support::{Drive as _, fruits};
 
 /// Two records of one value each, one of them shown, and what the field over them reported.
 struct Records<T> {
@@ -228,4 +230,41 @@ fn the_keyboard_reaches_the_rich_text_restore_button() {
     harness.run();
     assert_eq!(harness.state().values[0], document("alpha"));
     assert!(harness.has_focus(Role::MultilineTextInput, "Field"));
+}
+
+// RC-SELECT-FIELD-1.2, RC-COMBOBOX-8.1: a value the host loads later or another record's is no
+// edit; the reader's pick is one until the host commits it.
+#[test]
+fn select_and_combobox_fields_take_a_loaded_value_as_committed() {
+    let draws: [(&str, Role, fn(&mut egui::Ui, &mut Option<String>)); 2] = [
+        ("select", Role::ComboBox, |ui, value| {
+            let _ = SelectField::single("Fruit", value)
+                .options(fruits())
+                .show(ui);
+        }),
+        ("combobox", Role::EditableComboBox, |ui, value| {
+            let combobox = Combobox::single("fruit", value).default_items(fruits());
+            let _ = ComboboxField::new("Fruit", combobox).show(ui);
+        }),
+    ];
+    for (name, role, draw) in draws {
+        let mut harness = Harness::new_ui_state(draw, None);
+        harness.run();
+        let edited = |harness: &Harness<'_, Option<String>>| {
+            let dirty = rusty_theme::Theme::of_ctx(&harness.ctx)
+                .tokens
+                .dirty
+                .color();
+            let rects = painted_rects(&harness.output().shapes);
+            rects.iter().any(|rect| rect.stroke.color == dirty)
+        };
+        for value in ["apple", "banana"] {
+            *harness.state_mut() = Some(value.to_owned());
+            harness.run();
+            assert!(!edited(&harness), "{name}: {value} was loaded");
+        }
+        harness.click(role, "Fruit").run();
+        harness.click(Role::ListBoxOption, "Cherry").run();
+        assert!(edited(&harness), "{name}: Cherry was picked");
+    }
 }

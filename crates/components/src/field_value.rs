@@ -131,6 +131,33 @@ impl<T> Default for Baseline<T> {
     }
 }
 
+/// The committed value a field that commits on every pick keeps while its caller gives none. A pick
+/// stays an edit until the caller gives it back as committed; a value the caller changes while the
+/// field has no focus (another record, a late load) is the committed one from then on.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PickBaseline {
+    own: Option<Vec<String>>,
+    /// The value, and whether the field held the focus, as its last frame ended.
+    last: Option<(Vec<String>, bool)>,
+}
+
+impl PickBaseline {
+    /// The committed value for this frame, from the `value` and the one `given` by the caller.
+    pub fn begin(&mut self, value: &[String], given: Option<&Vec<String>>) -> Vec<String> {
+        let changed_outside = |(last, focused): &(Vec<String>, bool)| !focused && last != value;
+        if self.last.as_ref().is_none_or(changed_outside) {
+            self.own = Some(value.to_vec());
+        }
+        let committed = given.or(self.own.as_ref());
+        committed.map_or_else(|| value.to_vec(), Clone::clone)
+    }
+
+    /// Notes the `value` this frame ends with and whether the field or its list has the focus.
+    pub fn end(&mut self, value: &[String], focused: bool) {
+        self.last = Some((value.to_vec(), focused));
+    }
+}
+
 /// What a frame did to a field's value, for [`Baseline::settle`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Step {

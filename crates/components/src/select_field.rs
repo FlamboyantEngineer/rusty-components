@@ -17,7 +17,7 @@ use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{FieldOptions, PickBaseline, field_option_setters},
     overlay::left_popup,
     picker::{
         Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
@@ -65,7 +65,7 @@ struct Memory {
     scroll: bool,
     filter: String,
     focus_search: bool,
-    committed: Option<Vec<String>>,
+    baseline: PickBaseline,
     shown: bool,
     /// The expanded branches of an open tree.
     expanded: Vec<String>,
@@ -171,8 +171,8 @@ impl<'a> SelectField<'a> {
         chip_placement(placement: ChipPlacement) = placement;
     }
 
-    /// The committed value, which marks the field dirty while the value differs; the value it
-    /// first showed by default.
+    /// The committed value, which marks the field dirty while the value differs. Without
+    /// it, a value set while the field has no focus is the committed one.
     pub fn committed(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.committed = Some(ids.into_iter().map(Into::into).collect());
         self
@@ -323,12 +323,7 @@ impl SelectField<'_> {
             || ids.clone(),
             |index| index.chip_ids(&ids, self.propagation),
         );
-        let committed = self
-            .committed
-            .clone()
-            .or_else(|| run.memory.committed.clone())
-            .unwrap_or_else(|| ids.clone());
-        run.memory.committed.get_or_insert_with(|| ids.clone());
+        let committed = run.memory.baseline.begin(&ids, self.committed.as_ref());
         if run.memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             run.set_open(false);
         }
@@ -577,6 +572,8 @@ impl SelectField<'_> {
             });
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
+        let focused = open || ui.memory(|m| m.has_focus(trigger_id));
+        run.memory.baseline.end(&value, focused);
         memory::store(ui.ctx(), memory_id, run.memory);
         (
             Outcome {

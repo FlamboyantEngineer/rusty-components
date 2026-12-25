@@ -100,5 +100,6 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
 ## RC-COMBOBOX-8 Field
 
 - **8.1** `ComboboxField` names the combobox by its label, describes it, marks the frame dirty
-  while the value differs from the committed one and, when `required`, reports an empty value
+  while the value differs from the committed one (without `.committed(…)`, the first value, or the
+  last one the caller set while the field had no focus) and, when `required`, reports an empty value
   as invalid ("A value is required."), shown as its validation mode allows.
