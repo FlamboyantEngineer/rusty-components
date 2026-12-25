@@ -1147,9 +1147,13 @@ impl<'a> CommentThread<'a> {
         ui.push_id(id, |ui| {
             ui.horizontal(|ui| {
                 // `UserIdentity size="sm"`: 8 px between avatar and text.
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                ui.add(author.avatar(Size::Sm));
-                ui.vertical(|ui| {
+                let side = crate::people::avatar_side(Size::Sm);
+                let line = |size, weight| crate::people::row_height(ui, &theme.font(size, weight));
+                let mut expected = line(tokens.font_size_md, Weight::Strong);
+                if time.is_some() || edited {
+                    expected += line(tokens.font_size_sm, Weight::Regular);
+                }
+                let text = |ui: &mut Ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add(
                         crate::Label::new(author.name.clone())
@@ -1182,6 +1186,9 @@ impl<'a> CommentThread<'a> {
                             }
                         });
                     }
+                };
+                crate::people::beside_picture(ui, (side, 8.0, expected), text, |ui| {
+                    ui.add(author.avatar(Size::Sm))
                 });
             })
             .response

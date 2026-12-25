@@ -927,3 +927,31 @@ fn every_reply_shows_when_the_limit_is_the_largest() {
         assert_eq!(articles(&harness), 6, "{limit}");
     }
 }
+
+// RC-COMMENT-THREAD-1.1: the avatar stands at the middle of the name, with or without the time
+// under it.
+#[test]
+fn a_comments_avatar_stands_at_the_middle_of_its_header() {
+    for time in [None, Some("2026-03-03T02:30:00Z")] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let mut note = ThreadComment::new("1", CommentAuthor::new("Ben Okafor"), "Note");
+            if let Some(time) = time {
+                note = note.time(time);
+            }
+            let _ = CommentThread::new("thread", &[note])
+                .now(1_775_000_000.0)
+                .show(ui);
+        });
+        harness.run_steps(3);
+        let mut texts = crate::drawing::assert_painted(&harness, "Ben Okafor");
+        for painted in crate::drawing::painted_texts(&harness) {
+            if painted.text.contains("2026") {
+                texts = texts.union(painted.rect);
+            }
+        }
+        assert_eq!(texts.height() > 30.0, time.is_some(), "{texts:?}");
+        let avatar = crate::drawing::assert_painted(&harness, "BO");
+        let offset = avatar.center().y - texts.center().y;
+        assert!(offset.abs() < 1.6, "{time:?}: {offset}");
+    }
+}

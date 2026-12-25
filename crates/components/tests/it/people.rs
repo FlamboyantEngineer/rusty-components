@@ -953,3 +953,31 @@ fn a_truncated_value_shows_whole_in_a_tooltip() {
         "a value that fits shows no tooltip"
     );
 }
+
+/// How far below the middle of the texts `first` to `last` the picture showing `initials` stands.
+fn picture_offset(harness: &Harness<'_>, initials: &str, first: &str, last: &str) -> f32 {
+    let painted = |text| crate::drawing::assert_painted(harness, text);
+    let texts = painted(first).union(painted(last));
+    painted(initials).center().y - texts.center().y
+}
+
+// RC-USER-IDENTITY-1.1, RC-COMMENT-THREAD-1.1: the avatar stands at the middle of the text
+// beside it, one line or two, taller or shorter than the avatar.
+#[test]
+fn an_avatar_stands_at_the_middle_of_its_text() {
+    for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+        for described in [false, true] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let mut identity = UserIdentity::new(Avatar::new("Ada Lovelace")).size(size);
+                if described {
+                    identity = identity.description("Analyst");
+                }
+                ui.add(identity);
+            });
+            harness.run();
+            let last = if described { "Analyst" } else { "Ada Lovelace" };
+            let offset = picture_offset(&harness, "AL", "Ada Lovelace", last);
+            assert!(offset.abs() < 1.6, "{size:?} {described}: {offset}");
+        }
+    }
+}
