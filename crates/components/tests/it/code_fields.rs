@@ -1023,3 +1023,65 @@ fn showing_a_masked_value_keeps_it() {
     harness.press(Key::Backspace).run();
     assert_eq!(harness.state().value, "555123456");
 }
+
+/// A picker of up to `max` rows and columns, with its last answer.
+fn sized_picker(max: usize) -> Harness<'static, (usize, GridSize, Option<GridSize>)> {
+    let mut harness = Harness::new_ui_state(
+        |ui, (max, preview, selected): &mut (usize, GridSize, Option<GridSize>)| {
+            let response = GridSizePicker::new().max(*max, *max).show(ui);
+            *preview = response.preview;
+            *selected = selected.or(response.selected);
+        },
+        (max, GridSize::new(1, 1), None),
+    );
+    harness.run();
+    harness
+}
+
+// RC-GRID-SIZE-PICKER-2.1: the keys move the preview also while the pointer rests on the grid, so
+// that Enter gives the size shown.
+#[test]
+fn a_resting_pointer_leaves_the_grid_preview_to_the_keys() {
+    let mut harness = sized_picker(8);
+    let first = harness.get_all_by_role(Role::Cell).next();
+    first.expect("the first cell").focus();
+    harness.run();
+    let rested = harness.rect_of(Role::Cell, "3 rows by 3 columns").center();
+    harness.hover_at(rested);
+    harness.run();
+    assert_eq!(harness.state().1, GridSize::new(3, 3));
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(harness.state().1, GridSize::new(1, 3));
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().2, Some(GridSize::new(1, 3)));
+}
+
+// RC-GRID-SIZE-PICKER-2.1: bounds that shrink past the focused cell take its focus to the last cell
+// left, and give none to a picker without it.
+#[test]
+fn shrinking_bounds_keep_the_grid_focus() {
+    for holds in [true, false] {
+        let mut harness = sized_picker(8);
+        let first = harness.get_all_by_role(Role::Cell).next();
+        first.expect("the first cell").focus();
+        harness.run();
+        for key in [Key::ArrowDown, Key::ArrowRight] {
+            for _ in 0..5 {
+                harness.press(key).run();
+            }
+        }
+        assert!(harness.has_focus(Role::Cell, "6 rows by 6 columns"));
+        if !holds {
+            harness.ctx.memory_mut(|memory| {
+                if let Some(id) = memory.focused() {
+                    memory.surrender_focus(id);
+                }
+            });
+            harness.run();
+        }
+        harness.state_mut().0 = 3;
+        harness.run();
+        assert_eq!(harness.has_focus(Role::Cell, "3 rows by 3 columns"), holds);
+    }
+}

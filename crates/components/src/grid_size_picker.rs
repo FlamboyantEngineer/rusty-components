@@ -80,6 +80,8 @@ struct Memory {
     focused: GridSize,
     /// Focus is to go to the focused cell (`autoFocus`, or a key moved it).
     focus: bool,
+    /// The cell under the pointer, previewed once as the pointer comes to it.
+    hovered: Option<GridSize>,
     /// The pass it last drew in.
     pass: u64,
 }
@@ -184,13 +186,16 @@ impl GridSizePicker {
                 preview: first,
                 focused: first,
                 focus: self.auto_focus,
+                hovered: None,
                 pass,
             });
         memory.pass = pass;
-        // Bounds that shrink clamp the preview and the focused cell for good.
-        memory.preview = memory.preview.clamp_to(self.max);
-        memory.focused = memory.focused.clamp_to(self.max);
+        // Bounds that shrink clamp the preview and the focused cell for good, with its focus.
         let had_focus = ui.memory(|m| m.has_focus(cell_id(memory.focused)));
+        let focused = memory.focused.clamp_to(self.max);
+        memory.focus |= had_focus && focused != memory.focused;
+        memory.preview = memory.preview.clamp_to(self.max);
+        memory.focused = focused;
 
         // The keys move the focused cell and the preview from the focused cell.
         if had_focus && enabled {
@@ -249,6 +254,7 @@ impl GridSizePicker {
         });
 
         let mut selected = None;
+        let mut hovered = None;
         let mut painter = ui.painter().clone();
         if !enabled {
             painter.multiply_opacity(tokens.disabled_opacity);
@@ -277,7 +283,11 @@ impl GridSizePicker {
                 cell_response.describe(&|| WidgetInfo::labeled(Role::Cell, enabled, &name));
                 if enabled {
                     if cell_response.hovered() {
-                        memory.preview = size;
+                        // One that merely rests here leaves the preview to the keys.
+                        if memory.hovered != Some(size) {
+                            memory.preview = size;
+                        }
+                        hovered = Some(size);
                     }
                     focus_clicked(&cell_response);
                     if cell_response.has_focus() && !is_focused {
@@ -321,6 +331,7 @@ impl GridSizePicker {
             ui.memory_mut(|m| m.request_focus(cell_id(memory.focused)));
         }
         memory.focus = false;
+        memory.hovered = hovered;
 
         // The readout, hidden from assistive technology: the cells name the size.
         painter.text(
