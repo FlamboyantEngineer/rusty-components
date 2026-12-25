@@ -1646,7 +1646,7 @@ mod tests {
             envelopes.iter().map(Vec::len).collect::<Vec<_>>()
         };
         let plain = LinkedChannel::new("a", "Alpha", [(0.0, 1.0), (99.0, 1.0)]);
-        assert!(edges(&plain).is_empty());
+        assert_eq!(edges(&plain), Vec::<usize>::new());
         assert_eq!(edges(&plain.band([(0.0, 0.0, 2.0), (99.0, 0.0, 2.0)])), [2]);
         let limited = LinkedChannel::with_limits("a", "Alpha", [(0.0, 1.0, 0.0, 2.0)]);
         assert_eq!(edges(&limited), [100]);
