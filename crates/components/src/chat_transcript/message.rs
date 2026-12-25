@@ -951,6 +951,8 @@ impl<'a> ChatMessage<'a> {
                             ui.add(
                                 RelativeTime::new(time, now)
                                     .utc_offset_minutes(offset)
+                                    // `showTooltip={false}`: it shows on hover itself.
+                                    .show_tooltip(false)
                                     .font_size(tokens.font_size_xs),
                             );
                         });

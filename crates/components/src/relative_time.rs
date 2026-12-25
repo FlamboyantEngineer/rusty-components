@@ -1,11 +1,14 @@
 //! Relative times: a timestamp read relative to now, with the absolute date in a tooltip
 //! (`specs/RELATIVE-TIME.md`).
 
-use egui::{Response, Role, Sense, Ui, Widget, WidgetInfo};
+use egui::{CursorIcon, Response, Role, Sense, Shape, Stroke, Ui, Widget, WidgetInfo, pos2};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::{part::str_part, setters};
-use crate::{Date, TooltipExt as _, common::galley};
+use crate::{
+    Date, TooltipExt as _,
+    common::{focus_visible, galley, paint_focus_halo},
+};
 
 /// A parsed ISO 8601 value: a calendar date, or a date and time on the local clock or at an
 /// exact instant.
@@ -427,11 +430,15 @@ impl Widget for RelativeTime {
             self.font_size.unwrap_or(theme.tokens.font_size),
             Weight::Regular,
         );
-        let color = ui
-            .visuals()
-            .override_text_color
-            .unwrap_or_else(|| theme.text());
         let description = describe_on(&self.value, self.now, &self.clock, self.fallback_after_days);
+        let color = (ui.visuals().override_text_color).unwrap_or_else(|| {
+            // `.ui-relative-time[data-empty] { color: var(--ref-muted) }`.
+            if description.is_some() {
+                theme.text()
+            } else {
+                theme.muted()
+            }
+        });
         let words = match &description {
             Some(description) if description.relative => recase(&description.text, self.capitalize),
             Some(description) => description.text.clone(),
@@ -439,19 +446,45 @@ impl Widget for RelativeTime {
             None => self.placeholder.clone(),
         };
         let text = galley(ui, words.as_str(), font);
-        let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
+        // Words with more to tell are a tab stop, so the keyboard reaches the date in the tooltip
+        // (RC-RELATIVE-TIME-3.3).
+        let tells = self.tooltip && description.as_ref().is_some_and(|told| told.relative);
+        let sense = if tells {
+            Sense::focusable_noninteractive()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(text.size(), sense);
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::Label, true, &words)
         });
+        if tells {
+            // `text-decoration: underline dotted var(--ref-muted); text-underline-offset: 3px`.
+            let baseline = (text.rows.first())
+                .and_then(|row| Some(row.pos.y + row.glyphs.first()?.pos.y))
+                .unwrap_or(rect.height());
+            let y = rect.top() + baseline + 3.5;
+            ui.painter().extend(Shape::dashed_line(
+                &[pos2(rect.left(), y), pos2(rect.right(), y)],
+                Stroke::new(1.0, theme.muted()),
+                1.0,
+                2.0,
+            ));
+        }
         ui.painter().galley(rect.min, text, color);
+        if focus_visible(&response) {
+            let corner = rusty_theme::radius(theme.tokens.radius_xs);
+            paint_focus_halo(ui.painter(), rect, corner, &theme);
+        }
         let Some(description) = description else {
             return response;
         };
         // Keep the words current: ask for a frame when they may change. A date ahead turns into
-        // words; one behind stays a date.
+        // words; one behind stays a date. Once a minute at least: a timer stands still while the
+        // computer sleeps and knows nothing of a corrected clock (RC-RELATIVE-TIME-1.3).
         if description.relative || description.relation == Relation::Future {
             ui.ctx()
-                .request_repaint_after_secs(description.next_change.max(1.0) as f32);
+                .request_repaint_after_secs(description.next_change.clamp(1.0, 60.0) as f32);
         }
         if !description.relative {
             return response;
@@ -460,7 +493,9 @@ impl Widget for RelativeTime {
             node.set_description(description.absolute.clone());
         });
         if self.tooltip {
-            response.tooltip(description.absolute)
+            response
+                .on_hover_cursor(CursorIcon::Help)
+                .tooltip(description.absolute)
         } else {
             response
         }
