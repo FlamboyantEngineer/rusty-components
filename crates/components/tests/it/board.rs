@@ -862,3 +862,23 @@ fn a_collapsed_column_moves_by_key_and_tells_its_count() {
     assert!(harness.has_focus(Role::Button, "Expand Doing"));
     assert_eq!(harness.state().column_moves.len(), 3);
 }
+
+// RC-BOARD-1.3: a lane's count stands at the end of its header, whatever its title.
+#[test]
+fn lane_counts_stand_at_the_end_of_the_line() {
+    let mut desk = desk();
+    desk.lanes = true;
+    desk.cards.push(card("dates", "done", "work"));
+    let mut harness = board(desk);
+    harness.run();
+    let counts: Vec<egui::Rect> = harness
+        .query_all_by_role_and_label(Role::Label, "3 cards")
+        .map(|node| node.rect())
+        .collect();
+    let toggle = harness.rect_of(Role::Button, "Collapse Home");
+    assert_eq!(counts.len(), 3, "a column and the two lanes: {counts:?}");
+    let ends = counts
+        .iter()
+        .filter(|rect| (rect.right() - toggle.left() - 400.0).abs() < 4.0);
+    assert_eq!(ends.count(), 2, "{counts:?} {toggle:?}");
+}

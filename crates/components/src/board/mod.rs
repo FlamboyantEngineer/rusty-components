@@ -950,7 +950,7 @@ impl<T> Board<'_, T> {
                 count_pill(ui, theme, &count_text, &count_name, over);
                 let title = egui::Label::new(
                     egui::RichText::new(&column.title)
-                        .font(theme.font(tokens.font_size_md, Weight::Strong))
+                        .font(theme.font(tokens.font_size, Weight::Strong))
                         .color(theme.text()),
                 )
                 .truncate();
@@ -1006,19 +1006,20 @@ impl<T> Board<'_, T> {
             let (icon_rect, _) = child.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             icon.paint(child.painter(), icon_rect, theme.muted());
         }
-        crate::common::text_cut(
-            &mut child,
-            &lane.title,
-            theme.font(tokens.font_size_md, Weight::Strong),
-            theme.text(),
-        );
-        count_pill(
-            &mut child,
-            theme,
-            &count.to_string(),
-            &strings::card_count(count, None),
-            false,
-        );
+        // `.ui-board__lane-title { flex: 1 }`: the count stands at the end of the line.
+        child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let name = strings::card_count(count, None);
+            count_pill(ui, theme, &count.to_string(), &name, false);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                crate::common::text_cut(
+                    ui,
+                    &lane.title,
+                    theme.font(tokens.font_size, Weight::Strong),
+                    theme.text(),
+                )
+            });
+        });
         ui.painter().hline(
             rect.x_range(),
             rect.max.y - 0.5,

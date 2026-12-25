@@ -28,7 +28,8 @@ chords, and right-to-left mirroring.
   `limit`, read as `3 cards`, `3 cards, limit 5` or `6 cards, over the limit of 5`. A header over
   its limit has a warning border, a warning wash and a warning count.
 - **1.3** With `lanes`, each lane is a group named by its title: a header (at most 400 px wide, a
-  bottom border) with a collapse toggle, its icon, its title and its count across columns, then
+  bottom border) with a collapse toggle, its icon, its title and, at the end, its count across
+  columns, then
   its cells, each grid named `{column}, {lane}`. `lane_of` places each card; cards whose lane or
   column is not on the board are left out.
 - **1.4** Each column and lane header holds an expand toggle named `Collapse {title}` or `Expand
