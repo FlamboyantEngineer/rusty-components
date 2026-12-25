@@ -55,7 +55,10 @@ pub(crate) enum FocusRing {
     /// Never: a composer's caret shows where typing goes (`labs/reference/base.css`).
     #[cfg_attr(
         not(feature = "conversation"),
-        expect(dead_code, reason = "only the comment composer, a conversation widget, uses it")
+        expect(
+            dead_code,
+            reason = "only the comment composer, a conversation widget, uses it"
+        )
     )]
     Never,
 }
