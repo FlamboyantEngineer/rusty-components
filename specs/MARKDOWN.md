@@ -100,8 +100,9 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **2.19** A table cell draws its emphasis, strong text, strikethrough, code spans, links and
   token pills and reference chips as a paragraph does; a link or a chip's link in a cell is
   followed and reported as one in a paragraph is. The cell's node is named by its plain text.
-- **2.20** A reader selects text by dragging across it, as across any egui label, also from one
-  paragraph or cell to the next and across pills and reference chips; Ctrl+C (Cmd+C on a Mac)
+- **2.20** A reader selects text by dragging across it with the mouse, as across any egui label,
+  also from one paragraph or cell to the next and across pills and reference chips; a finger's
+  drag scrolls what is behind the text; Ctrl+C (Cmd+C on a Mac)
   copies the selected text whole, a chip as its label and the name it resolves to. A link or a
   chip's link still takes a press. Turning egui's `selectable_labels` off turns selection off, as
   the library's own pressable rows do for the text inside them.

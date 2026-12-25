@@ -34,6 +34,7 @@ pub use parse::{
 use crate::common::access::accesskit_node;
 use crate::common::part::{slice_part, str_part};
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::touch::drag_sense;
 use crate::common::{access::Describe as _, setters};
 use crate::prose_table::{CellAt, Part, TableCells};
 use crate::{
@@ -950,21 +951,22 @@ fn draw_inlines(
     })
 }
 
-/// Draws a laid-out run of text at `origin`, with what draws over it: chip washes, links, chip
-/// icons and menus and inline math, through egui's label selection, so a drag across it, chips
-/// included, selects its text (RC-MARKDOWN-2.20). `text` is the run's response, which senses
-/// drags.
-/// What text in `rect` senses: drags that select it while egui's `selectable_labels` is on,
-/// else only the pointer over it, so a pressable row around it keeps its presses.
+/// What text in `rect` senses: the mouse's drags, which select it, while egui's
+/// `selectable_labels` is on, else only the pointer over it, so a pressable row around it keeps
+/// its presses. A finger's drag scrolls what is behind the text.
 fn selectable_text(ui: &Ui, id: egui::Id, rect: Rect) -> Response {
     let sense = if ui.style().interaction.selectable_labels {
-        Sense::DRAG
+        drag_sense(ui)
     } else {
         Sense::hover()
     };
     ui.interact(rect, id.with("selectable"), sense)
 }
 
+/// Draws a laid-out run of text at `origin`, with what draws over it: chip washes, links, chip
+/// icons and menus and inline math, through egui's label selection, so a drag across it, chips
+/// included, selects its text (RC-MARKDOWN-2.20). `text` is the run's response, which senses
+/// drags.
 fn draw_text_piece(
     ui: &mut Ui,
     context: &mut Context<'_, '_>,

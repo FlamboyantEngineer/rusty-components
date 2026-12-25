@@ -11,7 +11,7 @@ use rusty_components::{
     list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, copied_texts, drag, primary};
 
 fn text(value: &str) -> MarkdownInline {
     MarkdownInline::Text(value.to_owned())
