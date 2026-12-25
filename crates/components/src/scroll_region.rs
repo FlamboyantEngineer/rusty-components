@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::keys::take_exact;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_halo};
 use crate::common::{memory, setters};
@@ -338,8 +339,12 @@ impl ScrollRegion {
             && state.offset.is_some_and(|last| last.y > 0.5)
             && offset.y <= 0.5
             && overflow[1];
+        // Away from the end as it was: content added to a region that rests at its end moves the
+        // end, not the reader.
         let bottom_reached = moved
-            && state.offset.is_some_and(|last| last.y < range.y - 0.5)
+            && state
+                .offset
+                .is_some_and(|last| last.y < state.range.y - 0.5)
             && offset.y >= range.y - 0.5
             && overflow[1];
         state.offset = Some(offset);
@@ -548,17 +553,17 @@ fn thumb_keys(ui: &Ui, axis: usize, at: f32, visible: f32, range: f32) -> Option
     };
     ui.input_mut(|input| {
         let mods = egui::Modifiers::NONE;
-        if input.consume_key(mods, back) {
+        if take_exact(input, mods, back) {
             Some(at - 40.0)
-        } else if input.consume_key(mods, forward) {
+        } else if take_exact(input, mods, forward) {
             Some(at + 40.0)
-        } else if input.consume_key(mods, Key::PageUp) {
+        } else if take_exact(input, mods, Key::PageUp) {
             Some(at - visible)
-        } else if input.consume_key(mods, Key::PageDown) {
+        } else if take_exact(input, mods, Key::PageDown) {
             Some(at + visible)
-        } else if input.consume_key(mods, Key::Home) {
+        } else if take_exact(input, mods, Key::Home) {
             Some(0.0)
-        } else if input.consume_key(mods, Key::End) {
+        } else if take_exact(input, mods, Key::End) {
             Some(range)
         } else {
             None

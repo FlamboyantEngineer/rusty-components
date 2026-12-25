@@ -16,7 +16,7 @@ row height (rows are `row_height` tall).
 ## RC-RELATION-MATRIX-1 Layout
 
 - **1.1** The matrix is a grid named by its label, in a bordered canvas frame at most 384 points
-  tall that scrolls both ways. A header row (144 points tall, or 52 with truncated labels) starts
+  tall that scrolls both ways, wherever on a page that scrolls it starts. A header row (144 points tall, or 52 with truncated labels) starts
   with a 256 point corner header reading `rows_label` (`Items` by default) and holds a column
   header per column; each body row starts with a 256 point row header, then a cell per column
   (`column_width`, 32 by default, by `row_height`, 32 by default; a size that is not finite and above 0

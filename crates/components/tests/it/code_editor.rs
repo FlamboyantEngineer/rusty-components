@@ -1268,3 +1268,47 @@ fn a_hover_source_is_asked_once_for_each_character() {
     }
     assert_eq!(asked(), 4, "an edit asks again");
 }
+
+// RC-CODE-EDITOR-3.5: among three problems Shift+F8 goes back, not on.
+#[test]
+fn shift_f8_goes_back_among_three_problems() {
+    let diagnostics: &'static [CodeDiagnostic] = Box::leak(Box::new([
+        CodeDiagnostic::error(1, "First").column(5),
+        CodeDiagnostic::error(2, "Second").column(5),
+        CodeDiagnostic::error(3, "Third").column(5),
+    ]));
+    let mut harness = harness(PROBLEMS, move |editor| editor.diagnostics(diagnostics));
+    focus(&mut harness, Role::MultilineTextInput);
+    let mut read = Vec::new();
+    for modifiers in [
+        Modifiers::NONE,
+        Modifiers::NONE,
+        Modifiers::SHIFT,
+        Modifiers::SHIFT,
+    ] {
+        harness.press_with(modifiers, Key::F8).run();
+        read.push(status(&harness));
+    }
+    // Back from the first goes round to the last.
+    assert_eq!(read, ["First", "Second", "First", "Third"]);
+}
+
+// RC-CODE-EDITOR-2.1: a line in the border color parts the numbers from the source, whole inside
+// what the gutter may paint.
+#[test]
+fn a_line_ends_the_gutter() {
+    let mut harness = self::harness("a\nb\nc", |editor| editor.line_numbers(true));
+    harness.run_steps(8);
+    let whole = harness.output().shapes.iter().filter(|clipped| {
+        let egui::Shape::LineSegment { points, stroke } = &clipped.shape else {
+            return false;
+        };
+        let [from, to] = points;
+        let half = egui::vec2(stroke.width / 2.0, 0.0);
+        (from.x - to.x).abs() < 0.01
+            && to.y - from.y > 40.0
+            && clipped.clip_rect.contains(*from - half)
+            && clipped.clip_rect.contains(*to + half)
+    });
+    assert_eq!(whole.count(), 1);
+}

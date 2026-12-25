@@ -73,7 +73,7 @@ fn branches_expand_and_collapse() {
     harness.get_by_role_and_label(Role::Tree, "Produce");
     let fruit = harness.get_by_role_and_label(Role::TreeItem, "Fruit");
     assert_eq!(fruit.accesskit_node().data().is_expanded(), Some(false));
-    assert_eq!(fruit.accesskit_node().data().level(), Some(1));
+    assert_eq!(fruit.accesskit_node().data().level(), Some(0));
     harness.click(Role::Button, "Expand Fruit").run();
     assert!(harness.state().state.expanded.contains("fruit"));
     assert_eq!(
@@ -82,7 +82,7 @@ fn branches_expand_and_collapse() {
             .accesskit_node()
             .data()
             .level(),
-        Some(2)
+        Some(1)
     );
     harness.click(Role::TreeItem, "Roots").run();
     harness.get_by_role_and_label(Role::TreeItem, "Beet");
@@ -1152,7 +1152,7 @@ fn rc_tree_8_1_sections() {
                 .accesskit_node()
                 .data()
                 .level(),
-            Some(1),
+            Some(0),
             "levels unchanged"
         );
     }

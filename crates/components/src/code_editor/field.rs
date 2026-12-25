@@ -346,12 +346,10 @@ impl<'a> CodeField<'a> {
             field = field.width(width);
         }
         let enabled = self.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .enabled(enabled)
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     fn control(

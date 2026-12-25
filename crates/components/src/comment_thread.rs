@@ -677,6 +677,7 @@ impl<'a> CommentThread<'a> {
                 crate::focus::recover(ui, id, shown.response.rect, None);
             })
             .response;
+        crate::common::access::placed(&response);
         out.response = response;
 
         if self.collapsible {
@@ -1203,7 +1204,7 @@ impl<'a> CommentThread<'a> {
             .accessibility_role(Role::Article)
             .accessibility_label(comment.author.name.clone());
         let comment_id = id.with(("comment", &comment.id));
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             // `.ui-comment-thread-reply { gap: 2px }`.
             ui.spacing_mut().item_spacing.y = 2.0;
             let width = ui.available_width();
@@ -1233,11 +1234,14 @@ impl<'a> CommentThread<'a> {
                 let trigger = Button::icon(Glyph::EllipsisHorizontal, strings::COMMENT_ACTIONS)
                     .size(Size::Sm);
                 let mut chosen = None;
-                child.push_id(comment_id.with("menu"), |ui| {
-                    DropdownMenu::from_button(trigger).show(ui, |menu| {
-                        chosen = comment_menu(menu, comment, memory, self.read_only);
-                    });
-                });
+                child.scope_builder(
+                    crate::common::keyed(&child, comment_id.with("menu")),
+                    |ui| {
+                        DropdownMenu::from_button(trigger).show(ui, |menu| {
+                            chosen = comment_menu(menu, comment, memory, self.read_only);
+                        });
+                    },
+                );
                 if let Some(choice) = chosen {
                     self.apply_choice(choice, comment, memory, out);
                 }
@@ -1524,32 +1528,35 @@ fn activity_row(ui: &mut Ui, id: egui::Id, row: &ThreadActivity, out: &mut Comme
     } else {
         theme.muted()
     };
-    ui.push_id(id.with(("activity", &row.key)), |ui| {
-        ui.horizontal(|ui| {
-            // `.ui-comment-thread__activity-item { gap: 6px; font-size: sm }`.
-            ui.spacing_mut().item_spacing.x = 6.0;
-            if row.kind != ActivityKind::Error {
-                ui.add(Spinner::new().size(tokens.font_size_sm).color(color));
-            }
-            ui.add(
-                crate::Label::new(row.label.clone())
-                    .font_size(tokens.font_size_sm)
-                    .color(color),
-            );
-            let mut offer = |label: &str| {
-                let button = Button::new(label).variant(Variant::Ghost).size(Size::Xs);
-                let button = ui.add(button);
-                crate::focus::watch(&button, id);
-                button.clicked()
-            };
-            if row.cancellable && offer(strings::CANCEL) {
-                out.cancel_activity = Some(row.key.clone());
-            }
-            if row.retryable && offer(strings::RETRY) {
-                out.retry_activity = Some(row.key.clone());
-            }
-        });
-    });
+    ui.scope_builder(
+        crate::common::keyed(ui, id.with(("activity", &row.key))),
+        |ui| {
+            ui.horizontal(|ui| {
+                // `.ui-comment-thread__activity-item { gap: 6px; font-size: sm }`.
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if row.kind != ActivityKind::Error {
+                    ui.add(Spinner::new().size(tokens.font_size_sm).color(color));
+                }
+                ui.add(
+                    crate::Label::new(row.label.clone())
+                        .font_size(tokens.font_size_sm)
+                        .color(color),
+                );
+                let mut offer = |label: &str| {
+                    let button = Button::new(label).variant(Variant::Ghost).size(Size::Xs);
+                    let button = ui.add(button);
+                    crate::focus::watch(&button, id);
+                    button.clicked()
+                };
+                if row.cancellable && offer(strings::CANCEL) {
+                    out.cancel_activity = Some(row.key.clone());
+                }
+                if row.retryable && offer(strings::RETRY) {
+                    out.retry_activity = Some(row.key.clone());
+                }
+            });
+        },
+    );
 }
 
 /// Gives a composer the thread's images, and the images to put into it this frame.

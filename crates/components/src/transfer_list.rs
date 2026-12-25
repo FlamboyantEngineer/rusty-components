@@ -415,6 +415,7 @@ impl<'a> TransferList<'a> {
             selection.retain(|key| side.movable.contains(key));
         }
 
+        let members = crate::common::access::Members::of(ui);
         let available_rect = Rect::from_min_size(origin, vec2(pane_width, memory.pane_height));
         let available_height = self.pane(
             ui,
@@ -462,6 +463,7 @@ impl<'a> TransferList<'a> {
         widget_info(&response, &|| {
             WidgetInfo::labeled(egui::Role::Group, self.enabled, &label)
         });
+        members.join(&response);
 
         let changed = self.apply(&rows, &mut chosen, &mut memory, &out);
         let transferred = out.transfer.as_ref().and_then(|(from, keys)| {
@@ -486,7 +488,7 @@ impl<'a> TransferList<'a> {
         }
         memory::store(ui.ctx(), id, memory);
         TransferListResponse {
-            response,
+            response: crate::common::marked(response, changed),
             changed,
             transferred,
         }

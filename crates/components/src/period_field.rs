@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
-use crate::common::keys::removal_pressed;
+use crate::common::keys::{removal_pressed, take_exact};
 use crate::common::memory;
 use crate::common::part::str_part;
 use crate::{
@@ -252,7 +252,7 @@ impl<'a> PeriodField<'a> {
         });
         let outcome = response.inner;
         PeriodFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             open_changed: outcome.open_changed,
             open: outcome.open,
@@ -472,7 +472,7 @@ impl<'a> PeriodField<'a> {
                                             (Key::ArrowUp, -3),
                                             (Key::ArrowDown, 3),
                                         ] {
-                                            if input.consume_key(Modifiers::NONE, key) {
+                                            if take_exact(input, Modifiers::NONE, key) {
                                                 // At a bound the focus stays; from beyond
                                                 // them it moves to the nearest period.
                                                 step = Some(if allowed(index + by) {
@@ -484,11 +484,11 @@ impl<'a> PeriodField<'a> {
                                                 });
                                             }
                                         }
-                                        if input.consume_key(Modifiers::NONE, Key::Home) {
+                                        if take_exact(input, Modifiers::NONE, Key::Home) {
                                             step =
                                                 Some(memory.page.max(first).min(memory.page + 11));
                                         }
-                                        if input.consume_key(Modifiers::NONE, Key::End) {
+                                        if take_exact(input, Modifiers::NONE, Key::End) {
                                             step =
                                                 Some((memory.page + 11).min(last).max(memory.page));
                                         }

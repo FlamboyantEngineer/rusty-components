@@ -752,7 +752,7 @@ impl Combobox<'_> {
         let entry_height = entry.min_rect().height();
         let (inserts, commits) = insertion(ui);
         // A composition that ends as it stood changes no text, but completes now.
-        let typed = response.changed() && run.text != before
+        let typed = response.changed()
             || self.completes_inline && commits && editable && response.has_focus();
 
         // Typing (RC-COMBOBOX-2.2, RC-COMBOBOX-3.4).
@@ -769,7 +769,9 @@ impl Combobox<'_> {
 
         // The buttons.
         let mut keep_focus = false;
-        if toggle.clicked() {
+        let asked = crate::common::access::asked_open(ui.ctx(), input_id)
+            .is_some_and(|open| editable && open != run.memory.open);
+        if toggle.clicked() || asked {
             run.toggle();
             keep_focus = true;
         }
@@ -897,7 +899,7 @@ impl Combobox<'_> {
         let result_open = run.memory.open;
         memory::store(ui.ctx(), id, run.memory);
         ComboboxResponse {
-            response,
+            response: crate::common::marked(response, run.changed.is_some()),
             changed: run.changed,
             input_changed: run.input_changed,
             open_changed: run.open_changed,

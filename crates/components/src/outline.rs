@@ -364,6 +364,7 @@ impl<'a> Outline<'a> {
         };
         let theme = Theme::of(ui);
         let outer = ui.available_rect_before_wrap();
+        let members = crate::common::access::Members::of(ui);
         let drawn = crate::common::column(ui, outer.width(), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
             if headings.is_empty() {
@@ -384,6 +385,7 @@ impl<'a> Outline<'a> {
         let used = drawn.response.rect;
         let rect = outer.with_min_y(used.min.y).with_max_y(used.max.y);
         let response = ui.interact(rect, id, Sense::hover());
+        members.join(&response);
         let busy = self.loading;
         let label = self.label.clone();
         crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
@@ -483,7 +485,11 @@ impl<'a> Outline<'a> {
         if let Some((place, focused, node)) = focused {
             crate::fit::hold_arrows_of(ui, link_id(node.heading));
             state.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
-            let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+            let pressed = |key| {
+                ui.input_mut(|input| {
+                    crate::common::keys::take_exact(input, egui::Modifiers::NONE, key)
+                })
+            };
             let has_children = node.has_children;
             let mut target = None;
             let onward = step_pressed(ui, Arrows::Vertical, false)
@@ -566,6 +572,13 @@ impl<'a> Outline<'a> {
                 let width = ui.available_width().max(toggle_size);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
                 let sense = crate::common::stop_sense(index == stop);
+                if let Some(open) = crate::common::access::asked_open(ui.ctx(), link_id(heading))
+                    && node.has_children
+                    && open != flag(&expanded, index)
+                {
+                    state.toggled.insert(heading.id.clone(), open);
+                    expanded_change = Some(());
+                }
                 let response =
                     crate::common::press::once(ui.interact(rect, link_id(heading), sense));
                 let number = self
@@ -589,7 +602,7 @@ impl<'a> Outline<'a> {
                     if has_children {
                         builder.set_expanded(open);
                     }
-                    builder.set_level(node.depth + 1);
+                    crate::common::access::set_level(builder, node.depth + 1);
                 });
                 if response.clicked() {
                     followed = Some(heading);

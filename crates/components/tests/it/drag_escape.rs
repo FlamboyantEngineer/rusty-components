@@ -1,7 +1,8 @@
-//! Escape abandons a pointer drag in every widget that reorders or moves things by pointer: the
-//! same drag, let go, moves the item, so each test proves both.
+//! Escape abandons a pointer drag in every widget that reorders or moves things by pointer, and so
+//! does disabling the widget meanwhile: the same drag, let go, moves the item, so each test proves
+//! all three.
 
-use std::collections::BTreeSet;
+use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 
 use egui::{Event, Key, Modifiers, Pos2, Rect, Ui, vec2};
 use egui_kittest::{
@@ -9,25 +10,38 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    DashboardGrid, DashboardItem, Date, DragTrigger, EditorStep, FileUpload, FileUploadItem,
-    ListView, ListViewEntry, ListViewItem, Orientation, SplitTabs, SplitTabsNode, StepColumn,
-    StepListEditor, Table, TableColumn, TableState, Tabs, Timeline, TimelineItem, TimelineRow,
-    TimelineScale,
+    Board, BoardColumn, DashboardGrid, DashboardItem, Date, DragTrigger, EditorStep, FileUpload,
+    FileUploadItem, ListView, ListViewEntry, ListViewItem, Orientation, SplitTabs, SplitTabsNode,
+    StepColumn, StepListEditor, Table, TableColumn, TableState, Tabs, Timeline, TimelineItem,
+    TimelineRow, TimelineScale,
 };
 
 use super::support::{Drive as _, primary};
 
+/// What happens to a drag before the button is let go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Meanwhile {
+    Nothing,
+    Escape,
+    Disabled,
+}
+
 /// How often `show` reports a move (it returns whether it did) when what `ends` finds first is
-/// dragged onto what it finds second, pressing Escape before letting go when `escape` is set.
+/// dragged onto what it finds second, with `meanwhile` before letting go.
 fn moves(
-    escape: bool,
+    meanwhile: Meanwhile,
     mut show: impl FnMut(&mut Ui) -> bool,
     ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
 ) -> usize {
+    let enabled = Rc::new(Cell::new(true));
+    let shown = Rc::clone(&enabled);
     let mut harness = Harness::builder()
         .with_size(vec2(800.0, 500.0))
         .build_ui_state(
-            move |ui, count: &mut usize| *count += usize::from(show(ui)),
+            move |ui, count: &mut usize| {
+                let moved = ui.add_enabled_ui(shown.get(), &mut show).inner;
+                *count += usize::from(moved);
+            },
             0,
         );
     harness.run_steps(2);
@@ -40,7 +54,9 @@ fn moves(
         harness.event(Event::PointerMoved(from.lerp(to, f32::from(step) / 5.0)));
         harness.run_steps(2);
     }
-    if escape {
+    enabled.set(meanwhile != Meanwhile::Disabled);
+    harness.run_steps(2);
+    if meanwhile == Meanwhile::Escape {
         harness.press(Key::Escape).run_steps(2);
         // The button is still down: the drag does not come back.
         harness.event(Event::PointerMoved(to + vec2(1.0, 1.0)));
@@ -52,13 +68,16 @@ fn moves(
     *harness.state()
 }
 
-/// Asserts that the drag moves something once, and nothing when Escape ends it.
+/// Asserts that the drag moves something once, and nothing when Escape ends it or the widget is
+/// disabled under it (RC-FOCUS-3.4).
 fn assert_escape_abandons(
     show: impl FnMut(&mut Ui) -> bool + Clone,
     ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
 ) {
-    assert_eq!(moves(false, show.clone(), &ends), 1, "the drag moves");
-    assert_eq!(moves(true, show, &ends), 0, "Escape abandons it");
+    let count = |meanwhile| moves(meanwhile, show.clone(), &ends);
+    assert_eq!(count(Meanwhile::Nothing), 1, "the drag moves");
+    assert_eq!(count(Meanwhile::Escape), 0, "Escape abandons it");
+    assert_eq!(count(Meanwhile::Disabled), 0, "disabling abandons it");
 }
 
 /// The far corner of `rect`, inside it.
@@ -435,4 +454,60 @@ fn escape_abandons_a_swipe() {
             (from, from - vec2(200.0, 0.0))
         },
     );
+}
+
+/// A board of two columns whose card "Pears" stands in the first; `gone` takes it away and
+/// `locked` turns the moves off once a drag is under way.
+fn board(gone: bool, locked: bool) -> impl FnMut(&mut Ui) -> bool + Clone {
+    let mut frames = 0;
+    move |ui| {
+        frames += 1;
+        // The drag of [`moves`] is under way by then.
+        let late = frames > 14;
+        let columns = [
+            BoardColumn::new("todo", "To do"),
+            BoardColumn::new("done", "Done"),
+        ];
+        let cards: &[&str] = if gone && late {
+            &["Plums"]
+        } else {
+            &["Pears", "Plums"]
+        };
+        Board::new(
+            "Fruit",
+            &columns,
+            cards,
+            |card: &&str| (*card).to_owned(),
+            |_: &&str| "todo".to_owned(),
+        )
+        .reorder(!(locked && late))
+        .show(ui, |ui, card, _| {
+            ui.label(*card);
+        })
+        .moved
+        .is_some()
+    }
+}
+
+/// From the card to the empty column.
+fn to_done(harness: &Harness<'_, usize>) -> (Pos2, Pos2) {
+    // The column's title; its list of cards has the same name.
+    let titles = harness.query_all_by_label("Done").next();
+    let done = titles.map_or(Pos2::ZERO, |title| title.rect().center());
+    let pears = harness.get_by_role_and_label(egui::Role::Row, "Pears");
+    (pears.rect().center(), done + vec2(0.0, 60.0))
+}
+
+// RC-BOARD-2.2, RC-FOCUS-3.4
+#[test]
+fn escape_abandons_a_card_drag() {
+    assert_escape_abandons(board(false, false), to_done);
+}
+
+// RC-FOCUS-3.4
+#[test]
+fn a_card_that_left_or_was_locked_is_not_moved() {
+    for (gone, locked) in [(true, false), (false, true)] {
+        assert_eq!(moves(Meanwhile::Nothing, board(gone, locked), to_done), 0);
+    }
 }

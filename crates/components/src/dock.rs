@@ -184,8 +184,8 @@ enum Command {
 const RAIL: f32 = 40.0;
 /// The separator's thickness, straddling the inner edge.
 const HANDLE: f32 = 6.0;
-/// The tab strip's height (medium `Tabs`).
-const STRIP: f32 = 36.0;
+/// The tab strip's height (small `Tabs`).
+const STRIP: f32 = 30.0;
 
 /// Tab counts above this show as `9+` (`dockPanelCountMax`).
 const COUNT_MAX: u32 = 9;
@@ -426,15 +426,18 @@ impl<'a> DockPanel<'a> {
         let resizable = handle && (docked_expanded || self.resizable_while_collapsed);
         let reach = if resizable { HANDLE / 2.0 } else { 0.0 };
         let main_rect = match self.position {
-            DockPosition::Start => {
-                Rect::from_min_max(pos2(rect.max.x + reach, frame.min.y), frame.max)
-            }
-            DockPosition::End => {
-                Rect::from_min_max(frame.min, pos2(rect.min.x - reach, frame.max.y))
-            }
-            DockPosition::Bottom => {
-                Rect::from_min_max(frame.min, pos2(frame.max.x, rect.min.y - reach))
-            }
+            DockPosition::Start => Rect::from_min_max(
+                pos2((rect.max.x + reach).min(frame.max.x), frame.min.y),
+                frame.max,
+            ),
+            DockPosition::End => Rect::from_min_max(
+                frame.min,
+                pos2((rect.min.x - reach).max(frame.min.x), frame.max.y),
+            ),
+            DockPosition::Bottom => Rect::from_min_max(
+                frame.min,
+                pos2(frame.max.x, (rect.min.y - reach).max(frame.min.y)),
+            ),
         };
         if overlay {
             self.drawer_ui(ui.ctx(), &mut state, &mut content);
@@ -550,13 +553,15 @@ impl<'a> DockPanel<'a> {
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
         let tab = self.tabs(&mut strip_ui, state);
-        let mut toggle_ui = ui.new_child(self.toggle_scope(toggle_rect));
+        let mut toggle_ui = ui.new_child(self.toggle_scope(&theme, toggle_rect));
         let toggle = toggle_ui.add(
             Button::icon(
                 self.position.chevron(true),
                 format!("Collapse {}", self.label),
             )
             .variant(Variant::Ghost)
+            // `.ui-dock-panel__toggle { color: var(--ref-muted) }`.
+            .glyph_color(Some(theme.muted()))
             .size(Size::Sm),
         );
         if toggle.clicked() {
@@ -587,10 +592,12 @@ impl<'a> DockPanel<'a> {
 
     /// The toggle's place, under one id in both states, so it keeps its focus when pressed
     /// (RC-DOCK-PANEL-2.5).
-    fn toggle_scope(&self, rect: Rect) -> UiBuilder {
+    fn toggle_scope(&self, theme: &Theme, rect: Rect) -> UiBuilder {
+        // A small button in the middle of the 28 px it is given.
+        let side = Vec2::splat(Size::Sm.control_height(theme.tokens));
         UiBuilder::new()
             .scope_id(self.id.with("toggle"))
-            .max_rect(rect)
+            .max_rect(Rect::from_center_size(rect.center(), side))
     }
 
     /// The expanded strip's tabs: icon, label and count, drawn by [`Tabs`] as ui-components'
@@ -606,6 +613,7 @@ impl<'a> DockPanel<'a> {
                 .map(|pane| (Some(pane.id.clone()), pane.label.as_str())),
         )
         .label(self.label.as_str())
+        .size(Size::Sm)
         .icons(self.panes.iter().map(|pane| pane.glyph).collect())
         .counts(self.panes.iter().map(|pane| pane.count).collect())
         .count_max(COUNT_MAX)
@@ -648,13 +656,15 @@ impl<'a> DockPanel<'a> {
             )
         };
         if !overlay {
-            let mut toggle_ui = ui.new_child(self.toggle_scope(toggle_rect));
+            let theme = Theme::of(ui);
+            let mut toggle_ui = ui.new_child(self.toggle_scope(&theme, toggle_rect));
             let toggle = toggle_ui.add(
                 Button::icon(
                     self.position.chevron(false),
                     format!("Expand {}", self.label),
                 )
                 .variant(Variant::Ghost)
+                .glyph_color(Some(theme.muted()))
                 .size(Size::Sm)
                 .enabled(has_enabled && !forced),
             );

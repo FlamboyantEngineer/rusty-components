@@ -241,7 +241,7 @@ impl Look {
             CheckMark {
                 checked: value == Some(true),
                 indeterminate: value.is_none(),
-                invalid: state.invalid,
+                edge: state.edge(&theme),
                 hovered: response.hovered(),
                 enabled,
                 read_only: self.read_only,
@@ -298,7 +298,7 @@ impl Look {
         let look = SwitchLook {
             size,
             on: value,
-            invalid: state.invalid,
+            edge: state.edge(&theme),
             read_only: self.read_only,
             enabled,
         };
@@ -343,7 +343,7 @@ impl Look {
             SegmentedChoice::new(&mut picked, options)
                 .label(self.label.as_str())
                 .size(self.size)
-                .invalid(state.invalid),
+                .invalid(state.invalid()),
         );
         let focus_within = ui.memory(|memory| {
             memory
@@ -379,7 +379,7 @@ impl Look {
                 .size(self.size)
                 .width(width)
                 .placeholder(self.unset_label.clone())
-                .invalid(state.invalid)
+                .edge(state.warned_edge(&Theme::of(ui)))
                 .read_only(self.read_only),
         );
         let focus_within = response.has_focus();
@@ -446,11 +446,7 @@ impl Look {
         // Unset: `[data-indeterminate] { border-style: dashed; background: var(--ref-hover) }`.
         let unset = value.is_none();
         let fill = if unset { theme.hover() } else { fill };
-        let border = if state.invalid {
-            tokens.danger.color()
-        } else {
-            border
-        };
+        let border = state.warned_edge(&theme).unwrap_or(border);
         let fade = |color| theme.faded(color, enabled);
         let painter = ui.painter();
         painter.rect_filled(rect, corner, fade(fill));

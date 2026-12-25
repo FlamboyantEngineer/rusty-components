@@ -363,7 +363,8 @@ impl<'a> CommentComposer<'a> {
                 }
             });
         }
-        let mut dismiss_list = false;
+        let mut dismiss_list = memory.list_shown
+            && crate::common::access::asked_open(ui.ctx(), control_id) == Some(false);
         if escape {
             // The list's Escape comes first, whatever it shows (RC-COMMENT-COMPOSER-2.2).
             if memory.list_shown {
@@ -436,7 +437,7 @@ impl<'a> CommentComposer<'a> {
                         }),
                         ..TextBox::new(control_id, frame)
                     };
-                    ui.add_enabled_ui(enabled, |ui| {
+                    crate::common::enabled_ui(ui, enabled, |ui| {
                         text_box(ui, &mut draft, width, &options, None, None)
                     })
                     .inner

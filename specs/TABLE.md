@@ -182,7 +182,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   in a bordered canvas frame with a surface header row; cells have 8 point side padding and a
   1 point bottom border.
 - **7.2** `max_height` bounds the scroll area, which scrolls both ways once the column minimums no
-  longer fit; `sticky_header` keeps the header row in view over the rows scrolled under it.
+  longer fit. On a page that scrolls, a table takes its full height up to what shows of the page,
+  wherever it starts, and scrolls past that. `sticky_header` keeps the header row in view over the rows scrolled under it.
 - **7.3** Only the rows in view of the scroll area, three past each edge, and the focused row are
   drawn and in the accessibility tree; the scroll area keeps the full height, so scrolling reaches
   the last row and a moved-to row scrolls into view clear of the header.

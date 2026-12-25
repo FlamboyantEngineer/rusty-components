@@ -284,9 +284,10 @@ impl<'a> RelationColumns<'a> {
                                 if out.focused {
                                     focused_now = Some(place);
                                     let (left, right) = ui.input(|input| {
+                                        let bare = input.modifiers.is_none();
                                         (
-                                            input.key_pressed(Key::ArrowLeft),
-                                            input.key_pressed(Key::ArrowRight),
+                                            bare && input.key_pressed(Key::ArrowLeft),
+                                            bare && input.key_pressed(Key::ArrowRight),
                                         )
                                     });
                                     if left != right {
@@ -457,6 +458,7 @@ fn draw_column(
     let frame = egui::Frame::new()
         .fill(theme.canvas())
         .corner_radius(corner);
+    let members = crate::common::access::Members::of(ui);
     let shown = frame.show(ui, |ui| {
         // Each column stacks its parts, whatever the row it stands in.
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -576,5 +578,6 @@ fn draw_column(
         Sense::hover(),
     );
     widget_info(&group, &|| WidgetInfo::labeled(Role::Group, true, &title));
+    members.join(&group);
     out
 }

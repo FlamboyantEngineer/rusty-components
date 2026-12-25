@@ -116,16 +116,22 @@ impl egui::Widget for LoadingCard {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new(&self.label)
-                            .font(theme.font(tokens.font_size, Weight::Strong))
-                            .color(theme.text()),
+                        crate::common::rich(
+                            &theme,
+                            &self.label,
+                            theme.font(tokens.font_size, Weight::Strong),
+                        )
+                        .color(theme.text()),
                     );
                     if let Some(value) = self.progress {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
-                                egui::RichText::new(format!("{}%", (value * 100.0).round()))
-                                    .font(small.clone())
-                                    .color(theme.muted()),
+                                crate::common::rich(
+                                    &theme,
+                                    format!("{}%", (value * 100.0).round()),
+                                    small.clone(),
+                                )
+                                .color(theme.muted()),
                             );
                         });
                     }
@@ -159,8 +165,7 @@ impl egui::Widget for LoadingCard {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     ui.label(
-                                        egui::RichText::new(step)
-                                            .font(small.clone())
+                                        crate::common::rich(&theme, step, small.clone())
                                             .color(theme.muted()),
                                     );
                                 },

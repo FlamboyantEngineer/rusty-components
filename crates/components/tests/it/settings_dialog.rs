@@ -92,6 +92,11 @@ fn tree_opens_pages_and_branches_stand_for_their_first_page() {
     harness.get_by_role_and_label(Role::SearchInput, "Search settings");
     harness.get_by_role_and_label(Role::Tree, "Preferences");
     harness.get_by_role_and_label(Role::Heading, "Network");
+    // RC-FOCUS-2.2: the view, its tree and its groups tell their place.
+    super::assistive::assert_placed(
+        &harness,
+        &[Role::Region, Role::Navigation, Role::Tree, Role::Group],
+    );
     harness.get_by_label("Connections to other devices.");
     harness.get_by_role_and_label(Role::TreeItem, "Display");
     harness.get_by_label("Hardware");

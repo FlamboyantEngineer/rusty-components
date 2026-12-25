@@ -6,9 +6,7 @@ mod tree;
 
 use std::fmt;
 
-use egui::{
-    Align, Frame, Id, IdSalt, Key, Margin, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder,
-};
+use egui::{Align, Frame, Id, IdSalt, Key, Margin, Rect, Response, Sense, Stroke, Ui, UiBuilder};
 use rusty_theme::{Size, Theme, Weight};
 
 pub use tree::{
@@ -177,7 +175,10 @@ impl<'a> ConditionBuilder<'a> {
             ui.ctx().request_repaint();
         }
         memory::store(ui.ctx(), id, memory);
-        ConditionBuilderResponse { response, changed }
+        ConditionBuilderResponse {
+            response: crate::common::marked(response, changed),
+            changed,
+        }
     }
 }
 
@@ -349,7 +350,7 @@ fn group(
         );
         scope.changed |= combinator_changed;
         if group.rules.is_empty() {
-            ui.label(RichText::new(strings::NO_RULES).color(theme.muted()));
+            ui.label(crate::common::rich_body(ui, strings::NO_RULES).color(theme.muted()));
         } else {
             ui.scope(|ui| {
                 // `.ui-condition-builder__rules { gap: 6px }`.
@@ -511,9 +512,12 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
         if let Some(message) = &message {
             // `.ui-condition-builder__message`: danger, small.
             ui.label(
-                RichText::new(message)
-                    .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                    .color(tokens.danger.color()),
+                crate::common::rich(
+                    &theme,
+                    message,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                )
+                .color(tokens.danger.color()),
             );
         }
     });

@@ -36,9 +36,13 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   6 px apart and centred on its first line, named `Help for <label>`; its tooltip shows the
   help, which also describes the button. Every field control takes `help` and `help_button`.
 - **1.9** In a row or a grid cell a field starts at the top of the row, so fields side by side stay
-  level.
+  level, and in a row that wraps a field without room goes to the next line.
 - **1.10** Pressing the label focuses the control, unless the field is disabled. A control of a
   host's own finds the press in `FieldContext::label_pressed`.
+- **1.11** A field, and every other widget that edits a value of the caller's, marks its `response`
+  changed in the frames its own `changed` tells of, as egui's widgets do.
+- **1.12** `size` sets the height of a control's frame (20, 24, 28 or 32 px), and a row of small
+  controls or avatars is no taller than they are.
 
 ## RC-FIELD-2 Control frame
 
@@ -65,6 +69,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **3.4** The message shows under the control in the danger color while invalid, the warning
   color while warning, muted italic while pending; it describes the control, which is marked
   invalid while the field is.
+- **3.5** A key that edits nothing (Backspace in an empty text, Delete at its end, a paste of the text
+  it replaces) is no change: it reports none and shows no validation.
 
 ## RC-FIELD-6 Typing
 

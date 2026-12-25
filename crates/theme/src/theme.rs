@@ -39,6 +39,8 @@ pub struct Theme {
     /// Whether the Geist weights are installed; [`Theme::font`] falls back to the proportional
     /// family until they are.
     pub weights: bool,
+    /// Read in a disabled `Ui`: egui dims all it paints, so its widgets do not dim theirs again.
+    dimmed: bool,
 }
 
 impl Theme {
@@ -55,6 +57,7 @@ impl Theme {
             dark,
             tokens,
             weights: true,
+            dimmed: false,
         }
     }
 
@@ -64,6 +67,7 @@ impl Theme {
         let (flavor, weights) = installed(ui.ctx());
         Self {
             weights,
+            dimmed: !ui.is_enabled(),
             ..Self::new(flavor, ui.visuals().dark_mode)
         }
     }
@@ -195,9 +199,19 @@ impl Theme {
         Self::mix(self.canvas(), tone, amount)
     }
 
-    /// `color` at `--ref-disabled-opacity`.
+    /// The opacity a disabled widget draws at: `--ref-disabled-opacity`, or 1 in a disabled `Ui`,
+    /// which egui dims as a whole, so that a widget is dimmed once (RC-THEME-2.5).
+    pub fn disabled_opacity(&self) -> f32 {
+        if self.dimmed {
+            1.0
+        } else {
+            self.tokens.disabled_opacity
+        }
+    }
+
+    /// `color` at the [disabled opacity](Self::disabled_opacity).
     pub fn disabled(&self, color: Color32) -> Color32 {
-        color.gamma_multiply(self.tokens.disabled_opacity)
+        color.gamma_multiply(self.disabled_opacity())
     }
 
     /// `color`, [dimmed](Self::disabled) unless `enabled`.

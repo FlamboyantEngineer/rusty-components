@@ -7,6 +7,8 @@
 //! window to fetch the file: the target is then the only place in sight that takes files, else
 //! the one holding focus, else the one the pointer was last over.
 
+use std::cmp::Ordering;
+
 use crate::common::memory;
 
 use egui::{Context, Id, LayerId, Pos2, Rect, Ui};
@@ -22,6 +24,9 @@ struct Zone {
     visible: Rect,
     /// The pass that drew it last.
     pass: u64,
+    /// How many places that pass had registered before it. What a zone holds is drawn before the
+    /// zone itself, so of two that cover the same area the inner one has the lower number.
+    order: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -49,6 +54,15 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
     let pass = ctx.cumulative_pass_nr();
     let zones_id = zones_id(ctx);
     let mut page: Zones = memory::load(ctx, zones_id).unwrap_or_default();
+    // A place that asks twice in a pass keeps its number.
+    let order = page
+        .places
+        .iter()
+        .find(|zone| zone.id == id && zone.pass == pass)
+        .map_or_else(
+            || page.places.iter().filter(|zone| zone.pass == pass).count(),
+            |zone| zone.order,
+        );
     // A zone not drawn in the pass before is gone.
     page.places
         .retain(|zone| zone.id != id && zone.pass + 1 >= pass);
@@ -57,6 +71,7 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
         layer,
         visible,
         pass,
+        order,
     });
     let pointer = ctx.input(|input| input.pointer.latest_pos());
     let target = match pointer {
@@ -88,8 +103,17 @@ fn zone_at(ctx: &Context, zones: &[Zone], pointer: Pos2) -> Option<Id> {
     zones
         .iter()
         .filter(|zone| zone.visible.contains(pointer) && on_top(ctx, zone.layer, pointer))
-        .min_by(|a, b| a.visible.area().total_cmp(&b.visible.area()))
+        .min_by(|a, b| innermost_first(a, b))
         .map(|zone| zone.id)
+}
+
+/// Orders zones around the same place: the smallest in sight first, of two alike the inner one.
+/// Every zone that asks gets the same answer, whatever was drawn since.
+fn innermost_first(a: &Zone, b: &Zone) -> Ordering {
+    a.visible
+        .area()
+        .total_cmp(&b.visible.area())
+        .then(a.order.cmp(&b.order))
 }
 
 /// The zone that takes a drop whose place egui does not know; none while several could and
@@ -111,12 +135,13 @@ fn zone_without_pointer(ctx: &Context, page: &Zones) -> Option<Id> {
     let holding_focus = focused.and_then(|focused| {
         candidates
             .iter()
-            .find(|zone| {
+            .filter(|zone| {
                 let rect = ctx
                     .layer_transform_to_global(focused.layer_id)
                     .map_or(focused.rect, |to_global| to_global * focused.rect);
                 zone.layer == focused.layer_id && zone.visible.contains(rect.center())
             })
+            .min_by(|a, b| innermost_first(a, b))
             .map(|zone| zone.id)
     });
     holding_focus.or_else(|| {

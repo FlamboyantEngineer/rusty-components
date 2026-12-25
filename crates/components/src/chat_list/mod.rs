@@ -453,7 +453,8 @@ impl ChatList<'_> {
                         theme.muted(),
                     );
                 }
-                ui.scope_builder(
+                crate::common::access::scope(
+                    ui,
                     UiBuilder::new()
                         .id_salt("grid")
                         .accessibility_role(Role::Grid)

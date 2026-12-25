@@ -96,8 +96,15 @@ mod expression_field;
 mod facet_list;
 mod features;
 mod feedback_drawing;
-#[cfg(all(feature = "code", feature = "rich-text"))]
+#[cfg(all(feature = "code", feature = "rich-text", feature = "data-views"))]
 mod field_records;
+#[cfg(all(
+    feature = "canvas",
+    feature = "conversation",
+    feature = "data-views",
+    feature = "rich-text"
+))]
+mod field_rows;
 #[cfg(feature = "conversation")]
 mod file_drops;
 mod file_upload;

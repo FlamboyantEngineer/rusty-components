@@ -8,6 +8,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
+use crate::common::keys::take_exact;
 use crate::common::part::str_part;
 use crate::{
     Button, Date, Glyph, Placement, Variant,
@@ -383,14 +384,14 @@ impl Calendar<'_> {
                         (Key::ArrowUp, -7),
                         (Key::ArrowDown, 7),
                     ] {
-                        if input.consume_key(Modifiers::NONE, key) {
+                        if take_exact(input, Modifiers::NONE, key) {
                             step = Some(date.add_days(days));
                         }
                     }
-                    if input.consume_key(Modifiers::NONE, Key::PageUp) {
+                    if take_exact(input, Modifiers::NONE, Key::PageUp) {
                         step = Some(date.add_months(-1));
                     }
-                    if input.consume_key(Modifiers::NONE, Key::PageDown) {
+                    if take_exact(input, Modifiers::NONE, Key::PageDown) {
                         step = Some(date.add_months(1));
                     }
                     step

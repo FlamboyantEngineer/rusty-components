@@ -13,6 +13,8 @@ use rusty_components::{
     MessageToken, Submission, TokenKind,
 };
 
+use rusty_theme::Theme;
+
 use super::support::Drive as _;
 
 #[derive(Default)]
@@ -1175,7 +1177,7 @@ fn rc_message_composer_3_1_the_banner() {
             ui.label("Replying to Ana");
         })
     });
-    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let theme = Theme::of_ctx(&harness.ctx);
     let banner = crate::drawing::painted_text(&harness, "Replying to Ana");
     let input = harness.rect_of(Role::MultilineTextInput, "Message");
     assert!(
@@ -1184,16 +1186,21 @@ fn rc_message_composer_3_1_the_banner() {
     );
     assert_eq!(banner.color, theme.muted());
     assert!((banner.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
-    let tint = theme.tint(theme.accent(), theme.tokens.tint_subtle);
+    let tint = Theme::mix(theme.surface(), theme.accent(), theme.tokens.tint_subtle);
     let tinted = harness
         .output()
         .shapes
         .iter()
-        .any(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => rect.fill == tint && rect.rect.contains_rect(banner.rect),
-            _ => false,
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => (rect.fill == tint).then_some(rect.rect),
+            _ => None,
         });
-    assert!(tinted, "on the accent's tint");
+    let tinted = tinted.expect("the banner is tinted with the accent on the surface");
+    assert!(tinted.contains_rect(banner.rect));
+    assert!(
+        (tinted.height() - banner.rect.height() - 8.0).abs() < 0.5,
+        "one line and 4 px above and below: {tinted:?}"
+    );
 }
 
 fn composer_sections() -> Vec<ComposerMenuSection> {
@@ -1348,4 +1355,72 @@ fn compact_row_follows_the_controls() {
     assert_eq!(settled(&mut harness), Some(false), "a short caption fits");
     harness.state_mut().long = true;
     assert_eq!(settled(&mut harness), Some(true), "the long caption again");
+}
+
+// RC-MESSAGE-COMPOSER-1.1: the text stands 6 px from the sides of its box and 4 px from the top.
+#[test]
+fn the_text_box_keeps_its_padding() {
+    let mut harness = harness(Host {
+        draft: "Hello".into(),
+        ..host()
+    });
+    harness.run();
+    let field = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .rect();
+    let text = crate::drawing::painted_text(&harness, "Hello").rect;
+    assert_eq!((text.min - field.min).round(), vec2(6.0, 4.0));
+}
+
+// RC-MESSAGE-COMPOSER-3.12: another run of the application never gives a pasted picture the
+// address of one pasted in this run, which a saved message may still name.
+#[test]
+fn a_pasted_picture_has_an_address_of_its_run() {
+    let pasted = || {
+        let mut harness = harness(host());
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .focus();
+        harness.run();
+        harness.event(bitmap());
+        harness.run_steps(2);
+        let file = harness.state().pasted.first();
+        file.and_then(|file| file.thumbnail_url.clone())
+    };
+    let first = pasted();
+    assert!(first.is_some());
+    assert_ne!(pasted(), first);
+}
+
+// RC-MESSAGE-COMPOSER-1.8: a message is typed in the size it is read in, and Send is a medium
+// button among the small ones of its row.
+#[test]
+fn a_message_is_typed_in_the_size_it_is_read_in() {
+    use rusty_components::Size;
+    let mut text = ComposerMessage::from("Oak");
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = MessageComposer::new("sizes")
+            .value(&mut text)
+            .accepts_files(true)
+            .start_controls(|ui, controls| {
+                controls.attach(ui);
+            })
+            .show(ui);
+    });
+    harness.run();
+    let tokens = Theme::of_ctx(&harness.ctx).tokens;
+    let typed = crate::drawing::painted_text(&harness, "Oak");
+    assert_eq!(typed.format.font_id.size, tokens.font_size);
+    let send = harness.rect_of(Role::Button, "Send");
+    assert_eq!(
+        send.size(),
+        egui::Vec2::splat(Size::Md.control_height(tokens))
+    );
+    let add = harness.rect_of(Role::Button, "Attach files");
+    assert_eq!(add.height(), Size::Sm.control_height(tokens));
+    assert!(
+        (add.center().y - send.center().y).abs() < 0.6,
+        "{add} beside {send}"
+    );
 }

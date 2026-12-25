@@ -2,7 +2,7 @@
 //! (RC-DIAGRAM-CANVAS-6.4).
 
 use crate::common::access;
-use egui::{Margin, RichText, Role, Sense, Stroke, Ui, UiBuilder};
+use egui::{Margin, Role, Sense, Stroke, Ui, UiBuilder};
 use rusty_theme::Weight;
 
 use super::canvas::Pass;
@@ -29,7 +29,7 @@ pub(super) fn show(
 ) {
     let theme = state.theme;
     if nodes.is_empty() {
-        ui.label(RichText::new(strings::DIAGRAM_EMPTY).color(theme.muted()));
+        ui.label(crate::common::rich_body(ui, strings::DIAGRAM_EMPTY).color(theme.muted()));
         return;
     }
     let shown = super::effective_selection(state.selection, state.mode, nodes, edges);
@@ -46,7 +46,7 @@ pub(super) fn show(
             .id_salt("diagram-outline")
             .accessibility_role(Role::List)
             .accessibility_label(strings::DIAGRAM_OUTLINE_VIEW);
-        ui.scope_builder(list, |ui| {
+        crate::common::access::scope(ui, list, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let links = DiagramLinks::of(nodes, edges);
             for (index, node) in nodes.iter().enumerate() {
@@ -77,17 +77,21 @@ pub(super) fn show(
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(16.0, 4.0);
                             ui.label(
-                                RichText::new(&node.label)
-                                    .font(theme.font(theme.tokens.font_size_md, Weight::Strong))
-                                    .color(theme.text()),
+                                crate::common::rich(
+                                    theme,
+                                    &node.label,
+                                    theme.font(theme.tokens.font_size_md, Weight::Strong),
+                                )
+                                .color(theme.text()),
                             );
                             if let Some(text) = &node.description {
                                 ui.label(
-                                    RichText::new(text)
-                                        .font(
-                                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
-                                        )
-                                        .color(theme.muted()),
+                                    crate::common::rich(
+                                        theme,
+                                        text,
+                                        theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                                    )
+                                    .color(theme.muted()),
                                 );
                             }
                             let (outgoing, incoming) = links.of_node(&node.id);
@@ -98,7 +102,10 @@ pub(super) fn show(
                                     }
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing.x = 6.0;
-                                        ui.label(RichText::new(label).color(theme.muted()));
+                                        ui.label(
+                                            crate::common::rich_body(ui, label)
+                                                .color(theme.muted()),
+                                        );
                                         for (at, link) in list.iter().enumerate() {
                                             let button = ui
                                                 .push_id((&link.edge, out), |ui| {
@@ -154,7 +161,7 @@ pub(super) fn show(
                 let rect = inner.response.rect;
                 entry.expand_to_include_rect(rect);
                 let response = entry.response();
-                access::placed(&response);
+                access::placed_at(ui.ctx(), response.id, rect);
                 if let Some(text) = &node.description {
                     access::accesskit_node(ui.ctx(), id, &mut |builder| {
                         builder.set_description(text.clone());

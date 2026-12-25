@@ -120,7 +120,9 @@ impl<'a> ChatHeader<'a> {
             let heading = ui.interact(title_rect, id.with("title"), Sense::hover());
             crate::common::access::info_labeled(&heading, Role::Heading, true, title);
             let level = usize::from(next_level(ui));
-            accesskit_node(ui.ctx(), heading.id, &mut |node| node.set_level(level));
+            accesskit_node(ui.ctx(), heading.id, &mut |node| {
+                crate::common::access::set_level(node, level);
+            });
         }
         if let Some(status) = &self.status {
             // The status line is shown but kept from assistive technology (RC-CHAT-5.2).

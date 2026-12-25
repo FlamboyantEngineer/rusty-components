@@ -461,7 +461,7 @@ impl<'a> Timeline<'a> {
         let pixels = self.scale.pixels_per_day();
         // A drag belongs to the days, scale and range it started with, and ends with the button,
         // also when that was let go while no chart drew (RC-TIMELINE-2.1).
-        let held = !crate::common::drag::over(ui.ctx());
+        let held = !crate::common::drag::over(ui);
         if let Some(drag) = &memory.drag {
             let current = self.items.iter().find(|item| item.id == drag.item);
             let keep = held
@@ -506,6 +506,7 @@ impl<'a> Timeline<'a> {
         let border = theme.border();
         let soft = Theme::mix(Color32::TRANSPARENT, border, tokens.tint_border);
 
+        let members = crate::common::access::Members::of(ui);
         // The row names, pinned to the start (RC-TIMELINE-1.1, 1.4).
         ui.painter()
             .rect_filled(names, CornerRadius::ZERO, theme.surface());
@@ -856,6 +857,7 @@ impl<'a> Timeline<'a> {
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let label = self.label.clone();
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&response);
         crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
             response,
@@ -1143,7 +1145,12 @@ fn paint_item(
                 Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()))
             });
             if let Some(done) = done {
-                painter.rect_filled(done, radius, done_fill);
+                // The bar's corners, and a straight edge where the rest of the bar goes on.
+                let mut corner = radius;
+                if done.max.x < rect.max.x {
+                    (corner.ne, corner.se) = (0, 0);
+                }
+                painter.rect_filled(done, corner, done_fill);
             }
             let border = if conflict {
                 tokens.danger.color()

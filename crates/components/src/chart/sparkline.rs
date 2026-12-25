@@ -220,9 +220,11 @@ impl Widget for Sparkline {
                 SparklineMarker::Last => (finite.last().copied(), color),
             };
             if let Some((index, value)) = point {
-                painter.circle(
+                // `r={2}`, whose edge straddles it.
+                crate::common::paint_ring(
+                    painter,
                     pos2(x_at(index), y_of(value)),
-                    2.0,
+                    2.5,
                     fill,
                     Stroke::new(1.0, theme.canvas()),
                 );

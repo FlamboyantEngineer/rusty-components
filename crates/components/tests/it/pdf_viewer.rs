@@ -1617,3 +1617,31 @@ fn rc_pdf_viewer_2_7_rc_features_1_10_the_predefined_maps_come_with_their_featur
         assert_eq!(missing, ["UniJIS-UCS2-H"]);
     }
 }
+
+#[test]
+fn rc_pdf_viewer_4_6_shift_and_space_scroll_back() {
+    let mut harness = open(Host::new(Some(report())));
+    harness.click(Role::Document, "Report").run_steps(2);
+    let top = |harness: &Harness<'static, Host>| {
+        let at = harness
+            .state()
+            .position
+            .expect("the viewer tells its place");
+        at.page as f32 * 10_000.0 + at.top
+    };
+    let mut tops = Vec::new();
+    for modifiers in [
+        Modifiers::NONE,
+        Modifiers::NONE,
+        Modifiers::SHIFT,
+        Modifiers::SHIFT,
+    ] {
+        harness.press_with(modifiers, Key::Space).run_steps(3);
+        tops.push(top(&harness));
+    }
+    assert!(tops[1] > tops[0], "Space scrolls down: {tops:?}");
+    assert!(
+        tops[2] < tops[1] && tops[3] < tops[2],
+        "Shift+Space scrolls up: {tops:?}"
+    );
+}

@@ -304,7 +304,8 @@ impl<'a> ChatMessageActions<'a> {
         let mut run = None;
         let size = self.size;
         let muted = theme.muted();
-        let inner = row_scope(ui, egui::UiBuilder::new(), egui::Align::Center, |ui| {
+        let row = (size.control_height(theme.tokens), egui::Align::Center);
+        let inner = row_scope(ui, egui::UiBuilder::new(), row, |ui| {
             // `.ui-chat-message-actions { gap: 2px }`
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
             let roves = rove::begin(ui, self.id, rove::Rove::default());

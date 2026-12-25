@@ -13,6 +13,7 @@ use super::engine::RenderKey;
 use super::navigation::{PdfLinkTarget, PdfOutlineItem};
 use super::{Inner, PageTexture, PdfViewer, Report, Target, bitmap_size, strings};
 use crate::common::access::Describe as _;
+use crate::common::keys::take_exact;
 use crate::common::{access::info_chosen, focus_visible, paint_focus_inset};
 use crate::split::{Orientation, ResizeHandle};
 use crate::theme::radius;
@@ -245,6 +246,7 @@ impl PdfViewer<'_> {
             crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset.max(0.0));
         }
+        let members = crate::common::access::Members::of(ui);
         let output = scroll.show_viewport(ui, |ui, viewport| {
             let width = ui.available_width();
             let canvas_width = (width - 2.0 * (LIST_PADDING + THUMB_PADDING)).max(8.0);
@@ -307,6 +309,7 @@ impl PdfViewer<'_> {
             near
         });
         let near = output.inner;
+        members.join(&list);
         inner.sidebar.thumbs.retain(|page, _| near.contains(page));
         inner
             .requested
@@ -400,13 +403,13 @@ impl PdfViewer<'_> {
             let last = inner.sizes.len().saturating_sub(1);
             let moved = ui.input_mut(|input| {
                 let none = egui::Modifiers::NONE;
-                if input.consume_key(none, Key::ArrowDown) {
+                if take_exact(input, none, Key::ArrowDown) {
                     Some((index + 1).min(last))
-                } else if input.consume_key(none, Key::ArrowUp) {
+                } else if take_exact(input, none, Key::ArrowUp) {
                     Some(index.saturating_sub(1))
-                } else if input.consume_key(none, Key::Home) {
+                } else if take_exact(input, none, Key::Home) {
                     Some(0)
-                } else if input.consume_key(none, Key::End) {
+                } else if take_exact(input, none, Key::End) {
                     Some(last)
                 } else {
                     None

@@ -107,7 +107,7 @@ impl Menu {
             };
             ui.vertical_centered(|ui| {
                 ui.add_space(f32::from(padding));
-                ui.label(egui::RichText::new(message).color(theme.muted()));
+                ui.label(crate::common::rich_body(ui, message).color(theme.muted()));
                 ui.add_space(f32::from(padding));
             });
             return None;
@@ -159,7 +159,7 @@ impl Menu {
         let list = UiBuilder::new()
             .accessibility_role(Role::ListBox)
             .accessibility_label(strings::CHAT_HISTORY);
-        ui.scope_builder(list, |ui| {
+        crate::common::access::scope(ui, list, |ui| {
             Frame::NONE.inner_margin(padding).show(ui, |ui| {
                 let output = ScrollArea::vertical()
                     .auto_shrink([false, true])

@@ -167,11 +167,7 @@ impl<'a> RelativePreset<'a> {
 
 /// `3 days`, `1 week`.
 fn count_of(count: u64, unit: &str) -> String {
-    if count == 1 {
-        format!("1 {unit}")
-    } else {
-        format!("{} {unit}s", crate::strings::grouped(count))
-    }
+    crate::strings::counted(count, unit, &format!("{unit}s"))
 }
 
 /// English relative words with a capital, as `Intl.RelativeTimeFormat` with `numeric: 'auto'`
@@ -357,7 +353,7 @@ impl<'a> RelativeDateField<'a> {
         });
         let outcome = response.inner;
         RelativeDateFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             open_changed: outcome.open_changed,
             open: outcome.open,

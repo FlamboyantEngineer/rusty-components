@@ -39,8 +39,8 @@ use crate::common::{
     setters,
 };
 use crate::common::{focus_visible, memory, paint_focus_inset};
-use crate::fit::Typeahead;
 use crate::fit::one_line_job;
+use crate::fit::{Arrows, Step, Typeahead, step_pressed};
 use crate::symbol_grid::{self, Vertical};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
@@ -722,24 +722,18 @@ impl<'a> EmojiPicker<'a> {
             .position(|tab| Some(tab.id) == memory.tab.as_deref())
             .unwrap_or(0);
         let icon_font = self.font(theme.tokens.font_size_lg);
+        let members = crate::common::access::Members::of(ui);
         let mut pick = None;
         // The keys are read before the tabs are drawn: only the selected tab takes focus, so the
         // next one must be it in the pass that focuses it.
         let count = tabs.len();
         let tab_at = |index: usize| id.with(("tab", tabs.get(index).map_or("", |tab| tab.id)));
         if let Some(index) = (0..count).find(|index| ui.memory(|m| m.has_focus(tab_at(*index)))) {
-            let step = ui.input(|i| {
-                if i.key_pressed(Key::ArrowRight) {
-                    Some(1)
-                } else if i.key_pressed(Key::ArrowLeft) {
-                    Some(count - 1)
-                } else if i.key_pressed(Key::Home) {
-                    Some(count - index)
-                } else if i.key_pressed(Key::End) {
-                    Some(count - 1 - index)
-                } else {
-                    None
-                }
+            let step = step_pressed(ui, Arrows::Horizontal, false).map(|step| match step {
+                Step::Next => 1,
+                Step::Previous => count - 1,
+                Step::First => count - index,
+                Step::Last => count - 1 - index,
             });
             if let Some(step) = step {
                 selected = (index + step) % count;
@@ -809,6 +803,7 @@ impl<'a> EmojiPicker<'a> {
             }
             let _ = crate::tooltip::tooltip(response, name.to_owned());
         }
+        members.join(&group);
         if let Some(tab) = pick.and_then(|index| tabs.get(index)) {
             memory.tab = Some(tab.id.to_owned());
             memory.preview = None;
@@ -952,6 +947,7 @@ impl<'a> EmojiPicker<'a> {
         if let Some(offset) = offset {
             scroll = scroll.vertical_scroll_offset(offset);
         }
+        let members = crate::common::access::Members::of(ui);
         let output = ui
             .scope_builder(UiBuilder::new().max_rect(grid_rect), |ui| {
                 scroll.show_rows(ui, cell, rows, |ui, range| {
@@ -1002,6 +998,7 @@ impl<'a> EmojiPicker<'a> {
                 })
             })
             .inner;
+        members.join(&grid);
         memory.hovered = hovered;
         memory.offset = output.state.clamped_offset().y;
         memory.viewport = output.inner_rect.height();
@@ -1133,6 +1130,7 @@ impl<'a> EmojiPicker<'a> {
         widget_info(&group, &|| {
             WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE)
         });
+        let members = crate::common::access::Members::of(ui);
         let font = self.font(theme.tokens.font_size_lg);
         let current = memory.tone;
         let count = SkinTone::ALL.len();
@@ -1170,15 +1168,11 @@ impl<'a> EmojiPicker<'a> {
                         },
                     );
                 });
-                let step = ui.input(|i| {
-                    if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowDown) {
-                        Some(1)
-                    } else if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowUp) {
-                        Some(count - 1)
-                    } else {
-                        None
-                    }
-                });
+                let step = match step_pressed(ui, Arrows::Both, false) {
+                    Some(Step::Next) => Some(1),
+                    Some(Step::Previous) => Some(count - 1),
+                    Some(Step::First | Step::Last) | None => None,
+                };
                 if let Some(step) = step {
                     let next = (index + step) % count;
                     pick = SkinTone::ALL.get(next).copied();
@@ -1202,6 +1196,7 @@ impl<'a> EmojiPicker<'a> {
                 paint_focus_inset(painter, cell, corner, theme);
             }
         }
+        members.join(&group);
         if let Some(tone) = pick {
             memory.tone = tone;
         }

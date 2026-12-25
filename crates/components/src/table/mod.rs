@@ -85,6 +85,11 @@ type ExportText<'a, T> = Box<dyn Fn(&T) -> String + 'a>;
 type FooterOf<'a, T> = Box<dyn Fn(&[&T]) -> String + 'a>;
 type Validate<'a, T> = Box<dyn Fn(&CellValue, &T) -> Option<String> + 'a>;
 
+/// `width` if a column can be this wide: a bound that is no length leaves the column without one.
+fn length(width: f32) -> Option<f32> {
+    (0.0..f32::INFINITY).contains(&width).then_some(width)
+}
+
 impl<'a, T> TableColumn<'a, T> {
     /// A column `id` headed `header`, whose cells read `value` from their row.
     pub fn new(
@@ -127,9 +132,9 @@ impl<'a, T> TableColumn<'a, T> {
         /// How wide the column is (`width`, RC-TABLE-4.1); a share of 1 by default.
         width(width: ColumnWidth) = width;
         /// The narrowest the column gets (`minWidth`).
-        min_width(width: f32) = Some(width);
+        min_width(width: f32) = length(width);
         /// The widest the column gets (`maxWidth`).
-        max_width(width: f32) = Some(width);
+        max_width(width: f32) = length(width);
         /// Lets a press on the header sort by the column (`allowsSorting`, RC-TABLE-2.1).
         sortable(sortable: bool) = sortable;
         /// Draws a resizer at the header's end (`allowsResizing`, RC-TABLE-4.2).

@@ -208,6 +208,7 @@ impl Steps {
                 }
             })
             .response;
+        crate::common::access::placed(&response);
         StepsResponse { response, action }
     }
 
@@ -466,7 +467,13 @@ impl Steps {
                 2.0,
             ));
         } else {
-            painter.circle_stroke(center, 10.0 - width / 2.0, Stroke::new(width, border));
+            crate::common::paint_ring(
+                painter,
+                center,
+                10.0,
+                egui::Color32::TRANSPARENT,
+                Stroke::new(width, border),
+            );
         }
         let glyph = match status {
             StepStatus::Complete => Some(Glyph::Check),

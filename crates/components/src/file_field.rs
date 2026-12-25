@@ -364,7 +364,7 @@ impl<'a> FileField<'a> {
                     };
                     upload.name_prefix = Some(label.clone());
                     upload.dashed = !state.enabled;
-                    upload.invalid = state.invalid;
+                    upload.invalid = state.invalid();
                     if let Some(max) = max_files {
                         upload = upload.max_files(max);
                     }
@@ -522,9 +522,12 @@ fn removed_files<'r>(
             ui.spacing_mut().item_spacing.y = 4.0;
             if !options.hide_label {
                 ui.label(
-                    egui::RichText::new(strings::REMOVED_FILES)
-                        .size(tokens.font_size_sm)
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        &theme,
+                        strings::REMOVED_FILES,
+                        theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             }
             for item in removed {
@@ -551,23 +554,22 @@ fn removed_files<'r>(
                         );
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(item.name.as_str())
+                                crate::common::rich_body(ui, item.name.as_str())
                                     .strikethrough()
                                     .color(theme.muted()),
                             )
                             .truncate(),
                         );
                         if options.restore {
-                            let button = ui
-                                .add_enabled_ui(options.enabled, |ui| {
-                                    restore_button(
-                                        ui,
-                                        ui.make_persistent_id(("restore-file", &item.id)),
-                                        &item.name,
-                                        options.size,
-                                    )
-                                })
-                                .inner;
+                            let button = crate::common::enabled_ui(ui, options.enabled, |ui| {
+                                restore_button(
+                                    ui,
+                                    ui.make_persistent_id(("restore-file", &item.id)),
+                                    &item.name,
+                                    options.size,
+                                )
+                            })
+                            .inner;
                             crate::focus::watch(&button, options.field);
                             focus_within |= button.has_focus();
                             if button.clicked() {
@@ -576,9 +578,12 @@ fn removed_files<'r>(
                         }
                         if let Some(size) = item.size {
                             ui.label(
-                                egui::RichText::new(format_bytes(size))
-                                    .size(tokens.font_size_sm)
-                                    .color(theme.muted()),
+                                crate::common::rich(
+                                    &theme,
+                                    format_bytes(size),
+                                    theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                                )
+                                .color(theme.muted()),
                             );
                         }
                         if let Some(url) = &item.download_url {

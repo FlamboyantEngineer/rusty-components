@@ -287,8 +287,8 @@ impl<'a> CodeEditor<'a> {
     /// Shows the editor.
     pub fn show(self, ui: &mut Ui) -> CodeEditorResponse {
         let enabled = self.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| self.show_inner(ui, enabled))
-            .inner
+        crate::common::wrap_for(ui, self.width.unwrap_or_else(|| ui.available_width()));
+        crate::common::enabled_ui(ui, enabled, |ui| self.show_inner(ui, enabled)).inner
     }
 
     fn show_inner(self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
@@ -406,7 +406,7 @@ impl<'a> CodeEditor<'a> {
         );
         let galley = output.galley.clone();
         let galley_pos = output.galley_pos;
-        let mut response = self.reported(output.response.response.clone());
+        let mut response = output.response.response.clone();
         if outcome.changed || search_replaced {
             response.mark_changed();
         }
@@ -602,15 +602,6 @@ impl<'a> CodeEditor<'a> {
         outcome
     }
 
-    /// The text area's response; read-only text never changes (RC-CODE-EDITOR-1.6).
-    fn reported(&self, response: egui::Response) -> egui::Response {
-        if self.read_only {
-            crate::input_group::unchanged(response)
-        } else {
-            response
-        }
-    }
-
     /// RC-CODE-EDITOR-1.7: in a single line, line breaks that arrived another way become spaces in
     /// place.
     fn fold_line_breaks(&mut self, response: &mut egui::Response) {
@@ -771,9 +762,7 @@ impl<'a> CodeEditor<'a> {
             bottom: pad,
         };
         let placeholder = self.placeholder.clone().map(|text| {
-            egui::RichText::new(text)
-                .font(theme.mono(metrics.font_size))
-                .color(theme.muted())
+            crate::common::rich(theme, text, theme.mono(metrics.font_size)).color(theme.muted())
         });
         let filter = egui::EventFilter {
             tab: false,
@@ -796,9 +785,9 @@ impl<'a> CodeEditor<'a> {
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        crate::common::typing::before_edit(ui, text_id, self.value);
+        let before = crate::common::typing::before_edit(ui, text_id, self.value);
         if !self.multiline {
-            let output = if self.read_only {
+            let mut output = if self.read_only {
                 let mut view = self.value.as_str();
                 look.apply(TextEdit::singleline(&mut view))
                     .return_key(None)
@@ -810,6 +799,7 @@ impl<'a> CodeEditor<'a> {
                     .layouter(&mut layouter)
                     .show(&mut child)
             };
+            before.settle(&mut output.response.response, self.value);
             return (output, rect);
         }
         let scroll = if wrap {
@@ -872,7 +862,9 @@ impl<'a> CodeEditor<'a> {
             });
             crate::finger::drag(ui, &area, room);
         }
-        (shown.inner, shown.inner_rect)
+        let mut output = shown.inner;
+        before.settle(&mut output.response.response, self.value);
+        (output, shown.inner_rect)
     }
 }
 

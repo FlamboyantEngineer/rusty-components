@@ -6,7 +6,7 @@ mod layout;
 
 use egui::{
     Align, CursorIcon, Id, Key, Layout, Modifiers, Pos2, Rect, Response, Role, Sense, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -286,7 +286,7 @@ impl<'a> DashboardGrid<'a> {
             memory.gesture = None;
         }
         // A tile removed under its drag never reports that the drag stopped.
-        if crate::common::drag::over(ui.ctx()) {
+        if crate::common::drag::over(ui) {
             memory.gesture = None;
         }
         if let Some(gesture) = memory.gesture.as_mut() {
@@ -326,6 +326,7 @@ impl<'a> DashboardGrid<'a> {
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &self.label));
 
+        let members = crate::common::access::Members::of(ui);
         let mut out = Outcome::default();
         let mut run = Run {
             id,
@@ -352,6 +353,8 @@ impl<'a> DashboardGrid<'a> {
                 .unwrap_or(placed);
             run.tile(ui, placed, committed, &mut content);
         }
+
+        members.join(&response);
 
         // The empty space menu (RC-DASHBOARD-GRID-5.2).
         let mut space_action = None;
@@ -494,8 +497,7 @@ impl Run<'_> {
         // The tile's own Ui is its group and a context menu target, under its handles and content
         // (RC-DASHBOARD-GRID-1.1, RC-DASHBOARD-GRID-5.1).
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("tile", &placed.id))
+            crate::common::keyed(ui, ("tile", &placed.id))
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min))
                 .sense(Sense::CLICK),

@@ -531,9 +531,11 @@ impl ListView {
             row_rects: Vec::new(),
             drop_line: None,
         };
-        let mut area = ScrollArea::vertical()
+        let area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
             .auto_shrink([false, true]);
+        let most = self.max_height.unwrap_or(f32::INFINITY);
+        let mut area = crate::common::sized_in_page(ui, area, most);
         if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
         } else if virtualized && !ui.available_height().is_finite() {
@@ -567,6 +569,7 @@ impl ListView {
         let spacing = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
         let start = ui.cursor().min;
+        let members = crate::common::access::Members::of(ui);
         let output = if lines.is_empty() {
             area.show_revealing(ui, |ui| {
                 // The end of no rows is where they would start.
@@ -647,6 +650,7 @@ impl ListView {
             )
         });
         let response = ui.interact(viewport, id.with("list"), Sense::hover());
+        members.join(&response);
         let load_more = self.asks_for_more(&mut pass.memory, load_more, items.len());
         self.finish(ui, &mut pass, &items);
         if let Some((y, left, right)) = pass.drop_line {
@@ -726,10 +730,13 @@ impl ListView {
                 .inner_margin(egui::Margin::symmetric(8, 12))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new(&self.empty)
-                            .italics()
-                            .color(theme.muted())
-                            .font(theme.font(theme.tokens.font_size_md, Weight::Regular)),
+                        crate::common::rich(
+                            theme,
+                            &self.empty,
+                            theme.font(theme.tokens.font_size_md, Weight::Regular),
+                        )
+                        .italics()
+                        .color(theme.muted()),
                     );
                 });
         }
@@ -769,7 +776,11 @@ impl ListView {
                 let previous_item = index
                     .checked_sub(1)
                     .is_some_and(|before| matches!(lines.get(before), Some(Line::Item(_))));
-                self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme)
+                let members = crate::common::access::Members::of(ui);
+                let rect =
+                    self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme);
+                members.join_id(ui.ctx(), pass.id.with(("row", &item.key)));
+                rect
             }
         }
     }
@@ -880,8 +891,7 @@ impl ListView {
             pos2(left + width - 8.0, top + height),
         );
         let mut trail_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(ui, trail_key)
                 .max_rect(trail_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
@@ -939,7 +949,8 @@ impl ListView {
                     crate::common::press::down(input, Key::Enter),
                     crate::common::press::down(input, Key::Space),
                     input.key_pressed(Key::ArrowRight),
-                    [Key::PageDown, Key::PageUp].map(|key| input.key_pressed(key)),
+                    [Key::PageDown, Key::PageUp]
+                        .map(|key| !input.modifiers.alt && input.key_pressed(key)),
                 )
             });
             if down || up {
@@ -1093,7 +1104,7 @@ impl ListView {
                 input.pointer.primary_released(),
             )
         });
-        let abandoned = drag_abandoned(ui.ctx());
+        let abandoned = !ui.is_enabled() || drag_abandoned(ui.ctx());
         if down && !abandoned && !keys.is_empty() && self.reorder.is_some() {
             return;
         }

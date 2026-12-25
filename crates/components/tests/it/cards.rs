@@ -36,7 +36,7 @@ fn a_card_is_a_region_named_by_its_title() {
     });
     assert!(harness.shows(Role::Region, "Orchard row"));
     let heading = harness.get_by_role_and_label(Role::Heading, "Orchard row");
-    assert_eq!(heading.accesskit_node().level(), Some(2));
+    assert_eq!(heading.accesskit_node().level(), Some(1));
     for text in ["Twelve trees", "Body text", "Updated Monday"] {
         assert!(harness.shows_label(text), "{text}");
     }
@@ -537,4 +537,98 @@ fn the_toggle_chevron_turns_while_expanded() {
             if expanded { "expanded" } else { "collapsed" },
         );
     }
+}
+
+// RC-CARD-7.1, RC-CARD-7.2: what More shows does not change the presentation, which would swing
+// back and forth; a presentation changes back only 8 points past its breakpoint, and closes More.
+#[test]
+fn a_card_with_more_open_keeps_its_presentation() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .build_ui_state(
+            |ui, (width, height, seen): &mut (f32, f32, Vec<Presentation>)| {
+                ui.set_max_width(*width);
+                let response = Card::new("orchard")
+                    .title("Orchard")
+                    .description("Twelve trees")
+                    .actions(|ui| {
+                        let _button = ui.button("Prune");
+                    })
+                    .presentation_steps(PresentationSteps {
+                        compact: Some(PresentationStep {
+                            width: Some(300.0),
+                            height: Some(*height),
+                        }),
+                        minimal: None,
+                    })
+                    .show(ui, |ui| ui.add_space(40.0));
+                seen.push(response.presentation);
+            },
+            (500.0, 0.0, Vec::new()),
+        );
+    harness.run_steps(4);
+    assert_eq!(harness.state().2.last(), Some(&Presentation::Full));
+    // A breakpoint just above the full card's height.
+    harness.state_mut().1 = harness.rect_of(Role::Region, "Orchard").height() + 1.0;
+    harness.run_steps(4);
+    harness
+        .click(Role::Button, "Show more Orchard")
+        .run_steps(2);
+    assert!(harness.shows_label("Twelve trees"));
+    harness.state_mut().2.clear();
+    harness.run_steps(10);
+    assert_eq!(harness.state().2, [Presentation::Compact; 10]);
+
+    // By width alone: narrow, then 4 and 9 points past the breakpoint.
+    harness.state_mut().1 = 0.0;
+    for (width, presentation) in [
+        (290.0, Presentation::Compact),
+        (304.0, Presentation::Compact),
+        (309.0, Presentation::Full),
+        (304.0, Presentation::Full),
+    ] {
+        harness.state_mut().0 = width;
+        harness.run_steps(4);
+        assert_eq!(harness.state().2.last(), Some(&presentation), "at {width}");
+    }
+    harness.state_mut().0 = 290.0;
+    harness.run_steps(4);
+    assert!(
+        !harness.shows_label("Twelve trees"),
+        "More closed meanwhile"
+    );
+}
+
+// RC-CARD-1.2: a title alone stands at the top of the card and a footer is as tall as its text, as
+// in ui-components; beside a control the title centres on it.
+#[test]
+fn a_title_and_a_footer_take_no_more_than_their_lines() {
+    let height = |draw: fn(&mut egui::Ui)| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(400.0, 300.0))
+            .build_ui(draw);
+        harness.run_steps(3);
+        harness.rect_of(Role::Region, "Orchard").height()
+    };
+    let title = height(|ui| {
+        Card::new("orchard").title("Orchard").show(ui, |_| {});
+    });
+    let small = height(|ui| {
+        Card::new("orchard")
+            .title("Orchard")
+            .size(rusty_components::Size::Sm)
+            .show(ui, |_| {});
+    });
+    // The title's line of 1.4 times its size, not the 28 px of a row of controls.
+    assert!(title < 74.0 && small < 54.0, "{title}, {small}");
+    let footer = height(|ui| {
+        Card::new("orchard")
+            .title("Orchard")
+            .footer(|ui| {
+                ui.label("Twelve trees");
+            })
+            .show(ui, |_| {});
+    });
+    // 8 px of padding around an 18 px line and the rule over it.
+    assert!((footer - title - 35.0).abs() < 1.5, "{footer} over {title}");
 }

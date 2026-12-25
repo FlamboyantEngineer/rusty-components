@@ -1340,3 +1340,33 @@ fn a_press_in_a_zoomed_field_keeps_its_focus() {
         harness.run();
     }
 }
+
+// RC-FIELD-3.5: a key that edits nothing is no change, so a field that shows its validation once
+// its value changes stays quiet.
+#[test]
+fn a_key_that_edits_nothing_is_no_change() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, changes, invalid): &mut (String, usize, bool)| {
+            let shown = TextField::new("Host", value)
+                .required(true)
+                .validation_mode(ValidationMode::Change)
+                .show(ui);
+            *changes += usize::from(shown.changed || shown.response.changed());
+            *invalid = shown.validation.is_invalid();
+        },
+        (String::new(), 0, false),
+    );
+    harness.run();
+    harness.focus(Role::TextInput, "Host").run();
+    for key in [Key::Backspace, Key::Delete, Key::ArrowLeft] {
+        harness.press(key).run();
+        assert_eq!(harness.state(), &(String::new(), 0, false), "{key:?}");
+    }
+    harness.type_in(Role::TextInput, "Host", "a").run();
+    harness.press(Key::Backspace).run();
+    assert_eq!(
+        harness.state(),
+        &(String::new(), 2, true),
+        "real edits count"
+    );
+}

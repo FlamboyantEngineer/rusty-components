@@ -6,8 +6,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Dialog, Input, NumberField, PinInput, ScrollRegion, SearchField, SegmentedChoice,
-    TextField, Theme, ToolbarRow,
+    Accordion, Button, CharacterCategory, CharacterGrid, Dialog, GridCharacter, Input, ListView,
+    ListViewEntry, ListViewItem, Menubar, MultiDateField, NumberField, Outline, OutlineHeading,
+    PinInput, ScrollRegion, SearchField, SegmentedChoice, TextField, Theme, ToolbarRow, Tree,
+    TreeNode, TreeState,
 };
 
 use super::support::{Drive as _, wheel_event};
@@ -501,7 +503,7 @@ fn focus_rings_take_their_place() {
             rusty_theme::Flavor::Reference => {
                 assert_eq!(
                     crate::drawing::rings_in(shapes, focus),
-                    [(button.expand(2.0), 2.0)]
+                    [(button.expand(4.0), 2.0)]
                 );
             }
             rusty_theme::Flavor::Shadcn => {
@@ -968,4 +970,205 @@ fn a_click_on_a_plain_button_takes_no_focus() {
         assert_eq!(focused(&harness), None, "{name}");
     }
     assert!(*harness.state());
+}
+
+// RC-FOCUS-1.2: 2 px of the page's color stand between a control and its ring, so that the ring
+// shows around a button filled with the accent, which the light theme draws in the ring's color.
+#[test]
+fn a_gap_parts_the_ring_from_a_filled_button() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ui.add(Button::new("Save").variant(rusty_components::Variant::Primary));
+    });
+    harness.run();
+    let button = tabbed_to(&mut harness, "Save");
+    let theme = Theme::of_ctx(&harness.ctx);
+    let shapes = &harness.output().shapes;
+    assert_eq!(
+        crate::drawing::rings_in(shapes, theme.canvas()),
+        [(button.expand(2.0), 2.0)]
+    );
+    assert_eq!(
+        crate::drawing::rings_in(shapes, theme.focus()),
+        [(button.expand(4.0), 2.0)]
+    );
+}
+
+/// Focus on the button "Act k3" of the item `k3` stays on it when the item before leaves and when
+/// one arrives.
+fn check_focus_stays_in_its_item(what: &str, show: fn(&mut egui::Ui, &[String])) {
+    let items: Vec<String> = (0..6).map(|item| format!("k{item}")).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(move |ui, items: &mut Vec<String>| show(ui, items), items);
+    harness.run();
+    harness.focus(Role::Button, "Act k3").run();
+    harness.state_mut().remove(0);
+    harness.run();
+    let left = focused(&harness).map(|(name, _)| name);
+    assert_eq!(left.as_deref(), Some("Act k3"), "{what}: k0 left");
+    harness.state_mut().insert(0, "new".to_owned());
+    harness.run();
+    let arrived = focused(&harness).map(|(name, _)| name);
+    assert_eq!(arrived.as_deref(), Some("Act k3"), "{what}: one arrived");
+}
+
+fn act(ui: &mut egui::Ui, key: &str) {
+    let _ = ui.add(Button::new(format!("Act {key}")));
+}
+
+// RC-FOCUS-1.10: a control inside an item of a list keeps focus while items before it come and go.
+#[test]
+fn focus_stays_in_an_item_while_others_come_and_go() {
+    check_focus_stays_in_its_item("list", |ui, items| {
+        let entries: Vec<rusty_components::ListViewEntry> = items
+            .iter()
+            .map(|key| rusty_components::ListViewItem::new(key.clone(), key.clone()).into())
+            .collect();
+        rusty_components::ListView::new("list").show(
+            ui,
+            &entries,
+            &mut std::collections::BTreeSet::new(),
+            |ui, item| act(ui, item.key()),
+        );
+    });
+    check_focus_stays_in_its_item("tree", |ui, items| {
+        let nodes: Vec<rusty_components::TreeNode> = items
+            .iter()
+            .map(|key| rusty_components::TreeNode::new(key.clone(), key.clone()))
+            .collect();
+        rusty_components::Tree::new("tree", "Items").show(
+            ui,
+            &nodes,
+            &mut rusty_components::TreeState::default(),
+            |ui, node| act(ui, &node.id),
+        );
+    });
+    check_focus_stays_in_its_item("card grid", |ui, items| {
+        let cards: Vec<rusty_components::CardGridItem> = items
+            .iter()
+            .map(|key| rusty_components::CardGridItem::new(key.clone(), key.clone()))
+            .collect();
+        rusty_components::CardGrid::new("cards")
+            .label("Items")
+            .show(
+                ui,
+                &cards,
+                &mut std::collections::BTreeSet::new(),
+                |ui, item, _| act(ui, item.key()),
+            );
+    });
+    check_focus_stays_in_its_item("overflow list", |ui, items| {
+        rusty_components::OverflowList::new("row").show(
+            ui,
+            items,
+            Clone::clone,
+            |ui, key, _| act(ui, key),
+            |_, _| {},
+        );
+    });
+}
+
+#[cfg(feature = "data-views")]
+#[test]
+fn focus_stays_in_a_card_while_others_come_and_go() {
+    check_focus_stays_in_its_item("board", |ui, items| {
+        let columns = [rusty_components::BoardColumn::new("todo", "To do")];
+        rusty_components::Board::new("Chores", &columns, items, Clone::clone, |_: &String| {
+            "todo".to_owned()
+        })
+        .show(ui, |ui, card, _| act(ui, card));
+    });
+}
+
+/// Checks that Alt with `key` changes nothing in the group `name`, which `tabs` Tabs reach, and
+/// that the page can still read it; then that the key alone does something.
+fn assert_alt_is_left_to_the_page(
+    name: &str,
+    tabs: usize,
+    key: Key,
+    mut show: impl FnMut(&mut egui::Ui) + 'static,
+) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, left: &mut usize| {
+                show(ui);
+                *left += usize::from(ui.input(|input| input.key_pressed(key)));
+            },
+            0,
+        );
+    harness.run();
+    for _ in 0..tabs {
+        harness.press(Key::Tab).run();
+    }
+    let seen = |harness: &Harness<'_, usize>| -> Vec<_> {
+        harness
+            .query_all_by(|node| node.label().is_some() || node.value().is_some())
+            .map(|node| {
+                let shown = node.accesskit_node();
+                (
+                    shown.label(),
+                    shown.value(),
+                    node.is_focused(),
+                    shown.data().is_expanded(),
+                )
+            })
+            .collect()
+    };
+    let before = seen(&harness);
+    assert!(before.iter().any(|(_, _, focused, _)| *focused), "{name}");
+    harness.press_with(Modifiers::ALT, key).run();
+    assert_eq!(seen(&harness), before, "{name} with Alt");
+    assert!(*harness.state() > 0, "{name} leaves the key");
+    harness.press(key).run();
+    assert_ne!(seen(&harness), before, "{name} with the key alone");
+}
+
+// RC-FOCUS-1.8: a key of a group held with a modifier is left to the page, which may read it as a
+// shortcut of its own: nothing moves, folds or steps, and the key is still there.
+#[test]
+fn a_group_leaves_a_key_with_alt_to_the_page() {
+    let mut open = std::collections::BTreeSet::new();
+    let mut state = TreeState::default();
+    let nodes = [TreeNode::new("a", "Fruit").children(vec![TreeNode::new("b", "Pears")])];
+    assert_alt_is_left_to_the_page("a tree", 1, Key::ArrowRight, move |ui| {
+        let _ = Tree::new("tree", "Food").show(ui, &nodes, &mut state, |_, _| {});
+    });
+    assert_alt_is_left_to_the_page("an outline", 2, Key::ArrowLeft, |ui| {
+        let headings = [
+            OutlineHeading::new("a", "Fruit", 1),
+            OutlineHeading::new("b", "Pears", 2),
+        ];
+        let _ = Outline::new("outline", &headings).show(ui);
+    });
+    assert_alt_is_left_to_the_page("menubar titles", 1, Key::ArrowRight, |ui| {
+        Menubar::new().show(ui, |bar| {
+            for title in ["File", "Edit"] {
+                bar.menu(title, |menu| {
+                    let _ = menu.item("New");
+                });
+            }
+        });
+    });
+    assert_alt_is_left_to_the_page("an accordion", 1, Key::ArrowDown, |ui| {
+        Accordion::new("sections").show(ui, |group| {
+            for title in ["One", "Two"] {
+                let _ = group.item(title, title, |ui| ui.label("Body"));
+            }
+        });
+    });
+    assert_alt_is_left_to_the_page("a character grid", 2, Key::ArrowRight, |ui| {
+        let marks = [("§", "Section sign"), ("¶", "Pilcrow sign")];
+        let marks = marks.map(|(mark, name)| GridCharacter::new(mark, name));
+        let categories = [CharacterCategory::new("marks", "Marks", marks)];
+        let _ = CharacterGrid::new("symbols", &categories).show(ui);
+    });
+    let mut days = vec!["2026-03-06".to_owned()];
+    assert_alt_is_left_to_the_page("a calendar", 3, Key::ArrowRight, move |ui| {
+        let _ = MultiDateField::new("Days", &mut days).show(ui);
+    });
+    let rows = ["a", "b", "c"].map(|key| ListViewEntry::Item(ListViewItem::new(key, key)));
+    assert_alt_is_left_to_the_page("a list", 1, Key::PageDown, move |ui| {
+        let _ = ListView::new("list").show(ui, &rows, &mut open, |_, _| {});
+    });
 }

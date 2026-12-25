@@ -163,11 +163,7 @@ fn header(ui: &mut Ui, title: Option<&str>, progress: &str) {
         }
         let font = theme.font(tokens.font_size_sm, Weight::Regular);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
-                egui::RichText::new(progress)
-                    .font(font)
-                    .color(theme.muted()),
-            );
+            ui.label(crate::common::rich(&theme, progress, font).color(theme.muted()));
         });
     });
 }
@@ -188,9 +184,7 @@ fn plan_step(ui: &mut Ui, step: &ChatPlanStep) {
         Weight::Regular
     };
     let font = theme.font(tokens.font_size_md, weight);
-    let mut text = egui::RichText::new(&step.label)
-        .font(font)
-        .color(label_color);
+    let mut text = crate::common::rich(&theme, &step.label, font).color(label_color);
     if step.status == PlanStepStatus::Skipped {
         text = text.strikethrough();
     }

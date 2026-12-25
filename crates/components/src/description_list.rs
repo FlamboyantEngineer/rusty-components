@@ -146,7 +146,7 @@ impl DescriptionList {
                 .accessibility_label(name.clone());
         }
         let lines = self.lines(columns);
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             let origin = ui.cursor().min;
             // Inline: gap 4px 8px, label tracks as wide as their widest label (max-content).
             // Stacked: gap 12px, value under label 4px apart.

@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Shape, Stroke,
-    StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Shape,
+    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -286,7 +286,7 @@ impl Checkbox<'_> {
             let state = CheckMark {
                 checked,
                 indeterminate: self.indeterminate,
-                invalid: self.invalid,
+                edge: self.invalid.then(|| theme.tokens.danger.color()),
                 hovered: response.hovered(),
                 enabled,
                 read_only: false,
@@ -302,7 +302,8 @@ impl Checkbox<'_> {
 pub(crate) struct CheckMark {
     pub checked: bool,
     pub indeterminate: bool,
-    pub invalid: bool,
+    /// The border of an invalid or unsaved box, in place of its own.
+    pub edge: Option<Color32>,
     pub hovered: bool,
     pub enabled: bool,
     pub read_only: bool,
@@ -356,8 +357,8 @@ pub(crate) fn paint_checkbox_mark(
 ) -> CornerRadius {
     let tokens = theme.tokens;
     let on = state.checked || state.indeterminate;
-    let border = if state.invalid {
-        tokens.danger.color()
+    let border = if let Some(edge) = state.edge {
+        edge
     } else if on {
         theme.accent()
     } else if state.hovered && !state.read_only {
@@ -458,8 +459,13 @@ pub(crate) fn paint_radio_mark(
         if look.read_only {
             painter.extend(dashed_ring(rect, stroke));
         } else {
-            // egui strokes a circle outside its radius, so the ring keeps to the mark.
-            painter.circle_stroke(rect.center(), side / 2.0 - width, stroke);
+            crate::common::paint_ring(
+                painter,
+                rect.center(),
+                side / 2.0,
+                Color32::TRANSPARENT,
+                stroke,
+            );
         }
     }
     CornerRadius::from((side / 2.0) as u8)
@@ -600,7 +606,8 @@ fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<Shape> {
 pub(crate) struct SwitchLook {
     pub size: Size,
     pub on: Option<bool>,
-    pub invalid: bool,
+    /// The border of an invalid or unsaved track, in place of its own.
+    pub edge: Option<Color32>,
     pub read_only: bool,
     pub enabled: bool,
 }
@@ -617,8 +624,8 @@ pub(crate) fn paint_switch(
     let (_, _, thumb) = switch_size(look.size);
     let fade = |color| theme.faded(color, look.enabled);
     let on = look.on == Some(true);
-    let border = if look.invalid {
-        theme.tokens.danger.color()
+    let border = if let Some(edge) = look.edge {
+        edge
     } else if response.hovered() && !look.read_only {
         theme.accent_ink()
     } else if on {
@@ -726,7 +733,7 @@ impl Switch<'_> {
             let look = SwitchLook {
                 size: self.size,
                 on: Some(on),
-                invalid: false,
+                edge: None,
                 read_only: false,
                 enabled,
             };

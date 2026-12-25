@@ -488,20 +488,16 @@ impl<'a> PropertyRow<'a> {
             0.0,
             4.0,
             |ui| {
-                ui.add_enabled_ui(!disabled, |ui| control(ui));
+                crate::common::enabled_ui(ui, !disabled, |ui| control(ui));
             },
             |ui| {
                 if let Some(unit) = &unit {
-                    ui.label(
-                        egui::RichText::new(unit)
-                            .font(small.clone())
-                            .color(theme.muted()),
-                    );
+                    ui.label(crate::common::rich(&theme, unit, small.clone()).color(theme.muted()));
                 }
             },
         );
         if let Some(hint) = &self.hint {
-            ui.label(egui::RichText::new(hint).font(small).color(theme.muted()));
+            ui.label(crate::common::rich(&theme, hint, small).color(theme.muted()));
         }
     }
 }

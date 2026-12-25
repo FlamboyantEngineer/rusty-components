@@ -345,6 +345,7 @@ impl<'a> Carousel<'a> {
                 {
                     index = step(index, forward);
                 }
+                let slides = crate::common::access::Members::of(ui);
                 let corner = CornerRadius::from(tokens.radius);
                 ui.painter().rect_filled(viewport, corner, theme.surface());
                 let inner = viewport.shrink(1.0);
@@ -373,6 +374,7 @@ impl<'a> Carousel<'a> {
                     let slot = if shown { slide_index - index } else { 0 };
                     let rect = slot_rect(slot);
                     let slide_id = id.with(("slide", slide_index));
+                    let members = crate::common::access::Members::of(ui);
                     let mut builder = UiBuilder::new()
                         .max_rect(rect)
                         .id_salt(("slide", slide_index));
@@ -412,6 +414,7 @@ impl<'a> Carousel<'a> {
                         crate::common::access::accesskit_node(ui.ctx(), group.id, &mut |node| {
                             node.set_role_description("slide");
                         });
+                        members.join(&group);
                         if focus_visible(&group) {
                             paint_focus_inset(ui.painter(), group_rect, CornerRadius::ZERO, &theme);
                         }
@@ -456,6 +459,7 @@ impl<'a> Carousel<'a> {
                     node.set_role(Role::Group);
                     node.set_live(live);
                 });
+                slides.join(&swipe_response);
                 // Pickers (RC-CAROUSEL-1.3).
                 if several && self.pagination != CarouselPagination::None {
                     self.pickers(ui, id, count, per_page, &mut index, &theme);
@@ -537,9 +541,11 @@ impl<'a> Carousel<'a> {
         crate::common::access::widget_info(&group, &|| {
             WidgetInfo::labeled(Role::Group, true, "Choose a slide")
         });
+        let members = crate::common::access::Members::of(ui);
         for picker in 0..pickers {
             let rect = Rect::from_min_size(pos2(x, row.min.y), size);
             x += size.x + gap;
+            let inside = crate::common::access::Members::of(ui);
             let response = crate::common::press::button(ui, rect, id.with(("picker", picker)));
             let current = picker == *index;
             crate::common::access::widget_info(&response, &|| {
@@ -578,6 +584,7 @@ impl<'a> Carousel<'a> {
                 if let Some(thumbnail) = &self.thumbnail {
                     thumbnail(&mut child, picker);
                 }
+                inside.join(&response);
                 let border = Theme::mix(Color32::TRANSPARENT, theme.border_strong(), opacity);
                 ui.painter().rect_stroke(
                     rect,
@@ -593,16 +600,20 @@ impl<'a> Carousel<'a> {
                 if current {
                     painter.circle_filled(center, 5.0, theme.accent());
                 } else {
-                    if response.hovered() {
-                        painter.circle_filled(center, 5.0, theme.hover());
-                    }
-                    painter.circle_stroke(center, 4.5, Stroke::new(1.0, theme.border_strong()));
+                    let fill = if response.hovered() {
+                        theme.hover()
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let edge = Stroke::new(1.0, theme.border_strong());
+                    crate::common::paint_ring(painter, center, 5.0, fill, edge);
                 }
                 if focus_visible(&response) {
                     paint_focus_halo(painter, rect, CornerRadius::same(5), theme);
                 }
             }
         }
+        members.join(&group);
     }
 }
 

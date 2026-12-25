@@ -172,7 +172,8 @@ impl<'a> SearchField<'a> {
         let enabled = self.enabled && ui.is_enabled();
         // `.ui-search-field { width: 240px; max-width: 100% }`.
         let width = self.width.unwrap_or(240.0).min(ui.available_width());
-        ui.add_enabled_ui(enabled, |ui| match self.layout {
+        crate::common::wrap_for(ui, width);
+        crate::common::enabled_ui(ui, enabled, |ui| match self.layout {
             SearchLabelLayout::ControlOnly => {
                 let id = ui.make_persistent_id(salt);
                 let (response, _) = self.control(ui, id, width, enabled);
@@ -326,7 +327,8 @@ impl<'a> SearchField<'a> {
                 Some(text) => Button::new(text.as_str()).size(Size::Xs),
                 None => Button::icon(Glyph::XMark, clear_name.as_str()).size(Size::Xs),
             }
-            .variant(Variant::Ghost);
+            .variant(Variant::Ghost)
+            .height(button_side);
             let clear = ui
                 .push_id(id.with("clear"), |ui| ui.put(clear_rect, button))
                 .inner;

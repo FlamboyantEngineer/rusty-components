@@ -221,8 +221,9 @@ impl TraceLine {
         }
         if let Some(description) = description {
             x += gap;
-            let width = description.size().x;
-            painter.galley(egui::pos2(x, text_y), description, base);
+            let Vec2 { x: width, y: own } = description.size();
+            let top = min.y + (height - own) / 2.0;
+            painter.galley(egui::pos2(x, top), description, base);
             x += width;
         }
         vec2(x - min.x, height)

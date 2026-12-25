@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Layout, Rect, Response, RichText, Sense, Shape, Ui, UiBuilder, Widget,
-    WidgetText, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Layout, Rect, Response, Sense, Shape, Ui, UiBuilder, Widget, WidgetText,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -163,6 +163,7 @@ impl InputGroup<'_> {
         let control_id = id.with("control");
         let enabled = self.enabled && ui.is_enabled();
         let width = self.width.unwrap_or_else(|| ui.available_width());
+        crate::common::wrap_for(ui, width);
         let top_left = ui.cursor().min;
         let background = ui.painter().add(Shape::Noop);
         let remembered: Option<Rect> = memory::load(ui.ctx(), id.with("rect"));
@@ -171,6 +172,7 @@ impl InputGroup<'_> {
         let hit_rect =
             remembered.unwrap_or_else(|| Rect::from_min_size(top_left, vec2(width, 0.0)));
         let hit = ui.interact(hit_rect, id.with("hit"), Sense::CLICK);
+        let members = crate::common::access::Members::of(ui);
 
         let mut addons = std::mem::take(&mut self.addons);
         let mut y = top_left.y;
@@ -204,11 +206,10 @@ impl InputGroup<'_> {
         // lay out left to right after it and keep their Tab order.
         let control_right = top_left.x + width - 1.0 - end_width;
         let control_rect = row(left, control_right.max(left));
-        let response = ui
-            .add_enabled_ui(enabled, |ui| {
-                self.control(ui, control_id, control_rect, &theme)
-            })
-            .inner;
+        let response = crate::common::enabled_ui(ui, enabled, |ui| {
+            self.control(ui, control_id, control_rect, &Theme::of(ui))
+        })
+        .inner;
         // Focus moves once the text edit has run, so it does not take the press as one outside it.
         if hit.clicked() && enabled {
             ui.memory_mut(|memory| memory.request_focus(control_id));
@@ -253,6 +254,7 @@ impl InputGroup<'_> {
         accesskit_node(ui.ctx(), id.with("hit"), &mut |node| {
             node.set_role(accesskit::Role::Group);
         });
+        members.join_id(ui.ctx(), hit.id);
         response
     }
 }
@@ -300,13 +302,6 @@ impl InputGroup<'_> {
         crate::text_field::describe_text(ui.ctx(), control_id, label, self.invalid, self.read_only);
         response
     }
-}
-
-/// The response of a read-only text edit: egui says a refused key changed its text, though nothing
-/// did.
-pub(crate) fn unchanged(mut response: Response) -> Response {
-    response.flags.remove(egui::response::Flags::CHANGED);
-    response
 }
 
 /// Lays the addons of a block edge out as full-width rows from `y`, returning where they end.
@@ -366,9 +361,7 @@ impl Widget for InputGroupText {
         let theme = Theme::of(ui);
         // `.ui-input-group__text { color: var(--ref-muted); font-size: 0.875em }`.
         let font = theme.font(theme.tokens.font_size_md * 0.875, Weight::Regular);
-        let text = RichText::new(self.text.text())
-            .font(font)
-            .color(theme.muted());
+        let text = crate::common::rich(&theme, self.text.text(), font).color(theme.muted());
         ui.add(egui::Label::new(text).selectable(false))
     }
 }

@@ -240,7 +240,7 @@ impl OverflowList {
                 match overflow.take() {
                     Some(overflow) if !hidden_items.is_empty() => {
                         let drawn = ui
-                            .scope_builder(UiBuilder::new().id_salt(indicator_key), |ui| {
+                            .scope_builder(crate::common::keyed(ui, indicator_key), |ui| {
                                 in_row(ui, part_height, |ui| overflow(ui, &hidden_items))
                             })
                             .inner;
@@ -257,7 +257,7 @@ impl OverflowList {
                     continue;
                 };
                 let drawn = ui
-                    .scope_builder(UiBuilder::new().id_salt(key), |ui| {
+                    .scope_builder(crate::common::keyed(ui, key), |ui| {
                         in_row(ui, part_height, |ui| item(ui, entry, index))
                     })
                     .inner;

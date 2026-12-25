@@ -618,13 +618,9 @@ impl<'a> ChatMessage<'a> {
                     &mut egui::accesskit::Node::set_busy,
                 );
             }
-            if let Some(row) = row {
-                let (position, size) = row.position;
+            if let Some(place) = row.and_then(|row| row.place) {
                 accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_position_in_set(position);
-                    if let Some(size) = size {
-                        node.set_size_of_set(size);
-                    }
+                    node.set_position_in_set(place);
                 });
             }
             // The highlight tint, behind everything.
@@ -667,7 +663,7 @@ impl<'a> ChatMessage<'a> {
                     let draw = |ui: &mut Ui| {
                         if self.deleted {
                             ui.label(
-                                egui::RichText::new(strings::CHAT_MESSAGE_DELETED)
+                                crate::common::rich_body(ui, strings::CHAT_MESSAGE_DELETED)
                                     .italics()
                                     .color(theme.muted()),
                             );
@@ -821,7 +817,7 @@ impl<'a> ChatMessage<'a> {
         if crate::focus_visible(&response) {
             crate::common::paint_focus_halo(
                 ui.painter(),
-                rect.expand(2.0),
+                rect,
                 rusty_theme::radius(tokens.radius_lg),
                 &theme,
             );
@@ -868,9 +864,12 @@ impl<'a> ChatMessage<'a> {
                 let name = name.to_owned();
                 parts.push(Box::new(move |ui: &mut Ui| {
                     ui.label(
-                        egui::RichText::new(name)
-                            .font(theme.font(tokens.font_size_sm, Weight::Strong))
-                            .color(theme.text()),
+                        crate::common::rich(
+                            theme,
+                            name,
+                            theme.font(tokens.font_size_sm, Weight::Strong),
+                        )
+                        .color(theme.text()),
                     );
                 }));
             }
@@ -952,6 +951,8 @@ impl<'a> ChatMessage<'a> {
                             ui.add(
                                 RelativeTime::new(time, now)
                                     .utc_offset_minutes(offset)
+                                    // `showTooltip={false}`: it shows on hover itself.
+                                    .show_tooltip(false)
                                     .font_size(tokens.font_size_xs),
                             );
                         });
@@ -968,7 +969,7 @@ impl<'a> ChatMessage<'a> {
                 if on {
                     let font = font.clone();
                     parts.push(Box::new(move |ui: &mut Ui| {
-                        ui.label(egui::RichText::new(words).font(font).italics());
+                        ui.label(crate::common::rich(theme, words, font).italics());
                         false
                     }));
                 }

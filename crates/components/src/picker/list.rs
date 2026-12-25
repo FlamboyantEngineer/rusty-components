@@ -171,6 +171,7 @@ impl List<'_, '_> {
             }
             // `.ui-combobox__listbox { padding: 4px; gap: 1px }`, lower when the window has less
             // room (RC-OVERLAY-1.5).
+            let members = crate::common::access::Members::of(ui);
             let area = egui::ScrollArea::vertical()
                 .id_salt(id.with("scroll"))
                 .max_height(height_left(ui).min(MAX_HEIGHT))
@@ -200,6 +201,7 @@ impl List<'_, '_> {
             let list_rect = area.inner_rect;
             let label = list.label.to_owned();
             let is_tree = list.tree.is_some();
+            let count = list.rows.iter().filter(|row| row.is_choice()).count();
             accesskit_node(ui.ctx(), id, &mut |node| {
                 node.set_role(if is_tree { Role::Tree } else { Role::ListBox });
                 if !label.is_empty() {
@@ -208,8 +210,11 @@ impl List<'_, '_> {
                 if list.multiple {
                     node.set_multiselectable();
                 }
+                if list.rows.len() > AUTO_VIRTUALIZE_ROWS {
+                    node.set_size_of_set(count);
+                }
             });
-            ui.interact(list_rect, id, Sense::hover());
+            members.join(&ui.interact(list_rect, id, Sense::hover()));
         });
         let pressed_inside = pressed_within(ctx, rect);
         Shown {
@@ -248,8 +253,6 @@ impl List<'_, '_> {
             input.smooth_scroll_delta != egui::Vec2::ZERO || input.pointer.any_down()
         });
         let reveal = scroll || heights.reveal && !scrolls;
-        let is_choice = |row: &Row<'_>| matches!(row, Row::Option(_) | Row::Create(_));
-        let count = self.rows.iter().filter(|row| is_choice(row)).count();
         let mut place = 0;
         let mut is_measured = true;
         let mut is_in_view = true;
@@ -257,7 +260,7 @@ impl List<'_, '_> {
         for (index, (row, height)) in self.rows.iter().zip(&mut heights.each).enumerate() {
             let top = ui.cursor().top() + skipped;
             let is_highlighted = at == Some(index);
-            place += usize::from(is_choice(row));
+            place += usize::from(row.is_choice());
             if !is_highlighted && !near.intersects(egui::Rangef::new(top, top + *height)) {
                 skipped += *height + ROW_GAP;
                 continue;
@@ -268,8 +271,8 @@ impl List<'_, '_> {
             let drawn = ui.cursor().top() - top - ROW_GAP;
             if let Some(response) = &response {
                 accesskit_node(ui.ctx(), response.id, &mut |node| {
-                    node.set_size_of_set(count);
-                    node.set_position_in_set(place);
+                    // The first is 0; the list's node says how many there are.
+                    node.set_position_in_set(place.saturating_sub(1));
                 });
             }
             if (drawn - *height).abs() > 0.5 {

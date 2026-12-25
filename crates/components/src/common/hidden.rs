@@ -7,7 +7,7 @@ use egui::{Context, Id, Ui, ViewportId};
 
 /// The passes of its window a widget may miss before it is released: about a second of drawing,
 /// so a quick look at another tab forgets nothing.
-const HIDDEN_PASSES: u64 = 60;
+pub(crate) const HIDDEN_PASSES: u64 = 60;
 
 /// Gives back what is kept under an id; `false` asks again after the next pass.
 type Release = fn(&Context, Id) -> bool;

@@ -382,9 +382,12 @@ fn image_row(
         paint_thumb(ui, rect, picture.as_deref(), theme);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-            let name = egui::RichText::new(label_of(image))
-                .font(theme.font(theme.tokens.font_size, Weight::Regular))
-                .color(theme.text());
+            let name = crate::common::rich(
+                theme,
+                label_of(image),
+                theme.font(theme.tokens.font_size, Weight::Regular),
+            )
+            .color(theme.text());
             ui.add(egui::Label::new(name).truncate());
             match (pending, upload.map(|u| &u.status)) {
                 (Some(_), Some(ImageUploadStatus::Uploading(share))) => {
@@ -411,9 +414,12 @@ fn image_row(
                 }
                 (None, _) if picture.is_none() => {
                     ui.label(
-                        egui::RichText::new(strings::IMAGE_MISSING)
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            theme,
+                            strings::IMAGE_MISSING,
+                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     );
                 }
                 (None, _) => {}

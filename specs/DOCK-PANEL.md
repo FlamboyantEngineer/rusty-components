@@ -11,7 +11,7 @@ each pane's state in its own data.
   `--ref-surface`, and leaves the rest of that space to the main content, which
   `DockResponse::main` lays out. Its panes are `DockPane`s, in order: an id, a label, an optional
   glyph and count, and whether it is disabled.
-- **1.2** Expanded, a 36 px header holds a strip of tabs, one per pane (glyph, label as given,
+- **1.2** Expanded, a 30 px header holds a strip of small tabs, one per pane (glyph, label as given,
   count capped at `9+` in a subtle badge, the selected tab strong with an accent underline,
   disabled tabs dimmed and refused), over a border line, and the collapse toggle after the strip,
   outside it, so the strip scrolls without it. Tabs that do not fit scroll sideways by wheel or

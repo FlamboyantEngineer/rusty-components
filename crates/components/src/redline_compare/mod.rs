@@ -7,8 +7,7 @@ mod text;
 use std::{collections::BTreeMap, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, Id, IdSalt, Layout, Rect, Response, RichText, Sense, Shape, Stroke, Ui,
-    UiBuilder,
+    Align, CornerRadius, Id, IdSalt, Layout, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -305,9 +304,12 @@ impl<'a> RedlineCompare<'a> {
             );
             ui.add(
                 egui::Label::new(
-                    RichText::new(summary)
-                        .font(theme.font(tokens.font_size_md, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        summary,
+                        theme.font(tokens.font_size_md, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 )
                 .selectable(false),
             );
@@ -519,9 +521,12 @@ impl<'a> RedlineCompare<'a> {
             for note in notes {
                 notes_ui.add(
                     egui::Label::new(
-                        RichText::new(format!("\u{2022} {note}"))
-                            .size(tokens.font_size_sm)
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            theme,
+                            format!("\u{2022} {note}"),
+                            theme.font(tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     )
                     .selectable(false),
                 );
@@ -578,7 +583,7 @@ impl<'a> RedlineCompare<'a> {
         let rect = Rect::from_min_max(pos2(left, top), pos2(left + width, bottom));
         child.expand_to_include_rect(rect);
         let response = child.response();
-        crate::common::access::placed(&response);
+        crate::common::access::placed_at(ui.ctx(), response.id, rect);
         drop(child);
         ui.allocate_exact_size(rect.size(), Sense::hover());
         // Background: the change's tint, the current change's highlight.
@@ -898,7 +903,13 @@ fn paint_block(
                     painter.circle_filled(center, 2.5, color);
                 }
                 2 => {
-                    painter.circle_stroke(center, 2.5, Stroke::new(1.0, color));
+                    crate::common::paint_ring(
+                        &painter,
+                        center,
+                        2.5,
+                        egui::Color32::TRANSPARENT,
+                        Stroke::new(1.0, color),
+                    );
                 }
                 _ => {
                     painter.rect_filled(

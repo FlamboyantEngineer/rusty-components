@@ -412,6 +412,7 @@ impl<'a> NavigationRail<'a> {
         let memory: RailMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         arrow_keys(ui, &memory.order);
         let mut toggled = false;
+        let members = crate::common::access::Members::of(ui);
         let mut rail = ui
             .scope_builder(
                 UiBuilder::new()
@@ -546,6 +547,7 @@ impl<'a> NavigationRail<'a> {
         });
         let label = self.label;
         let landmark = ui.interact(rect, id, Sense::hover());
+        members.join(&landmark);
         crate::common::access::accesskit_node(ui.ctx(), landmark.id, &mut |node| {
             node.set_role(Role::Navigation);
             node.set_label(label.as_str());

@@ -3,6 +3,13 @@
 
 use crate::common::part::str_part;
 
+/// A clock part of exactly two digits.
+pub(crate) fn two_digits<N: std::str::FromStr>(text: &str) -> Option<N> {
+    (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
 /// The English month names, January first; the short name is the first three letters (`Jan`).
 pub(crate) const MONTH_NAMES: [&str; 12] = [
     "January",

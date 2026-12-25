@@ -10,7 +10,7 @@ mod markup;
 use std::{fmt, sync::Arc};
 
 use egui::{
-    Align, FontFamily, Galley, Id, IdSalt, Layout, Response, RichText, Sense, Ui, WidgetInfo,
+    Align, FontFamily, Galley, Id, IdSalt, Layout, Response, Sense, Ui, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -250,7 +250,7 @@ impl<'a> MathPreview<'a> {
             }
             (_, Some(math)) => self.math(ui, &theme, id, math, stale),
             _ if status == MathStatus::Pending => ui.label(
-                RichText::new(strings::MATH_PENDING)
+                crate::common::rich_body(ui, strings::MATH_PENDING)
                     .italics()
                     .color(theme.muted()),
             ),
@@ -345,6 +345,8 @@ impl<'a> MathPreview<'a> {
         let (area, _) = ui.allocate_exact_size(vec2(room, laid.height()), Sense::hover());
         let scroll_id = id.with("scroll");
         let overflowing = laid.width > room + 0.5;
+        // A leaning last letter ends past its advance, which the scrolled width counts in.
+        let scrolled = laid.width + laid.overhang();
         // RC-MATH-PREVIEW-1.1: math wider than its box joins the tab order and scrolls sideways.
         let sense = if overflowing {
             Sense::FOCUSABLE | Sense::DRAG
@@ -353,7 +355,7 @@ impl<'a> MathPreview<'a> {
         };
         let response = ui.interact(area, scroll_id, sense);
         let offset = if overflowing {
-            scroll_sideways(ui, &response, scroll_id, laid.width - room)
+            scroll_sideways(ui, &response, scroll_id, scrolled - room)
         } else {
             0.0
         };
@@ -363,7 +365,13 @@ impl<'a> MathPreview<'a> {
         } else {
             area.left() - offset
         };
-        let mut painter = ui.painter_at(area.expand2(vec2(0.0, 2.0)));
+        // Math that fits leans out of its box as it does in a browser; only math that scrolls is
+        // cut at the box.
+        let mut painter = if overflowing {
+            ui.painter_at(area.expand2(vec2(0.0, 2.0)))
+        } else {
+            ui.painter().clone()
+        };
         if stale {
             // `.ui-math-preview[data-stale] .ui-math-preview__math { opacity: 0.6 }`.
             painter.multiply_opacity(0.6);
@@ -384,16 +392,21 @@ impl<'a> MathPreview<'a> {
         } else {
             strings::MATH_INVALID.to_owned()
         };
-        let error = RichText::new(error)
-            .color(tokens.danger.color())
-            .font(theme.font(tokens.font_size_md, Weight::Strong));
+        let error = crate::common::rich(
+            theme,
+            error,
+            theme.font(tokens.font_size_md, Weight::Strong),
+        )
+        .color(tokens.danger.color());
         let detail = (!too_long && !message.is_empty()).then(|| {
-            RichText::new(message)
-                .size(tokens.font_size_sm)
-                .color(theme.muted())
+            crate::common::rich(
+                theme,
+                message,
+                theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted())
         });
-        let source = RichText::new(self.source)
-            .font(theme.mono(tokens.font_size_sm))
+        let source = crate::common::rich(theme, self.source, theme.mono(tokens.font_size_sm))
             .color(theme.muted());
         let layout = match self.display {
             MathDisplay::Inline => Layout::left_to_right(Align::Min).with_main_wrap(true),
@@ -450,6 +463,33 @@ mod tests {
         let second = laid("x^2");
         assert!(Arc::ptr_eq(&first, &second));
         assert!(!Arc::ptr_eq(&second, &laid("y^2")));
+    }
+
+    // RC-MATH-PREVIEW-1.1: a leaning letter at the end is drawn whole, past its advance, whether
+    // the math fits or is scrolled to its end.
+    #[test]
+    fn a_leaning_last_letter_is_whole() {
+        let ctx = egui::Context::default();
+        let laid = draw(&ctx, Some("\\alpha + \\beta")).expect("the preview draws math");
+        assert!(laid.overhang() > 0.5, "{}", laid.overhang());
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            MathPreview::new("\\alpha + \\beta").show(ui);
+        });
+        output.textures_delta.clear();
+        let letters: Vec<_> = output
+            .shapes
+            .iter()
+            .filter(|clipped| matches!(clipped.shape, egui::Shape::Text(_)))
+            .collect();
+        assert_eq!(letters.len(), 3);
+        for letter in letters {
+            let drawn = letter.shape.visual_bounding_rect();
+            assert!(
+                letter.clip_rect.contains_rect(drawn),
+                "{drawn:?} in {:?}",
+                letter.clip_rect
+            );
+        }
     }
 
     // RC-MATH-PREVIEW-1.3: a preview that is no longer drawn keeps neither its math nor its

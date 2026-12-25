@@ -170,7 +170,12 @@ impl<'a> ImageHotspots<'a> {
         Self {
             source: source.into(),
             alt: alt.into(),
-            natural,
+            // A size divided by nothing is no size, which draws the empty stage.
+            natural: if natural.is_finite() {
+                natural
+            } else {
+                Vec2::ZERO
+            },
             hotspots,
             label: String::new(),
             zoom: None,

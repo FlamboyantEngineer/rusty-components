@@ -132,15 +132,18 @@ struct Tween<T> {
     from: T,
     to: T,
     start: f64,
+    /// The frame the first value was seen in: 0 for an entrance.
+    first_frame: u64,
 }
 
 /// Eases the value kept under `id` towards `target` over `seconds`, and returns where it is now
 /// (RC-MOTION-1.1). A new target starts a new transition from the current value; the first value
-/// seen under `id` is taken at once.
+/// seen under `id` is taken at once, and so is one a later pass of that same frame corrects.
 pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32, ease: Ease) -> T {
     let now = ctx.input(|input| input.time);
     let id = id.with("rusty-components/tween");
     let seconds = if reduced(ctx) { 0.0 } else { seconds };
+    let frame = ctx.cumulative_frame_nr();
     let stored = recall_drawn::<Tween<T>>(ctx, id);
     let at = |tween: &Tween<T>| {
         let elapsed = (now - tween.start) as f32;
@@ -152,15 +155,17 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
     };
     let tween = match stored {
         Some(tween) if tween.to.is_same(target) => tween,
-        Some(tween) => Tween {
+        Some(tween) if tween.first_frame != frame => Tween {
             from: at(&tween),
             to: target,
             start: now,
+            ..tween
         },
-        None => Tween {
+        Some(_) | None => Tween {
             from: target,
             to: target,
             start: now,
+            first_frame: frame,
         },
     };
     if stored.is_none_or(|stored| !stored.to.is_same(target)) {
@@ -211,6 +216,7 @@ pub(crate) fn enter(ctx: &Context, id: Id, seconds: f32, ease: Ease) -> f32 {
             from: 0.0,
             to: 0.0,
             start: ctx.input(|input| input.time),
+            first_frame: 0,
         };
         keep_drawn::<Tween<f32>>(ctx, tween_id.with("rusty-components/tween"), start);
     }

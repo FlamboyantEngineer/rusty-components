@@ -1,7 +1,7 @@
 //! The values a date time field holds: ISO 8601 texts read into dates and times and written back
 //! in each mode's canonical form (RC-DATE-TIME-FIELD-1.2).
 
-use crate::Date;
+use crate::{Date, date::two_digits};
 
 /// What a date time field edits (`mode`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -82,12 +82,6 @@ pub(crate) struct Time {
 pub(crate) struct Moment {
     pub date: Option<Date>,
     pub time: Option<Time>,
-}
-
-fn two_digits(text: &str) -> Option<u32> {
-    (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| text.parse().ok())
-        .flatten()
 }
 
 /// Reads `HH:mm`, `HH:mm:ss` or `HH:mm:ss.sss`.

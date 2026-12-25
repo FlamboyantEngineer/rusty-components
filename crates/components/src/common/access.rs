@@ -6,7 +6,7 @@
 //! (an interaction, or a screen reader attached), so build names inside it. Library code calls
 //! these, not egui's own.
 
-use egui::{Context, Id, Response, WidgetInfo, accesskit};
+use egui::{Context, Id, Response, Ui, WidgetInfo, accesskit};
 
 /// [`Response::widget_info`] compiled once: `make` runs only when egui needs the information. A
 /// widget describes itself whether or not it is on screen, so this is also where the views around
@@ -69,12 +69,28 @@ pub fn accesskit_node(ctx: &Context, id: Id, write: &mut dyn FnMut(&mut accesski
     ctx.accesskit_node_builder(id, |node| write(node));
 }
 
+/// `aria-level`, which counts from 1, on a node, where accesskit counts from 0.
+pub(crate) fn set_level(node: &mut accesskit::Node, level: usize) {
+    node.set_level(level.saturating_sub(1));
+}
+
 /// Writes where the widget is on its node. A `Ui` that takes focus enters the tree before its
 /// content is laid out, with a place made of infinities: call this once its size is known, with
 /// its response (RC-FOCUS-2.2).
-#[cfg(any(feature = "canvas", feature = "compare", feature = "conversation"))]
 pub(crate) fn placed(response: &Response) {
     placed_at(&response.ctx, response.id, response.rect);
+}
+
+/// `ui.scope_builder` for a `builder` with a role: its node tells its place too, which egui writes
+/// only for widgets (RC-FOCUS-2.2).
+pub(crate) fn scope<R>(
+    ui: &mut Ui,
+    builder: egui::UiBuilder,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let shown = ui.scope_builder(builder, content);
+    placed(&shown.response);
+    shown
 }
 
 /// [`placed`] for the node `id` of a `Ui` whose response is out of reach.
@@ -87,6 +103,83 @@ pub(crate) fn placed_at(ctx: &Context, id: Id, rect: egui::Rect) {
             y1: rect.max.y.into(),
         });
     });
+}
+
+/// Whether assistive technology asks the node `id` to open (`true`) or close, for one whose click
+/// means something else: it chooses the row, follows the link or puts the caret. Takes the
+/// request, so call it before [`press::once`](super::press::once), which answers the request of
+/// any other control with a click (RC-FOCUS-2.4).
+pub(crate) fn asked_open(ctx: &Context, id: Id) -> Option<bool> {
+    let mut asked = None;
+    ctx.input_mut(|input| {
+        input.consume_accesskit_action_requests(id, |request| {
+            let open = request.action == accesskit::Action::Expand;
+            let asks = open || request.action == accesskit::Action::Collapse;
+            if asks {
+                asked = Some(open);
+            }
+            asks
+        });
+    });
+    asked
+}
+
+/// The nodes a `Ui` adds from here on, to put into the node of the container they belong to
+/// (RC-FOCUS-2.3). egui hangs a widget's node under the `Ui` that drew it, so a group, a table or
+/// a list that is a widget of its own would stand empty beside its members.
+///
+/// Take it before the members are drawn and [`join`](Self::join) them to the container after,
+/// whichever of the two was made first. Ids, focus and layout stay as they are.
+#[derive(Clone, Copy)]
+#[must_use = "the members join their container with `join`"]
+pub(crate) struct Members {
+    ui: Id,
+    /// How many nodes the `Ui` held before the members.
+    before: usize,
+}
+
+impl Members {
+    pub(crate) fn of(ui: &Ui) -> Self {
+        let mut before = 0;
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+            before = node.children().len();
+        });
+        Self {
+            ui: ui.unique_id(),
+            before,
+        }
+    }
+
+    /// Moves the nodes added since into the node of `container`, and writes its place.
+    pub(crate) fn join(self, container: &Response) {
+        self.join_id(&container.ctx, container.id);
+        placed_at(&container.ctx, container.id, container.rect);
+    }
+
+    /// [`Self::join`] for the node `id`, whose place is written where it is drawn. Without such a
+    /// node this pass, the members stay where they are.
+    pub(crate) fn join_id(self, ctx: &Context, id: Id) {
+        let mut drawn = false;
+        accesskit_node(ctx, id, &mut |_| drawn = true);
+        if !drawn {
+            return;
+        }
+        let own = id.accesskit_id();
+        let mut joining = Vec::new();
+        accesskit_node(ctx, self.ui, &mut |node| {
+            let mut kept = node.children().to_vec();
+            joining = kept.split_off(self.before.min(kept.len()));
+            kept.extend(joining.extract_if(.., |child| *child == own));
+            if !joining.is_empty() {
+                node.set_children(kept);
+            }
+        });
+        accesskit_node(ctx, id, &mut |node| {
+            for child in std::mem::take(&mut joining) {
+                node.push_child(child);
+            }
+        });
+    }
 }
 
 /// The bounds and the step of a slider or a splitter. Assistive technology reads them with the

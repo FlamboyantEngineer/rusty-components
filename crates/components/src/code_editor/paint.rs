@@ -127,8 +127,10 @@ pub(crate) fn gutter(
         },
         theme.surface(),
     );
-    painter.line_segment(
-        [rect.right_top(), rect.right_bottom()],
+    // `border-inline-end`: inside the gutter, whose clip would cut a line on its edge away.
+    painter.vline(
+        rect.right() - 0.5,
+        rect.y_range(),
         Stroke::new(1.0, theme.border()),
     );
     let font = theme.mono(metrics.font_size);

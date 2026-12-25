@@ -1011,7 +1011,7 @@ pub(crate) fn grouped(count: impl std::fmt::Display) -> String {
 }
 
 /// A count with what it counts, as the messages' `plural` writes it: "1 match", "1,200 matches".
-fn counted(count: impl std::fmt::Display, one: &str, many: &str) -> String {
+pub(crate) fn counted(count: impl std::fmt::Display, one: &str, many: &str) -> String {
     let count = grouped(count);
     let noun = if count == "1" { one } else { many };
     format!("{count} {noun}")

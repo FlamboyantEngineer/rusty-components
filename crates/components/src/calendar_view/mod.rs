@@ -429,7 +429,7 @@ impl<'a> CalendarView<'a> {
                     && !event.read_only
                     && self.editable
             }) && view != CalendarViewKind::Agenda
-                && !crate::common::drag::over(ui.ctx());
+                && !crate::common::drag::over(ui);
             if !keep {
                 memory.drag = None;
             }
@@ -468,6 +468,7 @@ impl<'a> CalendarView<'a> {
             places: Vec::new(),
             listed: Vec::new(),
         };
+        let members = crate::common::access::Members::of(ui);
         // `.ui-calendar-view { gap: 8px }`.
         let previous_spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -491,6 +492,7 @@ impl<'a> CalendarView<'a> {
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&response);
         let Run {
             mut memory,
             cells,

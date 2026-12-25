@@ -2,7 +2,7 @@
 //! of key at a time ([`settle_typing`]), and a caret inside the text shown ([`before_edit`]).
 
 use egui::{
-    Context, Event, Id, ImeEvent, Key, Ui,
+    Context, Event, Id, ImeEvent, Key, Response, Ui,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
 };
@@ -232,7 +232,40 @@ pub(crate) fn forget_undo(ctx: &Context, id: Id) {
 /// egui stores the caret where its layout ends, which can be past the end of the text (see
 /// [`miscounted`]), and then stops the program when a word is deleted or passed from there
 /// (RC-FIELD-6.3). Drops the undo steps of a text replaced since [`leave_text`] (RC-FIELD-6.5).
-pub(crate) fn before_edit(ui: &Ui, id: Id, text: &str) {
+/// Gives what the text was, for [`Before::settle`] once the edit has shown.
+pub(crate) fn before_edit(ui: &Ui, id: Id, text: &str) -> Before {
+    fit_caret(ui, id, text);
+    let edits = ui.input(|input| {
+        input.events.iter().any(|event| {
+            matches!(
+                event,
+                Event::Text(_)
+                    | Event::Paste(_)
+                    | Event::Cut
+                    | Event::Ime(_)
+                    | Event::Key { pressed: true, .. }
+                    | Event::AccessKitActionRequest(_)
+            )
+        })
+    });
+    Before(edits.then(|| egui::util::hash(text)))
+}
+
+/// A text before the edits of this pass, if one of its events may edit it.
+#[derive(Clone, Copy)]
+pub(crate) struct Before(Option<u64>);
+
+impl Before {
+    /// Takes the change off a `response` whose `text` is as it was: egui reports one for every
+    /// editing key, Backspace in an empty box and Delete at the end too (RC-FIELD-3.5).
+    pub(crate) fn settle(self, response: &mut Response, text: &str) {
+        if response.changed() && self.0 == Some(egui::util::hash(text)) {
+            response.flags.remove(egui::response::Flags::CHANGED);
+        }
+    }
+}
+
+fn fit_caret(ui: &Ui, id: Id, text: &str) {
     let ctx = ui.ctx();
     let left: Option<LeftText> = memory::load(ctx, id.with("rusty-components/left-text"));
     if left.is_some_and(|left| left != LeftText(egui::util::hash(text))) {

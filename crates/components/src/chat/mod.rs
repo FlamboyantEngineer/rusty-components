@@ -2020,9 +2020,12 @@ fn banner_view(ui: &mut Ui, label: &str, quote: Option<&(String, String)>, cance
                 // .ui-chat__banner { gap: 2px }
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(
-                    egui::RichText::new(label)
-                        .font(theme.font(tokens.font_size_xs, Weight::Regular))
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        &theme,
+                        label,
+                        theme.font(tokens.font_size_xs, Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
                 if let Some((author, excerpt)) = quote {
                     ChatQuote::new(author.clone(), excerpt.clone()).show(ui);
@@ -2076,9 +2079,12 @@ fn progress_line(
             crate::Glyph::Clock.paint(ui.painter(), rect, theme.muted());
         }
         let label = ui.label(
-            egui::RichText::new(text)
-                .font(theme.font(tokens.font_size_xs, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                text,
+                theme.font(tokens.font_size_xs, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         crate::common::live_region(
             ui,

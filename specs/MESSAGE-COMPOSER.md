@@ -30,7 +30,7 @@ compact row wrapping its controls, IME key code
   default) with `placeholder`, controlled by `value` or starting at `default_value`, holding at
   most `max_length` characters (an insertion past them is cut between letters, or left out when
   none fits). It grows from `min_rows` (1) to `max_rows` (8) rows, then
-  scrolls.
+  scrolls. The text stands 6 px from the sides of its box and 4 px from its top and bottom.
 - **1.2** Sending: the send button (a primary icon button with the paper airplane, named "Send")
   and the `send` chords report `submitted` with the text; once the host accepts it, the composer
   empties. `shortcuts` (`ComposerShortcuts`) names the chords of `send` (Enter and Ctrl+Enter by
@@ -50,6 +50,9 @@ compact row wrapping its controls, IME key code
   and the row of controls below it: `start_controls` at the start, then `end_controls` at the
   end, each laid out by a closure given the `ComposerControls`, followed by the send button
   unless a closure placed it.
+- **1.8** Type and sizes: the text, its placeholder and its pills are in the body size, as a sent
+  message shows them. The action (Send, Stop or Save) is a medium button; the controls beside it
+  are small and centred on it.
 - **1.7** Touch screens: with `touch` (by default on Android and iOS) a bare Enter breaks the
   line whatever `shortcuts` says; when that leaves `send` without a chord, Ctrl+Enter sends, and
   the button advertises it.
@@ -108,7 +111,9 @@ compact row wrapping its controls, IME key code
   `pasted-image` scheme, which an image loader the composer installs serves from a copy of the
   pixels (shrunk by a whole factor to at most 1024 pixels a side, each pixel the average of its
   block), and the picture's `dimensions`. `ChatFile::attachment(id)` gives the attachment with
-  both, so its tile draws before the host stores the file. The copy stays until the host calls
+  both, so its tile draws before the host stores the file. The
+  address is good for the run that made it, and no other run gives it to another picture: a host
+  that saves its messages stores the picture and a `thumbnail_url` of its own. The copy stays until the host calls
   `egui::Context::forget_image` with the address; forgetting every image keeps it, since the
   pixels have no other source. In a web page, where eframe hands egui only a paste's text, a
   composer that accepts files listens to the page's pastes itself: a paste without text whose

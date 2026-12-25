@@ -7,8 +7,7 @@ use std::ops::Range;
 
 use egui::{
     Align, FontId, Galley, Id, IdSalt, Key, Layout, Modifiers, Painter, Popup, Rect, Response,
-    RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
-    vec2,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -937,7 +936,8 @@ impl ResultList<'_> {
 
 /// Lays `text` out on one line in `font` and `color`.
 fn line_galley(ui: &Ui, text: &str, font: &FontId, color: egui::Color32) -> std::sync::Arc<Galley> {
-    galley(ui, RichText::new(text).color(color), font.clone())
+    let text = crate::common::rich(&Theme::of(ui), text, font.clone());
+    galley(ui, text.color(color), font.clone())
 }
 
 fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {

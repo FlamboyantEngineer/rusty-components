@@ -470,7 +470,7 @@ impl Widget for AvatarGroup {
                 .accessibility_role(Role::Group)
                 .accessibility_label(label)
         };
-        row_scope(ui, builder, egui::Align::Center, |ui| {
+        row_scope(ui, builder, (side, egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = spacing;
             for person in self.people.iter().take(visible) {
                 let mut avatar = person.clone().size(self.size);
@@ -574,7 +574,12 @@ impl Widget for UserIdentity {
         let name = self.avatar.name.trim().to_owned();
         let status = self.status;
         let size = self.size;
-        row_scope(ui, UiBuilder::new(), egui::Align::Center, |ui| {
+        let mut lines = theme.line_height(name_size);
+        if !self.description.trim().is_empty() {
+            lines += theme.line_height(description_size);
+        }
+        let row = (avatar_side(size).max(lines), egui::Align::Center);
+        row_scope(ui, UiBuilder::new(), row, |ui| {
             ui.spacing_mut().item_spacing.x = gap;
             let avatar = ui.add(self.avatar.size(size).decorative(true));
             ui.vertical(|ui| {

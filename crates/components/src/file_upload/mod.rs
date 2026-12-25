@@ -327,7 +327,7 @@ impl<'a> FileUpload<'a> {
         let enabled = self.enabled && ui.is_enabled();
         let locked = !enabled || self.read_only;
         // A drag let go while no list drew is over (RC-FOCUS-3.3).
-        if crate::common::drag::over(ui.ctx()) {
+        if crate::common::drag::over(ui) {
             memory.drag.retain(|_| false);
         }
         // A new list is the owner's answer: the files handed on count again from it.
@@ -555,7 +555,7 @@ impl<'a> FileUpload<'a> {
             ui.set_width(ui.available_width());
             ui.set_min_height(56.0 - 16.0);
             if !enabled {
-                ui.set_opacity(tokens.disabled_opacity);
+                ui.multiply_opacity(theme.disabled_opacity());
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -651,9 +651,12 @@ fn hint(ui: &mut Ui, text: &str, whole: bool) {
     let theme = Theme::of(ui);
     ui.add(
         egui::Label::new(
-            egui::RichText::new(text)
-                .size(theme.tokens.font_size_sm)
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                text,
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         )
         .wrap_mode(if whole {
             egui::TextWrapMode::Extend

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, Role, accesskit::Toggled, pos2};
+use egui::{Event, Key, Modifiers, Role, pos2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -119,7 +119,11 @@ fn link_and_read_only_rows() {
         Vec::new(),
     );
     let link = harness.get_by_role_and_label(Role::Link, "Plan, Today");
-    assert_eq!(link.accesskit_node().toggled(), Some(Toggled::True));
+    assert_eq!(link.accesskit_node().toggled(), None);
+    assert_eq!(
+        link.accesskit_node().data().aria_current(),
+        Some(egui::accesskit::AriaCurrent::True)
+    );
     harness.click_label("Notes").run();
     assert_eq!(harness.state(), &Vec::<String>::new());
 }

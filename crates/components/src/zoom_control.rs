@@ -199,7 +199,8 @@ impl<'a> ZoomControl<'a> {
         let mut preset = None;
         let previous = find_next_zoom_level(&levels, value, false);
         let next = find_next_zoom_level(&levels, value, true);
-        let inner = ui.horizontal(|ui| {
+        let height = self.size.control_height(theme.tokens);
+        let inner = crate::common::line_row(ui, height, |ui| {
             // .ui-zoom-control { gap: 4px }
             ui.spacing_mut().item_spacing.x = 4.0;
             let step = |glyph: Glyph, name: &str, target: Option<f64>| {
@@ -281,7 +282,7 @@ impl<'a> ZoomControl<'a> {
             *self.value = level;
         }
         ZoomResponse {
-            response,
+            response: crate::common::marked(response, requested.is_some()),
             requested,
             preset,
         }
@@ -380,9 +381,10 @@ impl<'a> ZoomControl<'a> {
             } else {
                 theme.border_strong()
             };
-            painter.circle(
+            crate::common::paint_ring(
+                painter,
                 center,
-                thumb / 2.0 - 1.0,
+                thumb / 2.0,
                 theme.raised(),
                 Stroke::new(2.0, ring),
             );

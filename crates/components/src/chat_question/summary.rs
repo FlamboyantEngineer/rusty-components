@@ -37,7 +37,9 @@ pub(super) fn answered(
                 .map(|answer| answer_choices(item, answer))
                 .unwrap_or_default();
             if choices.is_empty() {
-                ui.label(egui::RichText::new(strings::QUESTION_NO_ANSWER).color(theme.muted()));
+                ui.label(
+                    crate::common::rich_body(ui, strings::QUESTION_NO_ANSWER).color(theme.muted()),
+                );
                 return;
             }
             let list = ui.scope(|ui| {
@@ -58,9 +60,12 @@ pub(super) fn answered(
                             ui.set_width((full - 30.0).max(0.0));
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(
-                                egui::RichText::new(&choice.label)
-                                    .font(theme.font(tokens.font_size_md, Weight::Medium))
-                                    .color(theme.text()),
+                                crate::common::rich(
+                                    &theme,
+                                    &choice.label,
+                                    theme.font(tokens.font_size_md, Weight::Medium),
+                                )
+                                .color(theme.text()),
                             );
                             if let Some(description) = choice.description {
                                 ui.scope(|ui| {
@@ -126,14 +131,20 @@ pub(super) fn dismissed(ui: &mut Ui, data: &ChatQuestionData) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.label(
-            egui::RichText::new(title)
-                .font(theme.font(tokens.font_size_md, Weight::Medium))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                title,
+                theme.font(tokens.font_size_md, Weight::Medium),
+            )
+            .color(theme.muted()),
         );
         ui.label(
-            egui::RichText::new(strings::QUESTION_DISMISSED)
-                .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                strings::QUESTION_DISMISSED,
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
     });
 }

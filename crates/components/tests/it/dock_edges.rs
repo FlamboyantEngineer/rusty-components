@@ -141,3 +141,53 @@ fn flush_content_fills_the_pane() {
         "padded content keeps 8 px on each side"
     );
 }
+
+// RC-DOCK-PANEL-1.2: the header is a strip of small tabs, 30 px high with 16 px glyphs, and the
+// toggle stands on its middle.
+#[test]
+fn the_header_is_a_strip_of_small_tabs() {
+    let harness = harness(Frame::default());
+    let panel = harness.state().panel.expect("the panel is drawn");
+    let tab = harness
+        .get_by_role_and_label(Role::Tab, "Properties")
+        .rect();
+    let toggle = harness.get_by_label("Collapse Details").rect();
+    assert_eq!(tab.height(), 30.0);
+    assert!((toggle.center().y - tab.center().y).abs() <= 0.5);
+    let content = harness.get_by_label("Canvas").rect();
+    assert!(
+        content.top() < panel.top() + 48.0,
+        "{content:?} in {panel:?}"
+    );
+}
+
+// RC-DOCK-PANEL-3.8: a panel that fills its frame leaves a main area of no size, not a negative
+// one.
+#[test]
+fn a_panel_as_large_as_its_frame_leaves_no_main() {
+    for position in [DockPosition::Start, DockPosition::End, DockPosition::Bottom] {
+        for side in [45.0, 200.0, 241.0] {
+            let harness = Harness::builder()
+                .with_size(vec2(900.0, 500.0))
+                .build_ui_state(
+                    move |ui, main: &mut Rect| {
+                        let frame = Rect::from_min_size(ui.max_rect().min, vec2(side, side));
+                        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(frame));
+                        *main = DockPanel::new("filled", "Details")
+                            .position(position)
+                            .collapse_below(0.0)
+                            .overlay_below(0.0)
+                            .pane(DockPane::new("properties", "Properties"))
+                            .show(&mut inner, |_| {})
+                            .main_rect;
+                    },
+                    Rect::NOTHING,
+                );
+            let main = harness.state();
+            assert!(
+                main.width() >= 0.0 && main.height() >= 0.0,
+                "{position:?} {side} {main:?}"
+            );
+        }
+    }
+}

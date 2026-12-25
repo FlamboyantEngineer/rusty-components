@@ -2,8 +2,7 @@
 //! allow while it waits, the decision once made (RC-CHAT-TOOL-CALL-4).
 
 use egui::{
-    Frame, Id, Key, Margin, Modifiers, Rect, RichText, Sense, Stroke, Ui, WidgetInfo,
-    accesskit::Role,
+    Frame, Id, Key, Margin, Modifiers, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit::Role,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -99,6 +98,7 @@ pub(super) fn show(
     }
     let frame = Frame::new().inner_margin(Margin::symmetric(10, 8));
     let rule_y = ui.cursor().min.y;
+    let members = crate::common::access::Members::of(ui);
     let inner = frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -109,9 +109,12 @@ pub(super) fn show(
         };
         if pending {
             ui.label(
-                RichText::new(&prompt)
-                    .font(theme.font(tokens.font_size_md, Weight::Medium))
-                    .color(theme.text()),
+                crate::common::rich(
+                    &theme,
+                    &prompt,
+                    theme.font(tokens.font_size_md, Weight::Medium),
+                )
+                .color(theme.text()),
             );
         }
         let buttons = pending || held;
@@ -228,9 +231,12 @@ pub(super) fn show(
             };
             let text = decision_text(decision, approval.reason.as_deref());
             let response = ui.label(
-                RichText::new(&text)
-                    .font(theme.font(tokens.font_size_sm, Weight::Medium))
-                    .color(color),
+                crate::common::rich(
+                    &theme,
+                    &text,
+                    theme.font(tokens.font_size_sm, Weight::Medium),
+                )
+                .color(color),
             );
             crate::common::access::widget_info(&response, &|| {
                 let mut info = WidgetInfo::labeled(Role::Status, true, &text);
@@ -249,6 +255,7 @@ pub(super) fn show(
     );
     let group = ui.interact(rect, id.with("approval"), Sense::hover());
     crate::common::access::info_labeled(&group, Role::Group, true, &group_label);
+    members.join(&group);
     // Focus moves to Deny after the form closes, once Deny exists again.
     if kept.focus_deny && kept.reason.is_none() {
         if let Some(button) = memory::load::<Id>(ui.ctx(), deny_id) {

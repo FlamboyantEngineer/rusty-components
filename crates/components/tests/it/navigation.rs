@@ -1753,3 +1753,51 @@ fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
 }
+
+/// The middles of the texts painted, in order, each with its words.
+fn middles<S>(harness: &Harness<'_, S>) -> Vec<(String, f32)> {
+    super::drawing::painted_texts(harness)
+        .into_iter()
+        .map(|text| (text.text, text.rect.center().y))
+        .collect()
+}
+
+// RC-BREADCRUMB-1.8, RC-TRACE-1.1: the words of one line stand at one height, beside a menu button
+// taller than they are and in every size and flavor.
+#[test]
+fn the_words_of_a_line_stand_level() {
+    for flavor in [rusty_theme::Flavor::Reference, rusty_theme::Flavor::Shadcn] {
+        for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let places = vec![MenuEntry::item("shed", "Shed").into()];
+                let crumbs = vec![
+                    Crumb::new("Home"),
+                    Crumb::new("Hall").places(places),
+                    Crumb::new("Here"),
+                ];
+                let _ = Breadcrumb::new(crumbs).size(size).show(ui);
+            });
+            rusty_theme::install(&harness.ctx, flavor);
+            harness.run_steps(3);
+            let words = middles(&harness);
+            assert_eq!(words.len(), 3, "{words:?}");
+            assert!(
+                words.iter().all(|(_, y)| (y - words[0].1).abs() <= 0.5),
+                "{flavor:?} {size:?}: {words:?}"
+            );
+        }
+        let mut harness = Harness::new_ui(|ui| {
+            Trace::new().show(ui, |trace| {
+                trace.line(TraceLine::new("Read the plan").description("12 lines"));
+            });
+        });
+        rusty_theme::install(&harness.ctx, flavor);
+        harness.run_steps(3);
+        let words = middles(&harness);
+        assert_eq!(words.len(), 2, "{words:?}");
+        assert!(
+            (words[0].1 - words[1].1).abs() <= 0.5,
+            "{flavor:?}: {words:?}"
+        );
+    }
+}

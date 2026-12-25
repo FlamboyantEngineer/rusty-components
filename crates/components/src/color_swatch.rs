@@ -72,7 +72,7 @@ pub fn is_swatch_color(color: &str) -> bool {
 fn faded(ui: &Ui, disabled: bool, theme: &Theme) -> Painter {
     let mut painter = ui.painter().clone();
     if disabled {
-        painter.multiply_opacity(theme.tokens.disabled_opacity);
+        painter.multiply_opacity(theme.disabled_opacity());
     }
     painter
 }
@@ -361,6 +361,7 @@ impl<'a> ColorSwatchPicker<'a> {
             });
         });
 
+        let members = crate::common::access::Members::of(ui);
         let focused = (0..items.len()).find(|index| ui.memory(|m| m.has_focus(item_id(*index))));
         // One tab stop: the focused swatch, else the first picked one, else the first usable.
         let stop = focused
@@ -434,6 +435,7 @@ impl<'a> ColorSwatchPicker<'a> {
                 true,
             );
         }
+        members.join(&response);
         if let Some(next) = move_to {
             ui.memory_mut(|memory| memory.request_focus(item_id(next)));
         }

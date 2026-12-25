@@ -1869,7 +1869,12 @@ fn a_press_just_below_a_short_dialog_closes_it() {
 fn overlay_titles_are_headings_of_level_two() {
     let level = |harness: &Harness<'_, bool>, label: &str| {
         let heading = harness.get_by_role_and_label(Role::Heading, label);
-        heading.accesskit_node().data().level()
+        // accesskit counts from 0.
+        heading
+            .accesskit_node()
+            .data()
+            .level()
+            .map(|level| level + 1)
     };
     for kind in ["dialog", "drawer", "popover"] {
         let harness = harness(true, move |ui, open| {

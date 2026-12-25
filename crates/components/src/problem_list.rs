@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    Frame, Id, IdSalt, Margin, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    accesskit, pos2, vec2,
+    Frame, Id, IdSalt, Margin, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, accesskit,
+    pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -147,11 +147,9 @@ impl<'a> ProblemList<'a> {
                 // stays in the document.
                 ui.add_space(2.0);
                 let summary = strings::problem_count(errors, warnings);
-                let text = galley(
-                    ui,
-                    RichText::new(&summary).color(theme.muted()),
-                    theme.font(tokens.font_size_md, Weight::Regular),
-                );
+                let font = theme.font(tokens.font_size_md, Weight::Regular);
+                let text = crate::common::rich(&theme, &summary, font.clone());
+                let text = galley(ui, text.color(theme.muted()), font);
                 let (rect, status) = ui.allocate_exact_size(text.size(), Sense::hover());
                 ui.painter().galley(rect.min, text, theme.muted());
                 widget_info(&status, &|| {

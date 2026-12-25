@@ -240,6 +240,7 @@ impl<'a> FacetList<'a> {
                     .map(<[String]>::to_vec);
                 let page =
                     list_facet_options(self.options, &query, first.as_deref(), self.limit, pages);
+                let members = crate::common::access::Members::of(ui);
                 let options = ui.scope_builder(
                     UiBuilder::new().layout(Layout::top_down(Align::Min)),
                     |ui| {
@@ -271,6 +272,7 @@ impl<'a> FacetList<'a> {
                 let group = ui.interact(options.response.rect, id.with("group"), Sense::hover());
                 let label = self.label.clone();
                 widget_info(&group, &|| WidgetInfo::labeled(Role::Group, true, &label));
+                members.join(&group);
                 if page.matches == 0 {
                     let empty = galley(
                         ui,
@@ -316,7 +318,7 @@ impl<'a> FacetList<'a> {
         }
         memory::store(ui.ctx(), id, memory);
         FacetListResponse {
-            response: inner.response,
+            response: crate::common::marked(inner.response, changed),
             changed,
         }
     }
@@ -335,7 +337,7 @@ impl<'a> FacetList<'a> {
             WidgetInfo::labeled(Role::Heading, true, &label)
         });
         accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_level(usize::from(level));
+            crate::common::access::set_level(node, usize::from(level));
         });
         ui.painter().galley(rect.min, text, theme.muted());
     }

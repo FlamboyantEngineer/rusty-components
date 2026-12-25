@@ -351,12 +351,14 @@ impl<'a> CharacterGrid<'a> {
         }
         .min(ui.available_width());
         let mut chosen = None;
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = PART_GAP;
             chosen = self.contents(ui, id, &theme, &mut memory, &label);
         });
         let response = inner.response;
+        members.join(&response);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Group);
             node.set_label(label.clone());
@@ -527,6 +529,7 @@ impl<'a> CharacterGrid<'a> {
         let max_height = HEADING_HEIGHT + 6.0 * (CELL_HEIGHT + CELL_GAP);
         let width = ui.available_width();
         let grid_id = id.with("grid");
+        let members = crate::common::access::Members::of(ui);
         let output = ScrollArea::vertical()
             .id_salt(grid_id)
             .max_height(max_height)
@@ -581,6 +584,7 @@ impl<'a> CharacterGrid<'a> {
                 }
             });
         let grid = ui.interact(output.inner_rect, grid_id, Sense::hover());
+        members.join(&grid);
         let name = label.to_owned();
         accesskit_node(ui.ctx(), grid.id, &mut |node| {
             node.set_role(Role::Grid);

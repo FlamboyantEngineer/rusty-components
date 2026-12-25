@@ -4,8 +4,7 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, Layout, Rect, Response, RichText, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
+    Align, Id, Layout, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -114,7 +113,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
             .layout(Layout::left_to_right(Align::Center)),
     );
     if !header.enabled {
-        child.multiply_opacity(tokens.disabled_opacity);
+        child.multiply_opacity(theme.disabled_opacity());
     }
     // `gap: 6px`.
     child.spacing_mut().item_spacing.x = 6.0;
@@ -134,9 +133,12 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     );
     if let Some(summary) = header.summary {
         child.label(
-            RichText::new(summary)
-                .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                summary,
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         name.push(summary.to_owned());
     }
@@ -160,7 +162,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
         name.push(count.to_string());
     }
     if let Some(meta) = header.meta {
-        child.label(RichText::new(meta).font(body).color(theme.muted()));
+        child.label(crate::common::rich(&theme, meta, body).color(theme.muted()));
         name.push(meta.to_owned());
     }
     let used = child.min_rect().height();
@@ -175,7 +177,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_expanded(open);
         if let Some(level) = level {
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
         }
     });
     if let Some(actions) = header.actions {
@@ -418,9 +420,12 @@ impl<'a> PropertySection<'a> {
                 if let Some(description) = &description {
                     // `.ui-property-section__description { margin-bottom: 8px }`.
                     ui.label(
-                        RichText::new(description)
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            &theme,
+                            description,
+                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     );
                     ui.add_space(8.0);
                 }

@@ -21,5 +21,6 @@
 - **2.3** A new value eases the fill's width over `--ref-duration` ([MOTION](MOTION.md)).
 - **2.5** A label longer than the room the percentage leaves, less 8 px, wraps there and makes the
   bar taller.
-- **2.4** It is a progress indicator named by its label, whose value is the percentage; an
+- **2.4** It is a progress indicator named by its label, whose value is the percentage, from 0 to
+  100, and whose text is the one drawn; an
   indeterminate bar reports no value.

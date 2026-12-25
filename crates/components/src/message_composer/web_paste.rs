@@ -88,38 +88,38 @@ mod web {
         let Some(files) = data.files() else {
             return;
         };
-        for index in 0..files.length() {
-            let Some(file) = files.item(index) else {
-                continue;
-            };
-            if !file.type_().starts_with("image/") {
-                continue;
-            }
-            let Some(window) = web_sys::window() else {
-                return;
-            };
-            let Ok(promise) = window.create_image_bitmap_with_blob(&file) else {
-                continue;
-            };
-            let ctx = ctx.clone();
-            let queue = Arc::clone(queue);
-            wasm_bindgen_futures::spawn_local(async move {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        // Every picture decodes at once; they arrive together, in the paste's order.
+        let decoding: Vec<_> = (0..files.length())
+            .filter_map(|index| files.item(index))
+            .filter(|file| file.type_().starts_with("image/"))
+            .filter_map(|file| window.create_image_bitmap_with_blob(&file).ok())
+            .collect();
+        if decoding.is_empty() {
+            return;
+        }
+        let ctx = ctx.clone();
+        let queue = Arc::clone(queue);
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut pictures = Vec::new();
+            for promise in decoding {
                 let Ok(bitmap) = wasm_bindgen_futures::JsFuture::from(promise).await else {
-                    return;
+                    continue;
                 };
                 let Ok(bitmap) = bitmap.dyn_into::<ImageBitmap>() else {
-                    return;
+                    continue;
                 };
-                if let Ok(pixels) = read_pixels(&bitmap) {
-                    let now = ctx.input(|input| input.time);
-                    if let Ok(mut queue) = queue.lock() {
-                        queue.push((now, Arc::new(pixels)));
-                    }
-                    ctx.request_repaint();
-                }
+                pictures.extend(read_pixels(&bitmap));
                 bitmap.close();
-            });
-        }
+            }
+            let now = ctx.input(|input| input.time);
+            if let Ok(mut queue) = queue.lock() {
+                queue.extend(pictures.into_iter().map(|pixels| (now, Arc::new(pixels))));
+            }
+            ctx.request_repaint();
+        });
     }
 
     fn read_pixels(bitmap: &ImageBitmap) -> Result<ColorImage, JsValue> {

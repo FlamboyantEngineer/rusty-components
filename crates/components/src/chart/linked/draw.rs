@@ -992,7 +992,14 @@ pub(super) fn paint_lane(
                     && let Some(reading) = channel.sample_at(x, axis.scale)
                     && let (Some(px), Some(py)) = (axis.map(x), y.map(reading.y))
                 {
-                    painter.circle_stroke(pos2(px, py), 5.0, Stroke::new(3.0, theme.focus()));
+                    // `r={5}`, whose edge of 2 px straddles it.
+                    crate::common::paint_ring(
+                        &painter,
+                        pos2(px, py),
+                        6.0,
+                        Color32::TRANSPARENT,
+                        Stroke::new(2.0, theme.focus()),
+                    );
                 }
             }
         }
@@ -1191,9 +1198,11 @@ fn points(
         } else {
             Stroke::new(1.0, color)
         };
-        painter.circle(
+        // `r={3.5}`, whose edge straddles it.
+        crate::common::paint_ring(
+            &painter,
             centre,
-            4.0,
+            3.5 + ring.width / 2.0,
             color
                 .gamma_multiply(0.2)
                 .blend(theme.canvas().gamma_multiply(0.8)),
@@ -1481,12 +1490,14 @@ fn move_by_keys(
     let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
     let span = shown(axis.domain.1) - shown(axis.domain.0);
     let (left, right, shift, home, end, delete) = ui.input(|input| {
+        let held = input.modifiers;
+        let free = !(held.alt || held.ctrl || held.command);
         (
-            input.key_pressed(Key::ArrowLeft),
-            input.key_pressed(Key::ArrowRight),
-            input.modifiers.shift,
-            input.key_pressed(Key::Home),
-            input.key_pressed(Key::End),
+            free && input.key_pressed(Key::ArrowLeft),
+            free && input.key_pressed(Key::ArrowRight),
+            held.shift,
+            free && input.key_pressed(Key::Home),
+            free && input.key_pressed(Key::End),
             input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace),
         )
     });

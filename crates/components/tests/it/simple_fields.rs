@@ -1474,3 +1474,23 @@ fn a_disabled_fields_group_says_so() {
         }
     }
 }
+
+// RC-INLINE-TEXT-FIELD-1.1: the text starts inside the frame: a 1 px border and 4 px of padding
+// before it, 2 px above.
+#[test]
+fn an_inline_text_field_keeps_its_padding() {
+    let mut harness = inline_harness("lake");
+    harness.run();
+    let field = harness
+        .get_by_role_and_label(Role::TextInput, "Caption")
+        .rect();
+    let text = super::drawing::painted_text(&harness, "lake").rect;
+    assert!(
+        (text.min.x - field.min.x - 5.0).abs() < 0.5,
+        "{text} in {field}"
+    );
+    assert!(
+        (text.center().y - field.center().y).abs() <= 1.0,
+        "{text} in {field}"
+    );
+}

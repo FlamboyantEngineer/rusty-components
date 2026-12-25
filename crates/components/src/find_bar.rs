@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense, Shape, Ui,
-    UiBuilder, WidgetInfo, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, Sense, Shape, Ui, UiBuilder,
+    WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -565,9 +565,8 @@ impl<'a> FindBar<'a> {
         let has_matches = self.match_count.unwrap_or(0) > 0;
         let shows_steps = has_matches || self.empty_navigation == EmptyNavigation::Disabled;
         let status = describe_status(self.match_count, self.current, self.pending);
-        let mut status_text = RichText::new(&status)
-            .font(font.clone())
-            .color(theme.muted());
+        let mut status_text =
+            crate::common::rich(&theme, &status, font.clone()).color(theme.muted());
         if self.pending {
             status_text = status_text.italics();
         }
@@ -713,6 +712,7 @@ impl<'a> FindBar<'a> {
         let mut replace = None;
         let mut replace_all = None;
         let mut replacement_id = None;
+        let mut replacement_changed = false;
         let can_replace = has_matches && !self.replace_disabled;
         let replace_buttons = self.replace_buttons(ui, &theme);
         if let (Some(rect), Some(replacement)) = (rect_of(Part::Replace), self.replacement) {
@@ -751,6 +751,7 @@ impl<'a> FindBar<'a> {
                 ..BareText::new(edit_id, &font, text_rect.width().max(0.0))
             };
             let edit = look.show(&mut edit_ui, replacement).response.response;
+            replacement_changed = edit.changed();
             let hit = ui.interact(box_rect, id.with("replacement-frame"), Sense::CLICK);
             if hit.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(edit_id));
@@ -851,7 +852,10 @@ impl<'a> FindBar<'a> {
         let bar_rect = Rect::from_min_size(origin.to_pos2(), vec2(width, bottom));
         let response = ui.allocate_rect(bar_rect, Sense::hover());
         FindBarResponse {
-            response,
+            response: crate::common::marked(
+                response,
+                search.changed || replacement_changed || options_changed,
+            ),
             query_changed: search.changed,
             next,
             previous,

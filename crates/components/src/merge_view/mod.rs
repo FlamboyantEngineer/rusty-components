@@ -168,6 +168,7 @@ impl<'a> MergeView<'a> {
             memory.resolutions = resolutions;
         }
         let mut changed = false;
+        let members = crate::common::access::Members::of(ui);
         let root = egui::Frame::new()
             .fill(theme.canvas())
             .stroke(Stroke::new(1.0, theme.border()))
@@ -184,6 +185,7 @@ impl<'a> MergeView<'a> {
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
         let label = self.label.clone().unwrap_or_default();
         group.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&group);
         let markers = self.markers();
         let result = changed.then(|| {
             merge_result(
@@ -494,17 +496,23 @@ impl<'a> MergeView<'a> {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    egui::RichText::new(&title)
-                        .font(theme.font(tokens.font_size_md, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        &title,
+                        theme.font(tokens.font_size_md, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 );
                 ui.label(
-                    egui::RichText::new(if resolved {
-                        strings::MERGE_VIEW_RESOLVED
-                    } else {
-                        strings::MERGE_VIEW_UNRESOLVED
-                    })
-                    .font(theme.font(tokens.font_size_sm, Weight::Regular))
+                    crate::common::rich(
+                        theme,
+                        if resolved {
+                            strings::MERGE_VIEW_RESOLVED
+                        } else {
+                            strings::MERGE_VIEW_UNRESOLVED
+                        },
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
                     .color(theme.muted()),
                 );
                 ui.spacing_mut().item_spacing.x = 4.0;

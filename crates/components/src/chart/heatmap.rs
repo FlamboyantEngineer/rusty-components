@@ -510,6 +510,7 @@ impl CalendarHeatmap {
         access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::List, true, "Scale")
         });
+        let members = access::Members::of(ui);
         for (((fill, state, label), text), place) in items.into_iter().zip(texts).zip(places) {
             let rect = place.translate(bar.min.to_vec2());
             let item = ui.interact(rect, response.id.with(&label), Sense::hover());
@@ -526,6 +527,7 @@ impl CalendarHeatmap {
                 theme.text(),
             );
         }
+        members.join(&response);
     }
 }
 

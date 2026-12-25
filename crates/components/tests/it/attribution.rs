@@ -156,6 +156,8 @@ fn hover_card_opens_on_focus() {
     });
     harness.run();
     assert!(!harness.shows_label("Field research"));
+    // The time, which tells its date on focus, then the name.
+    harness.press(egui::Key::Tab).run();
     harness.press(egui::Key::Tab).run();
     // Egui's clock advances by the harness step: past the 600 ms opening delay.
     harness.run_steps(10);

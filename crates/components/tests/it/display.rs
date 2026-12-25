@@ -28,7 +28,8 @@ fn live(node: &Node<'_>) -> Live {
 }
 
 fn level(node: &Node<'_>) -> Option<usize> {
-    node.accesskit_node().level()
+    // accesskit counts from 0.
+    node.accesskit_node().level().map(|level| level + 1)
 }
 
 fn expanded(node: &Node<'_>) -> Option<bool> {

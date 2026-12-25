@@ -207,6 +207,8 @@ fn relative_words() {
     assert_eq!(describe_relative_time("soon", NOON, 0, 7), None);
     let past = describe_relative_time("2026-12-13", NOON, 0, 7).map(|d| d.relation);
     assert_eq!(past, Some(Relation::Past));
+    let long = describe_relative_time("2023-02-07", NOON, 0, 5_000).map(|d| d.text);
+    assert_eq!(long.as_deref(), Some("1,406 days ago"));
 }
 
 // RC-RELATIVE-TIME-1.4, RC-RELATIVE-TIME-3.1: the words are read, the absolute date describes
@@ -327,7 +329,8 @@ fn next_change_tells_when_the_words_change() {
     }
 }
 
-// RC-RELATIVE-TIME-1.3: an absolute date still ahead asks for the frame that turns it into words.
+// RC-RELATIVE-TIME-1.3: an absolute date still ahead asks for the frame that turns it into words,
+// and looks at the clock once a minute until then, as a sleep moves that moment.
 #[test]
 fn a_coming_absolute_date_asks_for_a_frame() {
     let ctx = egui::Context::default();
@@ -339,8 +342,7 @@ fn a_coming_absolute_date_asks_for_a_frame() {
         out.textures_delta.clear();
         delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
     }
-    assert!(delay <= std::time::Duration::from_hours(12), "{delay:?}");
-    assert!(delay > std::time::Duration::from_hours(1), "{delay:?}");
+    assert_eq!(delay, std::time::Duration::from_mins(1));
 }
 
 // RC-RELATIVE-TIME-1.1: an offset is `Z`, `±HH`, `±HHMM` or `±HH:MM`, a clock part has two
@@ -747,7 +749,7 @@ fn step_markers_draw_each_status() {
         .map(|circle| {
             (
                 circle.center.x.round() as i32,
-                (circle.radius * 2.0 + circle.stroke.width).round() as i32,
+                ((circle.radius + circle.stroke.width) * 2.0).round() as i32,
                 circle.stroke,
             )
         })
@@ -943,5 +945,43 @@ fn a_truncated_value_shows_whole_in_a_tooltip() {
     assert!(
         harness.query_by_label("Northfield").is_none(),
         "a value that fits shows no tooltip"
+    );
+}
+
+// RC-RELATIVE-TIME-3.3: words with an exact date in their tooltip show it by a dotted line, and the
+// keyboard reaches the tooltip; words without one are plain text and no tab stop.
+#[test]
+fn relative_time_shows_that_it_tells_more() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add_space(60.0);
+        ui.add(RelativeTime::new("2026-12-14T11:55:00Z", NOON));
+        ui.add(RelativeTime::new("2026-10-02", NOON));
+        ui.add(RelativeTime::new("", NOON).placeholder("Never"));
+    });
+    harness.run();
+    let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
+    let dots = |under: &str| {
+        let words = harness.rect_of_label(under);
+        let shapes = harness.output().shapes.iter();
+        shapes
+            .filter(|clipped| {
+                let at = clipped.shape.visual_bounding_rect();
+                matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == muted)
+                    && words.expand(1.0).contains_rect(at)
+            })
+            .count()
+    };
+    assert!(dots("5 minutes ago") > 10, "{}", dots("5 minutes ago"));
+    assert_eq!(dots("Oct 2, 2026"), 0);
+    assert_eq!(dots("Never"), 0);
+    assert_eq!(painted_text(&harness, "Never").color, muted);
+    harness.press(egui::Key::Tab).run();
+    assert!(harness.has_focus(Role::Label, "5 minutes ago"));
+    harness.run_steps(6);
+    assert!(harness.shows_label("Dec 14, 2026, 11:55 AM"));
+    harness.press(egui::Key::Tab).run();
+    assert!(
+        harness.has_focus(Role::Label, "5 minutes ago"),
+        "the only tab stop, Tab comes round to it"
     );
 }

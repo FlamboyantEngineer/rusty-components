@@ -289,7 +289,7 @@ impl<'a> Attachment<'a> {
         let failed: Option<String> = memory::load(ui.ctx(), failed_id);
         let thumbnail = thumbnail.filter(|uri| failed.as_deref() != Some(*uri));
         let mut events = AttachmentEvents::default();
-        let ui_response = ui.push_id(id, |ui| match thumbnail {
+        let ui_response = ui.scope_builder(crate::common::keyed(ui, id), |ui| match thumbnail {
             Some(uri) => self.tile(ui, id, uri, status, &mut events),
             None => self.chip(ui, kind, status, &mut events),
         });
@@ -376,9 +376,15 @@ impl<'a> Attachment<'a> {
                                     );
                                     if let Some(size) = data.size {
                                         ui.label(
-                                            egui::RichText::new(format_bytes(size))
-                                                .size(tokens.font_size_sm)
-                                                .color(theme.muted()),
+                                            crate::common::rich(
+                                                &theme,
+                                                format_bytes(size),
+                                                theme.font(
+                                                    tokens.font_size_sm,
+                                                    rusty_theme::Weight::Regular,
+                                                ),
+                                            )
+                                            .color(theme.muted()),
                                         );
                                     }
                                 },
@@ -756,6 +762,7 @@ impl<'a> AttachmentList<'a> {
         let schemes = self.schemes;
         let focused = memory.focused.take();
         let focused = focused.and_then(|focused| ids.iter().position(|id| *id == focused));
+        let members = crate::common::access::Members::of(ui);
         let inner = ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 0.0),
             egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
@@ -832,6 +839,7 @@ impl<'a> AttachmentList<'a> {
             .unwrap_or_else(|| strings::ATTACHMENT_LIST.to_owned());
         let list = ui.interact(inner.response.rect, id.with("list"), Sense::hover());
         list.describe(&|| WidgetInfo::labeled(Role::List, true, &label));
+        members.join(&list);
         memory.ids = ids;
         memory.focused_remove = focused_remove;
         if let Some(pressed) = &out.previewed {
@@ -1101,13 +1109,19 @@ impl AttachmentParts {
                             if let Some(description) = &self.description {
                                 ui.add(
                                     egui::Label::new(
-                                        egui::RichText::new(description)
-                                            .size(tokens.font_size_sm)
-                                            .color(if error {
-                                                tokens.danger.color()
-                                            } else {
-                                                theme.muted()
-                                            }),
+                                        crate::common::rich(
+                                            &theme,
+                                            description,
+                                            theme.font(
+                                                tokens.font_size_sm,
+                                                rusty_theme::Weight::Regular,
+                                            ),
+                                        )
+                                        .color(if error {
+                                            tokens.danger.color()
+                                        } else {
+                                            theme.muted()
+                                        }),
                                     )
                                     .truncate(),
                                 );

@@ -5,8 +5,8 @@
 use std::hash::Hash;
 
 use egui::{
-    CursorIcon, Id, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
-    WidgetText, accesskit, vec2,
+    CursorIcon, Id, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText,
+    accesskit, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -173,10 +173,6 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
         let size = self.options.size;
         let read_only = self.options.read_only;
         let orientation = self.orientation;
-        let differs = self
-            .committed
-            .as_ref()
-            .is_some_and(|saved| saved.0 != *self.value);
         show_pick_field(
             ui,
             &self.options,
@@ -188,7 +184,7 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
                     size,
                     orientation,
                     read_only,
-                    dirty: differs && !state.locked,
+                    dirty: state.dirty,
                 };
                 radios(
                     ui,
@@ -220,6 +216,7 @@ fn choice_box<R>(
     role: Role,
     each: impl FnOnce(&mut Ui) -> R,
 ) -> (Response, R) {
+    let members = crate::common::access::Members::of(ui);
     let inner = match look.orientation {
         ChoiceOrientation::Vertical => ui.vertical(|ui| {
             ui.spacing_mut().item_spacing = vec2(16.0, 2.0);
@@ -245,6 +242,7 @@ fn choice_box<R>(
         );
     }
     let response = ui.interact(rect, id, Sense::hover());
+    members.join(&response);
     let horizontal = look.orientation == ChoiceOrientation::Horizontal;
     accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(role);
@@ -300,7 +298,7 @@ fn radios<K: Clone + PartialEq + Hash>(
                 sense,
                 Mark::Radio(RadioMark {
                     selected: is_selected,
-                    invalid: state.invalid,
+                    invalid: state.invalid(),
                     enabled,
                     read_only: look.read_only,
                     ..RadioMark::default()
@@ -424,9 +422,12 @@ fn choice_row<K>(
                     // `margin-inline-start: calc(var(--ref-choice-group-size) + 6px)`.
                     ui.add_space(mark_side + 6.0);
                     let text = egui::Label::new(
-                        RichText::new(description)
-                            .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            &theme,
+                            description,
+                            theme.font(tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     );
                     // A choice in a row is as wide as its content; in a column it wraps.
                     ui.add(if wrap { text.wrap() } else { text.extend() });
@@ -527,18 +528,9 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
             issues: &issues,
             pending: false,
         };
-        let look = GroupLook {
-            size: self.options.size,
-            orientation: self.orientation,
-            read_only: self.options.read_only,
-            dirty: !self.options.read_only
-                && self.options.enabled
-                && ui.is_enabled()
-                && self
-                    .committed
-                    .as_ref()
-                    .is_some_and(|saved| saved.0 != *self.value),
-        };
+        let size = self.options.size;
+        let orientation = self.orientation;
+        let read_only = self.options.read_only;
         let select_all = self.select_all_label.as_deref();
         show_pick_field(
             ui,
@@ -547,6 +539,12 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
             self.committed.as_ref().map(|saved| &saved.0),
             &rules,
             |ui, context, value, state| {
+                let look = GroupLook {
+                    size,
+                    orientation,
+                    read_only,
+                    dirty: state.dirty,
+                };
                 checkboxes(
                     ui,
                     context.control_id,
@@ -598,7 +596,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
         // The parent box sits above the group, outside its value (RC-CHOICE-GROUP-4.4).
         let box_enabled = state.enabled && !enabled.is_empty();
         let all_id = id.with("select-all");
-        let parent = Choice::new((), RichText::new(label).strong());
+        let parent = Choice::new((), crate::common::rich_body(ui, label).strong());
         let response = choice_row(
             ui,
             all_id,
@@ -665,7 +663,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 crate::common::click_sense(enabled),
                 Mark::Check(CheckMark {
                     checked,
-                    invalid: state.invalid,
+                    edge: state.invalid().then(|| theme.tokens.danger.color()),
                     enabled,
                     read_only: look.read_only,
                     ..CheckMark::default()

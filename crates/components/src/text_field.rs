@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    Align, Frame, Id, IdSalt, Key, Layout, Margin, Rect, Response, RichText, Role, Sense, Shape,
-    TextEdit, Ui, UiBuilder, Widget, WidgetInfo, pos2, vec2,
+    Align, Frame, Id, IdSalt, Key, Layout, Rect, Response, RichText, Role, Sense, Shape, TextEdit,
+    Ui, UiBuilder, Widget, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
@@ -139,11 +139,11 @@ pub(crate) fn plain_text_box(
         },
         ..options
     };
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            text_box(ui, value, width, &options, None, None)
-        })
-        .inner;
+    crate::common::wrap_for(ui, width);
+    let response = crate::common::enabled_ui(ui, enabled, |ui| {
+        text_box(ui, value, width, &options, None, None)
+    })
+    .inner;
     describe_text(
         ui.ctx(),
         options.control_id,
@@ -207,7 +207,7 @@ fn text_box_upright(
     end: Option<&mut dyn FnMut(&mut Ui)>,
 ) -> Response {
     crate::common::typing::settle_composition(ui.ctx(), options.control_id);
-    crate::common::typing::before_edit(ui, options.control_id, value);
+    let before = crate::common::typing::before_edit(ui, options.control_id, value);
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let height = options.size.control_height(tokens);
@@ -289,19 +289,15 @@ fn text_box_upright(
     let text_width = (row.max.x - pad_end - end_width - text_left).max(0.0);
     // `.ui-text-field[data-multiline] .ui-text-field__input { min-height: 64px; padding: 6px 8px }`.
     let vertical_pad = if options.multiline { 6.0 } else { 0.0 };
-    let line = crate::common::edit_line(ui, &font);
-    // A single line sits centred on the control's height, as the browser centres an input's
-    // line box.
+    // A single line fills the control's height and sits centred in it, as the browser centres an
+    // input's line box.
     let text_rect = if options.multiline {
         Rect::from_min_size(
             pos2(text_left, row.min.y + vertical_pad),
             vec2(text_width, f32::INFINITY),
         )
     } else {
-        Rect::from_min_size(
-            pos2(text_left, row.center().y - line / 2.0),
-            vec2(text_width, line),
-        )
+        Rect::from_min_size(pos2(text_left, row.min.y), vec2(text_width, height))
     };
     let mut child = ui.new_child(
         UiBuilder::new()
@@ -341,7 +337,7 @@ fn text_box_upright(
         (None, None) => None,
     };
     let pills = options.tokens;
-    let response = if options.multiline {
+    let mut response = if options.multiline {
         let line = crate::common::edit_line(&child, &font);
         let mut scroll = egui::ScrollArea::vertical()
             .id_salt(options.control_id.with("scroll"))
@@ -352,13 +348,12 @@ fn text_box_upright(
         scroll
             .show(&mut child, |ui| {
                 if options.read_only {
-                    configure(
-                        &look,
-                        options,
-                        TextEdit::multiline(&mut value.as_str()),
-                        layouter,
+                    let mut fixed = value.as_str();
+                    let edit = TextEdit::multiline(&mut fixed);
+                    crate::common::text_edit::show_unfloored(
+                        ui,
+                        configure(&look, options, edit, layouter),
                     )
-                    .show(ui)
                     .response
                     .response
                 } else {
@@ -372,13 +367,12 @@ fn text_box_upright(
             })
             .inner
     } else if options.read_only {
-        configure(
-            &look,
-            options,
-            TextEdit::singleline(&mut value.as_str()),
-            layouter,
+        let mut fixed = value.as_str();
+        let edit = TextEdit::singleline(&mut fixed);
+        crate::common::text_edit::show_unfloored(
+            &mut child,
+            configure(&look, options, edit, layouter),
         )
-        .show(&mut child)
         .response
         .response
     } else {
@@ -393,11 +387,7 @@ fn text_box_upright(
     if frame_hit.clicked() && ui.is_enabled() {
         ui.memory_mut(|memory| memory.request_focus(options.control_id));
     }
-    let response = if options.read_only {
-        crate::input_group::unchanged(response)
-    } else {
-        response
-    };
+    before.settle(&mut response, value);
     let used_height = if options.multiline {
         // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
         let floor = if options.autosize { 0.0 } else { 64.0 };
@@ -438,7 +428,7 @@ fn text_box_upright(
 /// tokens were read from.
 fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>, read: &str) -> Response {
     let behind = pills.map(|_| ui.painter().add(Shape::Noop));
-    let output = edit.show(ui);
+    let output = crate::common::text_edit::show_unfloored(ui, edit);
     if let (Some(slot), Some(pills)) = (behind, pills) {
         let text = output.galley.job.text.as_str();
         let tokens = crate::token_text::follow_tokens(pills.tokens, read, text);
@@ -487,7 +477,6 @@ fn configure<'t>(
     let edit = edit
         .id(options.control_id)
         .frame(Frame::NONE)
-        .margin(Margin::ZERO)
         .font(font.clone())
         .text_color(text_color)
         .desired_width(width)
@@ -779,12 +768,9 @@ impl<'a> TextField<'a> {
     pub fn show(self, ui: &mut Ui) -> TextFieldResponse {
         let (field, salt) = self.options.field();
         let enabled = self.options.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     fn control(
@@ -882,6 +868,8 @@ impl<'a> TextField<'a> {
             autosize: self.autosize,
             read_only: locked,
             highlight: self.highlight,
+            // Highlighted text is source: it is set as code.
+            mono: self.highlight.is_some(),
             ..TextBox::new(control_id, frame)
         };
         let response = text_box(

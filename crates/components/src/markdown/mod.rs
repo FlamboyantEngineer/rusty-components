@@ -500,7 +500,9 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
-            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                crate::common::access::set_level(node, level);
+            });
             if context.scroll_to.as_deref() == Some(id.as_str()) {
                 ui.scroll_to_rect(response.rect, Some(Align::Min));
                 context.scroll_to = None;
@@ -540,6 +542,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             child.style_mut().visuals.override_text_color = Some(theme.muted());
             draw_blocks(&mut child, context, children, false, depth + 1);
             let bottom = child.min_rect().bottom().max(top);
+            crate::common::access::placed_at(ui.ctx(), child.unique_id(), child.min_rect());
             drop(child);
             ui.painter().rect_filled(
                 Rect::from_x_y_ranges(left..=left + 3.0, top..=bottom),
@@ -682,6 +685,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
         }
         draw_blocks(&mut item_ui, context, blocks, list.tight, depth + 1);
         let bottom = item_ui.min_rect().bottom().max(item_top + line);
+        crate::common::access::placed_at(ui.ctx(), item_ui.unique_id(), item_ui.min_rect());
         drop(item_ui);
         list_ui.allocate_exact_size(vec2(width, bottom - item_top), Sense::hover());
     };
@@ -693,6 +697,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
         &mut draw_item,
     );
     let bottom = list_ui.min_rect().bottom().max(top);
+    crate::common::access::placed_at(ui.ctx(), list_ui.unique_id(), list_ui.min_rect());
     drop(list_ui);
     ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
 }
@@ -793,6 +798,11 @@ impl TableCells for MarkdownCells<'_, '_, '_> {
         let mut job = self.piece(ui, at, strong).job;
         job.wrap.max_width = wrap;
         job
+    }
+
+    fn has_stops(&self, ui: &Ui, at: CellAt) -> bool {
+        let piece = self.piece(ui, at, false);
+        !(piece.links.is_empty() && piece.icons.is_empty() && piece.menus.is_empty())
     }
 
     fn paint(&mut self, ui: &mut Ui, at: CellAt, galley: Arc<egui::Galley>, origin: egui::Pos2) {

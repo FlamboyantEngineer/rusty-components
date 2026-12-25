@@ -1,8 +1,8 @@
 //! Section headers, sections and the expand toggle (`specs/SECTION.md`).
 
 use egui::{
-    Align, CursorIcon, Id, InnerResponse, Rect, Response, RichText, Role, Sense, Ui, UiBuilder,
-    Vec2, Widget, WidgetInfo, pos2, vec2,
+    Align, CursorIcon, Id, InnerResponse, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -182,10 +182,10 @@ fn header(
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Heading)
                     .accessibility_label(parts.title.clone());
-                ui.scope_builder(builder, |ui| {
+                crate::common::access::scope(ui, builder, |ui| {
                     let level = usize::from(level);
                     crate::common::access::accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                        node.set_level(level);
+                        crate::common::access::set_level(node, level);
                     });
                     trigger_button(ui, &parts.title, trigger.expanded);
                 });
@@ -196,9 +196,12 @@ fn header(
         }
         if !parts.description.is_empty() {
             ui.label(
-                RichText::new(&parts.description)
-                    .font(theme.font(tokens.font_size_md, Weight::Regular))
-                    .color(theme.muted()),
+                crate::common::rich(
+                    &theme,
+                    &parts.description,
+                    theme.font(tokens.font_size_md, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
         }
     };
@@ -355,7 +358,7 @@ impl Section {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Region)
             .accessibility_label(self.parts.title.clone());
-        let InnerResponse { inner, response } = ui.scope_builder(builder, |ui| {
+        let InnerResponse { inner, response } = crate::common::access::scope(ui, builder, |ui| {
             Stack::new()
                 .space(self.space)
                 .show(ui, |ui| {

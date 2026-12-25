@@ -188,7 +188,8 @@ impl<'a> MathField<'a> {
         let max_length = self.max_length;
         let mut field = TextField::new(self.label.clone(), &mut *self.value)
             .multiline(!(self.submits && self.display == MathDisplay::Inline))
-            .rows(2, Some(8))
+            // `.ui-math-field__editor { height: 120px }`: eight lines of code.
+            .rows(8, Some(8))
             .size(Size::Sm)
             .read_only(self.read_only)
             .enabled(self.enabled)
@@ -262,6 +263,7 @@ fn preview(
     // var(--ref-border); border-radius: var(--ref-radius); min-height: 2.5em }`.
     ui.add_space(6.0);
     let min_height = tokens.font_size_md * 2.5 - 16.0 - 2.0;
+    let members = crate::common::access::Members::of(ui);
     let inner = Frame::new()
         .inner_margin(Margin::symmetric(10, 8))
         .stroke(Stroke::new(1.0, theme.border()))
@@ -280,6 +282,7 @@ fn preview(
         });
     let group = ui.interact(inner.response.rect, id.with("group"), Sense::hover());
     group.describe(&|| WidgetInfo::labeled(Role::Group, true, strings::MATH_PREVIEW));
+    members.join(&group);
     let shown = inner.inner;
     let problem = (shown.status == MathStatus::Invalid).then(|| {
         if super::is_math_too_long(source, max_length) {

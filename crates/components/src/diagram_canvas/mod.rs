@@ -352,13 +352,18 @@ impl<'a> DiagramCanvas<'a> {
         }
         // A drag let go while no canvas drew is over; a connection a press began goes on
         // (RC-FOCUS-3.3).
-        if crate::common::drag::over(ui.ctx()) {
+        if crate::common::drag::over(ui) {
             memory.moving = None;
+            memory.marquee = None;
             memory.palette_drag = None;
             memory
                 .connecting
                 .take_if(|connecting| connecting.pointer.is_some());
         }
+        // So is the drag of an entry that left the palette (RC-FOCUS-3.4).
+        let offered =
+            |kind: &str| self.editing && self.palette.iter().any(|item| item.kind == kind);
+        (memory.palette_drag).take_if(|kind| !offered(kind));
         if let Some(connecting) = &memory.connecting {
             let drawn = self.nodes.iter().any(|node| {
                 node.id == connecting.node

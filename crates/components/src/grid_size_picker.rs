@@ -248,10 +248,11 @@ impl GridSizePicker {
             }
         });
 
+        let members = crate::common::access::Members::of(ui);
         let mut selected = None;
         let mut painter = ui.painter().clone();
         if !enabled {
-            painter.multiply_opacity(tokens.disabled_opacity);
+            painter.multiply_opacity(theme.disabled_opacity());
         }
         let corner = CornerRadius::same(tokens.radius_xs.round() as u8);
         for row in 1..=shown.rows {
@@ -317,6 +318,7 @@ impl GridSizePicker {
                 }
             }
         }
+        members.join(&response);
         if memory.focus && enabled {
             ui.memory_mut(|m| m.request_focus(cell_id(memory.focused)));
         }

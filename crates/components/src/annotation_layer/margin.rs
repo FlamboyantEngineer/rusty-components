@@ -138,7 +138,7 @@ impl<'a> AnnotationMargin<'a> {
 
     /// Space kept between stacked cards (`gap`, 8 by default).
     pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap.max(0.0);
+        self.gap = crate::layout::length_or(gap, 8.0);
         self
     }
 
@@ -368,7 +368,8 @@ impl<'a> AnnotationMargin<'a> {
             }
             let rect = entry.min_rect();
             let response = entry.response();
-            access::placed(&response);
+            // Its response tells the place of the pass before.
+            access::placed_at(&ctx, response.id, rect);
             if !icons {
                 access::accesskit_node(&ctx, response.id, &mut |node| {
                     node.set_label(strings::annotation_marker(index + 1, total));
@@ -419,7 +420,9 @@ impl<'a> AnnotationMargin<'a> {
             // Arrow keys, Home and End on the card itself (in icons its marker) move between them.
             if target.has_focus() && step.is_none() {
                 for key in [Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End] {
-                    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, key)) {
+                    if ui.input_mut(|input| {
+                        crate::common::keys::take_exact(input, Modifiers::NONE, key)
+                    }) {
                         step = Some((index, key));
                     }
                 }
@@ -550,8 +553,7 @@ fn draw_marker(
     } else {
         Sense::CLICK
     };
-    let response = ui
-        .interact(rect, id, sense)
+    let response = crate::common::press::once(ui.interact(rect, id, sense))
         .on_hover_cursor(CursorIcon::PointingHand);
     let label = strings::annotation_marker(index + 1, total);
     access::widget_info(&response, &|| {

@@ -572,12 +572,13 @@ impl ListUi<'_> {
                 Kind::Action => Role::Button,
                 Kind::Link | Kind::Static => Role::ListItem,
             };
-            let mut info = WidgetInfo::labeled(role, enabled, name);
-            if row.current {
-                info.selected = Some(true);
-            }
-            info
+            WidgetInfo::labeled(role, enabled, name)
         });
+        if row.current {
+            crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
+                node.set_aria_current(egui::accesskit::AriaCurrent::True);
+            });
+        }
         if enabled && kind != Kind::Static {
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
@@ -587,8 +588,7 @@ impl ListUi<'_> {
             pos2(right - 8.0, cursor_y + primary_height),
         );
         let mut trail_ui = self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(self.ui, trail_key)
                 .max_rect(trail_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );

@@ -17,7 +17,7 @@ use crate::common::text_edit::{BareText, select_all};
 use crate::common::{access::Describe as _, setters};
 use crate::{
     Glyph, SelectionMode, Tone,
-    common::{focus_visible, paint_focus_halo},
+    common::focus_visible,
     fit::{Arrows, Step, one_line, step_pressed},
     strings,
 };
@@ -178,10 +178,13 @@ impl TagGroup {
                 Some(text) => {
                     // `.ui-tag-group__empty { color: muted; font-size: sm; font-style: italic }`.
                     ui.label(
-                        egui::RichText::new(text)
-                            .italics()
-                            .color(theme.muted())
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular)),
+                        crate::common::rich(
+                            &theme,
+                            text,
+                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                        )
+                        .italics()
+                        .color(theme.muted()),
                     )
                 }
                 None => ui.allocate_exact_size(vec2(0.0, 0.0), Sense::hover()).1,
@@ -206,6 +209,7 @@ impl TagGroup {
             editable: false,
             focus_after_remove: None,
         };
+        let members = crate::common::access::Members::of(ui);
         let widths = layout.widths(ui, width);
         let places = flow(top_left, width, &widths, look.height, GAP);
         let outcome = layout.show(ui, &places, selection);
@@ -216,6 +220,7 @@ impl TagGroup {
         let used = Rect::from_min_max(top_left, pos2(top_left.x + width, bottom));
         ui.allocate_rect(used, Sense::hover());
         let response = ui.interact(used, id, Sense::hover());
+        members.join(&response);
         set_group_node(ui, id, &self.label);
         TagGroupResponse {
             response,
@@ -409,6 +414,7 @@ impl TagsLayout<'_, '_> {
             } else {
                 Sense::CLICK
             };
+            let members = crate::common::access::Members::of(ui);
             let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
             let is_selected = selection.contains(&tag.key);
             let shows_remove = self.shows_remove(index);
@@ -467,6 +473,7 @@ impl TagsLayout<'_, '_> {
 
             if editing_this {
                 self.editor(ui, rect, &theme, &mut out);
+                members.join_id(ui.ctx(), tag_id);
                 continue;
             }
             let end = if shows_remove {
@@ -504,6 +511,7 @@ impl TagsLayout<'_, '_> {
                     remove_at = Some(vec![index]);
                 }
             }
+            members.join_id(ui.ctx(), tag_id);
         }
         if let Some(indices) = remove_at {
             out.removed = indices
@@ -688,7 +696,7 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
     // `.ui-tag-group__tag[data-disabled] { opacity: var(--ref-disabled-opacity) }`.
     let mut painter = ui.painter().clone();
     if !look.usable {
-        painter.multiply_opacity(theme.tokens.disabled_opacity);
+        painter.multiply_opacity(theme.disabled_opacity());
     }
     let corner = CornerRadius::same(255);
     let (fill, border) = if look.tone == Tone::Neutral {
@@ -714,7 +722,12 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
     painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
     if look.ring {
         // `outline: var(--ref-focus-ring); outline-offset: 1px`.
-        paint_focus_halo(ui.painter(), rect.expand(1.0), corner, theme);
+        ui.painter().rect_stroke(
+            rect.expand(3.0),
+            CornerRadius::same(corner.nw.saturating_add(3)),
+            Stroke::new(2.0, theme.focus()),
+            StrokeKind::Inside,
+        );
     }
     painter
 }

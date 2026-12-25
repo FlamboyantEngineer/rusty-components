@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use egui::{
     Align, CornerRadius, Id, Key, Layout, Modifiers, Pos2, Rect, Response, Role, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -418,10 +418,16 @@ impl<T> Board<'_, T> {
 
         // Escape abandons a drag; a release ends it, also one while the board was not drawn
         // (RC-FOCUS-3.3).
-        if ui.input(|input| input.key_pressed(Key::Escape)) || crate::common::drag::over(ui.ctx()) {
+        if ui.input(|input| input.key_pressed(Key::Escape)) || crate::common::drag::over(ui) {
             memory.drag = None;
             memory.column_drag = None;
         }
+        // So is the drag of a card or column that left, or that nothing moves any more
+        // (RC-FOCUS-3.4).
+        let has_card = |key: &str| self.items.iter().any(|item| (self.key)(item) == key);
+        let has_column = |key: &str| self.columns.iter().any(|column| column.id == key);
+        (memory.drag).take_if(|drag| !self.reorder || !has_card(&drag.key));
+        (memory.column_drag).take_if(|drag| !self.column_moves || !has_column(&drag.key));
         let pointer = crate::common::layer::interact_pos(ui);
         let released = ui.input(|input| input.pointer.primary_released());
         for drag in [&mut memory.drag, &mut memory.column_drag]
@@ -457,6 +463,7 @@ impl<T> Board<'_, T> {
         let mut next_cards = Vec::new();
         let mut held_drawn = false;
         let mut next_headers = Vec::new();
+        let members = crate::common::access::Members::of(ui);
         let start = ui.cursor().min;
         ScrollArea::horizontal()
             .id_salt(id.with("viewport"))
@@ -483,6 +490,7 @@ impl<T> Board<'_, T> {
                 }
                 for (lane_index, lane_cells) in cells.iter().enumerate() {
                     let lane = self.lanes.get(lane_index);
+                    let lane_members = crate::common::access::Members::of(ui);
                     let lane_top = ui.cursor().min.y;
                     let lane_collapsed =
                         lane.is_some_and(|lane| run.memory.collapsed_lanes.contains(&lane.id));
@@ -526,19 +534,22 @@ impl<T> Board<'_, T> {
                             Sense::hover(),
                         );
                         cell_response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
+                        let members = crate::common::access::Members::of(ui);
                         ui.painter().rect_filled(
                             rect,
                             rusty_theme::radius(run.theme.tokens.radius),
                             run.theme.canvas(),
                         );
                         let mut cell_ui = ui.new_child(
-                            UiBuilder::new()
-                                .id_salt(("cell", lane_index, column_index))
-                                .max_rect(Rect::from_min_size(
-                                    rect.min,
-                                    vec2(rect.width(), f32::INFINITY),
-                                ))
-                                .layout(Layout::top_down(Align::Min)),
+                            crate::common::keyed(
+                                ui,
+                                ("cell", lane.map(|lane| &lane.id), &column.id),
+                            )
+                            .max_rect(Rect::from_min_size(
+                                rect.min,
+                                vec2(rect.width(), f32::INFINITY),
+                            ))
+                            .layout(Layout::top_down(Align::Min)),
                         );
                         cell_ui.spacing_mut().item_spacing.y = 0.0;
                         cell_ui.add_space(4.0);
@@ -558,6 +569,7 @@ impl<T> Board<'_, T> {
                             ) else {
                                 continue;
                             };
+                            let members = crate::common::access::Members::of(&cell_ui);
                             let rect = self.card(
                                 &mut cell_ui,
                                 &mut run,
@@ -582,6 +594,7 @@ impl<T> Board<'_, T> {
                                     ),
                                 },
                             );
+                            members.join_id(cell_ui.ctx(), id.with(("card", key.as_str())));
                             if tracked {
                                 next_cards.push((rect, key.clone(), lane_index, column_index));
                             }
@@ -612,6 +625,7 @@ impl<T> Board<'_, T> {
                             }
                         }
                         cell_ui.add_space(4.0);
+                        members.join(&cell_response);
                         // By the heights the cards measured this pass, not the ones drawn.
                         tallest = tallest.max(cell_ui.min_rect().height() + run.memory.grown);
                         // Where a dragged card would land (RC-BOARD-2.2).
@@ -652,6 +666,7 @@ impl<T> Board<'_, T> {
                             ui.interact(rect, id.with(("lane", lane_index)), Sense::hover());
                         let title = lane.title.clone();
                         lane_response.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
+                        lane_members.join(&lane_response);
                     }
                 }
                 let drags = [&run.memory.drag, &run.memory.column_drag];
@@ -717,6 +732,7 @@ impl<T> Board<'_, T> {
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&response);
         run.out.response = response;
         crate::common::memory::put_state(ui.ctx(), id, run.memory);
         run.out
@@ -844,8 +860,7 @@ impl<T> Board<'_, T> {
             Layout::left_to_right(Align::Center)
         };
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("column", &column.id))
+            crate::common::keyed(ui, ("column", &column.id))
                 .max_rect(inner)
                 .layout(layout),
         );
@@ -930,9 +945,12 @@ impl<T> Board<'_, T> {
                 }
                 count_pill(ui, theme, &count_text, &count_name, over);
                 let title = egui::Label::new(
-                    egui::RichText::new(&column.title)
-                        .font(theme.font(tokens.font_size_md, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        &column.title,
+                        theme.font(tokens.font_size_md, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 )
                 .truncate();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(title));
@@ -962,8 +980,7 @@ impl<T> Board<'_, T> {
             ui.allocate_exact_size(vec2(width.min(400.0), LANE_HEADER_HEIGHT), Sense::hover());
         let collapsed = memory.collapsed_lanes.contains(&lane.id);
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("lane", &lane.id))
+            crate::common::keyed(ui, ("lane", &lane.id))
                 .max_rect(rect.shrink2(vec2(0.0, 4.0)))
                 .layout(Layout::left_to_right(Align::Center)),
         );
@@ -1064,8 +1081,7 @@ impl<T> Board<'_, T> {
             let handle_rect = Rect::from_min_size(inner.min, vec2(16.0, 20.0));
             // A child, so the cell's cursor stays below the card.
             let mut handle_ui = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(("card-handle", key))
+                crate::common::keyed(ui, ("card-handle", key))
                     .max_rect(handle_rect)
                     .layout(Layout::left_to_right(Align::Min)),
             );
@@ -1079,8 +1095,7 @@ impl<T> Board<'_, T> {
             handle_response = Some(handle);
         }
         let mut content_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("card-content", key))
+            crate::common::keyed(ui, ("card-content", key))
                 .max_rect(Rect::from_min_size(
                     inner.min,
                     vec2(inner.width(), f32::INFINITY),

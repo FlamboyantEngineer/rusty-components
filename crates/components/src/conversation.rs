@@ -352,7 +352,7 @@ impl<'a> Message<'a> {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Article)
             .accessibility_label(self.name.clone());
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             if self.streaming {
                 crate::common::access::accesskit_node(
                     ui.ctx(),
@@ -393,9 +393,12 @@ impl<'a> Message<'a> {
                     }
                     if let Some(header) = &self.header {
                         ui.label(
-                            egui::RichText::new(header)
-                                .font(theme.font(tokens.font_size_sm, Weight::Medium))
-                                .color(theme.muted()),
+                            crate::common::rich(
+                                &theme,
+                                header,
+                                theme.font(tokens.font_size_sm, Weight::Medium),
+                            )
+                            .color(theme.muted()),
                         );
                     }
                     let inner = body(ui);

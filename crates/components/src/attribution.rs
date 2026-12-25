@@ -1,8 +1,6 @@
 //! Attribution: who did something and when, as one sentence (`specs/ATTRIBUTION.md`).
 
-use egui::{
-    CornerRadius, Label, Rect, Response, RichText, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role,
-};
+use egui::{CornerRadius, Label, Rect, Response, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::{part::str_part, setters};
@@ -238,7 +236,7 @@ fn literal(ui: &mut Ui, text: &str, font_size: f32) {
             continue;
         }
         ui.add(
-            Label::new(RichText::new(piece).color(theme.muted()).font(font.clone()))
+            Label::new(crate::common::rich(&theme, piece, font.clone()).color(theme.muted()))
                 .extend()
                 .selectable(false),
         );
@@ -283,6 +281,7 @@ impl PersonPart<'_> {
         let sense = crate::common::click_sense(card.is_some());
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(lead + text.size().x, height), sense);
+        let response = crate::common::press::once(response);
         let role = if card.is_some() {
             Role::Button
         } else {

@@ -51,6 +51,9 @@ pub enum Presentation {
     Minimal,
 }
 
+/// How far past a breakpoint a card grows before it takes the larger presentation, in points.
+const BAND: f32 = 8.0;
+
 /// A presentation breakpoint: the card takes the presentation below either size.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PresentationStep {
@@ -68,11 +71,14 @@ impl PresentationStep {
             height: None,
         }
     }
+}
 
-    fn below(self, size: Vec2) -> bool {
-        self.width.is_some_and(|width| size.x < width)
-            || self.height.is_some_and(|height| size.y < height)
-    }
+/// The smaller of what a card's two sides call for.
+fn smaller(called_for: [Presentation; 2]) -> Presentation {
+    [Presentation::Minimal, Presentation::Compact]
+        .into_iter()
+        .find(|presentation| called_for.contains(presentation))
+        .unwrap_or_default()
 }
 
 /// The breakpoints of an adaptive card (`presentationSteps`); the library has no defaults.
@@ -85,14 +91,28 @@ pub struct PresentationSteps {
 }
 
 impl PresentationSteps {
-    fn presentation(self, size: Vec2) -> Presentation {
-        if self.minimal.is_some_and(|step| step.below(size)) {
-            Presentation::Minimal
-        } else if self.compact.is_some_and(|step| step.below(size)) {
-            Presentation::Compact
-        } else {
-            Presentation::Full
-        }
+    /// What each side of `size` calls for, the width and the height, after what it called for
+    /// `last`: a side leaves a smaller presentation only [`BAND`] past its breakpoint, so a size
+    /// that settles near one never swings between two (RC-CARD-7.1).
+    fn called_for(self, size: Vec2, last: [Presentation; 2]) -> [Presentation; 2] {
+        let step_of = |size: f32, limit: fn(PresentationStep) -> Option<f32>, last| {
+            let below = |step: Option<PresentationStep>, held: bool| {
+                let band = if held { BAND } else { 0.0 };
+                (step.and_then(limit)).is_some_and(|limit| size < limit + band)
+            };
+            if below(self.minimal, last == Presentation::Minimal) {
+                Presentation::Minimal
+            } else if below(self.compact, last != Presentation::Full) {
+                Presentation::Compact
+            } else {
+                Presentation::Full
+            }
+        };
+        let [wide, tall] = last;
+        [
+            step_of(size.x, |step| step.width, wide),
+            step_of(size.y, |step| step.height, tall),
+        ]
     }
 }
 
@@ -128,6 +148,8 @@ impl Default for CardMemory {
             rect: Rect::NOTHING,
             expanded: None,
             more_open: false,
+            closed_height: 0.0,
+            called_for: [Presentation::Full; 2],
         }
     }
 }
@@ -138,6 +160,11 @@ struct CardMemory {
     rect: Rect,
     expanded: Option<bool>,
     more_open: bool,
+    /// The height with More closed, which the presentation goes by: what More shows never changes
+    /// it (RC-CARD-7.1).
+    closed_height: f32,
+    /// What the width and the height called for in the last pass.
+    called_for: [Presentation; 2],
 }
 
 type Part<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
@@ -336,12 +363,14 @@ impl<'a> Card<'a> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: CardMemory = memory::load(ui.ctx(), id).unwrap_or_default();
-        let presentation =
-            if self.steps == PresentationSteps::default() || !memory.rect.is_positive() {
-                Presentation::Full
-            } else {
-                self.steps.presentation(memory.rect.size())
-            };
+        if memory.rect.is_positive() {
+            let size = vec2(memory.rect.width(), memory.closed_height);
+            let called_for = self.steps.called_for(size, memory.called_for);
+            // A change of presentation closes More (RC-CARD-7.2).
+            memory.more_open &= smaller(called_for) == smaller(memory.called_for);
+            memory.called_for = called_for;
+        }
+        let presentation = smaller(memory.called_for);
         let held = memory.expanded.unwrap_or(self.default_expanded);
         let expanded = !self.collapsible || self.expanded.unwrap_or(held);
         // A press anywhere on the card that no inner control takes runs its action (RC-CARD-3.2):
@@ -386,7 +415,7 @@ impl<'a> Card<'a> {
             .accessibility_role(Role::Region)
             .layout(egui::Layout::top_down(egui::Align::Min));
         let mut inner = None;
-        let shown = ui.scope_builder(builder, |ui| {
+        let shown = crate::common::access::scope(ui, builder, |ui| {
             let region = ui.unique_id();
             let label = self.title.clone();
             let busy = self.loading;
@@ -567,7 +596,8 @@ impl<'a> Card<'a> {
                                 ui.style_mut().visuals.override_text_color = Some(theme.muted());
                                 ui.style_mut().override_font_id =
                                     Some(theme.font(tokens.font_size_sm, Weight::Regular));
-                                ui.horizontal(|ui| {
+                                let line = theme.line_height(tokens.font_size_sm);
+                                crate::common::line_row(ui, line, |ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;
                                     footer(ui);
                                 });
@@ -597,6 +627,9 @@ impl<'a> Card<'a> {
             ui.ctx().request_repaint();
         }
         memory.rect = rect;
+        if !more_open {
+            memory.closed_height = rect.height();
+        }
         memory::store(ui.ctx(), id, memory);
         let expanded_now = !self.collapsible
             || self
@@ -634,16 +667,22 @@ impl<'a> Card<'a> {
         let tokens = theme.tokens;
         if !self.description.is_empty() {
             ui.label(
-                egui::RichText::new(&self.description)
-                    .color(theme.muted())
-                    .font(theme.font(tokens.font_size_md, Weight::Regular)),
+                crate::common::rich(
+                    theme,
+                    &self.description,
+                    theme.font(tokens.font_size_md, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
         }
         if !self.meta.is_empty() {
             ui.label(
-                egui::RichText::new(&self.meta)
-                    .color(theme.muted())
-                    .font(theme.font(tokens.font_size_sm, Weight::Regular)),
+                crate::common::rich(
+                    theme,
+                    &self.meta,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
         }
     }
@@ -779,7 +818,12 @@ impl<'a> Card<'a> {
         let wrap = if one_line { 1 } else { usize::MAX };
         let mut job = egui::text::LayoutJob::single_section(
             title_text.to_owned(),
-            egui::TextFormat::simple(title_font, title_color),
+            egui::TextFormat {
+                // `.ui-card__title { line-height: 1.4 }`.
+                line_height: Some(title_font.size * 1.4),
+                valign: egui::Align::Center,
+                ..egui::TextFormat::simple(title_font, title_color)
+            },
         );
         job.wrap = egui::text::TextWrapping {
             max_width: block_width,
@@ -790,9 +834,15 @@ impl<'a> Card<'a> {
         let mut block_y = top.y;
         if !title_text.is_empty() {
             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-            // .ui-card__title { line-height: 1.4 }; centred on the 28 px controls row
+            // Beside leading content or controls the title centres on their 28 px row; alone it
+            // stands at the top (`align-items: flex-start`).
+            let row = if row_height > 0.0 || controls > 0 {
+                28.0
+            } else {
+                0.0
+            };
             let title_rect = Rect::from_min_size(
-                pos2(x, block_y + ((28.0 - galley.size().y) / 2.0).max(0.0)),
+                pos2(x, block_y + ((row - galley.size().y) / 2.0).max(0.0)),
                 galley.size(),
             );
             let has_action = self.has_action();
@@ -811,7 +861,7 @@ impl<'a> Card<'a> {
             });
             if role == Role::Heading {
                 crate::common::access::accesskit_node(ui.ctx(), title_id, &mut |node| {
-                    node.set_level(usize::from(level));
+                    crate::common::access::set_level(node, usize::from(level));
                 });
             }
             if title.clicked() {
@@ -830,7 +880,7 @@ impl<'a> Card<'a> {
             if focus_visible(&title) {
                 paint_focus_halo(
                     ui.painter(),
-                    title_rect.expand(2.0),
+                    title_rect,
                     rusty_theme::radius(tokens.radius_xs),
                     theme,
                 );
@@ -838,7 +888,7 @@ impl<'a> Card<'a> {
             if has_action {
                 title.on_hover_cursor(CursorIcon::PointingHand);
             }
-            block_y = title_rect.bottom().max(top.y + 28.0);
+            block_y = title_rect.bottom().max(top.y + row);
         }
         if presentation == Presentation::Full {
             block_y = self.muted_lines(ui, theme, pos2(x, block_y), block_width);

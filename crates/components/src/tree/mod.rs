@@ -3,6 +3,7 @@
 
 mod model;
 
+use crate::common::keys::take_exact;
 use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{memory, setters};
@@ -722,7 +723,11 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
+                        let members = crate::common::access::Members::of(ui);
                         self.row(ui, pass, visit, expanded, rect, &theme, actions);
+                        if let Some(visit) = visits.get(visit) {
+                            members.join_id(ui.ctx(), pass.id.with(("row", &visit.node.id)));
+                        }
                     }
                     Line::Loader { visit } => {
                         if let Some(visit) = visits.get(visit) {
@@ -733,12 +738,13 @@ impl<'a> Tree<'a> {
             }
         };
         // Bounded by its own height or its container's, the tree scrolls (RC-TREE-4.5).
-        let mut area = ScrollArea::vertical()
+        let max_height = self.max_height.unwrap_or(f32::INFINITY);
+        let area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
+            .max_height(max_height)
             .auto_shrink([false, true]);
-        if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
-            area = area.max_height(height);
-        }
+        let area = crate::common::sized_in_page(ui, area, max_height);
+        let members = crate::common::access::Members::of(ui);
         let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
         if let Some(focused) = *pass.focused {
@@ -764,6 +770,7 @@ impl<'a> Tree<'a> {
             memory.stop.clone_from(&stop);
         }
         response.response = ui.interact(outer, id, Sense::hover());
+        members.join(&response.response);
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading && !empty;
@@ -874,9 +881,8 @@ impl<'a> Tree<'a> {
         let indent = (visit.level as f32 - 1.0) * self.indent_of(&Theme::of(ui)) + 24.0; // .ui-tree__loader
         let inner = Rect::from_min_max(pos2(rect.min.x + indent, rect.min.y), rect.max);
         let mut child = ui.new_child(
-            UiBuilder::new()
+            crate::common::keyed(ui, ("loader", &visit.node.id))
                 .max_rect(inner)
-                .id_salt(("loader", &visit.node.id))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         let id = &visit.node.id;
@@ -921,6 +927,13 @@ impl<'a> Tree<'a> {
         };
         let row = ui.interact(rect, row_id, sense);
         pass.follow_row_focus(ui, &row, node, is_stop, index);
+        if let Some(open) = crate::common::access::asked_open(ui.ctx(), row_id)
+            && node.expandable()
+            && !node.disabled
+            && open != expanded
+        {
+            pass.toggle_expanded(&node.id, open);
+        }
         let selected = pass.state.selected.contains(&node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();
@@ -933,7 +946,7 @@ impl<'a> Tree<'a> {
         let is_new = node.new;
         let link = node.link;
         crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
-            builder.set_level(level);
+            crate::common::access::set_level(builder, level);
             if selects {
                 builder.set_selected(selected);
             }
@@ -955,7 +968,7 @@ impl<'a> Tree<'a> {
         let corner = CornerRadius::from(tokens.radius);
         let painter = ui.painter().clone();
         let opacity = if node.disabled && self.picker {
-            tokens.disabled_opacity
+            theme.disabled_opacity()
         } else {
             1.0
         };
@@ -1028,8 +1041,7 @@ impl<'a> Tree<'a> {
         );
         // The controls lay out from where they ended last frame; the first frame measures them.
         let mut trail = ui.new_child(
-            UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(ui, trail_key)
                 .max_rect(Rect::from_min_max(
                     pos2(trail_rect.min.x, rect.min.y),
                     pos2(trail_rect.min.x + 1000.0, rect.max.y),
@@ -1283,14 +1295,15 @@ impl<'a> Tree<'a> {
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
         crate::common::typing::settle_composition(ui.ctx(), edit_id);
         crate::common::typing::before_edit(ui, edit_id, &rename.draft);
-        let output = egui::TextEdit::singleline(&mut rename.draft)
+        let edit = egui::TextEdit::singleline(&mut rename.draft)
             .id(edit_id)
             .interactive(ui.is_enabled())
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))
             .background_color(theme.canvas())
             .desired_width(field_rect.width())
-            .return_key(None)
-            .show(&mut child);
+            .min_size(field_rect.size())
+            .return_key(None);
+        let output = crate::common::text_edit::show_unfloored(&mut child, edit);
         ui.painter().rect_stroke(
             field_rect,
             CornerRadius::from(theme.tokens.radius_sm),
@@ -1344,12 +1357,19 @@ impl<'a> Tree<'a> {
         let clears = self.selects() && !pass.state.selected.is_empty();
         crate::fit::hold_row_keys(ui, row_id, clears);
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
-        let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let pressed = |key| ui.input_mut(|input| take_exact(input, Modifiers::NONE, key));
         let press = |key| ui.input_mut(|input| press::take(input, Modifiers::NONE, key));
 
-        // With Ctrl or Cmd they move focus alone (RC-TREE-3.2).
-        let moves =
-            |key| pressed(key) || ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));
+        // With Ctrl or Cmd they move focus alone, with Shift they extend the selection
+        // (RC-TREE-3.2).
+        let moves = |key| {
+            ui.input_mut(|input| {
+                let (plain, command) = (Modifiers::NONE, Modifiers::COMMAND);
+                [plain, Modifiers::SHIFT, command, command | Modifiers::SHIFT]
+                    .into_iter()
+                    .any(|held| take_exact(input, held, key))
+            })
+        };
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
         let usable = |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);

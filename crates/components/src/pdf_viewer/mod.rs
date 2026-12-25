@@ -28,6 +28,7 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::common::access::accesskit_node;
+use crate::common::keys::take_exact;
 use crate::common::part::slice_part;
 use crate::common::{access::Describe as _, setters};
 use crate::common::{focus_visible, overlay_frame, paint_focus_inset, rove};
@@ -596,7 +597,7 @@ impl<'a> PdfViewer<'a> {
             data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::default())))
                 .clone()
         });
-        release::mark_shown(ui.ctx(), id, &shared);
+        crate::common::hidden::release_when_hidden(ui.ctx(), id, release::release);
         let mut inner = shared.lock().unwrap_or_else(PoisonError::into_inner);
         let mut out = Report::default();
         if !inner.sidebar.seeded {
@@ -835,6 +836,7 @@ impl<'a> PdfViewer<'a> {
     ) {
         let theme = Theme::of(ui);
         let ready = inner.phase == Phase::Open;
+        let members = crate::common::access::Members::of(ui);
         let toolbar = Frame::new()
             .inner_margin(Margin::symmetric(8, 4))
             .show(ui, |ui| {
@@ -881,6 +883,7 @@ impl<'a> PdfViewer<'a> {
                 strings::controls_for(&self.label),
             )
         });
+        members.join(&toolbar.response);
         let bottom = toolbar.response.rect.bottom();
         let line = Rect::from_x_y_ranges(toolbar.response.rect.x_range(), bottom - 1.0..=bottom);
         ui.painter().rect_filled(line, 0.0, theme.border());
@@ -936,9 +939,12 @@ impl<'a> PdfViewer<'a> {
         // `.ui-pdf-viewer__page-field { gap: 6px }`
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.label(
-            egui::RichText::new(strings::PAGE)
-                .color(theme.muted())
-                .size(theme.tokens.font_size_sm),
+            crate::common::rich(
+                &theme,
+                strings::PAGE,
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         let shown = Decimal::from(u32::try_from(current + 1).unwrap_or(u32::MAX));
         let field_id = ui.make_persistent_id("pdf-page-field");
@@ -977,9 +983,12 @@ impl<'a> PdfViewer<'a> {
             inner.target = Some(Target::Page(page.clamp(1, count.max(1)) - 1));
         }
         ui.label(
-            egui::RichText::new(strings::of_total(count))
-                .color(theme.muted())
-                .size(theme.tokens.font_size_sm),
+            crate::common::rich(
+                &theme,
+                strings::of_total(count),
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         ui.spacing_mut().item_spacing.x = 8.0;
         let next = Button::icon(Glyph::ChevronDown, strings::NEXT_PAGE)
@@ -1407,33 +1416,33 @@ impl<'a> PdfViewer<'a> {
             let mut scroll = Vec2::ZERO;
             ctx.input_mut(|input| {
                 let none = egui::Modifiers::NONE;
-                if input.consume_key(none, Key::Home) {
+                if take_exact(input, none, Key::Home) {
                     inner.target = Some(Target::Page(0));
-                } else if input.consume_key(none, Key::End) {
+                } else if take_exact(input, none, Key::End) {
                     inner.target = Some(Target::Page(count.saturating_sub(1)));
-                } else if input.consume_key(none, Key::PageDown) {
+                } else if take_exact(input, none, Key::PageDown) {
                     if fits_page {
                         inner.target = Some(Target::Page((inner.current_page + 1).min(count - 1)));
                     } else {
                         scroll.y += view;
                     }
-                } else if input.consume_key(none, Key::PageUp) {
+                } else if take_exact(input, none, Key::PageUp) {
                     if fits_page {
                         inner.target = Some(Target::Page(inner.current_page.saturating_sub(1)));
                     } else {
                         scroll.y -= view;
                     }
-                } else if input.consume_key(none, Key::Space) {
+                } else if take_exact(input, none, Key::Space) {
                     scroll.y += view;
-                } else if input.consume_key(egui::Modifiers::SHIFT, Key::Space) {
+                } else if take_exact(input, egui::Modifiers::SHIFT, Key::Space) {
                     scroll.y -= view;
-                } else if input.consume_key(none, Key::ArrowDown) {
+                } else if take_exact(input, none, Key::ArrowDown) {
                     scroll.y += ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowUp) {
+                } else if take_exact(input, none, Key::ArrowUp) {
                     scroll.y -= ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowRight) {
+                } else if take_exact(input, none, Key::ArrowRight) {
                     scroll.x += ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowLeft) {
+                } else if take_exact(input, none, Key::ArrowLeft) {
                     scroll.x -= ARROW_STEP;
                 }
             });

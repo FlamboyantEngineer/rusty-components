@@ -25,6 +25,8 @@
   (`--ref-control-height-*`), and its type and icon sizes follow the scale ui-components uses.
 - **2.4** `Theme::mix` is CSS `color-mix(in srgb, …)`, alpha included, for the tints the
   stylesheets compute per component.
+- **2.5** A disabled widget is dimmed to the disabled opacity once: by its own colors when it is
+  disabled itself, by egui when the `Ui` around it is, and once when both are.
 
 ## RC-THEME-3 Fonts
 
@@ -47,4 +49,5 @@
 - **3.2** Lines of text are `line-height: 1.5` tall, as the reference document sets on its root:
   `Theme::line_height(size)` rounds 1.5 × the size (21 px at 14 px), and the style's
   `extra_text_line_spacing` adds what Geist's own line lacks at the body size, so plain labels
-  and text edits take it, glyphs centred in the line.
+  and text edits take it, glyphs centred in the line. egui leaves the spacing out of a `RichText`:
+  the widgets set the line height of theirs, and an application sets it on its own.

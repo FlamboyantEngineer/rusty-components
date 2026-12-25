@@ -103,7 +103,7 @@ pub(super) fn palette(ui: &mut Ui, state: &mut Pass<'_>, items: &[DiagramPalette
         .id_salt("diagram-palette")
         .accessibility_role(Role::Group)
         .accessibility_label(strings::DIAGRAM_PALETTE);
-    ui.scope_builder(group, |ui| {
+    crate::common::access::scope(ui, group, |ui| {
         ui.horizontal_wrapped(|ui| {
             // `.ui-diagram-canvas__palette { gap: 6px }`.
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -1192,13 +1192,15 @@ fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
     ui.input_mut(|input| {
         let shift = input.modifiers.shift;
         let alt = input.modifiers.alt;
+        // Ctrl, Cmd, and Alt where nothing moves, belong to others (RC-FOCUS-1.8).
+        let held = input.modifiers.ctrl || input.modifiers.command || alt && !editing;
         for (key, direction, step) in [
             (Key::ArrowUp, DiagramDirection::Up, vec2(0.0, -1.0)),
             (Key::ArrowDown, DiagramDirection::Down, vec2(0.0, 1.0)),
             (Key::ArrowLeft, DiagramDirection::Left, vec2(-1.0, 0.0)),
             (Key::ArrowRight, DiagramDirection::Right, vec2(1.0, 0.0)),
         ] {
-            if input.consume_key(input.modifiers, key) {
+            if !held && input.consume_key(input.modifiers, key) {
                 return Some(if editing && !alt {
                     NodeKey::Move(step * if shift { 5.0 } else { 1.0 })
                 } else {
@@ -1347,7 +1349,7 @@ fn paint_port(
     } else {
         theme.border_strong()
     };
-    painter.circle(at, size / 2.0 - 1.0, fill, Stroke::new(2.0, ring));
+    crate::common::paint_ring(painter, at, size / 2.0, fill, Stroke::new(2.0, ring));
 }
 
 /// Keeps the node just moved in view, as one that gains focus is (RC-DIAGRAM-CANVAS-3.4).

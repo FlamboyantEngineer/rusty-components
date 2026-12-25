@@ -587,7 +587,7 @@ impl ComposerControls<'_> {
         let mut button = Button::icon(glyph, name)
             .variant(Variant::Primary)
             .round(self.chat)
-            .size(Size::Sm)
+            .size(Size::Md)
             .pending(state.busy || state.spinner)
             .enabled(self.enabled && (state.stop || state.can_send))
             .focusable_when_disabled(true);
