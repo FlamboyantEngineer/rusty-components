@@ -927,3 +927,37 @@ fn every_reply_shows_when_the_limit_is_the_largest() {
         assert_eq!(articles(&harness), 6, "{limit}");
     }
 }
+
+// RC-COMMENT-THREAD-2.5: controls of the same name in two comments are two controls.
+#[test]
+fn a_reaction_is_recorded_on_its_own_comment() {
+    let comments = two_comments();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            move |ui, presses: &mut Vec<String>| {
+                let mut pressed = Vec::new();
+                let _ = CommentThread::new("thread", &comments)
+                    .now(1_765_800_000.0)
+                    .reactions(|ui, comment| {
+                        let id = ui.scope_id().with("like");
+                        let (_, rect) = ui.allocate_space(egui::vec2(60.0, 20.0));
+                        let like = ui.interact(rect, id, egui::Sense::click());
+                        let label = format!("Like {}", comment.id);
+                        like.widget_info(|| {
+                            egui::WidgetInfo::labeled(Role::Button, true, label.as_str())
+                        });
+                        if like.clicked() {
+                            pressed.push(comment.id.clone());
+                        }
+                    })
+                    .show(ui);
+                presses.extend(pressed);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    harness.click(Role::Button, "Like 1").run();
+    harness.click(Role::Button, "Like 2").run();
+    assert_eq!(*harness.state(), ["1", "2"]);
+}

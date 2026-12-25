@@ -695,3 +695,32 @@ fn strip_cells_lay_letters_before_their_controls() {
         "the field and the tooltip"
     );
 }
+
+// RC-PROPERTY-PANEL-6.1, RC-LAYOUT-1.4: a strip's cells and a grid's keep controls of the same name
+// apart.
+#[test]
+fn controls_of_one_name_in_two_cells_stay_apart() {
+    fn like(ui: &mut egui::Ui, name: &str) {
+        let id = ui.scope_id().with("like");
+        let (_, rect) = ui.allocate_space(egui::vec2(40.0, 20.0));
+        let label = format!("Like {name}");
+        ui.interact(rect, id, egui::Sense::click())
+            .widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, label.as_str()));
+    }
+    let mut harness = Harness::new_ui(|ui| {
+        PropertyStrip::new().show(ui, |ui| {
+            for (letter, label) in [("W", "Width"), ("H", "Height")] {
+                PropertyStripCell::new(letter, label).show(ui, |ui| like(ui, label));
+            }
+        });
+        rusty_components::Grid::new(rusty_components::Columns::Count(2)).show(ui, |grid| {
+            for name in ["One", "Two"] {
+                grid.cell(|ui| like(ui, name));
+            }
+        });
+    });
+    harness.run();
+    for name in ["Width", "Height", "One", "Two"] {
+        harness.get_by_role_and_label(Role::Button, &format!("Like {name}"));
+    }
+}

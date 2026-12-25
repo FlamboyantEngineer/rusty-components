@@ -1199,10 +1199,12 @@ impl<'a> CommentThread<'a> {
         memory: &mut Memory,
         out: &mut CommentThreadResponse,
     ) {
+        // The comment's own scope keeps what the host draws in two comments apart.
+        let comment_id = id.with(("comment", &comment.id));
         let builder = UiBuilder::new()
+            .scope_id(comment_id)
             .accessibility_role(Role::Article)
             .accessibility_label(comment.author.name.clone());
-        let comment_id = id.with(("comment", &comment.id));
         ui.scope_builder(builder, |ui| {
             // `.ui-comment-thread-reply { gap: 2px }`.
             ui.spacing_mut().item_spacing.y = 2.0;

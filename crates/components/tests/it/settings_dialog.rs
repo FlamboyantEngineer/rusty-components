@@ -496,3 +496,37 @@ fn a_refused_save_stays_on_the_named_section() {
     assert!(harness.state().values.bluetooth);
     assert!(!harness.state().state.open);
 }
+
+// RC-SETTINGS-DIALOG-3.1: two settings whose controls name nothing are two controls, beside their
+// labels or under them.
+#[test]
+fn controls_without_a_name_of_their_own_stay_apart() {
+    use rusty_components::{PickerOption, SelectField};
+    for wide in [false, true] {
+        let sections = vec![SettingsSection::new("place", "Place").settings(vec![
+            SettingsItem::new("language", "Language").wide(wide),
+            SettingsItem::new("region", "Region").wide(wide),
+        ])];
+        let mut state = SettingsViewState::default();
+        let mut harness = Harness::builder()
+            .with_size(vec2(800.0, 520.0))
+            .build_ui(move |ui| {
+                let _ = SettingsView::new("settings", &sections).show(
+                    ui,
+                    &mut state,
+                    &mut [None::<String>, None],
+                    |ui, setting, values| {
+                        let place = usize::from(setting.id == "region");
+                        SelectField::single("", &mut values[place])
+                            .options(vec![PickerOption::new("a", "Alpha")])
+                            .show(ui)
+                            .response
+                    },
+                );
+            });
+        harness.run();
+        for name in ["Language", "Region"] {
+            harness.get_by_role_and_label(Role::ComboBox, name);
+        }
+    }
+}

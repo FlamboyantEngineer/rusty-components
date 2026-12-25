@@ -192,15 +192,17 @@ impl<V> Rows<'_, V> {
                 rows.changed = Some(setting.id.clone());
             }
         };
+        // The setting's own scope keeps the unnamed controls of two settings apart.
+        let own = UiBuilder::new().scope_id(id.with("control"));
         if setting.wide {
             ui.scope(text);
             // `.ui-property-row[data-wide] .ui-property-row__control { padding-top: 8px }`.
             ui.add_space(8.0);
-            ui.scope(|ui| control(ui, self));
+            ui.scope_builder(own, |ui| control(ui, self));
         } else {
             // `column-gap: 16px`; the control at the end, beside the label and description.
             row_with_trail(ui, id, Align::Center, 0.0, 16.0, text, |ui| {
-                control(ui, self);
+                ui.scope_builder(own, |ui| control(ui, self));
             });
         }
         ui.add_space(12.0);
