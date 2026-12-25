@@ -4099,7 +4099,12 @@ fn centred(ui: &mut Ui, (cell, column): (Id, Id), rect: Rect, content: impl FnOn
         .layout(Layout::left_to_right(Align::Center));
     let mut child = ui.new_child(builder);
     content(&mut child);
-    let used = child.min_rect().width();
+    // Content that fills the room it got, such as a progress bar, takes the whole cell the next time.
+    let used = if child.min_rect().right() >= rect.right() - 0.5 {
+        rect.width()
+    } else {
+        child.min_rect().width()
+    };
     keep_drawn(&ctx, cell, used);
     keep_drawn(&ctx, column, used);
     if known.is_none_or(|known| (known - used).abs() > 0.5) {

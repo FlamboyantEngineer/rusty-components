@@ -2770,3 +2770,43 @@ fn row_controls_and_details_of_one_name_work_in_every_row() {
     }
     assert_eq!(harness.state().1, ["0", "1", "0", "1"]);
 }
+
+// RC-TABLE-1.2: content that fills a centred cell has the whole cell from its second frame on, also
+// after a row whose content was narrow.
+#[test]
+fn a_bar_that_fills_a_centred_cell_does_not_grow_into_place() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(500.0, 200.0))
+        .build_ui_state(
+            |ui, widths: &mut Vec<f32>| {
+                let columns = [
+                    TableColumn::new("done", "Done", |_: &usize| CellValue::Empty)
+                        .custom(true)
+                        .align(ColumnAlign::Center),
+                ];
+                let rows = [0_usize, 1];
+                let _ = Table::new("Work", &rows, &columns, ToString::to_string).show_with(
+                    ui,
+                    &mut TableState::default(),
+                    |ui, row, slot| {
+                        if !matches!(slot, TableSlot::Cell(_)) {
+                            return;
+                        }
+                        if *row == 0 {
+                            let _ = ui.label("x");
+                        } else {
+                            let bar = ui.add(rusty_components::ProgressBar::new(0.5));
+                            widths.push(bar.rect.width());
+                        }
+                    },
+                );
+            },
+            Vec::new(),
+        );
+    harness.run_steps(2);
+    let early = harness.state().last().copied().expect("a bar");
+    harness.run_steps(12);
+    let late = harness.state().last().copied().expect("a bar");
+    assert!((early - late).abs() < 0.5, "{early}, then {late}");
+    assert!(late > 400.0, "{late}");
+}
