@@ -15,7 +15,9 @@ cards as a navigable, selectable collection.
 - **1.2** The header's title block holds the title (lg, strong; a heading at `heading_level`, else
   one below the enclosing section's), the description (md, muted) and the metadata (sm, muted),
   4 px apart. Actions take a line of their own below the header row, 8 px apart. The body's
-  headings take the level below the title's.
+  headings take the level below the title's. The title's lines are 1.4 times its type and start at
+  the top; beside leading content, a grid checkbox or the toggle the first centres on their 28 px.
+  A footer is as tall as what it holds: one line of small type and 8 px around it.
 - **1.3** A card with a title is a region named by it; a loading card is busy.
 
 ## RC-CARD-2 Options

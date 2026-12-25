@@ -596,7 +596,8 @@ impl<'a> Card<'a> {
                                 ui.style_mut().visuals.override_text_color = Some(theme.muted());
                                 ui.style_mut().override_font_id =
                                     Some(theme.font(tokens.font_size_sm, Weight::Regular));
-                                ui.horizontal(|ui| {
+                                let line = theme.line_height(tokens.font_size_sm);
+                                crate::common::line_row(ui, line, |ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;
                                     footer(ui);
                                 });
@@ -817,7 +818,12 @@ impl<'a> Card<'a> {
         let wrap = if one_line { 1 } else { usize::MAX };
         let mut job = egui::text::LayoutJob::single_section(
             title_text.to_owned(),
-            egui::TextFormat::simple(title_font, title_color),
+            egui::TextFormat {
+                // `.ui-card__title { line-height: 1.4 }`.
+                line_height: Some(title_font.size * 1.4),
+                valign: egui::Align::Center,
+                ..egui::TextFormat::simple(title_font, title_color)
+            },
         );
         job.wrap = egui::text::TextWrapping {
             max_width: block_width,
@@ -828,9 +834,15 @@ impl<'a> Card<'a> {
         let mut block_y = top.y;
         if !title_text.is_empty() {
             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-            // .ui-card__title { line-height: 1.4 }; centred on the 28 px controls row
+            // Beside leading content or controls the title centres on their 28 px row; alone it
+            // stands at the top (`align-items: flex-start`).
+            let row = if row_height > 0.0 || controls > 0 {
+                28.0
+            } else {
+                0.0
+            };
             let title_rect = Rect::from_min_size(
-                pos2(x, block_y + ((28.0 - galley.size().y) / 2.0).max(0.0)),
+                pos2(x, block_y + ((row - galley.size().y) / 2.0).max(0.0)),
                 galley.size(),
             );
             let has_action = self.has_action();
@@ -876,7 +888,7 @@ impl<'a> Card<'a> {
             if has_action {
                 title.on_hover_cursor(CursorIcon::PointingHand);
             }
-            block_y = title_rect.bottom().max(top.y + 28.0);
+            block_y = title_rect.bottom().max(top.y + row);
         }
         if presentation == Presentation::Full {
             block_y = self.muted_lines(ui, theme, pos2(x, block_y), block_width);

@@ -598,3 +598,37 @@ fn a_card_with_more_open_keeps_its_presentation() {
         "More closed meanwhile"
     );
 }
+
+// RC-CARD-1.2: a title alone stands at the top of the card and a footer is as tall as its text, as
+// in ui-components; beside a control the title centres on it.
+#[test]
+fn a_title_and_a_footer_take_no_more_than_their_lines() {
+    let height = |draw: fn(&mut egui::Ui)| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(400.0, 300.0))
+            .build_ui(draw);
+        harness.run_steps(3);
+        harness.rect_of(Role::Region, "Orchard").height()
+    };
+    let title = height(|ui| {
+        Card::new("orchard").title("Orchard").show(ui, |_| {});
+    });
+    let small = height(|ui| {
+        Card::new("orchard")
+            .title("Orchard")
+            .size(rusty_components::Size::Sm)
+            .show(ui, |_| {});
+    });
+    // The title's line of 1.4 times its size, not the 28 px of a row of controls.
+    assert!(title < 74.0 && small < 54.0, "{title}, {small}");
+    let footer = height(|ui| {
+        Card::new("orchard")
+            .title("Orchard")
+            .footer(|ui| {
+                ui.label("Twelve trees");
+            })
+            .show(ui, |_| {});
+    });
+    // 8 px of padding around an 18 px line and the rule over it.
+    assert!((footer - title - 35.0).abs() < 1.5, "{footer} over {title}");
+}

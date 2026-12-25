@@ -788,6 +788,22 @@ pub(crate) fn row_scope<R>(
     })
 }
 
+/// `ui.horizontal`, but `height` tall at least: egui's own starts as tall as a medium control,
+/// whatever smaller things stand in it.
+pub(crate) fn line_row<R>(
+    ui: &mut Ui,
+    height: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let control = std::mem::replace(&mut ui.spacing_mut().interact_size.y, height);
+    let shown = ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = control;
+        content(ui)
+    });
+    ui.spacing_mut().interact_size.y = control;
+    shown
+}
+
 /// Goes to the next line of a wrapping row that has no room left for a block `width` wide. Call it
 /// on the row's own `Ui`: a child's cannot move it.
 pub(crate) fn wrap_for(ui: &mut Ui, width: f32) {
