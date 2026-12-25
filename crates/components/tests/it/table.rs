@@ -2810,3 +2810,36 @@ fn a_bar_that_fills_a_centred_cell_does_not_grow_into_place() {
     assert!((early - late).abs() < 0.5, "{early}, then {late}");
     assert!(late > 400.0, "{late}");
 }
+
+// RC-TABLE-4.1: columns that share the width end at the frame, and a table that fits does not
+// scroll sideways.
+#[test]
+fn sharing_columns_reach_the_frame_and_do_not_scroll() {
+    for width in [700.0_f32, 701.0, 703.0, 705.5, 708.0] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(width, 200.0))
+            .build_ui(|ui| {
+                egui::Frame::NONE.show(ui, |ui| {
+                    let columns = ["A", "B", "C", "D", "E", "F", "G"].map(|name| {
+                        TableColumn::new(name, name, |row: &usize| row.to_string().into())
+                    });
+                    let _ = Table::new("Sums", &[1_usize, 2], &columns, ToString::to_string)
+                        .show(ui, &mut TableState::default());
+                });
+            });
+        harness.run();
+        let edge = |harness: &Harness<'_>, name| {
+            harness
+                .get_by_role_and_label(Role::ColumnHeader, name)
+                .rect()
+        };
+        // The harness keeps 8 points free, the frame draws in the first and last one.
+        let gap = width - 8.0 - edge(&harness, "G").right();
+        assert!((0.0..=2.0).contains(&gap), "{gap} left at {width}");
+        let before = edge(&harness, "A").left();
+        harness.event(Event::PointerMoved(edge(&harness, "C").center()));
+        harness.event(super::support::wheel_event(vec2(-40.0, 0.0)));
+        harness.run();
+        assert_eq!(edge(&harness, "A").left(), before, "at {width}");
+    }
+}

@@ -23,7 +23,7 @@ use super::{
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     order::{OrderCache, order_rows},
     rows::next_sort,
-    sizing::{ColumnWidth, Track, track_widths},
+    sizing::{ColumnWidth, Track, track_widths, whole_widths},
     tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
 };
 use crate::common::access::Describe as _;
@@ -1037,7 +1037,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn layout_columns(&mut self, ui: &Ui) {
-        let available = (ui.available_width() - 2.0).max(0.0);
+        // What the frame's border leaves, in whole points.
+        let available = (ui.available_width() - 2.0).max(0.0).floor();
         let tracks: Vec<Track> = self
             .lanes
             .iter()
@@ -1057,10 +1058,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .map_or_else(Track::default, |column| self.track(ui, column)),
             })
             .collect();
-        self.widths = track_widths(&tracks, available)
-            .into_iter()
-            .map(f32::round)
-            .collect();
+        self.widths = whole_widths(track_widths(&tracks, available));
         let mut left = 0.0;
         self.lefts = self
             .widths

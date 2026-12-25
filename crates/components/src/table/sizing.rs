@@ -127,6 +127,22 @@ pub(crate) fn track_widths(tracks: &[Track], available: f32) -> Vec<f32> {
     widths
 }
 
+/// `widths` in whole points: each column's edges are rounded, not its width, so that together they
+/// take the room the widths took to a point, and a column of whole points keeps its width.
+pub(crate) fn whole_widths(widths: Vec<f32>) -> Vec<f32> {
+    let (mut edge, mut from) = (0.0_f32, 0.0_f32);
+    widths
+        .into_iter()
+        .map(|width| {
+            edge += width;
+            let to = edge.round();
+            let whole = to - from;
+            from = to;
+            whole
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +177,28 @@ mod tests {
         // No room: shares keep their minimums and the table scrolls.
         let narrow = track_widths(&tracks[..2], 0.0);
         assert_eq!(narrow, vec![75.0, 75.0]);
+    }
+
+    // RC-TABLE-4.1: the columns together take the whole points of their room, never more.
+    #[test]
+    fn whole_columns_fill_their_room_and_no_more() {
+        for columns in 3..=12_usize {
+            for room in 1190..=1260_u16 {
+                let mut tracks = vec![track(ColumnWidth::Share(1.0), Some(10.0), None); columns];
+                if let Some(first) = tracks.first_mut() {
+                    first.width = ColumnWidth::Points(140.0);
+                }
+                let room = f32::from(room);
+                let whole = whole_widths(track_widths(&tracks, room));
+                assert_eq!(whole.iter().sum::<f32>(), room, "{columns} columns");
+                assert_eq!(whole.first(), Some(&140.0));
+            }
+        }
+        assert_eq!(
+            whole_widths(vec![33.4, 60.0, 33.4]),
+            vec![33.0, 60.0, 34.0],
+            "a column of whole points keeps its width"
+        );
     }
 
     #[test]
