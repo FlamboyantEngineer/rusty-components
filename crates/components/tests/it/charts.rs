@@ -1507,3 +1507,27 @@ fn a_lines_active_index_is_the_hosts() {
         assert_eq!(*harness.state(), Some(("a".to_owned(), index)), "{name}");
     }
 }
+
+// RC-CHART-5.2: the category axis is one line under the bars, not cut by their outlines.
+#[test]
+fn the_category_axis_goes_on_under_the_bars() {
+    for orientation in [BarOrientation::Vertical, BarOrientation::Horizontal] {
+        let mut harness = Harness::new_ui(move |ui| {
+            fruit(orientation, ui, &mut Seen::default());
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let line = |shape: &egui::Shape| {
+            matches!(shape, egui::Shape::LineSegment { points: [a, b], stroke }
+                if stroke.color == theme.border_strong() && a.distance(*b) > 60.0)
+        };
+        let shapes = &harness.output().shapes;
+        let axis = shapes.iter().rposition(|clipped| line(&clipped.shape));
+        let bar = shapes.iter().rposition(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Rect(rect)
+                if rect.stroke.color == theme.canvas() && rect.stroke.width > 0.0)
+        });
+        assert!(bar.is_some(), "{orientation:?}: the bars have an outline");
+        assert!(axis > bar, "{orientation:?}: {axis:?} after {bar:?}");
+    }
+}
