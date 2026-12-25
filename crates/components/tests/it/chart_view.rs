@@ -797,3 +797,56 @@ fn rc_chart_17_1_states_hold_until_the_next_sample() {
         "{heat} {fan}"
     );
 }
+
+// RC-CHART-14.2: a zoom made during a drag is kept, along the values and along an axis: the drag
+// goes on from the zoomed view.
+#[test]
+fn a_zoom_during_a_drag_is_kept() {
+    let mut harness = linked(Host::new(wave(100)), |channel, _| bare(channel));
+    let rect = plot(&harness);
+    let at = |t: f32| pos2(rect.min.x + rect.width() * t, rect.center().y);
+    let span = |harness: &Harness<'_, Host>| {
+        let (low, high) = harness.state().visible;
+        high - low
+    };
+    drag(&mut harness, &[at(0.2), at(0.4), at(0.8)], Modifiers::SHIFT);
+    let down = (PointerButton::Primary, true);
+    point_at(&mut harness, at(0.5));
+    button(&mut harness, at(0.5), down, Modifiers::NONE);
+    point_at(&mut harness, at(0.45));
+    assert!((span(&harness) - 60.0).abs() < 0.5, "{}", span(&harness));
+    harness.event(Event::Zoom(2.0));
+    harness.run_steps(2);
+    let zoomed = harness.state().visible;
+    assert!((span(&harness) - 30.0).abs() < 0.5, "{zoomed:?}");
+    point_at(&mut harness, at(0.45) + vec2(1.0, 0.0));
+    let after = harness.state().visible;
+    assert!(close(after, zoomed, 0.5), "{after:?} after {zoomed:?}");
+
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui_state(
+            |ui, range: &mut Option<(f64, f64)>| {
+                let response = bare(LinkedChannel::new("a", "Alpha", [(0.0, 10.0), (1.0, 20.0)]))
+                    .allows_y_pan(true)
+                    .allows_y_zoom(true)
+                    .show(ui);
+                *range = response.y_ranges.first().map(|(_, range)| *range);
+            },
+            None,
+        );
+    harness.run_steps(3);
+    let rect = plot(&harness);
+    let at = |t: f32| pos2(rect.min.x - 10.0, rect.min.y + rect.height() * t);
+    harness.event(Event::ModifiersChanged(Modifiers::COMMAND));
+    point_at(&mut harness, at(0.5));
+    button(&mut harness, at(0.5), down, Modifiers::COMMAND);
+    point_at(&mut harness, at(0.55));
+    harness.event(Event::Zoom(2.0));
+    harness.run_steps(2);
+    let zoomed = harness.state().expect("the axis is zoomed");
+    assert!(((zoomed.1 - zoomed.0) - 5.0).abs() < 0.5, "{zoomed:?}");
+    point_at(&mut harness, at(0.55) + vec2(0.0, 1.0));
+    let after = harness.state().expect("the axis is zoomed");
+    assert!(close(after, zoomed, 0.1), "{after:?} after {zoomed:?}");
+}

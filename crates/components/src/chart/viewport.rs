@@ -532,7 +532,16 @@ pub(crate) fn viewport(
         {
             let pos = in_layer(ui.ctx(), ui.layer_id(), pos);
             let anchor = shown_at(state, pos.x);
+            let before = state.visible(scale, extent);
             state.zoom(scale, extent, 1.0 / f64::from(zoom), anchor);
+            let zoomed = state.visible(scale, extent);
+            // A drag goes on from the zoomed view.
+            if zoomed != before && matches!(state.drag, Some(Drag::Pan { .. })) {
+                state.drag = Some(Drag::Pan {
+                    range: zoomed,
+                    from: pos.x,
+                });
+            }
         }
     }
     if response.secondary_clicked()

@@ -233,7 +233,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
   Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the
   pointer leaves it, and given up by Escape), Ctrl+wheel or a pinch zooms around the pointer, over a
-  cursor, a point or an event as well. Focused, Left and Right pan a fifth of the view, + (or =) and
+  cursor, a point or an event as well; one made during a drag is kept, and the drag goes on from the
+  zoomed view, along a value axis too. Focused, Left and Right pan a fifth of the view, + (or =) and
   − zoom at its centre by 0.8 and 1.25, Home resets; with Ctrl, Command or Alt held the keys are
   left to the page. Every move works in the displayed scale and stays inside the extent; the plot's
   menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the page.

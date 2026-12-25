@@ -302,12 +302,23 @@ fn gutters(
                 );
                 let bound = (home.0.min(current.0), home.1.max(current.1));
                 let (span, full) = (wanted.1 - wanted.0, bound.1 - bound.0);
-                if span >= full {
-                    set_shown(linked, channel, bound, home);
+                let zoomed = if span >= full {
+                    Some(bound)
                 } else if span > full * viewport::DEEPEST {
                     // Rounding can leave `bound.1 - span` a hair below `bound.0`.
                     let start = wanted.0.clamp(bound.0, (bound.1 - span).max(bound.0));
-                    set_shown(linked, channel, (start, start + span), home);
+                    Some((start, start + span))
+                } else {
+                    None
+                };
+                if let Some(zoomed) = zoomed {
+                    set_shown(linked, channel, zoomed, home);
+                    // A drag of this axis goes on from the zoomed range.
+                    if let Some(drag) = &mut linked.y_drag
+                        && drag.channel == channel.id
+                    {
+                        (drag.start, drag.from) = (zoomed, pos.y);
+                    }
                 }
             }
         }
