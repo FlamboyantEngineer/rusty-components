@@ -225,7 +225,7 @@ Measured with a minimal eframe app (release, stripped, x86-64 Linux; the app wit
 are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
 
 "Crates" counts what a feature alone adds on Linux to the 65 crates of a build without features,
-egui's included; features share crates, and `full` comes to 169.
+egui's included; features share crates, and `full` comes to 174.
 
 | Feature | What it adds | Dependencies | Crates | Size |
 | --- | --- | --- | ---: | --- |
