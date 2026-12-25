@@ -15,7 +15,7 @@ use rusty_theme::{Theme, Weight};
 use crate::{
     CommentImageData, CommentImageSegment, CommentTextSegment, HoverCard, Markdown, MessageToken,
     TokenKind,
-    chat_text_tokens::token_format,
+    chat_text_tokens::{list_text_tokens, token_format},
     comment_text_images::{
         Gallery, ImageBlock, ImageResolver, gallery_images, image_blocks, image_row, inline_size,
         missing_text, paint_inline, paint_missing_frame, picture_button,
@@ -144,9 +144,11 @@ impl<'a> CommentText<'a> {
 /// The source with each mention written as its name, and a chip token over each name, for the
 /// Markdown reader, which draws a token as a pill and never reads it as Markdown. With `images`,
 /// an image inside the text is a chip naming it too; with `math`, each math span of the text
-/// between mentions is a token, which Markdown typesets.
+/// between tokens is one too, which Markdown typesets. `text` starts at byte `written` of the
+/// text the ranges of `host_tokens` count in.
 fn markdown_source(
     text: &str,
+    mut written: usize,
     images: bool,
     math: bool,
     host_tokens: &[MessageToken],
@@ -157,23 +159,17 @@ fn markdown_source(
     } else {
         vec![CommentImageSegment::Text(text.to_owned())]
     };
-    // Where the run being read starts in the text as written.
-    let mut written = 0;
     for run in runs {
         let run = match run {
             CommentImageSegment::Text(run) => run,
             CommentImageSegment::Image { image, text: raw } => {
                 written += raw.len();
-                let start = out.text.len();
                 let label = if image.alt.is_empty() {
                     strings::view_image("")
                 } else {
-                    image.alt.clone()
+                    image.alt
                 };
-                out.text.push_str(&label);
-                let mut token = MessageToken::new(TokenKind::Reference, image.source, label);
-                token.range = start..out.text.len();
-                out.push_token(token, None);
+                out.push_chip(image.source, label);
                 continue;
             }
         };
@@ -181,26 +177,18 @@ fn markdown_source(
             let raw = segment.text().len();
             match segment {
                 CommentTextSegment::Text(run) => {
-                    out.push_host_tokens(host_tokens, written..written + run.len());
-                    out.push_text(&run, math);
+                    out.push_text(&run, written, math, host_tokens);
                 }
-                CommentTextSegment::Mention { id, name, .. } => {
-                    let start = out.text.len();
-                    out.text.push_str(&name);
-                    let mut token = MessageToken::new(TokenKind::Reference, id, name);
-                    token.range = start..out.text.len();
-                    out.push_token(token, None);
-                }
+                CommentTextSegment::Mention { id, name, .. } => out.push_chip(id, name),
             }
             written += raw;
         }
     }
-    out.sort_tokens();
     out
 }
 
-/// A comment's text as Markdown reads it: the text, its tokens, and the math each token stands
-/// for, by the tokens' order.
+/// A comment's text as Markdown reads it: the text, its tokens in the order of their ranges, none
+/// over another, and the math each token stands for, by the tokens' order.
 #[derive(Default)]
 struct MarkdownSource {
     text: String,
@@ -210,65 +198,62 @@ struct MarkdownSource {
 }
 
 impl MarkdownSource {
-    /// The host's tokens inside the run of the text as written at `run`, which is about to be
-    /// appended as it is, moved to where they land.
-    fn push_host_tokens(&mut self, host_tokens: &[MessageToken], run: Range<usize>) {
-        let end = self.text.len();
-        let shift = |at: usize| at - run.start + end;
-        for token in host_tokens {
-            if run.start <= token.range.start
-                && token.range.start < token.range.end
-                && token.range.end <= run.end
-            {
-                let mut token = token.clone();
-                token.range = shift(token.range.start)..shift(token.range.end);
-                self.push_token(token, None);
-            }
-        }
-    }
-
-    /// Puts the tokens, and the math each stands for, in the order of their ranges, which is
-    /// the order Markdown numbers them in.
-    #[cfg(feature = "math")]
-    fn sort_tokens(&mut self) {
-        let mut pairs: Vec<_> = std::mem::take(&mut self.tokens)
-            .into_iter()
-            .zip(std::mem::take(&mut self.math))
-            .collect();
-        pairs.sort_by_key(|(token, _)| token.range.start);
-        (self.tokens, self.math) = pairs.into_iter().unzip();
-    }
-
-    #[cfg(not(feature = "math"))]
-    fn sort_tokens(&mut self) {
-        self.tokens.sort_by_key(|token| token.range.start);
-    }
-
-    #[cfg(feature = "math")]
-    fn push_token(&mut self, token: MessageToken, math: Option<crate::markdown::TokenMath>) {
-        self.tokens.push(token);
-        self.math.push(math);
-    }
-
-    #[cfg(not(feature = "math"))]
-    fn push_token(&mut self, token: MessageToken, _math: Option<()>) {
-        self.tokens.push(token);
-    }
-
-    /// Text between mentions: as written, or with each math span a token over its source as
-    /// written.
-    #[cfg(feature = "math")]
-    fn push_text(&mut self, run: &str, math: bool) {
+    /// `label` under a chip of its own: a mention or a picture, which the host's lookup of
+    /// references is not asked about.
+    fn push_chip(&mut self, id: String, label: String) {
         let start = self.text.len();
-        self.text.push_str(run);
-        if math {
-            crate::markdown::append_math(run, start, &mut self.tokens, &mut self.math);
-        }
+        self.text.push_str(&label);
+        self.tokens.push(MessageToken {
+            range: start..self.text.len(),
+            bare: true,
+            ..MessageToken::new(TokenKind::Mention, id, label)
+        });
+        #[cfg(feature = "math")]
+        self.math.push(None);
     }
 
-    #[cfg(not(feature = "math"))]
-    fn push_text(&mut self, run: &str, _math: bool) {
+    /// Text between mentions, as written, from byte `written` of the text the ranges of
+    /// `host_tokens` count in: with the host's tokens that lie inside it, moved to where they
+    /// land, and, with `math`, a token over each math span between those.
+    fn push_text(&mut self, run: &str, written: usize, math: bool, host_tokens: &[MessageToken]) {
+        let inside: Vec<MessageToken> = host_tokens
+            .iter()
+            .filter_map(|token| {
+                let start = token.range.start.checked_sub(written)?;
+                let end = token.range.end.checked_sub(written)?;
+                Some(MessageToken {
+                    range: start..end,
+                    ..token.clone()
+                })
+            })
+            .collect();
+        let base = self.text.len();
         self.text.push_str(run);
+        #[cfg(feature = "math")]
+        if math {
+            let found = crate::markdown::math_tokens(run, &inside);
+            self.math.extend(found.math);
+            self.push_moved(found.tokens, base);
+            return;
+        }
+        #[cfg(not(feature = "math"))]
+        let _ = math;
+        let listed: Vec<MessageToken> = list_text_tokens(run, &inside)
+            .into_iter()
+            .cloned()
+            .collect();
+        #[cfg(feature = "math")]
+        self.math.extend(listed.iter().map(|_| None));
+        self.push_moved(listed, base);
+    }
+
+    /// Adds `tokens`, whose ranges count from byte `base` of the text.
+    fn push_moved(&mut self, tokens: Vec<MessageToken>, base: usize) {
+        self.tokens
+            .extend(tokens.into_iter().map(|token| MessageToken {
+                range: token.range.start + base..token.range.end + base,
+                ..token
+            }));
     }
 }
 
@@ -406,35 +391,38 @@ fn text_job(
 }
 
 impl CommentText<'_> {
-    /// Draws `text` as Markdown, with its mentions, its inline images (with `images`) and its
-    /// math as tokens.
+    /// Draws `text`, the part of the comment from byte `written` on, as Markdown, with its
+    /// mentions, its inline images (with `images`) and its math as tokens.
     fn markdown(
         &self,
         ui: &mut Ui,
         salt: egui::IdSalt,
         text: &str,
+        written: usize,
         images: bool,
     ) -> (Response, Option<String>) {
         let host_tokens = self.tokens;
         let source = memo(
             ui.ctx(),
             ui.make_persistent_id(salt).with("source"),
-            &(text, images, self.math, host_tokens),
-            || Arc::new(markdown_source(text, images, self.math, host_tokens)),
+            &(text, written, images, self.math, host_tokens),
+            || {
+                Arc::new(markdown_source(
+                    text,
+                    written,
+                    images,
+                    self.math,
+                    host_tokens,
+                ))
+            },
         );
-        // Only the host's own tokens are the host's references: a mention is a chip too.
-        let resolve = |data: &crate::MessageReferenceData| {
-            let resolve = self.references?;
-            host_tokens
-                .iter()
-                .any(|token| token.id == data.id && token.kind == TokenKind::Reference)
-                .then(|| resolve(data))
-                .flatten()
-        };
         let markdown = Markdown::new(salt, source.text.as_str())
             .images(self.markup_images)
-            .tokens(&source.tokens)
-            .references(&resolve);
+            .tokens(&source.tokens);
+        let markdown = match self.references {
+            Some(resolve) => markdown.references(resolve),
+            None => markdown,
+        };
         #[cfg(feature = "math")]
         let markdown = markdown.math(crate::markdown::MarkdownMath {
             tokens: &source.math,
@@ -473,7 +461,7 @@ impl CommentText<'_> {
                     )
                 }
                 CommentFormat::Markdown => {
-                    let (response, link) = self.markdown(ui, salt, self.text, false);
+                    let (response, link) = self.markdown(ui, salt, self.text, 0, false);
                     clicked_link = link;
                     response
                 }
@@ -502,17 +490,24 @@ impl CommentText<'_> {
                             index += images.len();
                             drawn
                         }
-                        ImageBlock::Text(text) if format == CommentFormat::Markdown => {
+                        ImageBlock::Text { text, at: written }
+                            if format == CommentFormat::Markdown =>
+                        {
                             index += parse_comment_images(text)
                                 .iter()
                                 .filter(|run| matches!(run, CommentImageSegment::Image { .. }))
                                 .count();
-                            let (drawn, link) =
-                                self.markdown(ui, egui::IdSalt::new((salt, at)), text, true);
+                            let (drawn, link) = self.markdown(
+                                ui,
+                                egui::IdSalt::new((salt, at)),
+                                text,
+                                *written,
+                                true,
+                            );
                             clicked_link = link.or(clicked_link.take());
                             drawn
                         }
-                        ImageBlock::Text(text) => text_block(
+                        ImageBlock::Text { text, .. } => text_block(
                             ui,
                             text,
                             Some(&mut gallery),
@@ -639,7 +634,7 @@ mod tests {
     #[test]
     fn markdown_reads_mentions_as_chips() {
         let MarkdownSource { text, tokens, .. } =
-            markdown_source("Ask @[Ana *L*](1) now", false, true, &[]);
+            markdown_source("Ask @[Ana *L*](1) now", 0, false, true, &[]);
         assert_eq!(text, "Ask Ana *L* now");
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].range, 4..11);
@@ -657,6 +652,7 @@ mod tests {
         over.range = 4..9;
         let MarkdownSource { text, tokens, .. } = markdown_source(
             "Ask @[Ana](1) to check Order 7",
+            0,
             false,
             true,
             &[order, over],
@@ -667,6 +663,52 @@ mod tests {
             .map(|token| (token.id.as_str(), token.range.clone()))
             .collect();
         assert_eq!(ranges, [("1", 4..7), ("o-7", 17..24)]);
+    }
+
+    // RC-COMMENT-THREAD-3.7, RC-COMMENT-THREAD-3.9: a token that cannot be drawn is left out with
+    // the place it would take in the list, so the math after it stays with its own token.
+    #[cfg(feature = "math")]
+    #[test]
+    fn a_token_left_out_moves_no_math() {
+        let text = "NOTE-4 is \u{e9} NOTE-5, $a+b$ then NOTE-7 and $c$";
+        let token = |id: &str, range: Range<usize>| {
+            let mut token = MessageToken::new(TokenKind::Reference, id, id);
+            token.range = range;
+            token
+        };
+        let at = |part: &str| {
+            let start = text.find(part).unwrap();
+            start..start + part.len()
+        };
+        let accent = at("\u{e9}").start;
+        let host = [
+            token("four", at("NOTE-4")),
+            token("inside", at("TE-4")),
+            token("split", accent..accent + 1),
+            token("five", at("NOTE-5")),
+            token("seven", at("NOTE-7")),
+            token("over", at("$c")),
+        ];
+        let source = markdown_source(text, 0, false, true, &host);
+        let read: Vec<_> = source
+            .tokens
+            .iter()
+            .zip(&source.math)
+            .map(|(token, math)| {
+                let math = math.as_ref().map(|math| math.source.as_str());
+                (math.unwrap_or(&token.id), token.range.clone())
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("four", at("NOTE-4")),
+                ("five", at("NOTE-5")),
+                ("a+b", at("$a+b$")),
+                ("seven", at("NOTE-7")),
+                ("over", at("$c")),
+            ]
+        );
     }
 
     // RC-COMMENT-THREAD-3.6: an inline image's room is exactly its width.
