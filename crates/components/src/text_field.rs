@@ -493,7 +493,10 @@ fn configure<'t>(
     if options.multiline {
         edit.desired_rows(options.min_rows.max(1))
     } else {
-        edit.return_key(None).min_size(vec2(width, height))
+        edit.return_key(None)
+            .min_size(vec2(width, height))
+            // egui stands a text at the top of its box unless told otherwise.
+            .align(egui::Align2::LEFT_CENTER)
     }
 }
 
