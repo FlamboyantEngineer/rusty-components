@@ -4,9 +4,9 @@
 use egui::{Response, Role, Ui, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, Input, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsError,
-    SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState,
-    Switch,
+    Button, Input, SelectField, SettingsApplyMode, SettingsDialog, SettingsDialogState,
+    SettingsError, SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView,
+    SettingsViewState, Switch,
 };
 
 use super::support::{Drive as _, wheel_event};
@@ -614,4 +614,37 @@ fn a_change_on_a_custom_page_clears_the_refusal() {
     harness.click(Role::Switch, "Fewer animations").run();
     assert!(!harness.shows(Role::Alert, "Pick another value."));
     assert!(harness.state().state.refusal().is_none());
+}
+
+// RC-SETTINGS-DIALOG-3.1: a setting edited with a field whose list picks its value is reported,
+// as one edited with a switch is.
+#[test]
+fn a_select_field_reports_its_setting() {
+    let sections = [SettingsSection::new("general", "General")
+        .settings(vec![SettingsItem::new("language", "Language")])];
+    let mut state = SettingsViewState::default();
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 520.0))
+        .build_ui_state(
+            move |ui, (value, changes): &mut (Option<String>, Vec<String>)| {
+                let shown = SettingsView::new("settings", &sections).show(
+                    ui,
+                    &mut state,
+                    value,
+                    |ui, _, value| {
+                        SelectField::single("Tongue", value)
+                            .options(super::support::fruits())
+                            .show(ui)
+                            .response
+                    },
+                );
+                changes.extend(shown.changed);
+            },
+            (None, Vec::new()),
+        );
+    harness.run();
+    harness.click(Role::ComboBox, "Tongue").run_steps(6);
+    harness.click(Role::ListBoxOption, "Cherry").run_steps(6);
+    assert_eq!(harness.state().0.as_deref(), Some("cherry"));
+    assert_eq!(harness.state().1, ["language"]);
 }
