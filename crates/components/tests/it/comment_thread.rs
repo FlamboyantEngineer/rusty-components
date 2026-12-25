@@ -944,3 +944,36 @@ fn the_status_icon_has_a_tooltip() {
     harness.run_steps(10);
     assert!(shown(&harness));
 }
+
+// RC-COMMENT-THREAD-3.1: `mentions` lets `@` mention people in a comment's editor too.
+#[test]
+fn a_comment_editor_mentions_people() {
+    let comments = vec![comment("1", "Ben Okafor", "Move the bake time?").editable(true, false)];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(move |ui| {
+            let mut search = |query: &str| {
+                rusty_components::MentionSearch::Ready(
+                    [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
+                        .into_iter()
+                        .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
+                        .collect(),
+                )
+            };
+            let _ = CommentThread::new("thread", &comments)
+                .mentions(&mut search)
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run();
+    harness.click(Role::Button, "Comment actions").run();
+    harness.click_label("Edit").run();
+    let (role, name) = (Role::MultilineTextInput, "Edit comment");
+    harness.focus(role, name).run();
+    harness.type_in(role, name, " Ask @an").run();
+    harness.run();
+    assert!(
+        harness.query_by_label_contains("Ana Lopez").is_some(),
+        "the suggestion shows"
+    );
+}
