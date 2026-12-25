@@ -13,7 +13,8 @@ use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
 /// The most decoded bytes a picture may state; a larger one is refused before it is decoded.
 pub const PICTURE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
-/// The longest side a texture holds: a longer picture is scaled down to it.
+/// The longest side a texture holds on any renderer: a longer picture is scaled down to it, and by
+/// the loader to what the renderer in use holds.
 pub const PICTURE_MAX_SIDE: u32 = 16_384;
 
 /// The loader's id, as [`Context::is_loader_installed`] reads it.
@@ -78,6 +79,11 @@ fn format_of(bytes: &[u8]) -> Option<ImageFormat> {
 ///
 /// [`PictureError`] says why the bytes gave no picture.
 pub fn decode_picture(bytes: &[u8]) -> Result<ColorImage, PictureError> {
+    decode_within(bytes, PICTURE_MAX_SIDE)
+}
+
+/// [`decode_picture`] scaled down to `max_side`.
+fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError> {
     let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
     let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
     let (width, height) = decoder.dimensions();
@@ -89,12 +95,8 @@ pub fn decode_picture(bytes: &[u8]) -> Result<ColorImage, PictureError> {
     let orientation = decoder.orientation()?;
     let mut picture = DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
-    if picture.width() > PICTURE_MAX_SIDE || picture.height() > PICTURE_MAX_SIDE {
-        picture = picture.resize(
-            PICTURE_MAX_SIDE,
-            PICTURE_MAX_SIDE,
-            image::imageops::FilterType::Triangle,
-        );
+    if picture.width() > max_side || picture.height() > max_side {
+        picture = picture.resize(max_side, max_side, image::imageops::FilterType::Triangle);
     }
     let pixels = picture.into_rgba8();
     let size = [pixels.width() as usize, pixels.height() as usize];
@@ -125,8 +127,12 @@ impl PictureLoader {
         let entries = Arc::clone(&self.entries);
         let ctx = ctx.clone();
         let key = uri.to_owned();
+        // A larger texture stops the application.
+        let holds = ctx.input(|input| input.max_texture_side);
+        let max_side =
+            u32::try_from(holds).map_or(PICTURE_MAX_SIDE, |side| side.clamp(1, PICTURE_MAX_SIDE));
         let work = move || {
-            let entry = match decode_picture(&bytes) {
+            let entry = match decode_within(&bytes, max_side) {
                 Ok(picture) => Entry::Ready(Arc::new(picture)),
                 Err(error) => Entry::Failed(error.to_string()),
             };
@@ -364,5 +370,33 @@ mod tests {
             .map(|loader| loader.byte_size())
             .sum();
         assert_eq!(held, 0, "the loader keeps no second copy");
+    }
+
+    /// Asks for `uri` until its picture is ready.
+    fn wait_for(ctx: &Context, uri: &str) -> Option<Arc<ColorImage>> {
+        let started = std::time::Instant::now();
+        while started.elapsed().as_secs() < 30 {
+            match ctx.try_load_image(uri, SizeHint::default()) {
+                Ok(ImagePoll::Ready { image }) => return Some(image),
+                Ok(ImagePoll::Pending { .. }) => std::thread::yield_now(),
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        encode(&sample(width, height), ImageFormat::Png)
+    }
+
+    // RC-PICTURE-LOADER-1.2: the loader scales a picture down to what the renderer holds.
+    #[test]
+    fn a_picture_fits_the_renderers_textures() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        ctx.input_mut(|input| input.max_texture_side = 64);
+        ctx.include_bytes("bytes://plan", png(100, 50));
+        let image = wait_for(&ctx, "bytes://plan").expect("decodes");
+        assert_eq!(image.resolution(), [64, 32]);
     }
 }
