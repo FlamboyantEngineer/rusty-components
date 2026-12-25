@@ -442,10 +442,12 @@ fn indeterminate_bar_slides_its_fill() {
     });
     set_motion(&harness, true);
     let mut lefts = Vec::new();
+    let mut widest = 0.0_f32;
     for _ in 0..40 {
         harness.step();
         if let Some(fill) = last_fill(&harness) {
             assert!(fill.width() <= 80.0 + 0.01, "{fill:?}");
+            widest = widest.max(fill.width());
             lefts.push(fill.left());
         }
     }
@@ -453,6 +455,11 @@ fn indeterminate_bar_slides_its_fill() {
         lefts.windows(2).any(|pair| pair[1] > pair[0] + 1.0),
         "{lefts:?}"
     );
+    // 1.2 s later it stands where it stood: 24 passes.
+    for (now, later) in lefts.iter().zip(lefts.iter().skip(24)) {
+        assert!((now - later).abs() < 0.5, "{lefts:?}");
+    }
+    assert!((widest - 80.0).abs() < 0.01, "40 % of the track: {widest}");
 }
 
 // RC-TOUR-1.4: moving to a step with another target glides the spotlight there over the normal
