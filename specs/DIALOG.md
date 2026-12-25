@@ -81,7 +81,7 @@
   tone's glyph.
 - **21.3** Focus starts on Cancel, the safe choice; `auto_focus_confirm` starts it on the confirm
   action.
-- **21.4** Escape cancels; an outside press cancels only with `outside_dismiss`.
+- **21.4** Escape cancels; an outside press cancels only with `outside_dismiss_disabled(false)`.
 - **21.5** `pending` holds the confirm action pending (RC-DIALOG-5.2); `error` shows a failure.
 - **21.6** A secondary action may sit between Cancel and confirm.
 - **21.8** Without a Cancel label, the dialog only needs acknowledging: the confirm action alone,

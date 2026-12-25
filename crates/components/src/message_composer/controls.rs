@@ -84,10 +84,10 @@ impl ComposerMenuItem {
         shortcut(shortcut: impl Into<String>) = Some(shortcut.into());
     }
 
-    /// Disables the item, saying why.
-    pub fn disabled(mut self, reason: Option<&str>) -> Self {
-        self.enabled = false;
-        self.disabled_reason = reason.map(str::to_owned);
+    /// Disables the item, with an optional reason shown in place of the description.
+    pub fn disabled(mut self, disabled: bool, reason: Option<&str>) -> Self {
+        self.enabled = !disabled;
+        self.disabled_reason = reason.filter(|_| disabled).map(str::to_owned);
         self
     }
 
@@ -175,10 +175,10 @@ impl ComposerOption {
         description(description: impl Into<String>) = Some(description.into());
     }
 
-    /// Disables the option, saying why.
-    pub fn disabled(mut self, reason: Option<&str>) -> Self {
-        self.enabled = false;
-        self.disabled_reason = reason.map(str::to_owned);
+    /// Disables the option, with an optional reason shown in place of the description.
+    pub fn disabled(mut self, disabled: bool, reason: Option<&str>) -> Self {
+        self.enabled = !disabled;
+        self.disabled_reason = reason.filter(|_| disabled).map(str::to_owned);
         self
     }
 }

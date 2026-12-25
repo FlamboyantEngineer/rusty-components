@@ -28,6 +28,7 @@ fn models() -> Vec<ChatModelOption> {
     vec![
         ChatModelOption::new("swift", "Swift")
             .description("Quick answers")
+            .disabled(false, Some("Retired last month"))
             .efforts(Vec::<String>::new()),
         ChatModelOption::new("balanced", "Balanced")
             .description("Everyday work")
@@ -38,7 +39,7 @@ fn models() -> Vec<ChatModelOption> {
             .chip(ChatModelChip::new("New").tone(Tone::Info))
             .efforts(["medium", "high"])
             .default_effort("high"),
-        ChatModelOption::new("legacy", "Legacy").disabled(Some("Retired last month")),
+        ChatModelOption::new("legacy", "Legacy").disabled(true, Some("Retired last month")),
     ]
 }
 
@@ -128,6 +129,13 @@ fn unavailable_models_refuse() {
     assert_eq!(
         legacy.accesskit_node().data().description(),
         Some("Retired last month")
+    );
+    // One that is not disabled keeps its description, whatever reason comes with the flag.
+    let swift = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Swift");
+    assert!(!swift.accesskit_node().is_disabled());
+    assert_eq!(
+        swift.accesskit_node().data().description(),
+        Some("Quick answers")
     );
     legacy.click();
     harness.run_steps(3);

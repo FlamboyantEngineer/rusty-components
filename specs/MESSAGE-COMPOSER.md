@@ -205,7 +205,7 @@ attributes.
   and more" opening a menu above the composer, aligned with its start (below when there is no
   room), each `ComposerMenuSection` a group under its title, scrolling past 320 points.
 - **5.2** Items: each `ComposerMenuItem` draws its glyph, label, description and shortcut; one
-  with `items` opens a submenu; a disabled item stays listed and shows its reason in place of its
+  with `items` opens a submenu; a disabled item (`disabled(true, reason)`) stays listed and shows its reason in place of its
   description.
 - **5.3** Actions: choosing an item reports `menu` (`ComposerMenuEvent::Chosen`) and closes the
   menu, then does its `ComposerAction`: `InsertText` inserts at the caret in place of the

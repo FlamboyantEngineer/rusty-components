@@ -1778,7 +1778,7 @@ pub(crate) fn approval_options() -> Vec<ComposerOption> {
             .description("Make changes, then report."),
         ComposerOption::new("locked", "Read only")
             .glyph(Glyph::LockClosed)
-            .disabled(Some("Not allowed in this room.")),
+            .disabled(true, Some("Not allowed in this room.")),
     ]
 }
 
@@ -1809,7 +1809,7 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
                     .items(vec![
                         ComposerMenuItem::new("notes", "Notebook"),
                         ComposerMenuItem::new("archive", "Archive")
-                            .disabled(Some("Sign in to use the archive.")),
+                            .disabled(true, Some("Sign in to use the archive.")),
                     ]),
             ],
         ),
@@ -3349,7 +3349,7 @@ fn lab_models() -> Vec<ChatModelOption> {
         ChatModelOption::new("classic", "Classic")
             .glyph(Glyph::Clock)
             .group(ChatModelGroup::More)
-            .disabled(Some("Retired last month")),
+            .disabled(true, Some("Retired last month")),
     ]
 }
 
@@ -3375,7 +3375,7 @@ pub(crate) fn chat_lab_models() -> Vec<ChatModelOption> {
         ChatModelOption::new("max", "Max")
             .chip(ChatModelChip::new("Preview").tone(Tone::Info))
             .group(ChatModelGroup::More)
-            .disabled(Some("Not available in this workspace")),
+            .disabled(true, Some("Not available in this workspace")),
     ]
 }
 

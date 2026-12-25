@@ -91,7 +91,8 @@ pub struct AssetPickerResponse {
     pub search: Option<String>,
     /// Load the next page of the running search (RC-ASSET-PICKER-1.1).
     pub load_more: bool,
-    /// The key of the chosen result, if any.
+    /// The key of the chosen result, in every frame while a result is chosen; to act once, read
+    /// [`Self::inserted`].
     pub chosen: Option<String>,
     /// Insert was pressed: the chosen asset, with the details of the current results
     /// (RC-ASSET-PICKER-1.2).

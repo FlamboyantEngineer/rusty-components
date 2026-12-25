@@ -194,11 +194,11 @@ impl ChatModelOption {
         group(group: ChatModelGroup) = group;
     }
 
-    /// Keeps it listed but out of reach, saying why.
+    /// Keeps it listed but out of reach, with an optional reason shown in place of the description.
     #[must_use]
-    pub fn disabled(mut self, reason: Option<&str>) -> Self {
-        self.disabled = true;
-        self.disabled_reason = reason.map(str::to_owned);
+    pub fn disabled(mut self, disabled: bool, reason: Option<&str>) -> Self {
+        self.disabled = disabled;
+        self.disabled_reason = reason.filter(|_| disabled).map(str::to_owned);
         self
     }
 

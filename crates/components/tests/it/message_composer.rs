@@ -731,9 +731,9 @@ fn controlled(
 
 fn approval_options() -> Vec<ComposerOption> {
     vec![
-        ComposerOption::new("ask", "Ask first").disabled(Some("Not for this chat")),
+        ComposerOption::new("ask", "Ask first").disabled(true, Some("Not for this chat")),
         ComposerOption::new("auto", "Auto edit"),
-        ComposerOption::new("plan", "Plan only"),
+        ComposerOption::new("plan", "Plan only").disabled(false, Some("Not for this chat")),
     ]
 }
 
@@ -811,10 +811,11 @@ fn menu_sections() -> Vec<ComposerMenuSection> {
                 ComposerMenuItem::new("photo", "Photo")
                     .glyph(rusty_components::Glyph::Photo)
                     .description("From the library")
+                    .disabled(false, Some("No library found"))
                     .shortcut("Ctrl+P"),
                 ComposerMenuItem::new("scan", "Scan")
                     .description("With the camera")
-                    .disabled(Some("No camera found")),
+                    .disabled(true, Some("No camera found")),
                 ComposerMenuItem::new("more", "More sources").items(vec![
                     ComposerMenuItem::new("drive", "Shared drive"),
                     ComposerMenuItem::new("link", "From a link"),
