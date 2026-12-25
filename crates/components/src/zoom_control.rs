@@ -189,6 +189,11 @@ impl<'a> ZoomControl<'a> {
 
     /// Draws the control.
     pub fn show(self, ui: &mut Ui) -> ZoomResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> ZoomResponse {
         let theme = Theme::of(ui);
         let enabled = self.enabled && ui.is_enabled();
         let levels = sorted_levels(&self.levels);

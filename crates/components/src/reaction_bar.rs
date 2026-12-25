@@ -185,7 +185,12 @@ impl<'a> ReactionBar<'a> {
     }
 
     /// Draws the bar. A read-only bar or a summary without reactions draws nothing.
-    pub fn show(mut self, ui: &mut Ui) -> ReactionResponse {
+    pub fn show(self, ui: &mut Ui) -> ReactionResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ReactionResponse {
         install_color_emoji(ui.ctx());
         let shown: Vec<&Reaction> = self.reactions.iter().filter(|r| r.total() > 0).collect();
         let mut toggled = None;

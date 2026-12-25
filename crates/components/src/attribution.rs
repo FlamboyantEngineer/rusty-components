@@ -159,6 +159,11 @@ impl<'a> Attribution<'a> {
 
     /// Lays the sentence out, wrapping with the available width.
     pub fn show(self, ui: &mut Ui) -> AttributionResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> AttributionResponse {
         let Self {
             time,
             now,
