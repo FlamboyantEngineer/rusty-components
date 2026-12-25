@@ -15,6 +15,7 @@ use crate::section::{log, row, section};
 #[derive(Debug)]
 pub struct ListState {
     removed: BTreeSet<&'static str>,
+    hidden: BTreeSet<&'static str>,
     checked: BTreeSet<String>,
     picked: BTreeSet<String>,
     order: Vec<String>,
@@ -37,6 +38,7 @@ impl Default for ListState {
     fn default() -> Self {
         Self {
             removed: BTreeSet::new(),
+            hidden: BTreeSet::from(["carrots"]),
             checked: BTreeSet::from(["pears".to_owned()]),
             picked: BTreeSet::new(),
             order: FRUIT.iter().map(|(key, _)| (*key).to_owned()).collect(),
@@ -146,6 +148,42 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
             {
                 state.removed.clear();
             }
+        },
+    );
+    section(
+        ui,
+        "Leading controls",
+        "A switch before each name; the names keep one tab stop between them.",
+        |ui| {
+            List::new("leading")
+                .label("Crops on the map")
+                .show(ui, |list| {
+                    for (key, title) in
+                        [("beans", "Beans"), ("carrots", "Carrots"), ("peas", "Peas")]
+                    {
+                        let shown = !state.hidden.contains(key);
+                        let glyph = if shown { Glyph::Eye } else { Glyph::EyeSlash };
+                        let (switched, row, ()) = list.row_between(
+                            ListRow::new(key, title).size(Size::Xs).action(),
+                            |ui| {
+                                ui.add(
+                                    Button::icon(glyph, format!("Show {title}"))
+                                        .selected(shown)
+                                        .variant(Variant::Ghost)
+                                        .size(Size::Xs),
+                                )
+                                .clicked()
+                            },
+                            |_| (),
+                        );
+                        if switched && !state.hidden.remove(key) {
+                            state.hidden.insert(key);
+                        }
+                        if row.clicked() {
+                            log(list.ui(), format!("list: pressed {key}"));
+                        }
+                    }
+                });
         },
     );
     section(

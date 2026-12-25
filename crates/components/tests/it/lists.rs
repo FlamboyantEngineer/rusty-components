@@ -962,6 +962,56 @@ fn trailing_controls_follow_the_primary_control() {
     assert!((end - remove.right() - 8.0).abs() < 1.5, "{remove:?} {end}");
 }
 
+// RC-LIST-ROW-2.13: leading controls stand before the primary control, which keeps clear of them,
+// and Tab goes from them to it. RC-LIST-ROW-1.2: focus on one makes its row the tab stop.
+#[test]
+fn leading_controls_come_before_the_primary_control() {
+    let mut harness = Harness::new_ui_state(
+        |ui, start: &mut f32| {
+            ui.set_width(400.0);
+            *start = ui.cursor().left();
+            let _ = List::new("files").show(ui, |list| {
+                for (key, name) in [("a", "Report"), ("b", "Notes")] {
+                    let row = ListRow::new(key, name).action();
+                    let _ = list.row_between(
+                        row,
+                        |ui| {
+                            let _pin = ui.button(format!("Pin {name}"));
+                            let _mark = ui.button(format!("Mark {name}"));
+                        },
+                        |ui| {
+                            let _remove = ui.button(format!("Remove {name}"));
+                        },
+                    );
+                }
+            });
+        },
+        0.0,
+    );
+    harness.run();
+    let button = |harness: &Harness<'_, f32>, name: &str| harness.rect_of(Role::Button, name);
+    let pin = button(&harness, "Pin Report");
+    let mark = button(&harness, "Mark Report");
+    let primary = button(&harness, "Report");
+    let remove = button(&harness, "Remove Report");
+    assert!((pin.left() - *harness.state()).abs() < 1.5, "{pin:?}");
+    assert!((mark.left() - pin.right() - 4.0).abs() < 1.5, "{mark:?}");
+    assert!((primary.left() - mark.right() - 4.0).abs() < 1.5);
+    assert!(remove.left() >= primary.right(), "{primary:?} {remove:?}");
+
+    harness
+        .get_by_role_and_label(Role::Button, "Mark Notes")
+        .focus();
+    harness.run();
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    let notes = harness.get_by_role_and_label(Role::Button, "Notes");
+    assert!(
+        notes.is_focused(),
+        "the row of the focused control is the stop"
+    );
+}
+
 // RC-LIST-ROW-2.7: a danger row draws its meta line in the danger color.
 #[test]
 fn a_danger_row_draws_its_meta_in_danger() {
