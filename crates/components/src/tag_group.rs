@@ -144,12 +144,8 @@ impl TagGroup {
         /// Shows the tags, and which are selected, without letting the reader remove or select one;
         /// they still take focus (RC-TAG-GROUP-1.6).
         read_only(read_only: bool) = read_only;
-    }
-
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Shows `tags`, selecting into `selection` by key.

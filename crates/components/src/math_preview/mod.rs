@@ -222,12 +222,8 @@ impl<'a> MathPreview<'a> {
         renderer(renderer: MathRenderer<'a>) = Some(renderer);
         /// The longest source typeset, in characters; 10000 by default.
         max_length(max_length: usize) = max_length;
-    }
-
-    /// Names the preview's kept state; its place by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the preview's kept state; its place by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Typesets the source, as far as it has got, and draws it.

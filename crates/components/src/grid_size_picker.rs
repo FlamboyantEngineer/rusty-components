@@ -159,12 +159,8 @@ impl GridSizePicker {
         enabled(enabled: bool) = enabled;
         /// Focuses the first cell each time the picker comes to show.
         auto_focus(auto_focus: bool) = auto_focus;
-    }
-
-    /// Names the picker's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
+        /// Names the picker's kept state; its label by default.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(id_salt));
     }
 
     /// Draws the picker.

@@ -199,32 +199,17 @@ impl ScrollRegion {
         scrollbar(mode: ScrollbarMode) = mode;
         /// When overlay scrollbars show.
         scrollbar_visibility(visibility: ScrollbarVisibility) => visibility = visibility;
-    }
-
-    /// How long scrolling lasts after the last scroll, in seconds; 0.6 by default.
-    pub fn hide_delay(mut self, seconds: f32) -> Self {
-        self.hide_delay = seconds.max(0.0);
-        self
-    }
-
-    setters! {
+        /// How long scrolling lasts after the last scroll, in seconds; 0.6 by default.
+        hide_delay(seconds: f32) = seconds.max(0.0);
         /// Starts at the bottom and stays there while the reader is there, as a log does
         /// (RC-SCROLL-REGION-4.4).
         stick_to_bottom(stick: bool) = stick;
         /// Fades the edges the content reaches past, up to 8 pixels deep (RC-SCROLL-REGION-4.6).
         edge_fades(fades: bool) = fades;
-    }
-
-    /// The tallest the viewport gets.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = crate::layout::bound(height);
-        self
-    }
-
-    /// The widest the viewport gets.
-    pub fn max_width(mut self, width: f32) -> Self {
-        self.max_width = crate::layout::bound(width);
-        self
+        /// The tallest the viewport gets.
+        max_height(height: f32) = crate::layout::bound(height);
+        /// The widest the viewport gets.
+        max_width(width: f32) = crate::layout::bound(width);
     }
 
     /// Adds a named layer of overview markers (RC-SCROLL-REGION-3).

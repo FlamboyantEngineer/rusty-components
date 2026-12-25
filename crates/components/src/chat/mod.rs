@@ -862,13 +862,10 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// Apply on code blocks, labelled `label` ("Apply" by default) (`onApplyCode`).
-    pub fn apply_code(mut self, label: Option<&str>) -> Self {
-        self.apply_code = Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
-        self
-    }
-
     setters! {
+        /// Apply on code blocks, labelled `label` ("Apply" by default) (`onApplyCode`).
+        apply_code(label: Option<&str>) =
+            Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
         /// How text parts read (`textFormat`).
         text_format(format: ChatTextFormat) = format;
         /// What Markdown images in messages draw
@@ -932,17 +929,11 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// The composer's placeholder from what a send would do now and its keys (`placeholder` as
-    /// a function of the [`ChatComposerHint`], RC-CHAT-4.10).
-    pub fn placeholder_with(
-        mut self,
-        placeholder: impl Fn(&ChatComposerHint) -> String + 'a,
-    ) -> Self {
-        self.placeholder = Some(Placeholder::Hint(Box::new(placeholder)));
-        self
-    }
-
     setters! {
+        /// The composer's placeholder from what a send would do now and its keys (`placeholder` as
+        /// a function of the [`ChatComposerHint`], RC-CHAT-4.10).
+        placeholder_with(placeholder: impl Fn(&ChatComposerHint) -> String + 'a) => placeholder =
+            Some(Placeholder::Hint(Box::new(placeholder)));
         /// The longest pause, in seconds, between two messages of one author's burst
         /// (`groupGap`, in milliseconds there): a longer one starts a new group with the author's name
         /// and avatar again, and the time shows on the last message of each burst. Five minutes by
@@ -1203,12 +1194,9 @@ impl<'a> Chat<'a> {
         /// (`composerEndControls`).
         composer_end_controls(controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a)
             => end_controls = Some(Box::new(controls));
-    }
-
-    /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
-    pub fn disclaimer(mut self, disclaimer: impl Into<String>) -> Self {
-        self.disclaimer = Some(disclaimer.into()).filter(|text| !text.trim().is_empty());
-        self
+        /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
+        disclaimer(disclaimer: impl Into<String>) =
+            Some(disclaimer.into()).filter(|text| !text.trim().is_empty());
     }
 
     /// Whether the chat drives an assistant: the preset's, else the host's, else whether an

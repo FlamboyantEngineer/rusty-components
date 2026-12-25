@@ -65,13 +65,9 @@ impl<'a> Textarea<'a> {
         self
     }
 
-    /// The type size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
     setters! {
+        /// The type size.
+        size(size: Size) = size;
         /// The width; the space available by default.
         width(width: f32) = crate::layout::bound(width);
         /// Draws the border in the danger color and marks the textarea invalid.
@@ -82,13 +78,9 @@ impl<'a> Textarea<'a> {
         monospace(mono: bool) => mono = mono;
         /// Disables the textarea. `ui.add_enabled` does the same.
         enabled(enabled: bool) = enabled;
-    }
-
-    /// Names the textarea's kept state (caret, selection, scroll); its label, else its place, by
-    /// default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the textarea's kept state (caret, selection, scroll); its label, else its place, by
+        /// default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 }
 

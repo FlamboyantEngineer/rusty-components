@@ -136,16 +136,11 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
         self
     }
 
-    /// The saved value, which the group shows dirty against and restores.
-    pub fn committed(mut self, committed: Option<K>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The caller's check of the value.
-    pub fn validate(mut self, validate: impl Fn(Option<&K>) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+    setters! {
+        /// The saved value, which the group shows dirty against and restores.
+        committed(committed: Option<K>) = Some(Saved(committed));
+        /// The caller's check of the value.
+        validate(validate: impl Fn(Option<&K>) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Draws the group.

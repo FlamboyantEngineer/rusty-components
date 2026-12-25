@@ -83,19 +83,11 @@ impl<'a> Disclosure<'a> {
         /// Disables the trigger: it neither toggles nor takes focus; the panel keeps its state
         /// (RC-DISCLOSURE-1.6).
         enabled(enabled: bool) = enabled;
-    }
-
-    /// The heading level, 1 to 6 (3 by default), published to assistive technology.
-    pub fn heading_level(mut self, level: usize) -> Self {
-        self.heading_level = level.clamp(1, 6);
-        self
-    }
-
-    /// Controls beside the trigger (`DisclosureHeader`): they never toggle the disclosure and are
-    /// not part of the trigger's name (RC-DISCLOSURE-2.2).
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+        /// The heading level, 1 to 6 (3 by default), published to assistive technology.
+        heading_level(level: usize) = level.clamp(1, 6);
+        /// Controls beside the trigger (`DisclosureHeader`): they never toggle the disclosure and are
+        /// not part of the trigger's name (RC-DISCLOSURE-2.2).
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the disclosure, its panel holding `content` while expanded or animating.

@@ -180,35 +180,19 @@ impl<'a> Carousel<'a> {
         self
     }
 
-    /// Slides shown together, side by side (RC-CAROUSEL-1.5).
-    pub fn slides_per_page(mut self, count: usize) -> Self {
-        self.per_page = count.max(1);
-        self
-    }
-
-    /// Slides a move advances, `slides_per_page` by default (RC-CAROUSEL-1.5).
-    pub fn slides_per_move(mut self, count: usize) -> Self {
-        self.per_move = Some(count.max(1));
-        self
-    }
-
-    /// Shows the next slide every interval, with a button to stop and start it (RC-CAROUSEL-3).
-    pub fn autoplay(mut self, autoplay: bool) -> Self {
-        self.autoplay = autoplay;
-        self
-    }
-
-    /// The rotation interval in seconds; values outside the positive range keep 5 seconds.
-    pub fn interval(mut self, seconds: f64) -> Self {
-        self.interval = if seconds.is_finite() && seconds > 0.0 {
+    setters! {
+        /// Slides shown together, side by side (RC-CAROUSEL-1.5).
+        slides_per_page(count: usize) => per_page = count.max(1);
+        /// Slides a move advances, `slides_per_page` by default (RC-CAROUSEL-1.5).
+        slides_per_move(count: usize) => per_move = Some(count.max(1));
+        /// Shows the next slide every interval, with a button to stop and start it (RC-CAROUSEL-3).
+        autoplay(autoplay: bool) = autoplay;
+        /// The rotation interval in seconds; values outside the positive range keep 5 seconds.
+        interval(seconds: f64) = if seconds.is_finite() && seconds > 0.0 {
             seconds
         } else {
             CAROUSEL_INTERVAL
         };
-        self
-    }
-
-    setters! {
         /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
         /// when the egui style's `animation_time` is 0.
         reduced_motion(reduced: bool) = reduced;

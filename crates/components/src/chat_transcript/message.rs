@@ -372,17 +372,10 @@ impl<'a> ChatMessage<'a> {
         delivery(delivery: ChatDelivery) = Some(delivery);
         /// How a sending message shows it (RC-CHAT-TRANSCRIPT-2.8).
         delivery_presentation(presentation: DeliveryPresentation) = presentation;
-    }
-
-    /// An error after the content (RC-CHAT-TRANSCRIPT-2.9).
-    pub fn error(mut self, error: Option<impl Into<Cow<'a, str>>>) -> Self {
-        self.error = error
+        /// An error after the content (RC-CHAT-TRANSCRIPT-2.9).
+        error(error: Option<impl Into<Cow<'a, str>>>) = error
             .map(Into::into)
             .filter(|e: &Cow<'a, str>| !e.is_empty());
-        self
-    }
-
-    setters! {
         /// Offers Retry on a failed message or with an error (`onRetry`).
         retry(retry: bool) = retry;
         /// Marks it edited (RC-CHAT-TRANSCRIPT-2.10).

@@ -527,13 +527,9 @@ impl ColorSwatchButton {
         }
     }
 
-    /// The color the bar shows; nothing or text a swatch cannot read shows an empty bar.
-    pub fn color(mut self, color: Option<&str>) -> Self {
-        self.color = color.map(str::to_owned);
-        self
-    }
-
     setters! {
+        /// The color the bar shows; nothing or text a swatch cannot read shows an empty bar.
+        color(color: Option<&str>) = color.map(str::to_owned);
         /// Names the color instead of its English name.
         color_name(name: impl Into<String>) = Some(name.into());
         /// How the button draws; ghost by default.

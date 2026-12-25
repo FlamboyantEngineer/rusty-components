@@ -209,31 +209,17 @@ impl<'a, T> Board<'a, T> {
         add_card(add: bool) = add;
         /// What an empty cell reads (`emptyState`); `No cards` by default.
         empty_text(text: impl Into<String>) = Some(text.into());
-    }
-
-    /// The columns collapsed when the board first shows (`defaultCollapsedColumns`).
-    pub fn default_collapsed_columns(mut self, columns: &[&str]) -> Self {
-        self.collapsed_columns = columns.iter().map(|key| (*key).to_owned()).collect();
-        self
-    }
-
-    /// The lanes collapsed when the board first shows (`defaultCollapsedLanes`).
-    pub fn default_collapsed_lanes(mut self, lanes: &[&str]) -> Self {
-        self.collapsed_lanes = lanes.iter().map(|key| (*key).to_owned()).collect();
-        self
-    }
-
-    /// The width of each open column and its cells, 264 points by default (a host stylesheet's
-    /// `.ui-board__column` width).
-    pub fn column_width(mut self, width: f32) -> Self {
-        self.column_width = size_or(width, COLUMN_WIDTH);
-        self
-    }
-
-    /// Controls drawn at the end of each open column header (`renderColumnActions`).
-    pub fn column_actions(mut self, actions: impl FnMut(&mut Ui, &BoardColumn) + 'a) -> Self {
-        self.column_actions = Some(Box::new(actions));
-        self
+        /// The columns collapsed when the board first shows (`defaultCollapsedColumns`).
+        default_collapsed_columns(columns: &[&str]) => collapsed_columns =
+            columns.iter().map(|key| (*key).to_owned()).collect();
+        /// The lanes collapsed when the board first shows (`defaultCollapsedLanes`).
+        default_collapsed_lanes(lanes: &[&str]) => collapsed_lanes =
+            lanes.iter().map(|key| (*key).to_owned()).collect();
+        /// The width of each open column and its cells, 264 points by default (a host stylesheet's
+        /// `.ui-board__column` width).
+        column_width(width: f32) = size_or(width, COLUMN_WIDTH);
+        /// Controls drawn at the end of each open column header (`renderColumnActions`).
+        column_actions(actions: impl FnMut(&mut Ui, &BoardColumn) + 'a) = Some(Box::new(actions));
     }
 }
 

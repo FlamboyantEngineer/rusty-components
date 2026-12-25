@@ -96,12 +96,8 @@ impl<'a> MultiDateField<'a> {
         /// The clock, in seconds since 1970 on the local wall clock: marks today and opens an empty
         /// field's calendar on today's month.
         now(now: f64) = Some(now);
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     fn bound(&self, maximum: bool) -> Option<Date> {

@@ -233,12 +233,8 @@ impl<'a> PeriodField<'a> {
         /// The clock, in seconds since 1970 on the local wall clock: an empty field's grid opens on
         /// the current period.
         now(now: f64) = Some(now);
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.

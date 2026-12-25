@@ -305,15 +305,8 @@ impl<'a> CharacterGrid<'a> {
         /// Keeps the grid's own recent list across runs in egui's persisted memory (`persistKey`;
         /// needs the `persistence` feature, else the list lasts as long as the app).
         persist(persist: bool) = persist;
-    }
-
-    /// Cells to a row; 8 by default (`columns`).
-    pub fn columns(mut self, columns: usize) -> Self {
-        self.columns = columns.max(1);
-        self
-    }
-
-    setters! {
+        /// Cells to a row; 8 by default (`columns`).
+        columns(columns: usize) = columns.max(1);
         /// The family the cells and the preview show the characters in (`fontFamily`,
         /// `fontWeight`), so they look as they will at the caret.
         font_family(family: FontFamily) = Some(family);

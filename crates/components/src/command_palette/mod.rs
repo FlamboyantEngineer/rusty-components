@@ -128,12 +128,8 @@ impl<'a> CommandPalette<'a> {
         size(size: Size) = size;
         /// The chord that opens and closes it; `None` registers none.
         shortcut(shortcut: Option<KeyboardShortcut>) = shortcut;
-    }
-
-    /// Replaces the ranking with a test of a command's label or keyword against the typed text.
-    pub fn filter(mut self, filter: CommandFilter<'a>) -> Self {
-        self.filter = Filter::Custom(filter);
-        self
+        /// Replaces the ranking with a test of a command's label or keyword against the typed text.
+        filter(filter: CommandFilter<'a>) = Filter::Custom(filter);
     }
 
     /// Keeps every command whatever the typed text, for results the caller filtered itself.

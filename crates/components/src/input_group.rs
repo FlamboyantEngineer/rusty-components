@@ -114,13 +114,9 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// The control size: the input's height and type.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
     setters! {
+        /// The control size: the input's height and type.
+        size(size: Size) = size;
         /// The group's width; the space available by default.
         width(width: f32) = crate::layout::bound(width);
         /// Draws the frame in the danger color and marks the control invalid.
@@ -129,12 +125,8 @@ impl<'a> InputGroup<'a> {
         read_only(read_only: bool) = read_only;
         /// Disables the control (the group's addons stay as the caller draws them).
         enabled(enabled: bool) = enabled;
-    }
-
-    /// Names the group's kept state; its label, else its place, by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the group's kept state; its label, else its place, by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 }
 

@@ -81,19 +81,11 @@ impl Sparkline {
         self
     }
 
-    /// Line or area.
-    pub fn variant(mut self, variant: SparklineVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// Marks the lowest, highest or last value.
-    pub fn markers(mut self, markers: impl IntoIterator<Item = SparklineMarker>) -> Self {
-        self.markers = markers.into_iter().collect();
-        self
-    }
-
     setters! {
+        /// Line or area.
+        variant(variant: SparklineVariant) = variant;
+        /// Marks the lowest, highest or last value.
+        markers(markers: impl IntoIterator<Item = SparklineMarker>) = markers.into_iter().collect();
         /// The value at the bottom edge, by default the lowest.
         min_value(value: f64) = Some(value);
         /// The value at the top edge, by default the highest.

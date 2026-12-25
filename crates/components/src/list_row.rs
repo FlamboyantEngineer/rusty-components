@@ -120,21 +120,13 @@ impl<'a> ListRowContent<'a> {
         leading(leading: Leading) = Some(leading);
         /// How the leading media is framed (RC-LIST-ROW-2.12).
         leading_variant(variant: LeadingVariant) = variant;
-    }
-
-    /// `Xs`, `Sm` or `Md` (the default): the text size (RC-LIST-ROW-2.10).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = match size {
+        /// `Xs`, `Sm` or `Md` (the default): the text size (RC-LIST-ROW-2.10).
+        size(size: Size) = match size {
             Size::Lg => Size::Md,
             other @ (Size::Xs | Size::Sm | Size::Md) => other,
         };
-        self
-    }
-
-    /// `Danger` draws the meta line in the danger color (RC-LIST-ROW-2.7).
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
+        /// `Danger` draws the meta line in the danger color (RC-LIST-ROW-2.7).
+        tone(tone: Tone) = tone;
     }
 
     pub(crate) fn title(&self) -> &str {

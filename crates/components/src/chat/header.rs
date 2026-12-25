@@ -33,25 +33,15 @@ impl<'a> ChatHeader<'a> {
         }
     }
 
-    /// The title; a blank one draws no heading.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into()).filter(|title| !title.trim().is_empty());
-        self
-    }
-
-    /// The line under the title, such as who is typing.
-    pub fn status(mut self, status: Option<impl Into<String>>) -> Self {
-        self.status = status.map(Into::into).filter(|status| !status.is_empty());
-        self
-    }
-
-    /// The participants shown: one as a small avatar, several as a group of three and a count.
-    pub fn people(mut self, people: impl IntoIterator<Item = Avatar>) -> Self {
-        self.people = people.into_iter().collect();
-        self
-    }
-
     setters! {
+        /// The title; a blank one draws no heading.
+        title(title: impl Into<String>) =
+            Some(title.into()).filter(|title| !title.trim().is_empty());
+        /// The line under the title, such as who is typing.
+        status(status: Option<impl Into<String>>) =
+            status.map(Into::into).filter(|status| !status.is_empty());
+        /// The participants shown: one as a small avatar, several as a group of three and a count.
+        people(people: impl IntoIterator<Item = Avatar>) = people.into_iter().collect();
         /// Whether the participants show (`showIdentity`, true by default).
         show_identity(show: bool) = show;
         /// The actions at the end, such as a search button.

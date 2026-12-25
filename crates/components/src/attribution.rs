@@ -130,24 +130,13 @@ impl<'a> Attribution<'a> {
         card(card: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(card));
         /// How the card opens: on press (the default), or on hover and keyboard focus.
         card_trigger(trigger: CardTrigger) = trigger;
-    }
-
-    /// The local clock's offset east of UTC, in minutes; UTC by default. It is one offset for
-    /// every time: [`Attribution::time_zone`] reads each in its own half of the year.
-    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.clock = Clock::Fixed(i64::from(minutes) * 60);
-        self
-    }
-
-    /// The reader's time zone, in place of a fixed offset, such as
-    /// `jiff::tz::TimeZone::system()` (RC-ATTRIBUTION-1.2).
-    #[cfg(any(feature = "conversation", feature = "data-views"))]
-    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
-        self.clock = Clock::Zone(time_zone);
-        self
-    }
-
-    setters! {
+        /// The local clock's offset east of UTC, in minutes; UTC by default. It is one offset for
+        /// every time: [`Attribution::time_zone`] reads each in its own half of the year.
+        utc_offset_minutes(minutes: i32) => clock = Clock::Fixed(i64::from(minutes) * 60);
+        /// The reader's time zone, in place of a fixed offset, such as
+        /// `jiff::tz::TimeZone::system()` (RC-ATTRIBUTION-1.2).
+        #[cfg(any(feature = "conversation", feature = "data-views"))]
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
         /// Calendar days within which the time reads in days; 7 by default.
         fallback_after_days(days: u32) = days;
         /// `false` drops the time's absolute-date tooltip, where a surrounding control already

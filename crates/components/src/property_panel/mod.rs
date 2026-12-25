@@ -653,16 +653,9 @@ impl<'a> PropertyPanel<'a> {
             = Some(Arc::new(filter));
         /// The search box's placeholder.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// Disables every row's controls; section and card triggers stay usable
-    /// (RC-PROPERTY-PANEL-1.3).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.disabled = !enabled;
-        self
-    }
-
-    setters! {
+        /// Disables every row's controls; section and card triggers stay usable
+        /// (RC-PROPERTY-PANEL-1.3).
+        enabled(enabled: bool) => disabled = !enabled;
         /// Opens one section at a time: opening one closes the one open before
         /// (`allowsMultipleExpanded={false}`, RC-PROPERTY-PANEL-2.4).
         accordion(accordion: bool) = accordion;

@@ -77,12 +77,8 @@ impl<'a> TranscriptMessage<'a> {
         author(author: impl Into<Cow<'a, str>>) = Some(author.into());
         /// Its status.
         status(status: ChatStatus) = status;
-    }
-
-    /// Its error.
-    pub fn error(mut self, error: Option<impl Into<Cow<'a, str>>>) -> Self {
-        self.error = error.map(Into::into);
-        self
+        /// Its error.
+        error(error: Option<impl Into<Cow<'a, str>>>) = error.map(Into::into);
     }
 }
 

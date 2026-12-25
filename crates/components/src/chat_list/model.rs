@@ -92,15 +92,9 @@ impl ChatConversation {
         time(time: impl Into<String>) = Some(time.into());
         /// How many messages the reader has not read.
         unread(count: u32) => unread_count = count;
-    }
-
-    /// Who takes part.
-    pub fn participants(mut self, people: impl IntoIterator<Item = ChatListParticipant>) -> Self {
-        self.participants = people.into_iter().collect();
-        self
-    }
-
-    setters! {
+        /// Who takes part.
+        participants(people: impl IntoIterator<Item = ChatListParticipant>) =
+            people.into_iter().collect();
         /// Its own avatar.
         avatar(avatar: Avatar) = Some(avatar);
         /// A glyph at its start.

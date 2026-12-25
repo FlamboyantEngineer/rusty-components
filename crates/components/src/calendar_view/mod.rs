@@ -337,25 +337,13 @@ impl<'a> CalendarView<'a> {
         self
     }
 
-    /// The first day of the week, 0 for Sunday (the default, as in English) to 6.
-    pub fn first_day_of_week(mut self, day: u32) -> Self {
-        self.first_day_of_week = day % 7;
-        self
-    }
-
-    /// The most rows of events a month cell shows, the `+n more` row included (3 by default).
-    pub fn max_events(mut self, count: usize) -> Self {
-        self.max_events = count.max(1);
-        self
-    }
-
-    /// The fewest minutes a timed event is drawn over on the time grid (30 by default).
-    pub fn min_event_minutes(mut self, minutes: u32) -> Self {
-        self.min_event_minutes = minutes.min(1440);
-        self
-    }
-
     setters! {
+        /// The first day of the week, 0 for Sunday (the default, as in English) to 6.
+        first_day_of_week(day: u32) = day % 7;
+        /// The most rows of events a month cell shows, the `+n more` row included (3 by default).
+        max_events(count: usize) = count.max(1);
+        /// The fewest minutes a timed event is drawn over on the time grid (30 by default).
+        min_event_minutes(minutes: u32) = minutes.min(1440);
         /// The period an agenda lists.
         agenda_range(range: AgendaRange) = range;
         /// Lists every day of the agenda's period, those without events under their heading

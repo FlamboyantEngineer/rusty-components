@@ -338,13 +338,9 @@ impl<'a> RelationMatrix<'a> {
         /// Gives each body cell a menu of kinds and Remove relation, reported in
         /// [`RelationMatrixResponse::relation_change`] (RC-RELATION-MATRIX-2.4).
         relation_menu(on: bool) = on;
-    }
-
-    /// Gives the row and column headers a menu of these groups, reported in
-    /// [`RelationMatrixResponse::axis_action`] (RC-RELATION-MATRIX-2.5).
-    pub fn axis_menu(mut self, groups: &[RelationAxisGroup]) -> Self {
-        self.axis_groups = groups.to_vec();
-        self
+        /// Gives the row and column headers a menu of these groups, reported in
+        /// [`RelationMatrixResponse::axis_action`] (RC-RELATION-MATRIX-2.5).
+        axis_menu(groups: &[RelationAxisGroup]) => axis_groups = groups.to_vec();
     }
 
     /// Shows the matrix.

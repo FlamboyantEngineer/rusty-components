@@ -132,15 +132,8 @@ impl<'a> TextDiff<'a> {
         layout(layout: TextDiffLayout) = layout;
         /// Unchanged lines kept beside each change; 3 by default (RC-TEXT-DIFF-1.6).
         context(context: usize) = context;
-    }
-
-    /// Tells diffs of the same texts apart.
-    pub fn id_salt(mut self, id_salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
-    setters! {
+        /// Tells diffs of the same texts apart.
+        id_salt(id_salt: impl Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
         /// Names the diff's group (`aria-label`).
         label(label: impl Into<String>) = Some(label.into());
         /// Draws widgets under lines (RC-TEXT-DIFF-1.7).

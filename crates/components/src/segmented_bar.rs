@@ -205,13 +205,9 @@ impl SegmentedBar {
         }
     }
 
-    /// The visible label, which names the group.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into()).filter(|label| !label.is_empty());
-        self
-    }
-
     setters! {
+        /// The visible label, which names the group.
+        label(label: impl Into<String>) = Some(label.into()).filter(|label| !label.is_empty());
         /// The whole, when larger than the sum, leaving the rest of the track empty.
         total(total: f64) = Some(total);
         /// Shows "N total" (the default) or hides it (RC-SEGMENTED-BAR-1.5).

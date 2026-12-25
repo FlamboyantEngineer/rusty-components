@@ -170,14 +170,10 @@ impl<'a> ColorField<'a> {
 
     field_option_setters!(no_restore);
 
-    /// The formats the picker's format choice offers; two or more show the choice
-    /// (RC-COLOR-FIELD-3.2).
-    pub fn formats(mut self, formats: impl IntoIterator<Item = ColorFormat>) -> Self {
-        self.formats = formats.into_iter().collect();
-        self
-    }
-
     setters! {
+        /// The formats the picker's format choice offers; two or more show the choice
+        /// (RC-COLOR-FIELD-3.2).
+        formats(formats: impl IntoIterator<Item = ColorFormat>) = formats.into_iter().collect();
         /// The format the trigger and the picker's inputs use, owned by the caller: a pick on the
         /// format choice reports `format_changed` and changes nothing until the caller passes it.
         format(format: ColorFormat) = Some(format);
@@ -197,16 +193,11 @@ impl<'a> ColorField<'a> {
         self
     }
 
-    /// The text without a color; "No color" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+    setters! {
+        /// The text without a color; "No color" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.

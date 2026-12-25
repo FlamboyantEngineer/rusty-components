@@ -68,20 +68,12 @@ impl Step {
         }
     }
 
-    /// A muted line after the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    /// Its own status, which wins on every step but the current one, where only `Error` does
-    /// (`Current` is ignored: the list's current step is the only current one).
-    pub fn status(mut self, status: StepStatus) -> Self {
-        self.status = Some(status).filter(|status| *status != StepStatus::Current);
-        self
-    }
-
     setters! {
+        /// A muted line after the label.
+        description(description: impl Into<String>) = description.into();
+        /// Its own status, which wins on every step but the current one, where only `Error` does
+        /// (`Current` is ignored: the list's current step is the only current one).
+        status(status: StepStatus) = Some(status).filter(|status| *status != StepStatus::Current);
         /// Shows "Optional" after the label.
         optional(optional: bool) = optional;
         /// A glyph in place of the number while the step is upcoming or current.

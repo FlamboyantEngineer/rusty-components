@@ -138,16 +138,9 @@ impl<'a> RichTextEditor<'a> {
         /// The field's width; 640 pixels by default (`.ui-field.ui-rich-text-editor { width: 640px }`),
         /// never wider than the space it is given.
         width(width: f32) = crate::layout::bound(width);
-    }
-
-    /// Bounds the document's height: past it the document scrolls inside the field
-    /// (RC-RICH-TEXT-EDITOR-12.1). Without it the field grows with its document.
-    pub fn max_height(mut self, max_height: f32) -> Self {
-        self.max_height = crate::layout::bound(max_height);
-        self
-    }
-
-    setters! {
+        /// Bounds the document's height: past it the document scrolls inside the field
+        /// (RC-RICH-TEXT-EDITOR-12.1). Without it the field grows with its document.
+        max_height(max_height: f32) = crate::layout::bound(max_height);
         /// Shows a restore button while the document differs from the committed one.
         show_restore_button(show: bool) = show;
         /// Draws a row above the document, such as a [`FormatToolbar`](super::FormatToolbar)
@@ -158,12 +151,8 @@ impl<'a> RichTextEditor<'a> {
         /// [`SelectionToolbar`](super::SelectionToolbar) (ui-components' `children`).
         chrome(chrome: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a)
             = Some(Box::new(chrome));
-    }
-
-    /// Names the field's kept state (document, history, scroll); its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the field's kept state (document, history, scroll); its label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the field and reports what happened.

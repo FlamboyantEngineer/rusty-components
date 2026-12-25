@@ -795,12 +795,8 @@ impl<'a> AttachmentList<'a> {
         /// Where focus goes when the last attachment is removed from its remove button, such as the
         /// composer's input.
         final_focus(id: Id) = Some(id);
-    }
-
-    /// Names the list's kept state; its place by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
+        /// Names the list's kept state; its place by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(egui::IdSalt::new(id_salt));
     }
 
     /// Shows the list; an empty list draws nothing.
@@ -1082,22 +1078,13 @@ impl AttachmentParts {
         }
     }
 
-    /// A detail under the title, such as the file's size.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph as the media.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.media = Some(Media::Glyph(glyph));
-        self
-    }
-
-    /// An image as the media, covering its box.
-    pub fn image(mut self, source: impl Into<ImageSource<'static>>) -> Self {
-        self.media = Some(Media::Image(source.into()));
-        self
+    setters! {
+        /// A detail under the title, such as the file's size.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph as the media.
+        glyph(glyph: Glyph) => media = Some(Media::Glyph(glyph));
+        /// An image as the media, covering its box.
+        image(source: impl Into<ImageSource<'static>>) => media = Some(Media::Image(source.into()));
     }
 
     /// One more command at the end: a small ghost icon button named `label`.

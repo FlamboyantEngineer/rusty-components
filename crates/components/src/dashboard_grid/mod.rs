@@ -90,16 +90,11 @@ impl DashboardTile {
         }
     }
 
-    /// The fewest columns a resize leaves it (`minColumnSpan`, 1 by default).
-    pub fn min_columns(mut self, columns: u32) -> Self {
-        self.min_columns = columns.max(1);
-        self
-    }
-
-    /// The fewest rows a resize leaves it (`minRowSpan`, 1 by default).
-    pub fn min_rows(mut self, rows: u32) -> Self {
-        self.min_rows = rows.max(1);
-        self
+    setters! {
+        /// The fewest columns a resize leaves it (`minColumnSpan`, 1 by default).
+        min_columns(columns: u32) = columns.max(1);
+        /// The fewest rows a resize leaves it (`minRowSpan`, 1 by default).
+        min_rows(rows: u32) = rows.max(1);
     }
 }
 
@@ -218,26 +213,14 @@ impl<'a> DashboardGrid<'a> {
         self
     }
 
-    /// The columns the layout is laid out on, 12 by default.
-    pub fn columns(mut self, columns: u32) -> Self {
-        self.columns = columns.max(1);
-        self
-    }
-
-    /// The height of one row, in points, 80 by default.
-    pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = size_or(height, ROW_HEIGHT).max(1.0);
-        self
-    }
-
-    /// Below this width per column the grid shows fewer columns, read only
-    /// (RC-DASHBOARD-GRID-3.1).
-    pub fn min_column_width(mut self, width: f32) -> Self {
-        self.min_column_width = Some(width.max(1.0));
-        self
-    }
-
     setters! {
+        /// The columns the layout is laid out on, 12 by default.
+        columns(columns: u32) = columns.max(1);
+        /// The height of one row, in points, 80 by default.
+        row_height(height: f32) = size_or(height, ROW_HEIGHT).max(1.0);
+        /// Below this width per column the grid shows fewer columns, read only
+        /// (RC-DASHBOARD-GRID-3.1).
+        min_column_width(width: f32) = Some(width.max(1.0));
         /// Shows each tile's move and resize handles (RC-DASHBOARD-GRID-2.1).
         editing(editing: bool) = editing;
         /// How each tile reads and how small it may get; unset, a tile is named by its id.
@@ -245,15 +228,8 @@ impl<'a> DashboardGrid<'a> {
         /// Each tile's context menu: built-in actions (offered while editable) and the owner's
         /// entries, in this order (RC-DASHBOARD-GRID-5.1). Empty by default.
         tile_menu(entries: Vec<DashboardTileMenuEntry>) = entries;
-    }
-
-    /// Icons for the tile menu's built-in actions, which have none by default.
-    pub fn tile_menu_icons(mut self, icons: &[(DashboardTileAction, Glyph)]) -> Self {
-        self.tile_menu_icons = icons.to_vec();
-        self
-    }
-
-    setters! {
+        /// Icons for the tile menu's built-in actions, which have none by default.
+        tile_menu_icons(icons: &[(DashboardTileAction, Glyph)]) = icons.to_vec();
         /// The context menu of the grid's empty space (RC-DASHBOARD-GRID-5.2).
         space_menu(entries: Vec<MenuEntry>) = entries;
         /// The announcer that reads moves, resizes and removals; unset, the grid keeps one of its own.

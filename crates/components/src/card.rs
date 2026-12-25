@@ -242,28 +242,14 @@ impl<'a> Card<'a> {
         meta(meta: impl Into<String>) = meta.into();
         /// The minimal presentation's short title (RC-CARD-7.2).
         abbreviation(abbreviation: impl Into<String>) = abbreviation.into();
-    }
-
-    /// The title's heading level, 1 to 6; one below the enclosing section's by default.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.heading_level = Some(level.clamp(1, 6));
-        self
-    }
-
-    setters! {
+        /// The title's heading level, 1 to 6; one below the enclosing section's by default.
+        heading_level(level: u8) = Some(level.clamp(1, 6));
         /// The surface (RC-CARD-2.1).
         variant(variant: CardVariant) = variant;
         /// The interior padding (RC-CARD-2.2).
         density(density: CardDensity) = density;
-    }
-
-    /// `Sm` draws smaller insets and title; `Md` is the default (RC-CARD-2.6).
-    pub fn size(mut self, size: Size) -> Self {
-        self.small = matches!(size, Size::Xs | Size::Sm);
-        self
-    }
-
-    setters! {
+        /// `Sm` draws smaller insets and title; `Md` is the default (RC-CARD-2.6).
+        size(size: Size) => small = matches!(size, Size::Xs | Size::Sm);
         /// Draws a selection edge for the current card (RC-CARD-2.3).
         selected(selected: bool) = selected;
         /// A hover affordance for a card that answers to a pointer (RC-CARD-2.4).

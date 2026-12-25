@@ -380,21 +380,13 @@ impl RelativeTime {
         self
     }
 
-    /// The reader's time zone, in place of a fixed offset, such as
-    /// `jiff::tz::TimeZone::system()` (RC-RELATIVE-TIME-1.1).
-    #[cfg(any(feature = "conversation", feature = "data-views"))]
-    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
-        self.clock = Clock::Zone(time_zone);
-        self
-    }
-
-    /// Calendar days within which the words read in days; 7 by default.
-    pub fn fallback_after_days(mut self, days: u32) -> Self {
-        self.fallback_after_days = i64::from(days);
-        self
-    }
-
     setters! {
+        /// The reader's time zone, in place of a fixed offset, such as
+        /// `jiff::tz::TimeZone::system()` (RC-RELATIVE-TIME-1.1).
+        #[cfg(any(feature = "conversation", feature = "data-views"))]
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
+        /// Calendar days within which the words read in days; 7 by default.
+        fallback_after_days(days: u32) = i64::from(days);
         /// What a missing or unreadable value shows; nothing by default (RC-RELATIVE-TIME-1.4).
         placeholder(placeholder: impl Into<String>) = placeholder.into();
         /// `true` (the default) upper-cases the first letter of relative words and the placeholder,
@@ -404,12 +396,8 @@ impl RelativeTime {
         /// `false` drops the absolute-date tooltip, where a surrounding control already shows the
         /// time (RC-RELATIVE-TIME-3.2).
         show_tooltip(show: bool) => tooltip = show;
-    }
-
-    /// The type size; the body size by default.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
-        self
+        /// The type size; the body size by default.
+        font_size(size: f32) = Some(size).filter(|size| size.is_finite() && *size > 0.0);
     }
 }
 

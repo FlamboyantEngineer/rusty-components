@@ -494,15 +494,8 @@ impl<'a> CommentThread<'a> {
         read_only(read_only: bool) = read_only;
         /// The thread whose anchor is current: raised, with the shared shadow.
         selected(selected: bool) = selected;
-    }
-
-    /// An error after the comments (RC-COMMENT-THREAD-1.7).
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into);
-        self
-    }
-
-    setters! {
+        /// An error after the comments (RC-COMMENT-THREAD-1.7).
+        error(error: Option<impl Into<String>>) = error.map(Into::into);
         /// Shows the opening comment and the latest `count` replies, with a button for the rest
         /// (RC-COMMENT-THREAD-1.5).
         visible_replies(count: usize) = Some(count);

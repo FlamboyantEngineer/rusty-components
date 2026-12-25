@@ -80,25 +80,14 @@ impl<'a> ComboboxField<'a> {
         size(size: Size) = size;
         /// The field's width; 280 pixels by default.
         width(width: f32) = crate::layout::bound(width);
-    }
-
-    /// An error from outside, such as a form's.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// The committed value, which marks the field dirty while the value differs. Without
-    /// it, a value set while the field has no focus is the committed one.
-    pub fn committed(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.committed = Some(ids.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// When the field shows its validation.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
+        /// An error from outside, such as a form's.
+        error(message: Option<&str>) = message.map(str::to_owned);
+        /// The committed value, which marks the field dirty while the value differs. Without
+        /// it, a value set while the field has no focus is the committed one.
+        committed(ids: impl IntoIterator<Item = impl Into<String>>) =
+            Some(ids.into_iter().map(Into::into).collect());
+        /// When the field shows its validation.
+        validation_mode(mode: ValidationMode) = Some(mode);
     }
 
     /// Draws the field.

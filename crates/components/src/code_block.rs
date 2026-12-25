@@ -122,13 +122,9 @@ impl<'a> CodeBlock<'a> {
         self
     }
 
-    /// Tells blocks with the same code apart.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
-
     setters! {
+        /// Tells blocks with the same code apart.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = IdSalt::new(id_salt);
         /// The header's title; the language, or "Code" or "Terminal", by default.
         title(title: impl Into<String>) = Some(title.into());
         /// The code's language, which also picks its highlighting (`json`, `ts`, `py`, `sh`…).
@@ -148,12 +144,8 @@ impl<'a> CodeBlock<'a> {
         /// The caller's tokens of the code, covering it exactly in order, in place of the language's
         /// highlighting (`tokenize`).
         tokens(tokens: &'a [CodeToken]) = Some(tokens);
-    }
-
-    /// Shows Apply, named `label` (or "Apply"), which reports the block's value in `applied`.
-    pub fn apply(mut self, label: Option<&str>) -> Self {
-        self.apply = Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
-        self
+        /// Shows Apply, named `label` (or "Apply"), which reports the block's value in `applied`.
+        apply(label: Option<&str>) = Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
     }
 
     /// Marks line `index` (from 0): added, removed or highlighted.

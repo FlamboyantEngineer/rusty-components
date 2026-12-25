@@ -166,13 +166,9 @@ impl<'a> ChatSources<'a> {
         }
     }
 
-    /// The first item's number, so numbering continues across several lists of one message.
-    pub fn start(mut self, start: usize) -> Self {
-        self.start = start.max(1);
-        self
-    }
-
     setters! {
+        /// The first item's number, so numbering continues across several lists of one message.
+        start(start: usize) = start.max(1);
         /// Starts open.
         default_expanded(expanded: bool) = expanded;
         /// Holds whether it is open with the caller.

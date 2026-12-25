@@ -272,47 +272,21 @@ impl<'a> Dialog<'a> {
         primary_action(action: DialogAction) => primary = Some(action);
         /// The secondary action, between Cancel and the primary action.
         secondary_action(action: DialogAction) => secondary = Some(action);
-    }
-
-    /// Cancel: `Some(action)` shows it (alone too), `None` hides it. By default it shows with a
-    /// primary or secondary action, labelled "Cancel".
-    pub fn cancel_action(mut self, action: Option<DialogAction>) -> Self {
-        self.cancel = action.map_or(CancelSlot::Hidden, CancelSlot::Shown);
-        self
-    }
-
-    /// A polite status in the footer (RC-DIALOG-5.5).
-    pub fn status(mut self, status: impl Into<String>) -> Self {
-        self.status = Some(status.into());
-        self
-    }
-
-    /// An error in the footer, announced as an alert: an action that failed (RC-DIALOG-5.3).
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into);
-        self
-    }
-
-    /// Refuses every way of dismissing it: Cancel and the close button are disabled, Escape and
-    /// outside presses ignored; actions and the content can still close it (RC-DIALOG-2.3).
-    pub fn dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.dismiss = !disabled;
-        self
-    }
-
-    /// Ignores Escape (`isEscapeDismissDisabled`).
-    pub fn escape_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.escape_dismiss = !disabled;
-        self
-    }
-
-    /// Ignores presses outside it (`isOutsideDismissDisabled`), for drafts and forms.
-    pub fn outside_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.outside_dismiss = !disabled;
-        self
-    }
-
-    setters! {
+        /// Cancel: `Some(action)` shows it (alone too), `None` hides it. By default it shows with a
+        /// primary or secondary action, labelled "Cancel".
+        cancel_action(action: Option<DialogAction>) => cancel =
+            action.map_or(CancelSlot::Hidden, CancelSlot::Shown);
+        /// A polite status in the footer (RC-DIALOG-5.5).
+        status(status: impl Into<String>) = Some(status.into());
+        /// An error in the footer, announced as an alert: an action that failed (RC-DIALOG-5.3).
+        error(error: Option<impl Into<String>>) = error.map(Into::into);
+        /// Refuses every way of dismissing it: Cancel and the close button are disabled, Escape and
+        /// outside presses ignored; actions and the content can still close it (RC-DIALOG-2.3).
+        dismiss_disabled(disabled: bool) => dismiss = !disabled;
+        /// Ignores Escape (`isEscapeDismissDisabled`).
+        escape_dismiss_disabled(disabled: bool) => escape_dismiss = !disabled;
+        /// Ignores presses outside it (`isOutsideDismissDisabled`), for drafts and forms.
+        outside_dismiss_disabled(disabled: bool) => outside_dismiss = !disabled;
         /// Floats at the end corner over a page it does not block (RC-DIALOG-8.1).
         non_modal(non_modal: bool) = non_modal;
         /// Places it flush against a viewport edge, as a sheet (RC-DIALOG-8.3).
@@ -1023,40 +997,22 @@ impl<'a> ConfirmDialog<'a> {
         tone(tone: Tone) = tone;
         /// The confirm action's label ("Confirm" by default).
         confirm_label(label: impl Into<String>) = label.into();
-    }
-
-    /// Cancel's label; `None` leaves Cancel out, for a dialog that only needs acknowledging
-    /// (RC-DIALOG-21.8).
-    pub fn cancel_label(mut self, label: Option<impl Into<String>>) -> Self {
-        self.cancel_label = label.map(Into::into);
-        self
-    }
-
-    setters! {
+        /// Cancel's label; `None` leaves Cancel out, for a dialog that only needs acknowledging
+        /// (RC-DIALOG-21.8).
+        cancel_label(label: Option<impl Into<String>>) = label.map(Into::into);
         /// Adds a third action between Cancel and confirm (RC-DIALOG-21.6).
         secondary_action_label(label: impl Into<String>) => secondary_label = Some(label.into());
         /// Holds the confirm action pending while its work runs.
         pending(pending: bool) = pending;
         /// Holds the third action pending while its work runs.
         secondary_pending(pending: bool) = pending;
-    }
-
-    /// The error of a confirm action that failed, in the footer.
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into);
-        self
-    }
-
-    setters! {
+        /// The error of a confirm action that failed, in the footer.
+        error(error: Option<impl Into<String>>) = error.map(Into::into);
         /// Focuses the confirm action on open instead of Cancel (RC-DIALOG-21.3).
         auto_focus_confirm(confirm: bool) = confirm;
-    }
-
-    /// Refuses a press outside, which cancels otherwise (on by default, unlike
-    /// [`Dialog::outside_dismiss_disabled`]).
-    pub fn outside_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.outside_dismiss = !disabled;
-        self
+        /// Refuses a press outside, which cancels otherwise (on by default, unlike
+        /// [`Dialog::outside_dismiss_disabled`]).
+        outside_dismiss_disabled(disabled: bool) => outside_dismiss = !disabled;
     }
 
     /// Replaces the tone's glyph before the title; `None` leaves it out.

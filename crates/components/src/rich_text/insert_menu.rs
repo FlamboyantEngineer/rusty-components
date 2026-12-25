@@ -186,16 +186,11 @@ impl InsertMenu {
         Self::default()
     }
 
-    /// Entries after the built-in ones (`items`).
-    pub fn items(mut self, items: impl IntoIterator<Item = InsertMenuItem>) -> Self {
-        self.items = items.into_iter().collect();
-        self
-    }
-
-    /// Names the list; "Insert commands" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    setters! {
+        /// Entries after the built-in ones (`items`).
+        items(items: impl IntoIterator<Item = InsertMenuItem>) = items.into_iter().collect();
+        /// Names the list; "Insert commands" by default.
+        label(label: impl Into<String>) = Some(label.into());
     }
 
     /// Shows the menu while a slash query stands at the caret.
@@ -305,16 +300,11 @@ impl InsertMenuButton {
         Self::default()
     }
 
-    /// Entries after the built-in ones.
-    pub fn items(mut self, items: impl IntoIterator<Item = InsertMenuItem>) -> Self {
-        self.items = items.into_iter().collect();
-        self
-    }
-
-    /// Labels the button; "Insert" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    setters! {
+        /// Entries after the built-in ones.
+        items(items: impl IntoIterator<Item = InsertMenuItem>) = items.into_iter().collect();
+        /// Labels the button; "Insert" by default.
+        label(label: impl Into<String>) = Some(label.into());
     }
 
     /// Shows the button, and its menu while open.

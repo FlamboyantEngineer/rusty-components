@@ -92,25 +92,13 @@ impl<'a> Drawer<'a> {
         show_close_button(show: bool) => close_button = show;
         /// The footer, after the body (RC-DRAWER-4.2).
         footer(footer: impl FnOnce(&mut Ui, &mut Close) + 'a) = Some(Box::new(footer));
-    }
-
-    /// Refuses Escape, outside presses and swiping, and disables the close button; the content
-    /// can still close it (RC-DRAWER-2.4).
-    pub fn dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.dismiss = !disabled;
-        self
-    }
-
-    /// Ignores Escape.
-    pub fn escape_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.escape_dismiss = !disabled;
-        self
-    }
-
-    /// Ignores presses outside the panel.
-    pub fn outside_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.outside_dismiss = !disabled;
-        self
+        /// Refuses Escape, outside presses and swiping, and disables the close button; the content
+        /// can still close it (RC-DRAWER-2.4).
+        dismiss_disabled(disabled: bool) => dismiss = !disabled;
+        /// Ignores Escape.
+        escape_dismiss_disabled(disabled: bool) => escape_dismiss = !disabled;
+        /// Ignores presses outside the panel.
+        outside_dismiss_disabled(disabled: bool) => outside_dismiss = !disabled;
     }
 
     /// Shows the drawer while `open` (sliding in), and while it slides out after closing.

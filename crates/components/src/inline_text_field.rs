@@ -94,12 +94,8 @@ impl<'a> InlineTextField<'a> {
         read_only(read_only: bool) = read_only;
         /// The width; the space available by default (`width: 100%`).
         width(width: f32) = crate::layout::bound(width);
-    }
-
-    /// Names the draft's kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the draft's kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the field.

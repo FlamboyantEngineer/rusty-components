@@ -3,6 +3,7 @@
 //! (RC-FILE-UPLOAD-4). ui-components has no such widget: a browser delivers a drop to the
 //! element under the pointer, so any element there can take files.
 
+use crate::common::setters;
 use egui::{IdSalt, Rect, Response, Sense, Shape, Stroke, Ui};
 use rusty_theme::Theme;
 
@@ -34,22 +35,13 @@ impl FileDropZone {
         }
     }
 
-    /// The zone's accessible name (a group of that name).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// A disabled zone takes no files and draws no outline. On by default.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Dropped folders are read for their files instead of being left out. Off by default.
-    pub fn accept_directory(mut self, accept: bool) -> Self {
-        self.accept_directory = accept;
-        self
+    setters! {
+        /// The zone's accessible name (a group of that name).
+        label(label: impl Into<String>) = label.into();
+        /// A disabled zone takes no files and draws no outline. On by default.
+        enabled(enabled: bool) = enabled;
+        /// Dropped folders are read for their files instead of being left out. Off by default.
+        accept_directory(accept: bool) = accept;
     }
 
     /// Draws `add_contents` in the zone, which spans the room they take.

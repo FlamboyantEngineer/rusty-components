@@ -239,15 +239,8 @@ impl Avatar {
         color_key(key: impl Into<String>) = Some(key.into());
         /// An explicit color slot, wrapped into the palette.
         color_slot(slot: usize) = Some(slot);
-    }
-
-    /// How many color slots the hash spreads over; 8 by default, at most 12.
-    pub fn color_count(mut self, count: usize) -> Self {
-        self.color_count = count.clamp(1, 12);
-        self
-    }
-
-    setters! {
+        /// How many color slots the hash spreads over; 8 by default, at most 12.
+        color_count(count: usize) = count.clamp(1, 12);
         /// `Xs` 20, `Sm` 24, `Md` 32 (the default) or `Lg` 40 pixels.
         size(size: Size) = size;
         /// Filled or outlined.

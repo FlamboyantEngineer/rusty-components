@@ -78,12 +78,8 @@ impl<'a> ProblemList<'a> {
         /// Makes every problem a button that reports its id, also one without a target
         /// (`onAction`).
         actions(actions: bool) = actions;
-    }
-
-    /// Names the list's kept state.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the list's kept state.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the list.

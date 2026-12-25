@@ -354,16 +354,11 @@ impl<'a> SearchPane<'a> {
         self
     }
 
-    /// The tallest the result list grows before it scrolls; the space left by default.
-    pub fn max_height(mut self, max_height: f32) -> Self {
-        self.max_height = Some(max_height);
-        self
-    }
-
-    /// Names the pane's kept state.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+    setters! {
+        /// The tallest the result list grows before it scrolls; the space left by default.
+        max_height(max_height: f32) = Some(max_height);
+        /// Names the pane's kept state.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the pane.

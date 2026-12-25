@@ -162,13 +162,9 @@ impl<'a> AssetPicker<'a> {
         }
     }
 
-    /// Keeps this picker's memory apart from another's with the same label.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
-    }
-
     setters! {
+        /// Keeps this picker's memory apart from another's with the same label.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(id_salt));
         /// The assets the running search found so far, its pages in order.
         results(results: &'a [AssetPickerItem]) = results;
         /// Where the search stands.
@@ -182,19 +178,11 @@ impl<'a> AssetPicker<'a> {
         /// Names what the owner searches, such as a folder: a new key searches the shown query again
         /// and clears the choice (RC-ASSET-PICKER-1.3, 1.4).
         search_key(key: impl Into<String>) = Some(key.into());
-    }
-
-    /// The pause after the last keystroke before a search, in seconds; 0.24 by default. Infinity
-    /// never searches what is typed.
-    pub fn search_delay(mut self, seconds: f64) -> Self {
-        self.search_delay = seconds.max(0.0);
-        self
-    }
-
-    /// Offers Cancel before Insert (`onCancel`).
-    pub fn cancellable(mut self, cancellable: bool) -> Self {
-        self.cancellable = cancellable;
-        self
+        /// The pause after the last keystroke before a search, in seconds; 0.24 by default. Infinity
+        /// never searches what is typed.
+        search_delay(seconds: f64) = seconds.max(0.0);
+        /// Offers Cancel before Insert (`onCancel`).
+        cancellable(cancellable: bool) = cancellable;
     }
 
     /// Draws the picker.

@@ -45,14 +45,10 @@ impl DescriptionRow {
         secondary(secondary: impl Into<String>) = secondary.into();
         /// How many columns the row covers.
         span(span: RowSpan) = span;
-    }
-
-    /// Keeps the value on one line, cut with an ellipsis to the row's width, and shows the whole
-    /// value in a tooltip while it is cut, as ui-components' truncated `Label` does
-    /// (RC-DESCRIPTION-LIST-1.4). Off by default: a long value wraps.
-    pub fn truncate(mut self, truncate: bool) -> Self {
-        self.truncate = truncate;
-        self
+        /// Keeps the value on one line, cut with an ellipsis to the row's width, and shows the whole
+        /// value in a tooltip while it is cut, as ui-components' truncated `Label` does
+        /// (RC-DESCRIPTION-LIST-1.4). Off by default: a long value wraps.
+        truncate(truncate: bool) = truncate;
     }
 }
 
@@ -78,22 +74,13 @@ impl DescriptionList {
         }
     }
 
-    /// Values under their labels instead of beside them.
-    pub fn stacked(mut self, stacked: bool) -> Self {
-        self.stacked = stacked;
-        self
-    }
-
-    /// 1 (the default) to 4 columns; one below 44rem (704 px) of width.
-    pub fn columns(mut self, columns: usize) -> Self {
-        self.columns = columns.clamp(1, 4);
-        self
-    }
-
-    /// Names the list, as `aria-label` does.
-    pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.name = Some(name.into());
-        self
+    setters! {
+        /// Values under their labels instead of beside them.
+        stacked(stacked: bool) = stacked;
+        /// 1 (the default) to 4 columns; one below 44rem (704 px) of width.
+        columns(columns: usize) = columns.clamp(1, 4);
+        /// Names the list, as `aria-label` does.
+        name(name: impl Into<String>) = Some(name.into());
     }
 
     /// Places rows into lines of `columns`: each line's rows with their first column and span.

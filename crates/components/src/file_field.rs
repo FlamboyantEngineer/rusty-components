@@ -167,17 +167,12 @@ impl<'a> FileField<'a> {
 
     field_option_setters!();
 
-    /// The saved files, which the field shows dirty against: added files are marked and
-    /// removed ones listed below with a way back.
-    pub fn committed(mut self, committed: Vec<FileFieldItem>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The caller's check of the list.
-    pub fn validate(mut self, validate: impl Fn(&[FileFieldItem]) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+    setters! {
+        /// The saved files, which the field shows dirty against: added files are marked and
+        /// removed ones listed below with a way back.
+        committed(committed: Vec<FileFieldItem>) = Some(Saved(committed));
+        /// The caller's check of the list.
+        validate(validate: impl Fn(&[FileFieldItem]) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// The command: a button (the default) or a drop zone.

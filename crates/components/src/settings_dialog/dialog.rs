@@ -129,19 +129,13 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
         }
     }
 
-    /// Checks the draft when Save is pressed in save mode, and may tidy it. An `Err` keeps the
-    /// dialog open with the draft, opens the error's section and shows its message there, and
-    /// [`SettingsDialogResponse::saved`] stays false (RC-SETTINGS-DIALOG-4.3). Without it, Save
-    /// always writes the draft.
-    pub fn validate(
-        mut self,
-        validate: impl FnMut(&mut V) -> Result<(), SettingsError> + 'a,
-    ) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
-    }
-
     setters! {
+        /// Checks the draft when Save is pressed in save mode, and may tidy it. An `Err` keeps the
+        /// dialog open with the draft, opens the error's section and shows its message there, and
+        /// [`SettingsDialogResponse::saved`] stays false (RC-SETTINGS-DIALOG-4.3). Without it, Save
+        /// always writes the draft.
+        validate(validate: impl FnMut(&mut V) -> Result<(), SettingsError> + 'a) =
+            Some(Box::new(validate));
         /// The title; "Settings" by default.
         title(title: impl Into<String>) = Some(title.into());
         /// The dialog's width; `Xl` by default.

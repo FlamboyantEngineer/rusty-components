@@ -142,31 +142,19 @@ impl<'a> RatingField<'a> {
 
     field_option_setters!();
 
-    /// The highest rating and the number of glyphs: 5 by default, rounded into 1 to 10.
-    pub fn max_value(mut self, max: f64) -> Self {
-        self.max = bounded_max(max);
-        self
-    }
-
     setters! {
+        /// The highest rating and the number of glyphs: 5 by default, rounded into 1 to 10.
+        max_value(max: f64) => max = bounded_max(max);
         /// Whole or half steps.
         step(step: RatingStep) = step;
         /// The glyph every position draws; a star by default.
         icon(icon: Glyph) = icon;
         /// A different glyph for the empty layer.
         empty_icon(icon: Glyph) = Some(icon);
-    }
-
-    /// The saved rating, which the field shows dirty against and restores.
-    pub fn committed(mut self, committed: Option<f64>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The caller's check of the rating.
-    pub fn validate(mut self, validate: impl Fn(Option<f64>) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+        /// The saved rating, which the field shows dirty against and restores.
+        committed(committed: Option<f64>) = Some(Saved(committed));
+        /// The caller's check of the rating.
+        validate(validate: impl Fn(Option<f64>) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Draws the field.
@@ -395,13 +383,9 @@ impl Rating {
         }
     }
 
-    /// The highest score and the number of glyphs: 5 by default, rounded into 1 to 10.
-    pub fn max_value(mut self, max: f64) -> Self {
-        self.max = bounded_max(max);
-        self
-    }
-
     setters! {
+        /// The highest score and the number of glyphs: 5 by default, rounded into 1 to 10.
+        max_value(max: f64) => max = bounded_max(max);
         /// `sm`, `md` (the default) or `lg`.
         size(size: Size) = size;
         /// The glyph every position draws; a star by default.

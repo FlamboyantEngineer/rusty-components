@@ -131,19 +131,11 @@ impl<'a> AnnotationMargin<'a> {
         }
     }
 
-    /// Names the list of cards (`aria-label`), `Annotations` by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Space kept between stacked cards (`gap`, 8 by default).
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = crate::layout::length_or(gap, 8.0);
-        self
-    }
-
     setters! {
+        /// Names the list of cards (`aria-label`), `Annotations` by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Space kept between stacked cards (`gap`, 8 by default).
+        gap(gap: f32) = crate::layout::length_or(gap, 8.0);
         /// Cards for every annotation, or a marker for each (`presentation`).
         presentation(presentation: AnnotationPresentation) = presentation;
         /// What the cards before the current one do where they do not fit above it (`crowding`).
@@ -151,15 +143,9 @@ impl<'a> AnnotationMargin<'a> {
         /// The annotations whose cards are open in the icons presentation, held by the owner
         /// (`openKeys`).
         open(open: &'a mut BTreeSet<String>) = Some(open);
-    }
-
-    /// The cards open at first, while the margin holds them (`defaultOpenKeys`).
-    pub fn default_open(mut self, open: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.default_open = Some(open.into_iter().map(Into::into).collect());
-        self
-    }
-
-    setters! {
+        /// The cards open at first, while the margin holds them (`defaultOpenKeys`).
+        default_open(open: impl IntoIterator<Item = impl Into<String>>) =
+            Some(open.into_iter().map(Into::into).collect());
         /// Where each card or entry starts, in points from the margin's start edge; `None` leaves it
         /// where the margin puts it (`getInlineOffset`).
         inline_offset(inset: impl Fn(&Annotation) -> Option<f32> + 'a)

@@ -126,13 +126,9 @@ impl<'a> ConditionBuilder<'a> {
         }
     }
 
-    /// The deepest level a group may be added at; 3 by default, the root being 1.
-    pub fn max_depth(mut self, depth: usize) -> Self {
-        self.max_depth = depth.max(1);
-        self
-    }
-
     setters! {
+        /// The deepest level a group may be added at; 3 by default, the root being 1.
+        max_depth(depth: usize) = depth.max(1);
         /// Names the builder's group; "Conditions" by default.
         label(label: impl Into<String>) = Some(label.into());
         /// Checks each rule; a message shows under it and marks it invalid (RC-CONDITION-BUILDER-1.6).

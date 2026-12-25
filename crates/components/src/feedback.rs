@@ -158,13 +158,9 @@ impl InlineError {
         /// A check still running: a spinner in place of the glyph, muted, a polite status
         /// (RC-INLINE-ERROR-2.2).
         pending(pending: bool) = pending;
-    }
-
-    /// Tells it from other errors of the same words in one place, such as those of two files, which
-    /// else go by their order (RC-INLINE-ERROR-1.8).
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Tells it from other errors of the same words in one place, such as those of two files, which
+        /// else go by their order (RC-INLINE-ERROR-1.8).
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws a Retry link; [`FeedbackResponse::retry`] reports it.
@@ -817,16 +813,11 @@ impl EmptyState {
         self
     }
 
-    /// A decorative illustration over the title.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// The title's heading level, 1 to 6; one below the enclosing section's by default.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.heading_level = Some(level.clamp(1, 6));
-        self
+    setters! {
+        /// A decorative illustration over the title.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// The title's heading level, 1 to 6; one below the enclosing section's by default.
+        heading_level(level: u8) = Some(level.clamp(1, 6));
     }
 
     /// Shows the notice, with `actions` (such as buttons) under the description.
@@ -997,19 +988,11 @@ impl<'a> CopyButton<'a> {
         variant(variant: Variant) = variant;
         /// The button's size; `Md` by default.
         size(size: Size) = size;
-    }
-
-    /// Keys the "Copied" state by `id_salt` instead of the button's place in its parent, for a
-    /// button that moves between frames.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
-    /// Whether it can be pressed.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+        /// Keys the "Copied" state by `id_salt` instead of the button's place in its parent, for a
+        /// button that moves between frames.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
+        /// Whether it can be pressed.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Shows the button. egui's clipboard always takes the text, so there is no failed outcome

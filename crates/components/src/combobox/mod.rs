@@ -245,22 +245,13 @@ impl<'a> Combobox<'a> {
         Self::new(id_salt, ComboboxValue::Multiple(values))
     }
 
-    /// Suggestions the combobox filters by the typed text (`defaultItems`, RC-COMBOBOX-2.2).
-    pub fn default_items(
-        mut self,
-        entries: impl IntoIterator<Item = impl Into<PickerEntry>>,
-    ) -> Self {
-        self.source = Source::Filtered(entries.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Suggestions shown as given, which the caller filters from the typed text (`items`).
-    pub fn items(mut self, entries: impl IntoIterator<Item = impl Into<PickerEntry>>) -> Self {
-        self.source = Source::Given(entries.into_iter().map(Into::into).collect());
-        self
-    }
-
     setters! {
+        /// Suggestions the combobox filters by the typed text (`defaultItems`, RC-COMBOBOX-2.2).
+        default_items(entries: impl IntoIterator<Item = impl Into<PickerEntry>>) => source =
+            Source::Filtered(entries.into_iter().map(Into::into).collect());
+        /// Suggestions shown as given, which the caller filters from the typed text (`items`).
+        items(entries: impl IntoIterator<Item = impl Into<PickerEntry>>) => source =
+            Source::Given(entries.into_iter().map(Into::into).collect());
         /// Holds the typed text in `text` (`inputValue`); the combobox keeps it otherwise.
         input_value(text: &'a mut String) => input = Some(text);
         /// Names the input (`aria-label`).
@@ -307,18 +298,11 @@ impl<'a> Combobox<'a> {
         highlight_matches(highlight: bool) = highlight;
         /// What an empty list says, instead of "No results" (RC-COMBOBOX-5.4).
         empty_state(text: impl Into<String>) = Some(text.into());
-    }
-
-    /// Options that name chosen ids the suggestions do not list now (RC-COMBOBOX-3.7).
-    pub fn known_options(mut self, options: impl IntoIterator<Item = PickerOption>) -> Self {
-        self.known_options = options.into_iter().collect();
-        self
-    }
-
-    /// Controls above the list, such as filters (RC-COMBOBOX-5.5).
-    pub fn list_header(mut self, header: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.list_header = Some(Box::new(header));
-        self
+        /// Options that name chosen ids the suggestions do not list now (RC-COMBOBOX-3.7).
+        known_options(options: impl IntoIterator<Item = PickerOption>) =
+            options.into_iter().collect();
+        /// Controls above the list, such as filters (RC-COMBOBOX-5.5).
+        list_header(header: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(header));
     }
 
     /// The id the input takes, for a field that names it.

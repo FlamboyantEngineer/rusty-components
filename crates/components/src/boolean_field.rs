@@ -93,18 +93,10 @@ impl<'a> BooleanField<'a> {
         false_label(label: impl Into<String>) = label.into();
         /// Names the unset value; "Unset" by default.
         unset_label(label: impl Into<String>) = label.into();
-    }
-
-    /// The saved value, which the field shows dirty against and restores.
-    pub fn committed(mut self, committed: Option<bool>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The caller's check of the value.
-    pub fn validate(mut self, validate: impl Fn(Option<bool>) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+        /// The saved value, which the field shows dirty against and restores.
+        committed(committed: Option<bool>) = Some(Saved(committed));
+        /// The caller's check of the value.
+        validate(validate: impl Fn(Option<bool>) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Draws the field.

@@ -48,19 +48,11 @@ impl Skeleton {
         Self::default()
     }
 
-    /// What it stands for.
-    pub fn shape(mut self, shape: SkeletonShape) -> Self {
-        self.shape = shape;
-        self
-    }
-
-    /// Its size, in place of the shape's own.
-    pub fn size(mut self, size: Vec2) -> Self {
-        self.size = Some(size).filter(|size| size.is_finite() && size.min_elem() >= 0.0);
-        self
-    }
-
     setters! {
+        /// What it stands for.
+        shape(shape: SkeletonShape) = shape;
+        /// Its size, in place of the shape's own.
+        size(size: Vec2) = Some(size).filter(|size| size.is_finite() && size.min_elem() >= 0.0);
         /// Whether it pulses; `false` is the reduced-motion drawing (RC-SKELETON-1.3).
         animated(animated: bool) = animated;
         /// Whether the content is still loading, for [`Skeleton::show`]; `true` by default.

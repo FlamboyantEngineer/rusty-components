@@ -144,16 +144,9 @@ impl<'a> InlineEdit<'a> {
         /// A save is running: the editor stays open and editable, cancels are ignored, and a save
         /// asked for meanwhile waits for it (RC-INLINE-EDIT-1.4).
         pending(pending: bool) = pending;
-    }
-
-    /// Why the last save failed, shown after the open editor, which stays open; `None` once the
-    /// next save starts. [`strings::SAVE_FAILED`] is the message for a failure without one.
-    pub fn error(mut self, error: Option<&str>) -> Self {
-        self.error = error.map(str::to_owned);
-        self
-    }
-
-    setters! {
+        /// Why the last save failed, shown after the open editor, which stays open; `None` once the
+        /// next save starts. [`strings::SAVE_FAILED`] is the message for a failure without one.
+        error(error: Option<&str>) = error.map(str::to_owned);
         /// Keeps the value read only: the read view does not open the editor, and an open editor
         /// keeps its draft but saves nothing until enabled (RC-INLINE-EDIT-1.6).
         enabled(enabled: bool) = enabled;
@@ -164,12 +157,8 @@ impl<'a> InlineEdit<'a> {
         default_editing(editing: bool) = editing;
         /// The width of the editor; the space available by default.
         width(width: f32) = crate::layout::bound(width);
-    }
-
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the read view or the editor.

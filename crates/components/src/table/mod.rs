@@ -459,13 +459,9 @@ impl<'a, T> Table<'a, T> {
         }
     }
 
-    /// The row height: 40 points at `Md` (the default), 32 at `Sm` (`size`, RC-TABLE-7.1).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = if size == Size::Sm { Size::Sm } else { Size::Md };
-        self
-    }
-
     setters! {
+        /// The row height: 40 points at `Md` (the default), 32 at `Sm` (`size`, RC-TABLE-7.1).
+        size(size: Size) = if size == Size::Sm { Size::Sm } else { Size::Md };
         /// How every column's cells wrap unless the column says otherwise (`cellWrap`).
         wrap(wrap: CellWrap) = wrap;
         /// How many rows the reader may select (`selectionMode`, RC-TABLE-3.1); multiple selection
@@ -583,21 +579,13 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// The clock, in seconds since 1970 on the local wall clock, for date filters: their
-    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
-    }
-
-    /// Shows the rows `size` at a time under a pagination (`pagination.pageSize`,
-    /// RC-TABLE-10.1).
-    pub fn page_size(mut self, size: usize) -> Self {
-        self.page_size = (size > 0).then_some(size);
-        self
-    }
-
     setters! {
+        /// The clock, in seconds since 1970 on the local wall clock, for date filters: their
+        /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+        now(now: f64) = Some(now);
+        /// Shows the rows `size` at a time under a pagination (`pagination.pageSize`,
+        /// RC-TABLE-10.1).
+        page_size(size: usize) = (size > 0).then_some(size);
         /// `rows` is the current page of `count` rows in all (`pagination.rowCount`,
         /// RC-TABLE-10.2).
         row_count(count: usize) = Some(count);

@@ -160,16 +160,12 @@ impl CardGrid {
         self
     }
 
-    /// Reports Enter and presses as actions (RC-CARD-5.4).
-    pub fn actions(mut self, actions: bool) -> Self {
-        self.actions = actions;
-        self
-    }
-
-    /// Cards that cannot be focused, selected or opened.
-    pub fn disabled_keys(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.disabled_keys = keys.into_iter().map(Into::into).collect();
-        self
+    setters! {
+        /// Reports Enter and presses as actions (RC-CARD-5.4).
+        actions(actions: bool) = actions;
+        /// Cards that cannot be focused, selected or opened.
+        disabled_keys(keys: impl IntoIterator<Item = impl Into<String>>) =
+            keys.into_iter().map(Into::into).collect();
     }
 
     /// The number of columns for `width`.

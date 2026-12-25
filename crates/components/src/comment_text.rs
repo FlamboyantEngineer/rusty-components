@@ -134,12 +134,8 @@ impl<'a> CommentText<'a> {
         mention_card(card: MentionCard<'a>) => card = Some(card);
         /// How the text reads.
         format(format: CommentFormat) = format;
-    }
-
-    /// Tells comments apart, for Markdown's kept state; the place by default.
-    pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(salt));
-        self
+        /// Tells comments apart, for Markdown's kept state; the place by default.
+        id_salt(salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(salt));
     }
 }
 

@@ -551,9 +551,6 @@ impl<'a> Input<'a> {
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// The control size.
         size(size: Size) = size;
-    }
-
-    setters! {
         /// The width; the space available by default.
         width(width: f32) = crate::layout::bound(width);
         /// Draws the border in the danger color and marks the input invalid.
@@ -564,13 +561,9 @@ impl<'a> Input<'a> {
         read_only(read_only: bool) = read_only;
         /// Disables the input. `ui.add_enabled` does the same.
         enabled(enabled: bool) = enabled;
-    }
-
-    /// Names the input's kept state (its caret and selection); its label, else its place, by
-    /// default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the input's kept state (its caret and selection); its label, else its place, by
+        /// default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 }
 

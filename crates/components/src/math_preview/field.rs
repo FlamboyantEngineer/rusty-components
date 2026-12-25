@@ -138,12 +138,8 @@ impl<'a> MathField<'a> {
         auto_focus(auto_focus: bool) = auto_focus;
         /// The field's width; the space available by default.
         width(width: f32) = crate::layout::bound(width);
-    }
-
-    /// Names the field's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the field's kept state; its label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Shows the field.

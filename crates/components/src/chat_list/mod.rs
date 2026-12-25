@@ -183,22 +183,11 @@ impl<'a> ChatList<'a> {
         has_context_menu(has: impl Fn(&ChatConversation) -> bool + 'a) = Some(Box::new(has));
         /// Now, in seconds since 1970, that the times read against.
         now(now: f64) = now;
-    }
-
-    /// The reader's clock, this many minutes east of UTC.
-    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.clock = Clock::Fixed(i64::from(minutes) * 60);
-        self
-    }
-
-    /// The reader's time zone, in place of a fixed offset, so a time from the other half of the
-    /// year keeps its own hour and day.
-    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
-        self.clock = Clock::Zone(time_zone);
-        self
-    }
-
-    setters! {
+        /// The reader's clock, this many minutes east of UTC.
+        utc_offset_minutes(minutes: i32) => clock = Clock::Fixed(i64::from(minutes) * 60);
+        /// The reader's time zone, in place of a fixed offset, so a time from the other half of the
+        /// year keeps its own hour and day.
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
         /// Times older than this many days read as dates; 7 by default.
         fallback_after_days(days: u32) = days;
         /// The list's height; the space left by default.

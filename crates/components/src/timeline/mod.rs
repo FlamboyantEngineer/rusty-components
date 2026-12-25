@@ -340,16 +340,11 @@ impl<'a> Timeline<'a> {
         self
     }
 
-    /// The first day of the week, 0 for Sunday (the default) to 6.
-    pub fn first_day_of_week(mut self, day: u32) -> Self {
-        self.first_day_of_week = day % 7;
-        self
-    }
-
-    /// Today, marked when it falls in the range (RC-TIMELINE-1.8).
-    pub fn today(mut self, today: Date) -> Self {
-        self.today = Some(today);
-        self
+    setters! {
+        /// The first day of the week, 0 for Sunday (the default) to 6.
+        first_day_of_week(day: u32) = day % 7;
+        /// Today, marked when it falls in the range (RC-TIMELINE-1.8).
+        today(today: Date) = Some(today);
     }
 
     /// Each row's height; 36 by default.

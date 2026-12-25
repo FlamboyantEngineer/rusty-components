@@ -345,12 +345,8 @@ impl<'a> Tree<'a> {
         selection_propagation(propagation: bool) => propagation = propagation;
         /// Rows report activation in `action` (RC-TREE-3.3); otherwise pressing a branch toggles it.
         actions(actions: bool) = actions;
-    }
-
-    /// Marks the current row (RC-TREE-3.5).
-    pub fn current(mut self, id: Option<&str>) -> Self {
-        self.current = id.map(str::to_owned);
-        self
+        /// Marks the current row (RC-TREE-3.5).
+        current(id: Option<&str>) = id.map(str::to_owned);
     }
 
     /// How the current and selected rows are marked (RC-TREE-3.7).
@@ -426,13 +422,9 @@ impl<'a> Tree<'a> {
         /// branch; on by default, `false` leaves the menu to [`Tree::item_menu_entries`]
         /// (RC-TREE-3.10).
         expansion_menu(on: bool) = on;
-    }
-
-    /// The indent of one level; the `indent` token by default, also for one that is negative or
-    /// not finite.
-    pub fn indent(mut self, indent: f32) -> Self {
-        self.indent = (indent.is_finite() && indent >= 0.0).then_some(indent);
-        self
+        /// The indent of one level; the `indent` token by default, also for one that is negative or
+        /// not finite.
+        indent(indent: f32) = (indent.is_finite() && indent >= 0.0).then_some(indent);
     }
 
     /// Draws each row's label (`renderLabel`): the painter gets the whole row and draws under

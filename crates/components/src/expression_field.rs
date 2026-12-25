@@ -172,21 +172,11 @@ impl<'a> ExpressionField<'a> {
         result(result: &'a ExpressionResult) = Some(result);
         /// The expression language: splits the source into tokens for highlighting.
         tokenize(tokenize: CodeTokenizer<'a>) = Some(tokenize);
-    }
-
-    /// Names, constants or references to complete at the caret.
-    pub fn completions(mut self, completions: &'a [Completion]) -> Self {
-        self.completions = Completions::Vocabulary(completions);
-        self
-    }
-
-    /// A source that completes at the caret.
-    pub fn completion_source(mut self, source: CodeCompletionSource<'a>) -> Self {
-        self.completions = Completions::Source(source);
-        self
-    }
-
-    setters! {
+        /// Names, constants or references to complete at the caret.
+        completions(completions: &'a [Completion]) = Completions::Vocabulary(completions);
+        /// A source that completes at the caret.
+        completion_source(source: CodeCompletionSource<'a>) => completions =
+            Completions::Source(source);
         /// Problems the host found in the source, marked where they are; they never change the
         /// field's validity.
         diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;

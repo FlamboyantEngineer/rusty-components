@@ -77,15 +77,9 @@ impl CascaderOption {
         icon(icon: Glyph) = Some(icon);
         /// Disables the option.
         disabled(disabled: bool) = disabled;
-    }
-
-    /// Makes the option a branch holding `children`.
-    pub fn children(mut self, children: impl IntoIterator<Item = CascaderOption>) -> Self {
-        self.children = Some(children.into_iter().collect());
-        self
-    }
-
-    setters! {
+        /// Makes the option a branch holding `children`.
+        children(children: impl IntoIterator<Item = CascaderOption>) =
+            Some(children.into_iter().collect());
         /// Makes the option a branch whose children load when it first opens.
         has_children(has_children: bool) = has_children;
         /// Marks the children's load as failed.
@@ -220,12 +214,8 @@ impl<'a> CascaderField<'a> {
         options(options: &'a [CascaderOption]) => items = options;
         /// The trigger's text without a value; "Select an option" by default.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.

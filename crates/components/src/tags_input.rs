@@ -334,15 +334,9 @@ impl<'a> TagsInput<'a> {
         text(text: &'a mut String) = Some(text);
         /// A hint in the empty input.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// The text that ends a tag besides Enter and a pasted line break; a comma by default.
-    pub fn delimiters(mut self, delimiters: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.rules.delimiters = delimiters.into_iter().map(Into::into).collect();
-        self
-    }
-
-    setters! {
+        /// The text that ends a tag besides Enter and a pasted line break; a comma by default.
+        delimiters(delimiters: impl IntoIterator<Item = impl Into<String>>) => rules.delimiters =
+            delimiters.into_iter().map(Into::into).collect();
         /// The most tags the field takes; a tag past it is refused.
         max_values(max_values: usize) => rules.max_values = Some(max_values);
         /// Accepts a tag equal to one the field already holds.

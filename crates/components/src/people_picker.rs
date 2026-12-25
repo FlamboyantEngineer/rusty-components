@@ -226,40 +226,22 @@ impl<'a> PeoplePicker<'a> {
         Self::new(label, ComboboxValue::Multiple(values))
     }
 
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
-    }
-
-    /// The people and groups found for the current query (RC-PEOPLE-PICKER-3.1).
-    pub fn results(mut self, people: impl IntoIterator<Item = PickerPerson>) -> Self {
-        self.results = people.into_iter().collect();
-        self
-    }
-
     setters! {
+        /// Names the kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(id_salt));
+        /// The people and groups found for the current query (RC-PEOPLE-PICKER-3.1).
+        results(people: impl IntoIterator<Item = PickerPerson>) = people.into_iter().collect();
         /// A search is running: the list shows its status.
         loading(loading: bool) = loading;
         /// Names what the results come from: a new key forgets the people learned from searches.
         search_key(key: impl Into<String>) = Some(key.into());
         /// The person using the app, listed first before a search and marked "(you)".
         current_user(person: PickerPerson) = Some(person);
-    }
-
-    /// People chosen recently, listed under "Recent" before a search.
-    pub fn recent(mut self, people: impl IntoIterator<Item = PickerPerson>) -> Self {
-        self.recent = people.into_iter().collect();
-        self
-    }
-
-    /// People listed before a search without a heading, such as those a saved value holds.
-    pub fn known_people(mut self, people: impl IntoIterator<Item = PickerPerson>) -> Self {
-        self.known = people.into_iter().collect();
-        self
-    }
-
-    setters! {
+        /// People chosen recently, listed under "Recent" before a search.
+        recent(people: impl IntoIterator<Item = PickerPerson>) = people.into_iter().collect();
+        /// People listed before a search without a heading, such as those a saved value holds.
+        known_people(people: impl IntoIterator<Item = PickerPerson>) => known =
+            people.into_iter().collect();
         /// The input's hint while empty.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// Help text under the control.
@@ -278,18 +260,10 @@ impl<'a> PeoplePicker<'a> {
         enabled(enabled: bool) = enabled;
         /// Shows the value but changes nothing.
         read_only(read_only: bool) = read_only;
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// Sets when validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
+        /// Sets when validation shows.
+        validation_mode(mode: ValidationMode) = Some(mode);
     }
 
     /// The people the caller gives, by id: the current user wins over a known person, who wins

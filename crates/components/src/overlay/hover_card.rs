@@ -96,15 +96,8 @@ impl HoverCard {
         placement(placement: Placement) = placement;
         /// Draws an arrow pointing at the trigger.
         show_arrow(arrow: bool) => arrow = arrow;
-    }
-
-    /// The distance from the trigger.
-    pub fn offset(mut self, offset: f32) -> Self {
-        self.offset = Some(offset).filter(|offset| offset.is_finite());
-        self
-    }
-
-    setters! {
+        /// The distance from the trigger.
+        offset(offset: f32) = Some(offset).filter(|offset| offset.is_finite());
         /// `false` opens nothing and closes an open card (`isDisabled`).
         enabled(enabled: bool) = enabled;
         /// Names the card (`aria-label`).

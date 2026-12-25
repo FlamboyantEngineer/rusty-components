@@ -303,13 +303,9 @@ impl<'a> FileUpload<'a> {
         self
     }
 
-    /// Names the upload's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
     setters! {
+        /// Names the upload's kept state; its label by default.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
         /// Draws a listed file's trailing actions, such as an open link (`renderFileActions`);
         /// return whether it drew any.
         file_actions(actions: impl Fn(&mut Ui, &FileUploadItem) -> bool + 'a)

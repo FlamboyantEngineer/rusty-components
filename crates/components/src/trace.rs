@@ -97,26 +97,14 @@ impl TraceLine {
         self
     }
 
-    /// Names a collapsible step, so the trace keeps whether it is open when steps come or go
-    /// before it (RC-TRACE-2.2).
-    pub fn key(mut self, key: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.key = Some(egui::IdSalt::new(key));
-        self
-    }
-
-    /// A detail after the title, such as `2.1s`.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph before the title.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.icon = Some(TraceIcon::Glyph(glyph));
-        self
-    }
-
     setters! {
+        /// Names a collapsible step, so the trace keeps whether it is open when steps come or go
+        /// before it (RC-TRACE-2.2).
+        key(key: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(key));
+        /// A detail after the title, such as `2.1s`.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph before the title.
+        glyph(glyph: Glyph) => icon = Some(TraceIcon::Glyph(glyph));
         /// The icon before the title.
         icon(icon: TraceIcon) = Some(icon);
         /// The step's progress.

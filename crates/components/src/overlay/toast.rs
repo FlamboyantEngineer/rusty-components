@@ -433,16 +433,11 @@ impl<'q> ToastRegion<'q> {
         }
     }
 
-    /// Names the landmark (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Keys the region, for a page with two.
-    pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id = Id::unique(salt);
-        self
+    setters! {
+        /// Names the landmark (`aria-label`).
+        label(label: impl Into<String>) = label.into();
+        /// Keys the region, for a page with two.
+        id_salt(salt: impl std::hash::Hash + std::fmt::Debug) => id = Id::unique(salt);
     }
 
     /// Draws the region and counts down the lifetimes of its toasts, paused while it is hovered

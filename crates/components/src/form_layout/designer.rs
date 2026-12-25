@@ -261,12 +261,8 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         /// layout kept changes nothing (RC-FORM-LAYOUT-3.5).
         inspector(inspector: impl FnMut(&mut Ui, &mut FormLayoutNode<D>) -> bool + 'a)
             = Some(Box::new(inspector));
-    }
-
-    /// Names the designer's kept state, for several on one page.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
+        /// Names the designer's kept state, for several on one page.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = IdSalt::new(id_salt);
     }
 
     /// Draws the designer; `leaf` draws each leaf's preview, in [`FormLayoutMode::Design`].

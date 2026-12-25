@@ -399,15 +399,9 @@ impl ListView {
         selection_behavior(behavior: SelectionBehavior) = behavior;
         /// Keeps at least one row selected (`disallowEmptySelection`).
         disallow_empty_selection(disallow: bool) => disallow_empty = disallow;
-    }
-
-    /// Rows that cannot be focused, selected, acted on or moved (`disabledKeys`).
-    pub fn disabled_keys(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.disabled_keys = keys.into_iter().map(Into::into).collect();
-        self
-    }
-
-    setters! {
+        /// Rows that cannot be focused, selected, acted on or moved (`disabledKeys`).
+        disabled_keys(keys: impl IntoIterator<Item = impl Into<String>>) =
+            keys.into_iter().map(Into::into).collect();
         /// Draws dividers between rows.
         divided(divided: bool) = divided;
         /// Keeps the header of the section in view at the top while its rows scroll
@@ -433,18 +427,14 @@ impl ListView {
         self.row_height((text.size.y + 2.0 * pad_y).max(min_height))
     }
 
-    /// The height of each row while virtualized; 48 by default. A height not above 0 or not
-    /// finite means 48, and one below 4 means 4.
-    pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = if height > 0.0 && height.is_finite() {
+    setters! {
+        /// The height of each row while virtualized; 48 by default. A height not above 0 or not
+        /// finite means 48, and one below 4 means 4.
+        row_height(height: f32) = if height > 0.0 && height.is_finite() {
             height.max(4.0)
         } else {
             48.0
         };
-        self
-    }
-
-    setters! {
         /// Shows the loading row while rows load (RC-LIST-ROW-3.6).
         loading(loading: Option<ListLoading>) = loading;
         /// What the empty list shows while nothing loads.

@@ -82,21 +82,10 @@ impl Popover {
         show_close_button(show: bool) => close_button = show;
         /// The side and alignment against the trigger (RC-POPOVER-1.3).
         placement(placement: Placement) = placement;
-    }
-
-    /// The distance from the trigger.
-    pub fn offset(mut self, offset: f32) -> Self {
-        self.offset = Some(offset).filter(|offset| offset.is_finite());
-        self
-    }
-
-    /// The shift along the side.
-    pub fn cross_offset(mut self, offset: f32) -> Self {
-        self.cross_offset = if offset.is_finite() { offset } else { 0.0 };
-        self
-    }
-
-    setters! {
+        /// The distance from the trigger.
+        offset(offset: f32) = Some(offset).filter(|offset| offset.is_finite());
+        /// The shift along the side.
+        cross_offset(offset: f32) = if offset.is_finite() { offset } else { 0.0 };
         /// Whether it flips to the opposite side when it does not fit (on by default).
         should_flip(flip: bool) => flip = flip;
         /// Draws an arrow pointing at the trigger (RC-POPOVER-1.4).
@@ -104,15 +93,8 @@ impl Popover {
         /// Leaves the page usable: no focus trap, outside presses go through, and it closes when focus
         /// leaves both it and its trigger (RC-POPOVER-2.3).
         non_modal(non_modal: bool) = non_modal;
-    }
-
-    /// Ignores Escape (`isEscapeDismissDisabled`).
-    pub fn escape_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.escape_dismiss = !disabled;
-        self
-    }
-
-    setters! {
+        /// Ignores Escape (`isEscapeDismissDisabled`).
+        escape_dismiss_disabled(disabled: bool) => escape_dismiss = !disabled;
         /// Makes the panel as wide as its trigger (RC-POPOVER-1.6).
         match_trigger_width(matched: bool) = matched;
         /// Lays the content against the panel's border, without the body's padding, for content

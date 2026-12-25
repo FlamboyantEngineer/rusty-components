@@ -364,17 +364,12 @@ impl Field {
         self
     }
 
-    /// How much room the field keeps for its message.
-    pub fn density(mut self, density: Density) -> Self {
-        self.density = density;
-        self
-    }
-
-    /// The field's width; 280 pixels by default (`.ui-field { width: 280px }`), never wider than
-    /// the space it is given.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
+    setters! {
+        /// How much room the field keeps for its message.
+        density(density: Density) = density;
+        /// The field's width; 280 pixels by default (`.ui-field { width: 280px }`), never wider than
+        /// the space it is given.
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Draws the field, calling `control` with a ui as wide as the control's slot. The control

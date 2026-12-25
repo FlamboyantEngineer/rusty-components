@@ -183,13 +183,9 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
-    /// Names the editor's kept state (caret, scroll, size); its label, else its place, by default.
-    pub fn id_salt(mut self, id_salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
     setters! {
+        /// Names the editor's kept state (caret, scroll, size); its label, else its place, by default.
+        id_salt(id_salt: impl Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
         /// The name assistive technology reads for the text area (`aria-label`).
         label(label: impl Into<String>) = Some(label.into());
         /// Muted text shown while the source is empty.
@@ -221,15 +217,8 @@ impl<'a> CodeEditor<'a> {
         enabled(enabled: bool) = enabled;
         /// Marks the editor invalid (RC-CODE-EDITOR-3.2).
         invalid(invalid: bool) = invalid;
-    }
-
-    /// Spaces per indentation level, 2 by default (RC-CODE-EDITOR-6.2).
-    pub fn indent(mut self, spaces: usize) -> Self {
-        self.indent = spaces.clamp(1, 10);
-        self
-    }
-
-    setters! {
+        /// Spaces per indentation level, 2 by default (RC-CODE-EDITOR-6.2).
+        indent(spaces: usize) = spaces.clamp(1, 10);
         /// Tab and Shift+Tab indent rather than move focus (RC-CODE-EDITOR-6.3).
         indent_with_tab(on: bool) = on;
         /// Typed brackets and quotes get their partner (RC-CODE-EDITOR-6.4).
@@ -265,20 +254,13 @@ impl<'a> CodeEditor<'a> {
         hover(hover: CodeHover<'a>) = Some(hover);
         /// Ctrl+F opens a find and replace row (RC-CODE-EDITOR-7).
         allows_search(on: bool) = on;
-    }
-
-    /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
-    /// caret moves open the list of matches, Ctrl+Space every completion.
-    pub fn completions(mut self, completions: &'a [Completion]) -> Self {
-        self.completions = Completions::Vocabulary(completions);
-        self
-    }
-
-    /// Completes from a source called on each edit, caret move and Ctrl+Space
-    /// (RC-CODE-EDITOR-4.6).
-    pub fn completion_source(mut self, source: CodeCompletionSource<'a>) -> Self {
-        self.completions = Completions::Source(source);
-        self
+        /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
+        /// caret moves open the list of matches, Ctrl+Space every completion.
+        completions(completions: &'a [Completion]) = Completions::Vocabulary(completions);
+        /// Completes from a source called on each edit, caret move and Ctrl+Space
+        /// (RC-CODE-EDITOR-4.6).
+        completion_source(source: CodeCompletionSource<'a>) => completions =
+            Completions::Source(source);
     }
 
     /// Completes from what another field was given.

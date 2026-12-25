@@ -342,15 +342,9 @@ impl<'a> EmojiPicker<'a> {
         /// Offers this set instead of the bundled English one (`loadEmoji`), such as one parsed
         /// with [`catalog::parse_emoji_data`] from another language's data.
         emoji(emoji: &'a [Arc<NativeEmoji>]) = Some(emoji);
-    }
-
-    /// Adds image emoji under their own tab and to search results (`customEmoji`).
-    pub fn custom_emoji(mut self, custom: impl IntoIterator<Item = CustomEmoji>) -> Self {
-        self.custom = custom.into_iter().map(Arc::new).collect();
-        self
-    }
-
-    setters! {
+        /// Adds image emoji under their own tab and to search results (`customEmoji`).
+        custom_emoji(custom: impl IntoIterator<Item = CustomEmoji>) => custom =
+            custom.into_iter().map(Arc::new).collect();
         /// The owner's recent emoji keys, most recent first (`recentEmoji`); a choice updates it
         /// (`onRecentEmojiChange`). Without it the picker keeps its own list.
         recent(recent: &'a mut Vec<String>) = Some(recent);
@@ -362,15 +356,9 @@ impl<'a> EmojiPicker<'a> {
         skin_tone(tone: &'a mut SkinTone) = Some(tone);
         /// Hides the skin tone choice, for a host that sets the tone elsewhere (`hideSkinTones`).
         hide_skin_tones(hide: bool) = hide;
-    }
-
-    /// The standard categories to offer, in this order (`categories`).
-    pub fn categories(mut self, categories: impl IntoIterator<Item = EmojiCategory>) -> Self {
-        self.filter.categories = Some(categories.into_iter().collect());
-        self
-    }
-
-    setters! {
+        /// The standard categories to offer, in this order (`categories`).
+        categories(categories: impl IntoIterator<Item = EmojiCategory>) => filter.categories =
+            Some(categories.into_iter().collect());
         /// Leaves out the standard emoji newer than this Emoji version (`emojiVersion`).
         emoji_version(version: f32) => filter.max_version = Some(version);
         /// Keeps only the standard emoji for which `keep` returns `true` (`filterEmoji`).

@@ -309,20 +309,12 @@ impl<'a> PropertySection<'a> {
         hidden(hidden: bool) = hidden;
         /// Enables or disables the trigger.
         enabled(enabled: bool) = enabled;
-    }
-
-    /// The trigger's heading level; one below the enclosing section's, or 3 outside any, by
-    /// default.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.heading_level = Some(level.clamp(1, 6));
-        self
-    }
-
-    /// Buttons after the trigger; pressing them does not toggle the section
-    /// (RC-PROPERTY-PANEL-2.3).
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+        /// The trigger's heading level; one below the enclosing section's, or 3 outside any, by
+        /// default.
+        heading_level(level: u8) = Some(level.clamp(1, 6));
+        /// Buttons after the trigger; pressing them does not toggle the section
+        /// (RC-PROPERTY-PANEL-2.3).
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the section; `content` draws its groups, cards and rows.

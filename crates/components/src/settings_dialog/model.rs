@@ -37,21 +37,14 @@ impl SettingsItem {
         }
     }
 
-    /// Muted text under the label.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// More words a search finds the setting by.
-    #[must_use]
-    pub fn keywords(mut self, keywords: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.keywords = keywords.into_iter().map(Into::into).collect();
-        self
-    }
-
     setters! {
+        /// Muted text under the label.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// More words a search finds the setting by.
+        #[must_use]
+        keywords(keywords: impl IntoIterator<Item = impl Into<String>>) =
+            keywords.into_iter().map(Into::into).collect();
         /// The group the setting sits in on its page.
         #[must_use]
         group(group: impl Into<String>) = Some(group.into());

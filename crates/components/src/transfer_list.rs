@@ -290,15 +290,9 @@ impl<'a> TransferList<'a> {
         available_label(label: impl Into<String>) = label.into();
         /// The chosen side's title in place of "Chosen".
         chosen_label(label: impl Into<String>) = label.into();
-    }
-
-    /// Items that cannot be selected or moved (RC-TRANSFER-LIST-2.5).
-    pub fn disabled_keys(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.disabled_keys = keys.into_iter().map(Into::into).collect();
-        self
-    }
-
-    setters! {
+        /// Items that cannot be selected or moved (RC-TRANSFER-LIST-2.5).
+        disabled_keys(keys: impl IntoIterator<Item = impl Into<String>>) =
+            keys.into_iter().map(Into::into).collect();
         /// Lets the reader reorder the chosen side by drag and drop and with move up and move down
         /// buttons (`allowsReordering`, RC-TRANSFER-LIST-2.4).
         reordering(reordering: bool) = reordering;

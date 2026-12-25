@@ -156,20 +156,12 @@ impl<'a> NumberField<'a> {
         }
     }
 
-    /// Names the field's state, which keeps the draft; the label names it by default.
-    pub fn id_salt(mut self, id_salt: impl egui::AsIdSalt) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
-    }
-
-    /// The committed value (`committedValue`), which the field is dirty against. Without it the
-    /// field keeps its own, starting at the value and moving on each commit.
-    pub fn committed_value(mut self, committed: Option<Decimal>) -> Self {
-        self.committed = Committed::Is(committed);
-        self
-    }
-
     setters! {
+        /// Names the field's state, which keeps the draft; the label names it by default.
+        id_salt(id_salt: impl egui::AsIdSalt) = Some(egui::IdSalt::new(id_salt));
+        /// The committed value (`committedValue`), which the field is dirty against. Without it the
+        /// field keeps its own, starting at the value and moving on each commit.
+        committed_value(committed: Option<Decimal>) => committed = Committed::Is(committed);
         /// The smallest value (`minValue`), also the origin of the step grid.
         min(min: impl Into<Decimal>) => rules.min = Some(min.into());
         /// The largest value (`maxValue`).

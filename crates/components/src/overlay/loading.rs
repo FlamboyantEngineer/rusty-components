@@ -56,21 +56,13 @@ impl LoadingCard {
         }
     }
 
-    /// What is loading (the provider's `loading` string by default).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Measured progress from 0 to 1: the bar fills and the header shows the whole percentage
-    /// (RC-LOADING-1.2). Without it, or with a value that is no number (0 of 0), the bar is
-    /// indeterminate.
-    pub fn progress(mut self, value: f32) -> Self {
-        self.progress = value.is_finite().then_some(value.clamp(0.0, 1.0));
-        self
-    }
-
     setters! {
+        /// What is loading (the provider's `loading` string by default).
+        label(label: impl Into<String>) = label.into();
+        /// Measured progress from 0 to 1: the bar fills and the header shows the whole percentage
+        /// (RC-LOADING-1.2). Without it, or with a value that is no number (0 of 0), the bar is
+        /// indeterminate.
+        progress(value: f32) = value.is_finite().then_some(value.clamp(0.0, 1.0));
         /// Names the bar (`progress['aria-label']`); the card's label by default.
         progress_label(label: impl Into<String>) = Some(label.into());
         /// A description under the bar.

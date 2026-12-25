@@ -4,6 +4,7 @@
 mod image;
 mod path;
 
+use crate::common::setters;
 use egui::{
     Align, Id, Key, Layout, Pos2, Rect, Response, Sense, Shape, Stroke, TextFormat, Ui, UiBuilder,
     Vec2, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
@@ -189,27 +190,18 @@ impl<'a> SignaturePad<'a> {
 
     field_option_setters!();
 
-    /// The saved signature, which the pad shows dirty against and restores.
-    pub fn committed(mut self, committed: Option<SignatureValue>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The ways the signer may sign, in the order offered; all three by default, and an empty
-    /// list counts as drawing (RC-SIGNATURE-PAD-3.1).
-    pub fn modes(mut self, modes: &[SignatureMode]) -> Self {
-        self.modes = if modes.is_empty() {
+    setters! {
+        /// The saved signature, which the pad shows dirty against and restores.
+        committed(committed: Option<SignatureValue>) = Some(Saved(committed));
+        /// The ways the signer may sign, in the order offered; all three by default, and an empty
+        /// list counts as drawing (RC-SIGNATURE-PAD-3.1).
+        modes(modes: &[SignatureMode]) = if modes.is_empty() {
             vec![SignatureMode::Draw]
         } else {
             modes.to_vec()
         };
-        self
-    }
-
-    /// The largest image accepted, in bytes; 2 MB by default.
-    pub fn max_image_size(mut self, bytes: u64) -> Self {
-        self.max_image_size = bytes;
-        self
+        /// The largest image accepted, in bytes; 2 MB by default.
+        max_image_size(bytes: u64) = bytes;
     }
 
     /// An image the owner read from a file or the clipboard, with its media type (empty when

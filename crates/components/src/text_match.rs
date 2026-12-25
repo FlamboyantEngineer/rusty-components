@@ -482,13 +482,9 @@ impl TextMatch {
         }
     }
 
-    /// Marks this query instead of the published one.
-    pub fn query(mut self, query: &TextMatchQuery) -> Self {
-        self.query = Some(query.clone());
-        self
-    }
-
     setters! {
+        /// Marks this query instead of the published one.
+        query(query: &TextMatchQuery) = Some(query.clone());
         /// The font; the body font by default.
         font(font: FontId) = Some(font);
         /// The text color; the text color by default.

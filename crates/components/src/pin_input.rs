@@ -153,19 +153,11 @@ impl<'a> PinInput<'a> {
         concealed(concealed: bool) = concealed;
         /// The hint in each empty cell.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// Cell counts after which a decorative dash sits between the cells, such as `[3]` for a code
-    /// read as two groups of three (RC-PIN-INPUT-1.9).
-    pub fn separators(mut self, separators: &[usize]) -> Self {
-        self.separators = separators.to_vec();
-        self
-    }
-
-    /// The caller's check of the code, after the field's own.
-    pub fn validate(mut self, validate: impl Fn(&str) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+        /// Cell counts after which a decorative dash sits between the cells, such as `[3]` for a code
+        /// read as two groups of three (RC-PIN-INPUT-1.9).
+        separators(separators: &[usize]) = separators.to_vec();
+        /// The caller's check of the code, after the field's own.
+        validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Draws the field.

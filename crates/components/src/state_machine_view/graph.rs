@@ -105,15 +105,8 @@ impl<'a> StateMachineGraph<'a> {
         label(label: impl Into<String>) = label.into();
         /// The state the machine starts in (`initialKey`); the first state by default.
         initial(key: impl Into<String>) = Some(key.into());
-    }
-
-    /// The state the machine is in, highlighted (`currentKey`).
-    pub fn current(mut self, key: Option<&str>) -> Self {
-        self.current = key.map(str::to_owned);
-        self
-    }
-
-    setters! {
+        /// The state the machine is in, highlighted (`currentKey`).
+        current(key: Option<&str>) = key.map(str::to_owned);
         /// Lays the layers out left to right (the default) or top to bottom (`orientation`).
         orientation(orientation: Orientation) = orientation;
         /// Lets the reader move and remove states and add and remove transitions (`isEditing`).

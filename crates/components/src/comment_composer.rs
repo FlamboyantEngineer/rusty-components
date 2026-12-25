@@ -217,15 +217,8 @@ impl<'a> CommentComposer<'a> {
         enabled(enabled: bool) = enabled;
         /// Focuses the text box when the composer first shows.
         auto_focus(auto_focus: bool) = auto_focus;
-    }
-
-    /// The rows the text box shows at least; it grows with its text from there. 2 by default.
-    pub fn min_rows(mut self, rows: usize) -> Self {
-        self.min_rows = rows.max(1);
-        self
-    }
-
-    setters! {
+        /// The rows the text box shows at least; it grows with its text from there. 2 by default.
+        min_rows(rows: usize) = rows.max(1);
         /// Shows the buttons only while focus is in the composer, the draft is not blank or a submit
         /// is pending (RC-COMMENT-COMPOSER-1.8).
         actions_on_focus(on_focus: bool) = on_focus;

@@ -27,13 +27,9 @@ impl Spinner {
         Self::default()
     }
 
-    /// Its width and height.
-    pub fn size(mut self, size: f32) -> Self {
-        self.size = crate::layout::bound(size).filter(|size| size.is_finite());
-        self
-    }
-
     setters! {
+        /// Its width and height.
+        size(size: f32) = crate::layout::bound(size).filter(|size| size.is_finite());
         /// Its color.
         color(color: Color32) = Some(color);
         /// Holds the arc still: the reduced-motion drawing.

@@ -257,19 +257,11 @@ impl<'a> ChatReasoning<'a> {
         }
     }
 
-    /// Streaming (the default) or complete.
-    pub fn status(mut self, status: ReasoningStatus) -> Self {
-        self.status = status;
-        self
-    }
-
-    /// What the reasoning is about now; labels it while it streams.
-    pub fn title(mut self, title: Option<&'a str>) -> Self {
-        self.title = title.filter(|title| !title.is_empty());
-        self
-    }
-
     setters! {
+        /// Streaming (the default) or complete.
+        status(status: ReasoningStatus) = status;
+        /// What the reasoning is about now; labels it while it streams.
+        title(title: Option<&'a str>) = title.filter(|title| !title.is_empty());
         /// How long it took, in milliseconds, once complete.
         duration_ms(duration: Option<u64>) = duration;
         /// Markdown (the default) or plain text.
@@ -397,16 +389,9 @@ impl<'a> ChatSteps<'a> {
         running_kind(kind: Option<ChatToolKind>) = kind;
         /// Unless false, the running kind's animated glyph replaces the spinner (`animatesGlyph`).
         animates_glyph(animates: bool) = animates;
-    }
-
-    /// Labels the run once it ended, in place of the summary of its actions (`completeLabel`,
-    /// RC-CHAT-ACTIVITY-2.6).
-    pub fn complete_label(mut self, label: Option<&'a str>) -> Self {
-        self.complete_label = label.filter(|label| !label.is_empty());
-        self
-    }
-
-    setters! {
+        /// Labels the run once it ended, in place of the summary of its actions (`completeLabel`,
+        /// RC-CHAT-ACTIVITY-2.6).
+        complete_label(label: Option<&'a str>) = label.filter(|label| !label.is_empty());
         /// The kind whose glyph leads the line, in place of the first action's (`glyphKind`,
         /// RC-CHAT-ACTIVITY-2.6): animated while the run goes on, with no busy indicator after the
         /// label, and still once it ended. Where the glyph cannot move (`animates_glyph` false,
@@ -414,15 +399,8 @@ impl<'a> ChatSteps<'a> {
         glyph_kind(kind: Option<ChatToolKind>) = kind;
         /// The run goes on: open and busy.
         running(running: bool) = running;
-    }
-
-    /// What the run is doing now; labels it while it runs.
-    pub fn title(mut self, title: Option<&'a str>) -> Self {
-        self.title = title.filter(|title| !title.is_empty());
-        self
-    }
-
-    setters! {
+        /// What the run is doing now; labels it while it runs.
+        title(title: Option<&'a str>) = title.filter(|title| !title.is_empty());
         /// How long the run took; labels a run that ended without actions.
         duration_ms(duration: Option<u64>) = duration;
         /// What the run did, by kind of tool call in order. A kind with the count 0 is not told; the

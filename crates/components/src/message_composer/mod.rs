@@ -417,21 +417,10 @@ impl<'a> MessageComposer<'a> {
         label(label: impl Into<String>) = Some(label.into());
         /// The text shown while the box is empty.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// The rows the box shows while short; 1 by default.
-    pub fn min_rows(mut self, rows: usize) -> Self {
-        self.min_rows = rows.max(1);
-        self
-    }
-
-    /// The rows it grows to before it scrolls; 8 by default.
-    pub fn max_rows(mut self, rows: usize) -> Self {
-        self.max_rows = rows.max(1);
-        self
-    }
-
-    setters! {
+        /// The rows the box shows while short; 1 by default.
+        min_rows(rows: usize) = rows.max(1);
+        /// The rows it grows to before it scrolls; 8 by default.
+        max_rows(rows: usize) = rows.max(1);
         /// The most characters the box holds.
         max_length(length: usize) = Some(length);
         /// The chords that send, queue and send now.

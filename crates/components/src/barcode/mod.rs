@@ -209,14 +209,10 @@ impl Barcode {
         self
     }
 
-    /// The light margin on each side, in modules; never less than the format requires, 1000 at
-    /// most.
-    pub fn quiet_zone(mut self, modules: usize) -> Self {
-        self.quiet_zone = modules.min(MAX_QUIET_ZONE);
-        self
-    }
-
     setters! {
+        /// The light margin on each side, in modules; never less than the format requires, 1000 at
+        /// most.
+        quiet_zone(modules: usize) = modules.min(MAX_QUIET_ZONE);
         /// Shows the human-readable value under the bars, check digit included.
         show_value(show: bool) = show;
         /// Names the image instead of `<format> barcode: <value>` (`aria-label`).

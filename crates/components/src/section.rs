@@ -132,16 +132,11 @@ impl SectionHeader {
         }
     }
 
-    /// The supporting text under the title; empty draws none.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.parts.description = description.into();
-        self
-    }
-
-    /// The heading level, 1 to 6; one below the enclosing section's by default.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.parts.heading_level = Some(level.clamp(1, 6));
-        self
+    setters! {
+        /// The supporting text under the title; empty draws none.
+        description(description: impl Into<String>) => parts.description = description.into();
+        /// The heading level, 1 to 6; one below the enclosing section's by default.
+        heading_level(level: u8) => parts.heading_level = Some(level.clamp(1, 6));
     }
 
     /// Shows the header, with `actions` (buttons, a status) after the text.
@@ -317,19 +312,11 @@ impl Section {
         }
     }
 
-    /// The supporting text under the title.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.parts.description = description.into();
-        self
-    }
-
-    /// The heading level, 1 to 6; one below the enclosing section's by default.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.parts.heading_level = Some(level.clamp(1, 6));
-        self
-    }
-
     setters! {
+        /// The supporting text under the title.
+        description(description: impl Into<String>) => parts.description = description.into();
+        /// The heading level, 1 to 6; one below the enclosing section's by default.
+        heading_level(level: u8) => parts.heading_level = Some(level.clamp(1, 6));
         /// The space between the header and the content and between content items; `Xxl` by
         /// default.
         space(space: Space) = space;

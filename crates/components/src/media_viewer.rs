@@ -186,15 +186,8 @@ impl<'a> MediaViewer<'a> {
         selected(key: &'a mut String) = Some(key);
         /// The image's zoom in percent of its fit, held by the caller.
         zoom(zoom: &'a mut f64) = Some(zoom);
-    }
-
-    /// The zoom each image starts at (100 by default).
-    pub fn default_zoom(mut self, zoom: f64) -> Self {
-        self.default_zoom = zoom_or_fit(zoom);
-        self
-    }
-
-    setters! {
+        /// The zoom each image starts at (100 by default).
+        default_zoom(zoom: f64) = zoom_or_fit(zoom);
         /// The wheel over the stage steps the zoom instead of scrolling.
         zooms_on_wheel(wheel: bool) = wheel;
         /// Adds the zoom control's reset button, which returns to the default zoom.

@@ -146,20 +146,13 @@ impl<'a> SelectField<'a> {
         Self::new(label, SelectValue::Multiple(values))
     }
 
-    /// The options and groups (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
-    pub fn options(mut self, entries: impl IntoIterator<Item = impl Into<PickerEntry>>) -> Self {
-        self.entries = Cow::Owned(entries.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// The options and groups, borrowed: an owner that keeps its list hands it over without a
-    /// copy each frame (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
-    pub fn options_ref(mut self, entries: &'a [PickerEntry]) -> Self {
-        self.entries = Cow::Borrowed(entries);
-        self
-    }
-
     setters! {
+        /// The options and groups (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
+        options(entries: impl IntoIterator<Item = impl Into<PickerEntry>>) => entries =
+            Cow::Owned(entries.into_iter().map(Into::into).collect());
+        /// The options and groups, borrowed: an owner that keeps its list hands it over without a
+        /// copy each frame (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
+        options_ref(entries: &'a [PickerEntry]) => entries = Cow::Borrowed(entries);
         /// What the trigger shows without a choice; "Select an option" by default.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// Leads the list with a search box; on by default past 10 options (RC-SELECT-FIELD-3.5).
@@ -172,29 +165,15 @@ impl<'a> SelectField<'a> {
         empty_label(label: impl Into<String>) = Some(label.into());
         /// Where a multiple select draws its chips (RC-SELECT-FIELD-4.4).
         chip_placement(placement: ChipPlacement) = placement;
-    }
-
-    /// The committed value, which marks the field dirty while the value differs. Without
-    /// it, a value set while the field has no focus is the committed one.
-    pub fn committed(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.committed = Some(ids.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// An error from outside, such as a form's.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// Chooses among the nodes of a tree instead of the options (`mode="tree"`,
-    /// RC-SELECT-FIELD-9.1); the list always has a search box.
-    pub fn tree(mut self, nodes: impl IntoIterator<Item = TreeNode>) -> Self {
-        self.tree = Some(nodes.into_iter().collect());
-        self
-    }
-
-    setters! {
+        /// The committed value, which marks the field dirty while the value differs. Without
+        /// it, a value set while the field has no focus is the committed one.
+        committed(ids: impl IntoIterator<Item = impl Into<String>>) =
+            Some(ids.into_iter().map(Into::into).collect());
+        /// An error from outside, such as a form's.
+        error(message: Option<&str>) = message.map(str::to_owned);
+        /// Chooses among the nodes of a tree instead of the options (`mode="tree"`,
+        /// RC-SELECT-FIELD-9.1); the list always has a search box.
+        tree(nodes: impl IntoIterator<Item = TreeNode>) = Some(nodes.into_iter().collect());
         /// In a multiple tree choice, whether choosing a node chooses its descendants and a branch
         /// is chosen exactly when all its children are; on by default (RC-SELECT-FIELD-10.2).
         selection_propagation(propagation: bool) => propagation = propagation;

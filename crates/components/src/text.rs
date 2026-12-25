@@ -63,12 +63,8 @@ impl Link {
         /// Marks a link that leaves the app with a trailing arrow and opens it in a new tab, which its
         /// name says (RC-LINK-1.4).
         external(external: bool) = external;
-    }
-
-    /// The type size; the body size by default.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
-        self
+        /// The type size; the body size by default.
+        font_size(size: f32) => size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
     }
 }
 

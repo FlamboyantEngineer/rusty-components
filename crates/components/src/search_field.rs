@@ -132,9 +132,6 @@ impl<'a> SearchField<'a> {
         /// The box's size: `md` for toolbars and panels, `sm` and `xs` for dense chrome
         /// (RC-SEARCH-FIELD-1.2).
         size(size: Size) = size;
-    }
-
-    setters! {
         /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
         width(width: f32) = crate::layout::bound(width);
         /// Shows a busy indicator after the query while results load (RC-SEARCH-FIELD-2.3).
@@ -150,12 +147,8 @@ impl<'a> SearchField<'a> {
         /// Checks the query; an error marks it invalid, a warning only advises
         /// (RC-SEARCH-FIELD-2.2).
         validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
-    }
-
-    /// Names the box's kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the box's kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Marks the search of a widget's own list, which changes only what is shown: it stays usable

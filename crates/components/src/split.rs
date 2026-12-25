@@ -381,29 +381,16 @@ impl Pane {
         self
     }
 
-    /// The smallest size, in the pane's unit.
-    pub fn min(mut self, min: f32) -> Self {
-        self.min = Some(min).filter(is_size);
-        self
-    }
-
-    /// The largest size, in the pane's unit.
-    pub fn max(mut self, max: f32) -> Self {
-        self.max = Some(max).filter(is_size);
-        self
-    }
-
-    /// The pane collapses when dragged below half way to its minimum, or by Enter on a bar beside
-    /// it (RC-SPLIT-2.4).
-    pub fn collapsible(mut self, collapsible: bool) -> Self {
-        self.collapsible = collapsible;
-        self
-    }
-
-    /// The size a collapsed pane keeps, in its unit (0 by default; a rail keeps some).
-    pub fn collapsed_size(mut self, size: f32) -> Self {
-        self.collapsed_size = length_or(size, 0.0);
-        self
+    setters! {
+        /// The smallest size, in the pane's unit.
+        min(min: f32) = Some(min).filter(is_size);
+        /// The largest size, in the pane's unit.
+        max(max: f32) = Some(max).filter(is_size);
+        /// The pane collapses when dragged below half way to its minimum, or by Enter on a bar beside
+        /// it (RC-SPLIT-2.4).
+        collapsible(collapsible: bool) = collapsible;
+        /// The size a collapsed pane keeps, in its unit (0 by default; a rail keeps some).
+        collapsed_size(size: f32) = length_or(size, 0.0);
     }
 
     /// The pane's id.

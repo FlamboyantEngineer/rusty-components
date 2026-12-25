@@ -171,15 +171,8 @@ impl<'a> Wizard<'a> {
         finish_label(label: impl Into<String>) = Some(label.into());
         /// Draws a Cancel button; [`WizardResponse::cancelled`] reports a press.
         cancellable(cancel: bool) => cancel = cancel;
-    }
-
-    /// The level of each panel's heading; one below the enclosing section's, else 3.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.heading_level = Some(level.clamp(1, 6));
-        self
-    }
-
-    setters! {
+        /// The level of each panel's heading; one below the enclosing section's, else 3.
+        heading_level(level: u8) = Some(level.clamp(1, 6));
         /// Names the wizard's group.
         label(label: impl Into<String>) = Some(label.into());
         /// Checks a step once its fields pass, before the wizard moves on (RC-WIZARD-2.2).

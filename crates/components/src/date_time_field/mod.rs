@@ -223,31 +223,15 @@ impl<'a> DateTimeField<'a> {
         /// asked for a range's two ends and for the days between them, up to 200 years from the
         /// start, on every pass, so keep it cheap.
         unavailable(unavailable: impl Fn(Date) -> bool + 'a) = Some(Box::new(unavailable));
-    }
-
-    /// Offers `presets` before the calendar (RC-DATE-TIME-FIELD-3.2).
-    pub fn presets(mut self, presets: impl IntoIterator<Item = DatePreset>) -> Self {
-        self.presets = presets.into_iter().collect();
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock: marks today in the calendar and
-    /// enables the Today and Now actions (RC-DATE-TIME-FIELD-2.2).
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
-    }
-
-    /// The committed value, which marks the field dirty while the value differs.
-    pub fn committed(mut self, committed: Option<String>) -> Self {
-        self.committed = Some(committed.unwrap_or_default());
-        self
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Offers `presets` before the calendar (RC-DATE-TIME-FIELD-3.2).
+        presets(presets: impl IntoIterator<Item = DatePreset>) = presets.into_iter().collect();
+        /// The clock, in seconds since 1970 on the local wall clock: marks today in the calendar and
+        /// enables the Today and Now actions (RC-DATE-TIME-FIELD-2.2).
+        now(now: f64) = Some(now);
+        /// The committed value, which marks the field dirty while the value differs.
+        committed(committed: Option<String>) = Some(committed.unwrap_or_default());
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 }
 
