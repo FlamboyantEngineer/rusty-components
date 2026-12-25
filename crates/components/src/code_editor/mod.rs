@@ -621,14 +621,18 @@ impl<'a> CodeEditor<'a> {
     }
 
     /// The editor's width: the one asked for or the room up to 420, at least 120; a multiline
-    /// editor that resizes both ways keeps the width it was dragged to, at least 200.
+    /// editor that resizes both ways keeps the width it was dragged to, at least 200 and at most
+    /// the room, which gives it back when it grows (RC-CODE-EDITOR-1.8).
     fn frame_width(&self, ui: &Ui, memory: &Memory) -> f32 {
         let width = self
             .width
             .unwrap_or_else(|| ui.available_width().min(420.0))
             .max(120.0);
         match self.resize {
-            CodeResize::Both if self.multiline => memory.width.unwrap_or(width).max(200.0),
+            CodeResize::Both if self.multiline => {
+                let kept = memory.width.unwrap_or(width);
+                kept.min(ui.available_width()).max(200.0)
+            }
             CodeResize::Vertical | CodeResize::Both | CodeResize::None => width,
         }
     }

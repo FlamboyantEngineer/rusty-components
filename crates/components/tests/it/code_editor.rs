@@ -1268,3 +1268,68 @@ fn a_hover_source_is_asked_once_for_each_character() {
     }
     assert_eq!(asked(), 4, "an edit asks again");
 }
+
+/// An editor resized both ways in a room as wide as the second value.
+fn both_ways(room: f32) -> Harness<'static, (String, f32)> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            |ui, (text, room): &mut (String, f32)| {
+                ui.set_max_width(*room);
+                let _ = CodeEditor::new(text)
+                    .label("Source")
+                    .resize(rusty_components::CodeResize::Both)
+                    .show(ui);
+            },
+            ("let a = 1;".to_owned(), room),
+        );
+    harness.run();
+    harness
+}
+
+fn surface<S>(harness: &Harness<'_, S>) -> egui::Rect {
+    harness.rect_of(Role::MultilineTextInput, "Source")
+}
+
+/// Drags the grip of the surface through `points`, each from where it was pressed, and lets go.
+fn drag_grip<S>(harness: &mut Harness<'_, S>, points: &[egui::Vec2]) {
+    let from = surface(harness).max - egui::vec2(4.0, 4.0);
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(primary(from, true));
+    harness.run();
+    for by in points {
+        harness.event(Event::PointerMoved(from + *by));
+        harness.run();
+    }
+    let end = from + points.last().copied().unwrap_or_default();
+    harness.event(primary(end, false));
+    harness.run();
+}
+
+// RC-CODE-EDITOR-1.8: with `Both` the grip sizes the width too, from 200 up to the room beside
+// it; a room that narrows later takes the editor with it, and gives the width back.
+#[test]
+fn both_resizes_the_width_within_its_room() {
+    let mut harness = both_ways(800.0);
+    let left = surface(&harness).left();
+    drag_grip(
+        &mut harness,
+        &[egui::vec2(120.0, 0.0), egui::vec2(250.0, 0.0)],
+    );
+    let wide = surface(&harness).width();
+    assert!((wide - 670.0).abs() < 2.5, "{wide}");
+    harness.state_mut().1 = 300.0;
+    harness.run();
+    let narrow = surface(&harness);
+    assert!(narrow.right() <= left + 300.5, "{narrow:?}");
+    harness.state_mut().1 = 800.0;
+    harness.run();
+    assert!((surface(&harness).width() - wide).abs() < 0.5);
+    drag_grip(&mut harness, &[egui::vec2(900.0, 0.0)]);
+    let most = surface(&harness).width();
+    assert!((most - 800.0).abs() < 2.5, "{most}");
+    drag_grip(&mut harness, &[egui::vec2(-700.0, 0.0)]);
+    let least = surface(&harness).width();
+    assert!((least - 200.0).abs() < 2.5, "{least}");
+}
