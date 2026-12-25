@@ -961,6 +961,68 @@ fn a_reaction_is_recorded_on_its_own_comment() {
     harness.click(Role::Button, "Like 2").run();
     assert_eq!(*harness.state(), ["1", "2"]);
 }
+
+/// A thread of two comments the reader may change until `locked`, by the thread or by comment.
+struct Rights {
+    read_only: bool,
+    refused: bool,
+    changes: Vec<String>,
+}
+
+fn rights_harness() -> Harness<'static, Rights> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            |ui, rights: &mut Rights| {
+                let allowed = !rights.refused;
+                let comments = [
+                    comment("1", "Ben Okafor", "Move the bake time?"),
+                    comment("2", "Ana Lopez", "Yes, moving it.").editable(allowed, allowed),
+                ];
+                ui.button("Before").clicked();
+                let out = CommentThread::new("thread", &comments)
+                    .now(1_765_800_000.0)
+                    .read_only(rights.read_only)
+                    .reply(ReplyOptions::default())
+                    .show(ui);
+                rights.changes.extend(out.edited.map(|(id, _)| id));
+                rights.changes.extend(out.deleted);
+            },
+            Rights {
+                read_only: false,
+                refused: false,
+                changes: Vec::new(),
+            },
+        )
+}
+
+// RC-COMMENT-THREAD-2.6: an editor and a delete confirmation go with the right to them, and the
+// keyboard stays near.
+#[test]
+fn withdrawn_rights_close_the_editor_and_the_confirmation() {
+    for by_thread in [true, false] {
+        for action in ["Edit", "Delete"] {
+            let mut harness = rights_harness();
+            harness.run();
+            harness.click(Role::Button, "Comment actions").run();
+            harness.click_label(action).run_steps(8);
+            let rights = harness.state_mut();
+            rights.read_only = by_thread;
+            rights.refused = !by_thread;
+            harness.run_steps(8);
+            assert!(!harness.shows(Role::MultilineTextInput, "Edit comment"));
+            assert!(!harness.shows(Role::AlertDialog, "Delete comment"));
+            assert!(harness.query_by_role(Role::AlertDialog).is_none());
+            assert_eq!(harness.state().changes, Vec::<String>::new());
+            // A read-only thread has no control left to hold it.
+            assert!(
+                by_thread || harness.ctx.memory(egui::Memory::focused).is_some(),
+                "{action}"
+            );
+        }
+    }
+}
+
 // RC-COMMENT-THREAD-2.1: the time stands on the line below the name, as close as its text.
 #[test]
 fn the_time_follows_the_name_closely() {
@@ -981,6 +1043,7 @@ fn the_time_follows_the_name_closely() {
         name.rect
     );
 }
+
 // RC-COMMENT-THREAD-1.5, RC-COMMENT-THREAD-2.1: the button for hidden replies is in the accent ink,
 // a comment's text has the page's size, and its time is muted.
 #[test]

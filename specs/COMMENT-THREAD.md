@@ -92,6 +92,9 @@ caller attributes.
   shows an error under the comment.
 - **2.5** `body` draws a comment's content in place of its text (returning true when it did), and
   `reactions` draws after it, for a `ReactionBar` or the like.
+- **2.6** An open editor and an open delete confirmation close when the thread turns `read_only` or
+  their comment stops being editable or deletable; a draft goes with its editor, unless its save is
+  under way. Focus moves to the comment's menu button, else to the nearest control.
 
 ## RC-COMMENT-THREAD-3 Text and mentions
 
