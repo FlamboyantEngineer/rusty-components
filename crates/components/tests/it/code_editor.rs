@@ -1358,3 +1358,18 @@ fn the_toolbar_writes_muted_small_type() {
     let row = 2.0 * (editor_rect(&harness).top() - text.rect.center().y);
     assert!((28.0..=31.0).contains(&row), "{row}");
 }
+
+// RC-CODE-EDITOR-1.4: soft wrapping breaks a long line, `Off` keeps it on one row.
+#[test]
+fn wrap_off_keeps_a_long_line_on_one_row() {
+    let long: &'static str = "let harvest = pears + plums + figs + quinces + medlars; "
+        .repeat(8)
+        .leak();
+    let rows = |wrap: rusty_components::CodeWrap| {
+        let mut harness = self::harness(long, move |editor| editor.wrap(wrap));
+        harness.run();
+        drawn(&harness, "harvest").rows.len()
+    };
+    assert!(rows(rusty_components::CodeWrap::Soft) > 1);
+    assert_eq!(rows(rusty_components::CodeWrap::Off), 1);
+}
