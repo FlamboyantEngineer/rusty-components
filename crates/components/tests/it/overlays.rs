@@ -1412,7 +1412,16 @@ fn the_toast_region_shows_the_newest_five() {
     let titles: Vec<String> = names_of(&harness, Role::Status);
     assert_eq!(titles.len(), 5, "{titles:?}");
     assert!(!titles.iter().any(|title| title == "Note 1"), "{titles:?}");
-    let newest = harness.rect_of(Role::Status, "Note 6");
+    let title = harness.rect_of(Role::Status, "Note 6");
+    let newest = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .rev() // The card over its shadows.
+        .map(|card| card.rect)
+        .filter(|card| card.contains_rect(title) && card.width() > 100.0)
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .expect("the newest toast's card");
+    assert!((newest.bottom() - (700.0 - 16.0)).abs() < 1.0, "{newest:?}");
+    assert!((newest.width() - 400.0).abs() < 1.0, "{newest:?}");
     assert!(newest.right() <= 900.0 - 16.0 + 0.5, "{newest:?}");
     assert!(newest.left() >= 900.0 - 16.0 - 400.0 - 0.5, "{newest:?}");
 }
@@ -2208,4 +2217,114 @@ fn a_loading_cards_rows_are_as_tall_as_their_text() {
         (22.0..=28.0).contains(&(stepped - plain)),
         "{stepped} {plain}"
     );
+}
+
+// RC-TOUR-3.1: skipping a tour is remembered like finishing it.
+#[test]
+fn a_skipped_tour_is_remembered() {
+    let mut harness = harness((true, 0_usize), |ui, (open, step)| {
+        let steps = [
+            TourStep::new("First step", "Start here."),
+            TourStep::new("Last step", "That is all."),
+        ];
+        let _ = Tour::new("skipped", &steps)
+            .persist_key("skipped")
+            .show(ui.ctx(), open, step);
+    });
+    assert!(!Tour::completed(&harness.ctx, "skipped"));
+    harness.click(Role::Button, "Skip").run();
+    assert!(!harness.state().0);
+    assert!(Tour::completed(&harness.ctx, "skipped"));
+}
+
+// RC-HOVER-CARD-1.1: the pointer may move into the card, which stays while it is there.
+#[test]
+fn a_hover_card_stays_under_the_pointer() {
+    let mut harness = hover_cards(true);
+    rest_on(&harness, "Ana Lopez");
+    harness.run_steps(14);
+    let card = harness.rect_of_label("About Ana Lopez");
+    harness.event(Event::PointerMoved(card.center()));
+    harness.run_steps(20);
+    harness.get_by_label("About Ana Lopez");
+    harness.event(Event::PointerMoved(Pos2::new(890.0, 690.0)));
+    harness.run_steps(8);
+    assert!(!harness.shows_label("About Ana Lopez"));
+}
+
+// RC-DIALOG-4.3: an info, success or warning dialog draws its tone's glyph before the title,
+// neutral and danger none; `icon` replaces the glyph or removes it.
+#[test]
+fn a_dialogs_tone_draws_its_glyph() {
+    use rusty_components::Glyph;
+    let cases = [
+        (Tone::Neutral, None, None),
+        (Tone::Info, None, Some(Glyph::InformationCircle)),
+        (Tone::Success, None, Some(Glyph::CheckCircle)),
+        (Tone::Warning, None, Some(Glyph::WarningTriangle)),
+        (Tone::Danger, None, None),
+        (Tone::Info, Some(None), None),
+        (Tone::Info, Some(Some(Glyph::Users)), Some(Glyph::Users)),
+    ];
+    let mut plain = f32::NAN;
+    for (tone, icon, drawn) in cases {
+        let harness = harness(true, move |ui, open| {
+            let mut dialog = Dialog::new("toned").title("Move the files?").tone(tone);
+            if let Some(icon) = icon {
+                dialog = dialog.icon(icon);
+            }
+            let _ = dialog.show(ui.ctx(), open, |ui, _| ui.label("Body"));
+        });
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let title = text_at(&harness, "Move the files?").expect("the title is painted");
+        if tone == Tone::Neutral {
+            plain = title.left();
+        }
+        let side = theme.tokens.icon_size_lg;
+        let shift = if drawn.is_some() { side + 6.0 } else { 0.0 };
+        let moved = title.left() - plain;
+        assert!((moved - shift).abs() < 0.5, "{tone:?} {icon:?}: {moved}");
+        let Some(glyph) = drawn else { continue };
+        let color = tone.color(&theme);
+        let area = egui::Rect::from_center_size(
+            egui::pos2(plain + side / 2.0, title.center().y),
+            egui::Vec2::splat(side + 4.0),
+        );
+        let mut shapes = harness.output().shapes.clone();
+        shapes.retain(|clipped| area.contains_rect(clipped.shape.visual_bounding_rect()));
+        super::drawing::assert_draws_glyph(
+            &super::drawing::outline(&shapes, color),
+            glyph,
+            side,
+            color,
+            "the tone",
+        );
+    }
+}
+
+// RC-POPOVER-1.3: a popover without room under its trigger flips above it, unless
+// `should_flip(false)`.
+#[test]
+fn a_popover_flips_only_when_it_may() {
+    for flip in [true, false] {
+        let mut harness = harness((), move |ui, ()| {
+            ui.add_space(650.0);
+            let trigger = ui.add(Button::new("Filters"));
+            let _ = Popover::new("low")
+                .title("Filter results")
+                .should_flip(flip)
+                .show(&trigger, |ui, _| {
+                    ui.set_min_height(80.0);
+                    ui.label("Columns");
+                });
+        });
+        harness.click(Role::Button, "Filters").run_steps(PASSES);
+        let trigger = harness.rect_of(Role::Button, "Filters");
+        let panel = raised_frame(&harness).expect("the open panel");
+        assert_eq!(
+            panel.bottom() <= trigger.top(),
+            flip,
+            "{trigger:?} {panel:?}"
+        );
+    }
 }

@@ -117,6 +117,7 @@ fn inline_escape_cancels() {
     harness.press(Key::Escape).run();
     assert_eq!(harness.state().cancels, 1);
     assert!(!harness.state().dirty);
+    assert!(harness.has_focus(Role::TextInput, "Caption"));
     harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits.len(), 0, "nothing commits");
 }
@@ -236,9 +237,8 @@ fn search_box_locks_when_read_only_or_disabled() {
         let input = harness.get_by_role_and_label(Role::SearchInput, "Search files");
         input.click();
         harness.run();
-        harness
-            .type_in(Role::SearchInput, "Search files", "s")
-            .run();
+        harness.event(egui::Event::Text("s".to_owned()));
+        harness.run();
         assert_eq!(harness.state().0, "report");
     }
 }

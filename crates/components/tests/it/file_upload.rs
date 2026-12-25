@@ -1386,3 +1386,24 @@ fn a_removed_row_keeps_its_commands_at_its_end() {
         assert!(harness.has_focus(Role::Button, &format!("Restore {id}.pdf")));
     }
 }
+
+// RC-FILE-FIELD-1.2: a single-file field that holds its file takes no other.
+#[test]
+fn a_full_single_file_field_takes_no_more() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut FieldState| {
+            let response = FileField::new("Photo", &mut state.value)
+                .offer(std::mem::take(&mut state.offer))
+                .show(ui);
+            let names = response.selected.iter().map(|file| file.name.clone());
+            state.selected.extend(names);
+        },
+        FieldState {
+            value: vec![stored("kept")],
+            offer: vec![OfferedFile::new("one.png", "image/png", 10)],
+            ..FieldState::default()
+        },
+    );
+    harness.run();
+    assert_eq!(harness.state().selected, Vec::<String>::new());
+}

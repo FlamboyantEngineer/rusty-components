@@ -179,6 +179,14 @@ fn alt_arrows_move_the_focused_tab() {
     harness.focus(Role::Tab, "Notes").run();
     harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
     assert_eq!(harness.state().moves, []);
+    // With another modifier held too, the keys are not the tabs'.
+    for more in [Modifiers::SHIFT, Modifiers::CTRL] {
+        harness
+            .press_with(Modifiers::ALT | more, Key::ArrowRight)
+            .run();
+        assert_eq!(harness.state().moves, [], "{more:?}");
+    }
+    harness.focus(Role::Tab, "Notes").run();
     harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
     assert_eq!(
         harness.state().moves,

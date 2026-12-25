@@ -62,9 +62,9 @@ fn segment_text(harness: &Harness<'_, State>, name: &str) -> String {
 fn type_in(harness: &mut Harness<'_, State>, segment: &str, text: &str) {
     harness.focus(Role::SpinButton, segment).run();
     for character in text.chars() {
-        harness
-            .type_in(Role::SpinButton, segment, &character.to_string())
-            .run();
+        // A full segment hands the focus to the next one.
+        harness.event(egui::Event::Text(character.to_string()));
+        harness.run();
     }
 }
 
@@ -961,4 +961,31 @@ fn days_that_cannot_be_picked_say_why() {
     );
     assert_eq!(look("Thursday, April 2, 2026"), (faded, 0), "another month");
     assert_eq!(look("Thursday, March 12, 2026"), (faded, 7), "refused");
+}
+
+// RC-DATE-TIME-FIELD-1.5, RC-FIELD-3.3: a required field shows its validation once the reader
+// has left it, whether it waits for a change or for the focus to leave; the owner's error shows
+// from the start.
+#[test]
+fn a_field_shows_its_validation_once_left() {
+    use rusty_components::ValidationMode;
+    for mode in [ValidationMode::Change, ValidationMode::Blur] {
+        let mut harness = single(date, move |field| {
+            field.required(true).validation_mode(mode)
+        });
+        harness.run();
+        assert_eq!(harness.state().seen.message, None, "{mode:?}");
+        harness.focus(Role::SpinButton, "Month, Due").run();
+        leave(&mut harness);
+        assert_eq!(
+            harness.state().seen.message.as_deref(),
+            Some("A value is required."),
+            "{mode:?}"
+        );
+        assert!(harness.shows_label("A value is required."), "{mode:?}");
+    }
+    let mut harness = single(date, |field| field.error(Some("Choose a working day.")));
+    harness.run();
+    assert!(harness.shows_label("Choose a working day."));
+    assert_eq!(harness.state().seen.status, ValidationStatus::Invalid);
 }

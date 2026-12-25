@@ -449,7 +449,8 @@ fn opening_overlays_fade_in() {
             alphas.first().is_some_and(|alpha| *alpha < 255),
             "{text} starts faded: {alphas:?}"
         );
-        assert_eq!(alphas.last(), Some(&255), "{text}: {alphas:?}");
+        // Opaque once the fast duration, 100 ms or five passes, is over.
+        assert_eq!(alphas.get(6), Some(&255), "{text}: {alphas:?}");
     }
 }
 
@@ -639,4 +640,74 @@ fn drawers_pad_their_header_body_and_footer() {
             && near(a.x.min(b.x), panel.left())),
         "a border 12 px over the footer: {lines:?} {save:?}"
     );
+}
+
+// RC-DIALOG-1.2: the header's actions keep the control height the page has: a separator between
+// two of them shows, and egui's own buttons are as tall as in the body.
+#[test]
+fn a_dialog_header_keeps_the_height_of_its_actions() {
+    let mut harness = sized(true, |ui, open| {
+        let _ = Dialog::new("Report")
+            .header_actions(|ui| {
+                ui.add(egui::Button::new("Print"));
+                ui.add(rusty_components::Separator::vertical());
+                ui.add(egui::Button::new("Share"));
+            })
+            .show(ui.ctx(), open, |ui, _| {
+                ui.add(egui::Button::new("Inside"));
+            });
+    });
+    harness.run_steps(12);
+    let theme = Theme::of_ctx(&harness.ctx);
+    let print = harness.rect_of(Role::Button, "Print");
+    let share = harness.rect_of(Role::Button, "Share");
+    let inside = harness.rect_of(Role::Button, "Inside");
+    assert!(
+        near(print.height(), inside.height()),
+        "{print:?} {inside:?}"
+    );
+    let between = share.right()..print.left();
+    let shapes = &harness.output().shapes;
+    let lines: Vec<Rect> = crate::drawing::painted_rects(shapes)
+        .into_iter()
+        .filter(|rect| rect.fill == theme.border())
+        .map(|rect| rect.rect)
+        .chain(shapes.iter().filter_map(|clipped| {
+            if let Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == theme.border()
+            {
+                Some(Rect::from_two_pos(points[0], points[1]))
+            } else {
+                None
+            }
+        }))
+        .filter(|line| between.contains(&line.center().x) && line.width() < 2.0)
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?} between {share:?} and {print:?}");
+    assert!(lines[0].height() > 10.0, "{lines:?}");
+}
+
+// RC-DRAWER-1.4: a body scrolled to its end keeps 16 px under what it holds.
+#[test]
+fn a_scrolled_drawer_keeps_its_foot() {
+    let mut harness = sized(true, |ui, open: &mut bool| {
+        let _shown = Drawer::new("long")
+            .title("Long")
+            .show(ui.ctx(), open, |ui, _| {
+                for row in 0..60 {
+                    ui.label(format!("Row {row}"));
+                }
+                drop(ui.add(Button::new("Last")));
+            });
+    });
+    harness.run_steps(10);
+    let (panel, _) = raised_panel(&harness);
+    harness.hover_at(panel.center());
+    for _ in 0..6 {
+        harness.event(super::support::wheel_event(vec2(0.0, -2000.0)));
+        harness.run_steps(10);
+    }
+    let last = harness.rect_of(Role::Button, "Last");
+    let foot = panel.bottom() - last.bottom();
+    assert!((foot - 16.0).abs() < 1.5, "{foot}: {last:?} {panel:?}");
 }

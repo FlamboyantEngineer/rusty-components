@@ -932,6 +932,8 @@ fn detail_rows_draw_the_owner_content_and_are_never_selected() {
         .map(|node| node.rect().min.y)
         .fold(f32::INFINITY, f32::min);
     assert!(detail.rect().min.y > wheel);
+    let named = harness.query_all_by_role_and_label(Role::Row, "Wheel");
+    assert_eq!(named.count(), 2, "the row and its details");
     detail.click();
     harness.run();
     assert_eq!(harness.state().state.selected, BTreeSet::new());
@@ -2874,4 +2876,121 @@ fn a_sort_of_the_owners_returns_to_the_first_page() {
     harness.click(Role::ColumnHeader, "Number").run();
     assert_eq!(harness.state().0.page, 1);
     assert_eq!(harness.state().1, 1, "the owner is told");
+}
+
+// RC-TABLE-3.4: assistive technology can focus any row, header or resizer, not only the tab
+// stop: it becomes the tab stop, and the arrow keys go on from it.
+#[test]
+fn assistive_technology_focuses_any_row() {
+    let mut harness = table(desk());
+    harness.run();
+    harness.focus(Role::Row, "Apple").run();
+    assert!(harness.has_focus(Role::Row, "Apple"));
+    harness.focus(Role::Row, "Banana").run();
+    assert!(harness.has_focus(Role::Row, "Banana"));
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.has_focus(Role::Row, "Cherry"));
+    for (role, name) in [
+        (Role::ColumnHeader, "Color"),
+        (Role::Slider, "Resize Name"),
+        (Role::Cell, "Yellow"),
+        (Role::Row, "Apple"),
+    ] {
+        let node = harness.get_by_role_and_label(role, name);
+        let offered = node
+            .accesskit_node()
+            .data()
+            .supports_action(egui::accesskit::Action::Focus);
+        assert!(offered, "{name} offers the focus");
+        node.focus();
+        harness.run();
+        assert!(harness.has_focus(role, name), "{name}");
+    }
+}
+
+// RC-TABLE-17.3: an edit made while an earlier one still waits for the owner reaches the undo
+// history too.
+#[test]
+fn undo_reverts_every_edit_the_owner_still_holds() {
+    let mut harness = editing_table(fruit());
+    harness.run();
+    harness.state_mut().saves_first = true;
+    rename(&mut harness, "Apple", "Pear");
+    rename(&mut harness, "Banana", "Plantain");
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(
+        reported_names(&harness),
+        ["Pear", "Plantain", "Banana", "Apple"]
+    );
+}
+
+// RC-TABLE-4.2, RC-TABLE-4.3: leaving the resizer during a keyboard resize keeps the width, by
+// Tab as by a press elsewhere, and reports it once.
+#[test]
+fn leaving_the_resizer_keeps_the_width() {
+    for by_press in [false, true] {
+        let mut harness = table(desk());
+        harness.run();
+        harness.press(Key::Tab).run();
+        for key in [Key::ArrowUp, Key::ArrowRight, Key::Enter, Key::ArrowRight] {
+            harness.press(key).run();
+            harness.run();
+        }
+        assert!(focused(&harness, Role::Slider, "Resize Name"));
+        if by_press {
+            harness.click(Role::RowHeader, "Banana").run();
+        } else {
+            harness.press(Key::Tab).run();
+        }
+        harness.run();
+        assert_eq!(
+            harness.state().state.widths.get("name"),
+            Some(&170.0),
+            "{by_press}"
+        );
+        assert_eq!(harness.state().widths_changed, 1, "{by_press}");
+    }
+}
+
+// RC-TABLE-17.3: `clear` forgets the edits, so that nothing is left to undo.
+#[test]
+fn a_cleared_history_undoes_nothing() {
+    let mut harness = editing_table(fruit());
+    harness.run();
+    rename(&mut harness, "Apple", "Pear");
+    assert!(harness.state().history.can_undo());
+    harness.state_mut().history.clear();
+    assert!(!harness.state().history.can_undo());
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(reported_names(&harness), ["Pear"]);
+    assert_eq!(harness.state().rows[0].name, "Pear");
+}
+
+// RC-TABLE-1.6: a column's own `wrap` takes the place of the table's.
+#[test]
+fn a_column_wraps_on_its_own() {
+    let height = |own: Option<rusty_components::CellWrap>| {
+        let mut rows = fruit();
+        rows.truncate(1);
+        rows[0].name = "An apple with a name far longer than its column".to_owned();
+        let mut harness = Harness::new_ui_state(
+            move |ui, state: &mut TableState| {
+                let mut name =
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .width(ColumnWidth::Points(120.0));
+                if let Some(own) = own {
+                    name = name.wrap(own);
+                }
+                let _ = Table::new("Fruit", &rows, &[name], |row| row.id.clone()).show(ui, state);
+            },
+            TableState::default(),
+        );
+        harness.run();
+        let rows = harness.query_all_by_role(Role::Row);
+        rows.map(|row| row.rect().height()).fold(0.0, f32::max)
+    };
+    let one_line = height(None);
+    let wrapped = height(Some(rusty_components::CellWrap::Wrap));
+    assert!(wrapped > one_line + 8.0, "{one_line} {wrapped}");
 }

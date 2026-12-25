@@ -246,6 +246,7 @@ fn multiple_combobox_shows_chips() {
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().values, ["pear", "cherry"]);
     assert!(harness.state().open);
+    assert_eq!(harness.state().changes, [ComboboxChangeReason::Select]);
     harness.click(Role::Button, "Remove Pear").run();
     assert_eq!(harness.state().values, ["cherry"]);
     assert_eq!(
@@ -1062,4 +1063,19 @@ fn a_value_the_host_sets_takes_the_place_of_custom_text() {
     assert_eq!(harness.state().text, "Pear");
     assert_eq!(harness.state().value.as_deref(), Some("pear"));
     assert_eq!(harness.state().changes, []);
+}
+
+// RC-COMBOBOX-2.2, RC-COMBOBOX-6.1: deleting the whole text of a single combobox clears its
+// choice, once.
+#[test]
+fn deleting_the_text_clears_the_choice() {
+    let mut harness = holding("pear", |combobox| combobox);
+    harness.focus(Role::EditableComboBox, "Fruit").run();
+    harness.press(Key::End).run();
+    for left in [Some("pear"), Some("pear"), Some("pear"), None] {
+        harness.press(Key::Backspace).run();
+        assert_eq!(harness.state().value.as_deref(), left);
+    }
+    assert_eq!(harness.state().text, "");
+    assert_eq!(harness.state().changes, [ComboboxChangeReason::Clear]);
 }

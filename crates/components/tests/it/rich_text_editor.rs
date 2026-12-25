@@ -1059,6 +1059,12 @@ fn the_document_draws_in_the_editors_look() {
                     { "type": "paragraph", "content": [text("Mulch")] },
                     { "type": "blockquote", "content": [{ "type": "paragraph", "content": [text("Quietly")] }] },
                     { "type": "horizontalRule" },
+                    { "type": "paragraph", "content": [text("Under")] },
+                    { "type": "bulletList", "content": [
+                        { "type": "listItem", "content": [{ "type": "paragraph", "content": [text("Rake")] }] },
+                    ]},
+                    { "type": "codeBlock", "content": [text("let beds = 4;")] },
+                    { "type": "heading", "attrs": { "level": 2 }, "content": [text("Tools")] },
                     { "type": "taskList", "content": [
                         { "type": "taskItem", "attrs": { "checked": true },
                           "content": [{ "type": "paragraph", "content": [text("Dig")] }] },
@@ -1110,6 +1116,93 @@ fn the_document_draws_in_the_editors_look() {
         "the done task is struck"
     );
     let strong = theme.border_strong();
+    let near = |what: &str, found: f32, expected: f32| {
+        assert!(
+            (found - expected).abs() < 0.6,
+            "{what}: {found} for {expected}"
+        );
+    };
+    // Boxes as they stand: a line's words are painted in the middle of its height.
+    let row = |word: &str, height: f32| {
+        let center = self::word(&painted, word).rect.center().y;
+        (center - height / 2.0, center + height / 2.0)
+    };
+    let text_row = size * 1.55;
+    let start = body.rect.left();
+    // The quote: its 3 px bar in the border color, its text 12 px after it.
+    let quiet = word(&painted, "Quietly");
+    let bars = crate::drawing::painted_rects(&harness.output().shapes);
+    let bar = bars
+        .iter()
+        .find(|bar| {
+            bar.fill == theme.border()
+                && bar.rect.width() < 6.0
+                && bar.rect.y_range().contains(quiet.rect.center().y)
+        })
+        .expect("the quote's bar");
+    near("the bar's width", bar.rect.width(), 3.0);
+    near(
+        "the quote's text",
+        quiet.rect.left() - bar.rect.right(),
+        12.0,
+    );
+    // The list: 1.5 em in.
+    near(
+        "the list's text",
+        word(&painted, "Rake").rect.left() - start,
+        1.5 * size,
+    );
+    // The code block: a bordered box 10 by 8 px around its text, at 0.9 em.
+    let code = word(&painted, "let");
+    near("the code's size", code.format.font_id.size, 0.9 * size);
+    let code_box = bars
+        .iter()
+        .find(|code_box| {
+            code_box.fill == theme.surface()
+                && code_box.rect.contains_rect(code.rect)
+                && code_box.rect.width() > 300.0
+        })
+        .expect("the code block's box");
+    near(
+        "the code's inset",
+        code.rect.left() - code_box.rect.left(),
+        10.0,
+    );
+    let (top, bottom) = row("let", 0.9 * text_row);
+    near("over the code", top - code_box.rect.top(), 8.0);
+    near("under the code", code_box.rect.bottom() - bottom, 8.0);
+    assert!(
+        crate::drawing::rings_in(&harness.output().shapes, theme.border())
+            .iter()
+            .any(
+                |(ring, width)| (ring.size() - code_box.rect.size()).length() < 2.5
+                    && (width - 1.0).abs() < 0.01
+            ),
+        "the code block's border"
+    );
+    // A heading: its own em over it.
+    let (tools, _) = row("Tools", 1.3 * size * 1.25);
+    near(
+        "over the heading",
+        tools - code_box.rect.bottom(),
+        1.3 * size,
+    );
+    // The divider: 12 px on both sides.
+    let rule = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            let bounds = clipped.shape.visual_bounding_rect();
+            let between = quiet.rect.bottom()..word(&painted, "Under").rect.top();
+            (bounds.width() > 100.0
+                && bounds.height() <= 2.0
+                && between.contains(&bounds.center().y))
+            .then_some(bounds.center().y)
+        })
+        .expect("the divider");
+    near("over the divider", rule - row("Quietly", text_row).1, 12.5);
+    near("under the divider", row("Under", text_row).0 - rule, 12.5);
     let divider = harness
         .output()
         .shapes

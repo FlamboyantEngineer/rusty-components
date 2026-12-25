@@ -686,3 +686,26 @@ fn a_finished_picture_is_round_at_every_corner() {
         }
     }
 }
+
+// RC-ATTACHMENT-3.2: the wheel scrolls a row too long for its room to its last attachment.
+#[test]
+fn a_row_of_attachments_scrolls_to_its_end() {
+    let mut narrow = group(150.0);
+    narrow.run();
+    let border = rusty_theme::Theme::of_ctx(&narrow.ctx).border();
+    let end = |harness: &Harness<'_, Vec<usize>>| {
+        let frames = crate::drawing::rings_in(&harness.output().shapes, border);
+        frames
+            .iter()
+            .map(|(frame, _)| frame.right())
+            .fold(0.0, f32::max)
+    };
+    assert!(end(&narrow) > 150.0);
+    let row = crate::drawing::rings_in(&narrow.output().shapes, border)[0].0;
+    narrow.hover_at(egui::pos2(75.0, row.center().y));
+    for _ in 0..4 {
+        narrow.event(super::support::wheel_event(egui::vec2(-400.0, 0.0)));
+        narrow.run_steps(10);
+    }
+    assert!(end(&narrow) <= 150.0, "{}", end(&narrow));
+}

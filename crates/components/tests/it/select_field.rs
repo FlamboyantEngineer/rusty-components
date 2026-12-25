@@ -268,6 +268,10 @@ fn the_search_box_filters_the_options() {
         names_of(&harness, Role::ListBoxOption),
         ["Apple", "Apricot"]
     );
+    harness.event(egui::Event::Text("zz".into()));
+    harness.run();
+    assert_eq!(names_of(&harness, Role::ListBoxOption), [""; 0]);
+    harness.get_by_label("No results");
     let mut harness = single(|select| select);
     open(&mut harness);
     assert!(!harness.shows_label("Filter Fruit"));
@@ -312,6 +316,7 @@ fn multiple_toggles_options_and_shows_chips() {
     assert_eq!(trigger_text(&harness), "2 selected");
     harness.click(Role::ListBoxOption, "Apple").run();
     assert_eq!(harness.state().values, ["pear"]);
+    assert_eq!(harness.state().changes, 3, "one for each press");
     assert!(harness.shows_label("Remove Pear"));
 }
 
@@ -604,9 +609,11 @@ fn tree_multiple_propagates_through_branches() {
     open(&mut harness);
     press_row(&mut harness, "Europe");
     press_row(&mut harness, "Norway");
+    assert_eq!(harness.state().changes, 0, "expanding chooses nothing");
     press_row(&mut harness, "Oslo");
     press_row(&mut harness, "Bergen");
     assert_eq!(harness.state().values, ["oslo", "bergen"]);
+    assert_eq!(harness.state().changes, 2);
     assert_eq!(trigger_text(&harness), "1 selected");
     let norway = harness.get_by_role_and_label(Role::TreeItem, "Norway");
     assert_eq!(norway.accesskit_node().is_selected(), Some(true));
@@ -1114,4 +1121,31 @@ fn a_long_list_opens_at_its_chosen_option() {
             );
         }
     }
+}
+
+// RC-COMBOBOX-2.1: the highlighted row alone has the hover fill, and the chosen
+// option's label alone the accent ink.
+#[test]
+fn the_highlighted_and_the_chosen_row_stand_out() {
+    let mut harness = single(|select| select);
+    harness.state_mut().value = Some("banana".to_owned());
+    harness.run();
+    open(&mut harness);
+    harness.press(Key::ArrowDown).run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let look = |name: &str| {
+        let row = harness.rect_of(Role::ListBoxOption, name);
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        let filled = rects.iter().any(|rect| {
+            rect.fill == theme.hover() && (rect.rect.center() - row.center()).length() < 1.0
+        });
+        let texts = crate::drawing::painted_texts(&harness);
+        let label = texts
+            .iter()
+            .find(|text| text.text == name && row.intersects(text.rect));
+        (filled, label.map(|label| label.color))
+    };
+    assert_eq!(look("Apple"), (false, Some(theme.text())));
+    assert_eq!(look("Banana"), (false, Some(theme.accent_ink())), "chosen");
+    assert_eq!(look("Cherry"), (true, Some(theme.text())), "highlighted");
 }

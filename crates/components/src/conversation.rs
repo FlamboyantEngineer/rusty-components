@@ -423,8 +423,8 @@ impl<'a> Message<'a> {
                         let room = ui.available_width();
                         let last: Option<f32> =
                             crate::common::memory::recall_drawn(ui.ctx(), width_id);
-                        // Items that fit on one line are laid out on it, measured exactly; only
-                        // a footer wider than the message wraps (between items).
+                        // Items that fit on one line are laid out on it, measured exactly; a
+                        // footer wider than the message wraps, its texts too.
                         let fits = last.is_none_or(|last| last <= room);
                         let spare = match last {
                             Some(last) if end && fits => room - last,
@@ -437,7 +437,9 @@ impl<'a> Message<'a> {
                         };
                         ui.allocate_ui_with_layout(vec2(room, 0.0), layout, |ui| {
                             ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            if fits {
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            }
                             // An end footer not measured yet stays hidden for its first frame,
                             // rather than flash at the start edge; discarding the pass instead
                             // would replay its input, and run a press in the footer twice.
@@ -458,7 +460,10 @@ impl<'a> Message<'a> {
                                 Some(_) | None => ui.min_rect().right() - start,
                             };
                             crate::common::memory::keep_drawn(ui.ctx(), width_id, used);
-                            if end && last.is_none_or(|last| (last - used).abs() > 0.5) {
+                            // The next frame places an end footer, and wraps one that ran past
+                            // the message.
+                            let moved = last.is_none_or(|last| (last - used).abs() > 0.5);
+                            if moved && (end || used > room) {
                                 ui.ctx().request_repaint();
                             }
                         });

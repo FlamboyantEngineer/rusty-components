@@ -16,12 +16,14 @@ struct Person {
     expanded: bool,
     mode: AppearanceMode,
     picked: Vec<String>,
+    appearance_changes: usize,
 }
 
 /// A start panel named Navigation with the person's menu at its foot.
 fn show(ui: &mut egui::Ui, person: &mut Person, id: &str, expanded: bool, overlay_below: f32) {
     let mut mode = person.mode;
     let mut picked = Vec::new();
+    let mut changes = 0;
     let response = DockPanel::new(id, "Navigation")
         .position(DockPosition::Start)
         .default_expanded(expanded)
@@ -30,7 +32,8 @@ fn show(ui: &mut egui::Ui, person: &mut Person, id: &str, expanded: bool, overla
         .user_menu(
             DockUserMenu::new("Maria Santos", |menu| {
                 menu.section("Maria Santos");
-                let _ = menu.ui().add(DockUserAppearance::new(&mut mode));
+                let appearance = menu.ui().add(DockUserAppearance::new(&mut mode));
+                changes += usize::from(appearance.changed());
                 if menu.add(MenuItem::new("Logout")).clicked() {
                     picked.push("Logout".to_owned());
                 }
@@ -42,6 +45,7 @@ fn show(ui: &mut egui::Ui, person: &mut Person, id: &str, expanded: bool, overla
     person.expanded = response.state.expanded;
     person.mode = mode;
     person.picked.extend(picked);
+    person.appearance_changes += changes;
 }
 
 fn harness(
@@ -120,6 +124,7 @@ fn user_appearance_picks_a_mode_and_keeps_the_menu_open() {
     harness.get_by_role_and_label(Role::Group, "Theme");
     harness.click(Role::MenuItemRadio, "Dark appearance").run();
     assert_eq!(harness.state().mode, AppearanceMode::Dark);
+    assert_eq!(harness.state().appearance_changes, 1);
     assert!(harness.shows_label("Logout"));
 }
 
@@ -198,4 +203,24 @@ fn the_appearance_modes_are_items_of_the_menu() {
     assert_eq!(harness.state().mode, AppearanceMode::Dark);
     assert_eq!(mode(&harness, "Dark appearance"), (true, true));
     assert_eq!(mode(&harness, "System appearance"), (false, false));
+}
+
+// RC-DOCK-PANEL-5.3: the chosen appearance mode alone is ringed in the text color.
+#[test]
+fn the_chosen_appearance_mode_is_ringed() {
+    let mut harness = harness("test-user-ring", true, 900.0, 0.0);
+    harness.run();
+    harness.click(Role::Button, "Maria Santos Engineer").run();
+    let text = rusty_components::Theme::of_ctx(&harness.ctx).text();
+    for name in ["Dark appearance", "Light appearance"] {
+        harness.click(Role::MenuItemRadio, name).run();
+        let item = harness.rect_of(Role::MenuItemRadio, name);
+        let mut rings = crate::drawing::rings_in(&harness.output().shapes, text);
+        // The 14 px glyph and 3 px around it.
+        rings.retain(|(ring, _)| (ring.width() - 20.0).abs() < 1.5);
+        assert!(
+            matches!(rings[..], [(ring, _)] if (ring.center() - item.center()).length() < 1.0),
+            "{name} at {item:?}: {rings:?}"
+        );
+    }
 }

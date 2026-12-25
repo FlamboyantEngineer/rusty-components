@@ -1596,3 +1596,36 @@ fn a_footer_that_wrapped_goes_back_to_the_end() {
     harness.run_steps(6);
     assert_eq!(harness.rect_of(Role::Button, "Copy 0"), at_end);
 }
+
+// RC-PROSE-TABLE-2.2: the heading row, the footer and the cells of a row header column are strong,
+// the other cells regular.
+#[test]
+fn prose_table_headers_are_strong() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        ui.add(
+            ProseTable::new([
+                ProseColumn::new("Planet").row_header(true),
+                ProseColumn::new("Moons"),
+            ])
+            .row(ProseRow::new(["Jupiter", "95"]))
+            .footer(ProseRow::new(["Total", "241"])),
+        );
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let family = |weight| theme.font(theme.tokens.font_size, weight).family;
+    let strong = family(rusty_theme::Weight::Strong);
+    assert_ne!(strong, family(rusty_theme::Weight::Regular));
+    for (text, expected) in [
+        ("Planet", &strong),
+        ("Moons", &strong),
+        ("Jupiter", &strong),
+        ("95", &family(rusty_theme::Weight::Regular)),
+        ("Total", &strong),
+        ("241", &strong),
+    ] {
+        let drawn = painted_text(&harness, text).format.font_id.family;
+        assert_eq!(&drawn, expected, "{text}");
+    }
+}

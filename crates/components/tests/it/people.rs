@@ -904,6 +904,13 @@ fn description_columns_split_rows_and_spans_take_room() {
         narrow.iter().all(|place| place.1 == narrow[0].1),
         "{narrow:?}"
     );
+    // The width at which the columns start, whatever margin the page has around the list.
+    let margin = 1000.0 - list_width(1000.0);
+    let lines = |width: f32| {
+        let places = description_places(width + margin, rows(), &values);
+        places.iter().filter(|place| place.0 == places[0].0).count()
+    };
+    assert_eq!((lines(703.0), lines(704.0)), (1, 4));
     let spans = description_places(
         1000.0,
         vec![
@@ -1082,4 +1089,104 @@ fn rows_with_one_label_stay_apart() {
         assert!(harness.shows_label(value), "{value}");
         assert!(!harness.shows_label(other), "{other}");
     }
+}
+
+// RC-AVATAR-11.1: active is a success dot, away a warning one, busy a danger one, idle a hollow one
+// ringed in the muted color.
+#[test]
+fn each_status_draws_its_own_dot() {
+    let theme = |harness: &Harness<'_>| rusty_components::Theme::of_ctx(&harness.ctx);
+    for status in PresenceStatus::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Avatar::new("Ada Lovelace").status(status));
+        });
+        harness.run();
+        let theme = theme(&harness);
+        let expected = match status {
+            PresenceStatus::Active => (theme.canvas(), theme.tokens.success.color()),
+            PresenceStatus::Away => (theme.canvas(), theme.tokens.warning_fill.color()),
+            PresenceStatus::Busy => (theme.canvas(), theme.tokens.danger.color()),
+            PresenceStatus::Idle => (theme.muted(), theme.canvas()),
+        };
+        let circles = drawn(&harness).circles;
+        let [.., (_, _, ring), (_, _, fill)] = circles[..] else {
+            panic!("{status:?}: a ring and a dot, {circles:?}");
+        };
+        assert_eq!((ring, fill), expected, "{status:?}");
+    }
+}
+
+// RC-AVATAR-2.1: the initials grow with the avatar.
+#[test]
+fn initials_grow_with_the_avatar() {
+    for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Avatar::new("Ada Lovelace").size(size));
+        });
+        harness.run();
+        let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+        let expected = match size {
+            Size::Xs | Size::Sm => tokens.font_size_2xs,
+            Size::Md => tokens.font_size_md,
+            Size::Lg => tokens.font_size_lg,
+        };
+        let drawn = painted_text(&harness, "AL").format.font_id.size;
+        assert!((drawn - expected).abs() < 0.01, "{size:?}: {drawn}");
+    }
+}
+
+// RC-AVATAR-GROUP-1.1: grouped avatars overlap by 6, 6, 10 and 12 px by size, each with a 2 px ring
+// in the canvas color around it.
+#[test]
+fn grouped_avatars_overlap_by_their_size() {
+    for (size, overlap) in [
+        (Size::Xs, 6.0),
+        (Size::Sm, 6.0),
+        (Size::Md, 10.0),
+        (Size::Lg, 12.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(AvatarGroup::new(["Ada Lovelace", "Grace Hopper"].map(Avatar::new)).size(size));
+        });
+        harness.run();
+        let ada = harness.rect_of(Role::Image, "Ada Lovelace");
+        let grace = harness.rect_of(Role::Image, "Grace Hopper");
+        let apart = grace.left() - ada.right();
+        assert!((apart + overlap).abs() < 0.5, "{size:?}: {apart}");
+        let canvas = rusty_components::Theme::of_ctx(&harness.ctx).canvas();
+        let rings = super::drawing::fills_in(&harness, canvas);
+        for avatar in [ada, grace] {
+            assert!(rings.contains(&avatar.expand(2.0)), "{avatar:?} {rings:?}");
+        }
+    }
+}
+
+// RC-STEPS-1.1: compact steps say "Completed" once all are done, side by side; stacked they show
+// the current step's text beside its marker.
+#[test]
+fn compact_steps_say_where_they_are() {
+    let words = |build: fn(Steps) -> Steps| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _ = build(Steps::new(import_steps()).compact(true)).show(ui);
+        });
+        harness.run();
+        let texts = super::drawing::painted_texts(&harness);
+        texts.into_iter().map(|text| text.text).collect::<Vec<_>>()
+    };
+    let done = words(|steps| steps.complete(true));
+    assert!(done.contains(&"Completed".to_owned()), "{done:?}");
+    let down = words(|steps| steps.current("prepare").vertical(true));
+    for text in ["Prepare", "Match the columns"] {
+        assert!(down.contains(&text.to_owned()), "{down:?}");
+    }
+    assert!(!down.contains(&"Review".to_owned()), "{down:?}");
+}
+
+/// The width a widget has on a page `page` wide.
+fn list_width(page: f32) -> f32 {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(page, 400.0))
+        .build_ui_state(|ui, width: &mut f32| *width = ui.available_width(), 0.0);
+    harness.run();
+    *harness.state()
 }

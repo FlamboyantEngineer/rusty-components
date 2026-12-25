@@ -860,9 +860,6 @@ impl List {
                 .layout(egui::Layout::top_down_justified(egui::Align::Min)),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if busy {
-                    ui.ctx().set_cursor_icon(CursorIcon::Progress);
-                }
                 let mut list = ListUi {
                     ui,
                     id,
@@ -972,6 +969,10 @@ impl List {
         );
         let (inner_value, pressed, aux_pressed, navigated_past_start) = inner.inner;
         let response = inner.response;
+        // `.ui-list[aria-busy='true'] { cursor: progress }`, over what its rows ask for.
+        if busy && ui.rect_contains_pointer(response.rect) {
+            ui.ctx().set_cursor_icon(CursorIcon::Progress);
+        }
         let label = self.label;
         crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::List);

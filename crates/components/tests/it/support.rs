@@ -22,6 +22,7 @@ pub(super) trait Drive {
     fn click_label(&mut self, label: &str) -> &mut Self;
     fn focus(&mut self, role: Role, label: &str) -> &mut Self;
     fn focus_label(&mut self, label: &str) -> &mut Self;
+    /// The widget must have the focus: typed text reaches no other.
     fn type_in(&mut self, role: Role, label: &str, text: &str) -> &mut Self;
     fn press(&mut self, key: Key) -> &mut Self;
     fn press_with(&mut self, modifiers: Modifiers, key: Key) -> &mut Self;
@@ -65,7 +66,14 @@ impl<S> Drive for Harness<'_, S> {
 
     #[track_caller]
     fn type_in(&mut self, role: Role, label: &str, text: &str) -> &mut Self {
-        self.get_by_role_and_label(role, label).type_text(text);
+        let node = self.get_by_role_and_label(role, label);
+        // A list opened by typing shows its active option as focused; the field keeps the focus.
+        let focus = self.ctx.memory(egui::Memory::focused);
+        assert!(
+            focus.is_some_and(|id| id.accesskit_id() == node.accesskit_node().locate().0),
+            "typed text goes to the focused widget: focus {label:?} first"
+        );
+        node.type_text(text);
         self
     }
 

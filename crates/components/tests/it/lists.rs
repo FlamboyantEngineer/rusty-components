@@ -1441,3 +1441,72 @@ fn a_list_in_a_row_takes_its_full_height() {
         .fold(f32::INFINITY, f32::min);
     assert!(clip >= last.bottom() - 0.5, "cut at {clip}: {last:?}");
 }
+
+// RC-LIST-ROW-1.6: a loading list shows the progress cursor over its rows, those with a command
+// too, and leaves the pointer alone elsewhere in the window.
+#[test]
+fn a_loading_list_changes_the_cursor_over_itself_only() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 300.0))
+        .build_ui(|ui| {
+            ui.set_max_width(300.0);
+            let _ = List::new("rows")
+                .label("Rows")
+                .loading(Some(ListLoading::Loading))
+                .show(ui, |list| {
+                    list.row(ListRow::new("open", "Open").action());
+                    list.row(ListRow::new("plain", "Plain"));
+                });
+        });
+    harness.step();
+    let mut cursor = |at: egui::Pos2| {
+        harness.event(Event::PointerMoved(at));
+        harness.run_steps(2);
+        harness.output().platform_output.cursor_icon
+    };
+    assert_eq!(cursor(pos2(500.0, 200.0)), egui::CursorIcon::Default);
+    let open = cursor(pos2(100.0, 20.0));
+    assert_eq!(open, egui::CursorIcon::Progress, "over a command");
+    let plain = harness.rect_of_label("Plain").center();
+    harness.event(Event::PointerMoved(plain));
+    harness.run_steps(2);
+    let over = harness.output().platform_output.cursor_icon;
+    assert_eq!(over, egui::CursorIcon::Progress, "over a plain row");
+}
+
+// RC-LIST-ROW-2.10: an outlined row stands in a bordered box, a muted one on a faint fill, a plain
+// one on neither.
+#[test]
+fn row_variants_draw_their_box() {
+    use rusty_components::RowVariant;
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = List::new("variants").show(ui, |list| {
+            for (key, variant) in [
+                ("Plain", RowVariant::Default),
+                ("Outlined", RowVariant::Outline),
+                ("Muted", RowVariant::Muted),
+            ] {
+                list.row(ListRow::new(key, key).variant(variant));
+            }
+        });
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let faint =
+        rusty_components::Theme::mix(theme.surface(), theme.text(), theme.tokens.tint_subtle);
+    let rects = crate::drawing::painted_rects(&harness.output().shapes);
+    let around = |name: &str| {
+        let text = crate::drawing::assert_painted(&harness, name).center();
+        let boxes = rects.iter().filter(|rect| rect.rect.height() < 60.0);
+        let boxes = boxes.filter(|rect| rect.rect.contains(text));
+        (
+            boxes
+                .clone()
+                .any(|rect| rect.stroke == egui::Stroke::new(1.0, theme.border())),
+            boxes.clone().any(|rect| rect.fill == faint),
+        )
+    };
+    assert_eq!(around("Plain"), (false, false));
+    assert_eq!(around("Outlined"), (true, false));
+    assert_eq!(around("Muted"), (false, true));
+}

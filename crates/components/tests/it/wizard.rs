@@ -733,3 +733,25 @@ fn a_read_only_questionnaire_edges_its_boxes_in_dashes() {
         assert_eq!(answers, if read_only { 1 } else { 2 });
     }
 }
+
+// RC-WIZARD-1.4: a line in the border color crosses the wizard over its footer.
+#[test]
+fn a_line_stands_over_the_footer() {
+    let steps = [WizardStep::new("account", "Account")];
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = Wizard::new("setup", &steps).show(ui, |ui, _| ui.label("Body"));
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let body = harness.rect_of_label("Body");
+    let button = harness.rect_of(Role::Button, "Finish");
+    let ends = dash_ends_in(&harness, theme.border());
+    let between: Vec<egui::Pos2> = ends
+        .into_iter()
+        .filter(|end| end.y > body.bottom() && end.y < button.top())
+        .collect();
+    assert!(
+        matches!(between[..], [start, end] if (start.y - end.y).abs() < 0.01 && end.x - start.x > 400.0),
+        "{between:?}"
+    );
+}

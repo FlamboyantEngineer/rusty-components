@@ -665,6 +665,7 @@ fn the_focused_day_stops_at_the_ends() {
 fn the_day_view_shows_one_day() {
     let mut harness = calendar(book(CalendarViewKind::Day));
     harness.run();
+    harness.get_by_role_and_label(Role::Group, "Team");
     assert_eq!(harness.query_all_by_role(Role::ColumnHeader).count(), 1);
     harness.get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM");
     assert!(harness.query_by_label_contains("Retro").is_none());
@@ -899,4 +900,73 @@ fn a_half_hour_event_cuts_no_letters() {
         }
     }
     assert!(drawn > 0);
+}
+
+// RC-CALENDAR-VIEW-1.4: the week's column header and the agenda's heading draw today in the accent
+// ink and the other days muted.
+#[test]
+fn today_stands_out_in_the_week_and_the_agenda() {
+    for (kind, today, other) in [
+        (CalendarViewKind::Week, "Wed", "Tue"),
+        (CalendarViewKind::Agenda, "Wednesday, March 11, 2026", ""),
+    ] {
+        let mut harness = calendar(book(kind));
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let texts = super::drawing::painted_texts(&harness);
+        let color = |name: &str| {
+            let mut found = texts.iter().filter(|painted| painted.text == name);
+            found.next().map(|painted| painted.color)
+        };
+        assert_eq!(color(today), Some(theme.accent_ink()), "{kind:?}");
+        if !other.is_empty() {
+            assert_eq!(color(other), Some(theme.muted()), "{kind:?}");
+        }
+    }
+}
+
+// RC-CALENDAR-VIEW-6.2: while an event is dragged, dashes in the accent color outline the place
+// where it would land.
+#[test]
+fn a_dragged_event_shows_a_dashed_preview() {
+    let mut harness = calendar(book(CalendarViewKind::Week));
+    harness.run();
+    let accent = rusty_components::Theme::of_ctx(&harness.ctx).accent();
+    let dashes = |harness: &Harness<'_, Book>| {
+        let mut places = egui::Rect::NOTHING;
+        for clipped in &harness.output().shapes {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == accent
+                && (stroke.width - 2.0).abs() < 0.01
+                && points[0].distance(points[1]) < 5.0
+            {
+                places.extend_with(points[0]);
+                places.extend_with(points[1]);
+            }
+        }
+        places
+    };
+    assert_eq!(dashes(&harness), egui::Rect::NOTHING);
+    let block = harness.rect_of(Role::Button, "Review, 10:00 – 11:00 AM");
+    let from = block.center();
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(primary(from, true));
+    harness.run();
+    for down in [20.0, 40.0] {
+        harness.event(Event::PointerMoved(from + egui::vec2(0.0, down)));
+        harness.run();
+    }
+    let preview = dashes(&harness);
+    assert!(
+        (preview.center().y - block.center().y - 40.0).abs() < 2.0,
+        "an hour on: {preview:?} from {block:?}"
+    );
+    assert!(
+        (preview.height() - block.height()).abs() < 4.0,
+        "{preview:?}"
+    );
+    harness.event(primary(from + egui::vec2(0.0, 40.0), false));
+    harness.run();
+    assert_eq!(dashes(&harness), egui::Rect::NOTHING, "gone once dropped");
 }

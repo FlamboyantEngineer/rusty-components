@@ -80,7 +80,6 @@ impl<T> Run<'_, '_, T> {
         let name = format!("{heading} {count_words}");
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         accesskit_node(ui.ctx(), row_id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             crate::common::access::set_level(node, level);
             node.set_expanded(expanded);
@@ -149,6 +148,8 @@ impl<T> Run<'_, '_, T> {
         }
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() && !is_current {
             self.next = Some(spot);

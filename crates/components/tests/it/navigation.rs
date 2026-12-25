@@ -13,7 +13,7 @@ use rusty_components::{
     Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
-use super::support::{Drive as _, focused_label, press_at, wheel_event};
+use super::support::{Drive as _, focused_label, press_at, primary, wheel_event};
 
 fn trail() -> Vec<Crumb> {
     vec![
@@ -2176,4 +2176,141 @@ fn the_zoom_grooves_ends_are_the_thumbs() {
     let groove = grooves.iter().find(|fill| slider.contains_rect(**fill));
     let width = groove.map(egui::Rect::width);
     assert_eq!(width, Some(slider.width()), "{grooves:?} in {slider:?}");
+}
+
+// RC-BREADCRUMB-1.2, RC-BREADCRUMB-1.7: a crumb hidden in the menu opens its address too.
+#[test]
+fn a_hidden_crumb_opens_its_address() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 200.0))
+        .build_ui(|ui| {
+            let mut crumbs = trail();
+            crumbs[1] = Crumb::new("Garden").id("garden").url("#garden");
+            let _ = Breadcrumb::new(crumbs)
+                .overflow(BreadcrumbOverflow::Menu)
+                .show(ui);
+        });
+    harness.run();
+    harness.get_by_label_contains("more item").click();
+    harness.run();
+    let entry = harness.rect_of_label("Garden").center();
+    harness.event(egui::Event::PointerMoved(entry));
+    let mut opened = Vec::new();
+    for pressed in [true, false] {
+        harness.event(super::support::primary(entry, pressed));
+        for _ in 0..3 {
+            harness.step();
+            let commands = &harness.output().platform_output.commands;
+            opened.extend(commands.iter().filter_map(|command| {
+                if let egui::OutputCommand::OpenUrl(open) = command {
+                    Some(open.url.clone())
+                } else {
+                    None
+                }
+            }));
+        }
+    }
+    assert_eq!(opened, ["#garden"]);
+}
+
+// RC-NAVIGATION-MENU-2.3: the panel a resting mouse opened stays while the pointer is over it,
+// another item takes its place at once, and a press pins it: it stays after the pointer left.
+#[test]
+fn a_hovered_navigation_panel_stays_switches_and_pins() {
+    let far = egui::pos2(690.0, 390.0);
+    let mut harness = site_menu(true);
+    harness.run_steps(2);
+    let guides = harness.rect_of(Role::Button, "Guides").center();
+    let tools = harness.rect_of(Role::Button, "Tools").center();
+    harness.event(egui::Event::PointerMoved(guides));
+    harness.run_steps(8);
+    let link = harness.rect_of(Role::Link, "Planting").center();
+    harness.event(egui::Event::PointerMoved(link));
+    harness.run_steps(20);
+    assert_eq!(harness.state().0.as_deref(), Some("guides"), "over it");
+
+    harness.event(egui::Event::PointerMoved(tools));
+    harness.run_steps(2);
+    assert_eq!(harness.state().0.as_deref(), Some("tools"), "at once");
+
+    for pressed in [true, false] {
+        harness.event(primary(tools, pressed));
+        harness.run_steps(2);
+    }
+    assert_eq!(harness.state().0.as_deref(), Some("tools"), "pinned");
+    harness.event(egui::Event::PointerMoved(far));
+    harness.run_steps(20);
+    assert_eq!(harness.state().0.as_deref(), Some("tools"), "still pinned");
+}
+
+// RC-NAVIGATION-MENU-2.3: a finger never opens an item by resting on it.
+#[test]
+fn a_finger_does_not_hover_a_navigation_item_open() {
+    let mut harness = site_menu(true);
+    harness.run_steps(2);
+    let guides = harness.rect_of(Role::Button, "Guides").center();
+    harness.event(egui::Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase: egui::TouchPhase::Start,
+        pos: guides,
+        force: None,
+    });
+    harness.event(egui::Event::PointerMoved(guides));
+    harness.run_steps(10);
+    assert_eq!(harness.state().0, None);
+}
+
+// RC-NAVIGATION-MENU-1.2: the panel is at most 560 px wide, however wide its content and its room.
+#[test]
+fn a_navigation_panel_is_at_most_560_wide() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(1200.0, 500.0))
+        .build_ui_state(
+            |ui, (open, room): &mut (Option<String>, f32)| {
+                let _ = NavigationMenu::new("Main").show_with(ui, open, |nav| {
+                    nav.item("guides", "Guides", |panel| {
+                        *room = panel.ui().available_width();
+                        panel.link(NavigationLink::new("Planting"));
+                    });
+                });
+            },
+            (Some("guides".to_owned()), 0.0),
+        );
+    harness.run();
+    // `padding: 16px` on both sides, and the 1 px border.
+    let room = harness.state().1;
+    assert!(room > 500.0 && room <= 560.0 - 32.0, "{room}");
+}
+
+// RC-OVERFLOW-LIST-1.3: a hidden item keeps the size it had: it is not measured again each frame.
+#[test]
+fn overflow_list_measures_a_hidden_item_once() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(200.0, 60.0))
+        .build_ui_state(
+            |ui, drawn: &mut Vec<&'static str>| {
+                let fruit = ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"];
+                let _ = OverflowList::new("measured").show(
+                    ui,
+                    &fruit,
+                    |fruit| (*fruit).to_owned(),
+                    |ui, fruit, _| {
+                        drawn.push(fruit);
+                        ui.add(Badge::new(*fruit));
+                    },
+                    |ui, rest| {
+                        ui.add(Badge::new(format!("+{}", rest.len())));
+                    },
+                );
+            },
+            Vec::new(),
+        );
+    harness.run();
+    assert!(!harness.shows_label("Fig"), "it is hidden");
+    assert!(harness.state().contains(&"Fig"), "measured at first");
+    harness.state_mut().clear();
+    harness.run_steps(3);
+    let again = harness.state().iter().filter(|name| **name == "Fig");
+    assert_eq!(again.count(), 0, "and not again");
 }

@@ -871,6 +871,9 @@ impl<T> Board<'_, T> {
                 .layout(layout),
         );
         child.spacing_mut().item_spacing.x = 4.0;
+        if dragging {
+            child.multiply_opacity(tokens.dragging_opacity);
+        }
         let mut expanded = !collapsed;
         let toggle_label = if collapsed {
             strings::expand_panel(&column.title)

@@ -347,3 +347,24 @@ fn a_view_the_host_closes_hands_its_focus_on() {
         assert_eq!(focused_label(&harness).as_deref(), Some(takes));
     }
 }
+
+// RC-SPLIT-TABS-2.4: a view without tabs shows the `empty` text, muted, small and centred.
+#[test]
+fn a_view_without_tabs_shows_its_empty_text() {
+    let empty = SplitTabsNode::group("only", Vec::new());
+    let mut harness = harness(empty);
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let text = crate::drawing::painted_text(&harness, "Nothing here");
+    assert_eq!(text.color, theme.muted());
+    assert!((text.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
+    assert!(
+        (text.rect.center().x - 400.0).abs() < 2.0,
+        "{:?}",
+        text.rect
+    );
+    let mut full = self::harness(two_views());
+    full.run();
+    let texts = crate::drawing::painted_texts(&full);
+    assert!(texts.iter().all(|text| text.text != "Nothing here"));
+}

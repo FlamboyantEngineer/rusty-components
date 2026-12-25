@@ -396,9 +396,9 @@ impl<'a> NumberField<'a> {
             frame: Some(group),
             ..BareText::new(control_id, &font, text_rect.width())
         };
-        let mut response = ui.put(text_rect, |ui: &mut Ui| {
-            look.show(ui, &mut draft.text).response.response
-        });
+        // In a child of its own: the field's cursor stays under the frame.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
+        let mut response = look.show(&mut child, &mut draft.text).response.response;
         let parsed = if draft.edited || draft.text != before {
             text::read(&draft.text)
         } else {

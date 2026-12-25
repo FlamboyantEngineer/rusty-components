@@ -496,6 +496,12 @@ fn rc_diagram_canvas_5_2_escape_gives_up_a_started_connection() {
     harness.click_label("Inlet, out").run();
     focus_node(&mut harness, "Outlet");
     press_key(&mut harness, Key::Escape, Modifiers::NONE);
+    assert!(
+        harness
+            .query_by_label_contains("Connection cancelled")
+            .is_some(),
+        "assistive technology hears it"
+    );
     focus_node(&mut harness, "Outlet");
     press_key(&mut harness, Key::Enter, Modifiers::NONE);
     assert_eq!(harness.state().connected, None);
@@ -1384,4 +1390,18 @@ fn the_outlines_links_wrap_inside_its_frame() {
             }
         }
     }
+}
+
+#[test]
+fn rc_diagram_canvas_4_1_space_selects_the_focused_node() {
+    let mut harness = canvas(true);
+    harness.run();
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Space, Modifiers::NONE);
+    assert_eq!(harness.state().selection.len(), 1);
+    let chosen = harness.state().selection.clone();
+    focus_node(&mut harness, "Inlet");
+    press_key(&mut harness, Key::Space, Modifiers::SHIFT);
+    assert_eq!(harness.state().selection.len(), 2, "Shift adds");
+    assert!(harness.state().selection.is_superset(&chosen));
 }

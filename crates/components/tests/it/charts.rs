@@ -1531,3 +1531,96 @@ fn the_category_axis_goes_on_under_the_bars() {
         assert!(axis > bar, "{orientation:?}: {axis:?} after {bar:?}");
     }
 }
+
+// RC-CHART-6.4: the table's rows stand in the order of x, whichever series has the point.
+#[test]
+fn line_table_orders_its_rows_by_x() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 360.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("samples", "Samples")
+                .series(LineSeries::new("a", "First", [(1.0, 10.0), (3.0, 30.0)]))
+                .series(LineSeries::new("b", "Second", [(2.0, 20.0)]))
+                .default_table_view(true)
+                .show(ui);
+        });
+    harness.run();
+    let headers = super::support::names_of(&harness, Role::RowHeader);
+    assert_eq!(headers, ["1", "2", "3"]);
+    let _ = harness.get_by_role_and_label(Role::Cell, "30");
+}
+
+// RC-CHART-6.2: a point is filled with its series color while it is active, with the canvas
+// otherwise.
+#[test]
+fn an_active_point_is_filled() {
+    let mut harness = levels_chart(vec![level("Level", &[3.0, 5.0, 4.0])], |chart| chart);
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let color = rusty_components::series_color(&theme, 0, None);
+    let points = |harness: &Harness<'_>| -> Vec<(egui::Pos2, egui::Color32)> {
+        let shapes = harness.output().shapes.iter();
+        shapes
+            .filter_map(|clipped| {
+                if let egui::Shape::Circle(circle) = &clipped.shape
+                    && circle.stroke.color == color
+                {
+                    Some((circle.center, circle.fill))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    let rest = points(&harness);
+    assert!(
+        rest.iter().all(|(_, fill)| *fill == theme.canvas()),
+        "{rest:?}"
+    );
+    harness.hover_at(rest[1].0);
+    harness.run();
+    let fills: Vec<egui::Color32> = points(&harness).iter().map(|(_, fill)| *fill).collect();
+    assert_eq!(fills, [theme.canvas(), color, theme.canvas()]);
+}
+
+// RC-CHART-9.1: the label of a horizontal line stands over its end, that of a vertical one beside
+// its top.
+#[test]
+fn reference_labels_stand_at_the_end_and_the_top() {
+    let harness = levels_chart(vec![level("Level", &[3.0, 5.0, 4.0])], |chart| {
+        chart
+            .reference(Reference::line("goal", "Goal", 4.5))
+            .x_reference(Reference::line("start", "Start", 2.0))
+    });
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let mut lines: Vec<egui::Rect> = segments(&harness.output().shapes)
+        .into_iter()
+        .filter(|(_, stroke)| stroke.color == theme.text() && (stroke.width - 1.5).abs() < 0.01)
+        .map(|(ends, _)| egui::Rect::from_two_pos(ends[0], ends[1]))
+        .collect();
+    lines.retain(|dash| dash.width().max(dash.height()) > 1.0);
+    let line = |across: bool| {
+        let dashes = lines
+            .iter()
+            .filter(|dash| (dash.width() > dash.height()) == across);
+        dashes.copied().reduce(egui::Rect::union).expect("a line")
+    };
+    let (goal, start) = (line(true), line(false));
+    let label = |name: &str| crate::drawing::painted_text(&harness, name).rect;
+    let (over, beside) = (label("Goal"), label("Start"));
+    assert!(
+        (goal.right() - 4.0 - over.right()).abs() < 6.0,
+        "{goal:?} {over:?}"
+    );
+    assert!(
+        over.bottom() <= goal.top() && goal.top() - over.bottom() < 4.0,
+        "{over:?}"
+    );
+    assert!(
+        (beside.left() - start.left() - 4.0).abs() < 1.0,
+        "{start:?} {beside:?}"
+    );
+    assert!(
+        (beside.top() - start.top() - 2.0).abs() < 1.0,
+        "{start:?} {beside:?}"
+    );
+}

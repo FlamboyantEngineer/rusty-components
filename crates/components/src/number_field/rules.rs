@@ -214,6 +214,19 @@ mod tests {
         assert_eq!(r.settle(d("9000"), CommitBehavior::Validate), d("9000"));
     }
 
+    // RC-NUMBER-FIELD-3.2: a grid value past a bound comes back by whole steps to the nearest one
+    // inside it.
+    #[test]
+    fn brings_a_grid_value_back_inside_the_bounds() {
+        let r = rules(Some("5"), Some("10"), Some("2"));
+        assert_eq!(r.inside(d("1"), d("2")), d("5"));
+        assert_eq!(r.inside(d("13"), d("2")), d("9"));
+        assert_eq!(r.inside(d("7"), d("2")), d("7"));
+        // With an origin of its own the first step inside stands past the minimum.
+        let r = rules(None, Some("10"), Some("4"));
+        assert_eq!(r.inside(d("12"), d("4")), d("8"));
+    }
+
     // RC-NUMBER-FIELD-3.3: the scale rounds before the grid.
     #[test]
     fn rounds_to_the_scale() {

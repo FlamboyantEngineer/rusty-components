@@ -974,3 +974,38 @@ fn a_single_selection_shows_one_row_of_a_table() {
         .count();
     assert_eq!(selected, 1);
 }
+
+// RC-TABLE-2.5: a change of the search is reported once, in `query_changed`.
+#[test]
+fn typing_in_the_search_is_reported() {
+    let rows = vec![item("apple", "Red"), item("fig", "Green")];
+    let mut harness = show(sheet(rows, |table| table.filterable(true)));
+    let changes = |harness: &Harness<'_, Sheet>| {
+        let seen = harness.state().seen.iter();
+        seen.filter(|response| response.query_changed).count()
+    };
+    assert_eq!(changes(&harness), 0);
+    harness.focus_label("Filter rows").run();
+    harness.event(Event::Text("e".to_owned()));
+    harness.run();
+    assert_eq!(changes(&harness), 1);
+    assert_eq!(harness.state().state.query, "e");
+}
+
+// RC-TABLE-3.1, RC-TABLE-3.2: where a press replaces the selection, the arrows with Command held
+// move without selecting, and Enter then selects the row in place of the others.
+#[test]
+fn enter_replaces_the_selection() {
+    let rows = vec![item("a", "Red"), item("b", "Green"), item("c", "Blue")];
+    let mut harness = show(sheet(rows, |table| {
+        table
+            .selection_mode(SelectionMode::Multiple)
+            .selection_behavior(SelectionBehavior::Replace)
+    }));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    assert_eq!(selected(&harness), ["a"]);
+    key(&mut harness, Modifiers::COMMAND, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["a"]);
+    key(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(selected(&harness), ["b"]);
+}

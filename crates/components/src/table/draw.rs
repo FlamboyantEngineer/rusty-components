@@ -1780,7 +1780,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .unwrap_or_default();
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         accesskit_node(ui.ctx(), id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             crate::common::access::set_level(node, level);
         });
@@ -1816,6 +1815,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() && self.current != Some(spot) {
             self.next = Some(spot);
@@ -2001,6 +2002,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     self.keys(ui, spot);
                 }
             }
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() && response.has_focus() && keyed(ui) == Some(Key::Enter) && enabled {
             // Enter starts a keyboard drag at the first spot past the row, and drops it there.
@@ -2181,7 +2184,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
         accesskit_node(ui.ctx(), id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(1);
         });
         if is_current {
@@ -2348,7 +2350,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
         let nests = self.tree_lane.is_some();
         accesskit_node(ui.ctx(), row_id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot_row);
             if nests {
                 crate::common::access::set_level(node, level);
@@ -2457,6 +2458,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             members.join_id(ui.ctx(), id);
             if is_current {
                 self.hold_spot(ui, &response, cell_rect, spot);
+            } else {
+                self.offer_focus(ui, &response, spot);
             }
             if response.clicked() || response.double_clicked() {
                 let via = if response.has_focus() {
@@ -2491,6 +2494,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if row_response.clicked() {
                 pressed = Some((spot, false, keyed(ui), false));
             }
+        } else {
+            let spot = Spot {
+                row: spot_row,
+                lane: None,
+                part: Part::Cell,
+            };
+            self.offer_focus(ui, &row_response, spot);
         }
         match pressed {
             // egui presses a focused widget on Space and Enter: Space selects, Enter acts.
@@ -2702,6 +2712,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// Lets assistive technology focus `spot`, which is not the tab stop: asked for, it becomes
+    /// the tab stop and takes the focus when the grid draws next (RC-TABLE-3.4).
+    fn offer_focus(&mut self, ui: &Ui, response: &Response, spot: Spot) {
+        let focus = accesskit::Action::Focus;
+        accesskit_node(ui.ctx(), response.id, &mut |node| node.add_action(focus));
+        if ui.input(|input| input.has_accesskit_action_request(response.id, focus)) {
+            self.next = Some(spot);
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Fills `rect` with the surface and draws a border line across it at `line`.
     fn paint_surface(&self, ui: &Ui, rect: Rect, line: f32) {
         let theme = self.theme;
@@ -2724,7 +2745,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let node = ui.interact(cell, id, Sense::hover());
         node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
         accesskit_node(ui.ctx(), node.id, &mut |node| {
-            node.set_role(accesskit::Role::Cell);
             node.set_row_index(row);
             node.set_column_index(lane);
         });
@@ -2825,7 +2845,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let response = ui.interact(cell, id, Sense::hover());
             response.describe(&|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
             accesskit_node(ui.ctx(), id, &mut |node| {
-                node.set_role(accesskit::Role::ColumnHeader);
                 node.set_column_index(first);
                 node.set_column_span(count);
             });
@@ -2962,6 +2981,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() {
             let via = if response.has_focus() {
@@ -3111,6 +3132,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         );
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() {
             if self.current != Some(spot) {
@@ -3381,6 +3404,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 // Leaving the resizer keeps the width.
                 self.end_resize(&column_id, min, max);
             }
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
 
         // `.ui-table__resizer::after`: a 2px line, the full height and accent while in use.

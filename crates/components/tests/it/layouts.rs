@@ -550,6 +550,7 @@ fn toolbar_row_moves_tools_into_a_more_menu() {
     assert!(!harness.shows_label("Tool 7"));
     harness.get_by_label_contains("more items").click();
     harness.run();
+    assert_eq!(*harness.state(), None, "opening the menu chooses nothing");
     harness.click(Role::MenuItem, "Tool 7").run();
     assert_eq!(harness.state().as_deref(), Some("tool-7"));
 }
@@ -1019,31 +1020,6 @@ fn dock_pane_lays_out_actions_footer_and_content() {
     );
 }
 
-// RC-DOCK-PANEL-3.5: with `persist(true)` the panel keeps its state in egui's persisted memory;
-// without it, in memory that ends with the app.
-#[cfg(feature = "persistence")]
-#[test]
-fn dock_panel_persists_when_asked() {
-    let persisted = |persist: bool| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(900.0, 400.0))
-            .build_ui(move |ui| {
-                let _ = dock("test-persist", DockPosition::End)
-                    .persist(persist)
-                    .show(ui, |pane| {
-                        pane.content(|ui| {
-                            ui.label("Pane content");
-                        })
-                    });
-            });
-        harness.run();
-        harness
-            .ctx
-            .data(|data| data.len() - data.temp_keys().count())
-    };
-    assert!(persisted(true) > persisted(false));
-}
-
 /// The filled rectangles painted in `color`, also inside a frame's group.
 fn filled_in(
     shapes: &[egui::epaint::ClippedShape],
@@ -1373,4 +1349,92 @@ fn an_overflow_list_is_centred_in_a_row() {
             assert!((middle("One") - middle("Before")).abs() < 1.0);
         }
     }
+}
+
+// RC-DOCK-PANEL-2.4: along the launchers the arrow keys, Home and End move the focus past a
+// disabled one and activate none; Enter opens the pane of the one they reached.
+#[test]
+fn the_keys_move_along_the_launchers() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Option<DockState>| {
+                let shown = DockPanel::new("test-launchers", "Details")
+                    .position(DockPosition::End)
+                    .pane(DockPane::new("properties", "Properties"))
+                    .pane(DockPane::new("history", "History").disabled(true))
+                    .pane(DockPane::new("comments", "Comments"))
+                    .pane(DockPane::new("links", "Links"))
+                    .show(ui, |pane: DockPaneUi<'_>| {
+                        pane.content(|ui| {
+                            ui.label("Pane content");
+                        });
+                    });
+                *state = Some(shown.state);
+            },
+            None,
+        );
+    harness.run();
+    harness.click(Role::Button, "Collapse Details").run();
+    harness.focus(Role::Button, "Properties").run();
+    for (key, reached) in [
+        (Key::ArrowDown, "Comments"),
+        (Key::End, "Links"),
+        (Key::ArrowUp, "Comments"),
+        (Key::Home, "Properties"),
+        (Key::ArrowDown, "Comments"),
+    ] {
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, reached), "{key:?}");
+    }
+    let state = harness.state().clone().expect("the panel's state");
+    assert!(!state.expanded, "the keys open nothing");
+    assert_eq!(state.selected.as_deref(), Some("properties"));
+    harness.press(Key::Enter).run();
+    let state = harness.state().clone().expect("the panel's state");
+    assert!(state.expanded);
+    assert_eq!(state.selected.as_deref(), Some("comments"));
+}
+
+// RC-SPLIT-1.1: the grip takes the accent color, and the handle the inset ring, while the keyboard
+// has it focused, and the accent while it is dragged.
+#[test]
+fn a_focused_or_dragged_handle_shows_it() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut f32| {
+            let _ = ui.add(
+                ResizeHandle::new(value, Orientation::Horizontal)
+                    .length(100.0)
+                    .label("Resize the list"),
+            );
+        },
+        40.0,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let handle = harness.rect_of(Role::Splitter, "Resize the list");
+    let grips = |harness: &Harness<'_, f32>| {
+        let mut grips = fills_in(harness, theme.accent());
+        grips.retain(|grip| (grip.size() - vec2(2.0, 40.0)).length() < 0.01);
+        grips.len()
+    };
+    let rings = |harness: &Harness<'_, f32>| {
+        let mut rings = super::drawing::rings_in(&harness.output().shapes, theme.focus());
+        rings.retain(|(ring, _)| handle.expand(0.5).contains_rect(*ring));
+        rings.len()
+    };
+    assert_eq!((grips(&harness), rings(&harness)), (0, 0));
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Splitter, "Resize the list"));
+    assert_eq!((grips(&harness), rings(&harness)), (1, 1));
+
+    // Dragged with the pointer away from the handle, which moves nothing here.
+    harness.hover_at(handle.center());
+    harness.drag_at(handle.center());
+    harness.run();
+    harness.hover_at(handle.center() + vec2(60.0, 0.0));
+    harness.run();
+    assert_eq!(grips(&harness), 1, "while dragged");
+    harness.drop_at(handle.center() + vec2(60.0, 0.0));
+    harness.run();
 }

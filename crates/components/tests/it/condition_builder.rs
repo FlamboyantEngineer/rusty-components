@@ -512,3 +512,30 @@ fn the_combinator_is_no_wider_than_its_options() {
         assert!(inks.iter().all(|ink| *ink == accent), "{label}: {inks:?}");
     }
 }
+
+// RC-CONDITION-BUILDER-3.1: Move up and Move down in a node's menu move it among its siblings.
+#[test]
+fn the_menu_moves_a_node_up_and_down() {
+    let mut harness = builder(tree());
+    harness.run();
+    let before = ids(&harness.state().tree);
+    let swapped = [before[1].clone(), before[0].clone()];
+    let choose = |harness: &mut Harness<'_, Host>, last: bool, item: &str| {
+        // The first menu is the first node's; the last node's stands `last`.
+        let menus = harness.get_all_by_label("Actions");
+        let menu = if last {
+            menus.last()
+        } else {
+            menus.into_iter().next()
+        };
+        menu.expect("a node's menu").click();
+        harness.run();
+        harness.click_label(item).run();
+        harness.run();
+    };
+    choose(&mut harness, false, "Move down");
+    assert_eq!(ids(&harness.state().tree), swapped);
+    choose(&mut harness, true, "Move up");
+    assert_eq!(ids(&harness.state().tree), before);
+    assert_eq!(harness.state().changes, 2);
+}

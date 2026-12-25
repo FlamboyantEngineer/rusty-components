@@ -630,3 +630,13 @@ fn marks_that_are_no_number_let_the_chart_rest() {
         assert_eq!(*harness.state(), 0, "{case}");
     }
 }
+
+// RC-CHART-4.6: a chart takes the height, a donut the diameter, it is told.
+#[test]
+fn charts_take_the_height_they_are_told() {
+    let harness = drawn(vec2(900.0, 3000.0), |ui| sized_charts(ui, 400.0));
+    for label in ["Line", "Scatter", "Bars", "Donut"] {
+        let height = harness.rect_of_label(label).height();
+        assert!((400.0..=500.0).contains(&height), "{label} {height}");
+    }
+}

@@ -1473,3 +1473,27 @@ fn a_page_scrolls_to_a_state_that_takes_focus() {
         );
     }
 }
+
+// RC-FOCUS-1.2: a radio and a switch draw the checkbox's outline, 2 px wide and 2 px off their
+// mark, when the keyboard focuses them.
+#[test]
+fn radios_and_switches_draw_the_outline_too() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (choice, on): &mut (u8, bool)| {
+            ui.add(rusty_components::Radio::new(choice, 0, "Weekly"));
+            ui.add(rusty_components::Switch::new(on, "Reminders"));
+        },
+        (0, false),
+    );
+    harness.run();
+    let focus = Theme::of_ctx(&harness.ctx).focus();
+    for name in ["Weekly", "Reminders"] {
+        let control = tabbed_to(&mut harness, name);
+        let rings = crate::drawing::rings_in(&harness.output().shapes, focus);
+        let [(ring, width)] = rings[..] else {
+            panic!("one outline around {name}: {rings:?}");
+        };
+        assert!((width - 2.0).abs() < 0.01, "{name}: {width}");
+        assert!(ring.expand(4.0).intersects(control), "{ring:?} {control:?}");
+    }
+}

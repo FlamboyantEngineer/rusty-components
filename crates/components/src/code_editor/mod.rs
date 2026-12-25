@@ -624,14 +624,18 @@ impl<'a> CodeEditor<'a> {
     }
 
     /// The editor's width: the one asked for or the room up to 420, at least 120; a multiline
-    /// editor that resizes both ways keeps the width it was dragged to, at least 200.
+    /// editor that resizes both ways keeps the width it was dragged to, at least 200 and at most
+    /// the room, which gives it back when it grows (RC-CODE-EDITOR-1.8).
     fn frame_width(&self, ui: &Ui, memory: &Memory) -> f32 {
         let width = self
             .width
             .unwrap_or_else(|| ui.available_width().min(420.0))
             .max(120.0);
         match self.resize {
-            CodeResize::Both if self.multiline => memory.width.unwrap_or(width).max(200.0),
+            CodeResize::Both if self.multiline => {
+                let kept = memory.width.unwrap_or(width);
+                kept.min(ui.available_width()).max(200.0)
+            }
             CodeResize::Vertical | CodeResize::Both | CodeResize::None => width,
         }
     }
@@ -655,12 +659,18 @@ impl<'a> CodeEditor<'a> {
             CursorIcon::ResizeVertical
         };
         let handle = handle.on_hover_cursor(icon);
-        if handle.dragged() {
-            let delta = handle.drag_delta();
-            memory.height = Some((surface.height() + delta.y).max(72.0));
+        if handle.drag_started() {
+            memory.grip_from = vec2(width, surface.height());
+        }
+        // From where the drag began, so past a limit and back the grip meets the pointer again.
+        if handle.dragged()
+            && let Some(travel) = crate::common::drag::travel(&handle)
+        {
+            let size = memory.grip_from + travel;
+            memory.height = Some(size.y.max(72.0));
             if self.resize == CodeResize::Both {
                 let room = ui.available_rect_before_wrap().right() - left;
-                memory.width = Some((width + delta.x).clamp(200.0, room.max(200.0)));
+                memory.width = Some(size.x.clamp(200.0, room.max(200.0)));
             }
         }
         let painter = ui.painter();
@@ -1066,6 +1076,8 @@ pub(crate) struct Memory {
     /// The reader's resized height and width.
     height: Option<f32>,
     width: Option<f32>,
+    /// The surface's size when the drag of its grip began.
+    grip_from: egui::Vec2,
 }
 
 impl Memory {
@@ -1216,6 +1228,8 @@ fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) ->
     row.spacing_mut().item_spacing.x = 8.0;
     row.style_mut().override_text_style = None;
     row.visuals_mut().override_text_color = Some(theme.muted());
+    let small = theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular);
+    row.style_mut().override_font_id = Some(small);
     toolbar(&mut row);
     (row.min_rect().height() + 4.0).max(28.0)
 }

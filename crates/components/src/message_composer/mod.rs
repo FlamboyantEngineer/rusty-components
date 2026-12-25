@@ -2070,9 +2070,7 @@ mod tests {
                 let id = Id::unique("composer");
                 store_draft(ui, id, key, &draft);
                 assert_eq!(load_draft(ui, id, key).as_ref(), Some(&draft));
-                let file = ui
-                    .data(|d| serde_json::to_string(d))
-                    .expect("the saved memory");
+                let file = ui.data(serde_json::to_string).expect("the saved memory");
                 assert_eq!(file.contains("private words"), saved, "{key:?}");
             });
         }

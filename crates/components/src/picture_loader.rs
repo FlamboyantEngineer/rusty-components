@@ -554,4 +554,41 @@ mod tests {
         let image = wait_for(&ctx, "bytes://a.gif#0").expect("decodes");
         assert_eq!(image.resolution(), [4, 4]);
     }
+
+    // RC-PICTURE-LOADER-1.3: bytes that are no picture fail and stay failed; an address
+    // forgotten since is read again.
+    #[test]
+    fn a_failed_picture_is_read_again_once_forgotten() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        let uri = "bytes://torn.png";
+        let mut torn = encode(&sample(4, 4), ImageFormat::Png);
+        torn.truncate(torn.len() / 2);
+        ctx.include_bytes(uri, torn);
+        let failed = |ctx: &Context| {
+            let started = std::time::Instant::now();
+            loop {
+                match ctx.try_load_image(uri, SizeHint::default()) {
+                    Ok(ImagePoll::Pending { .. }) if started.elapsed().as_secs() < 30 => {
+                        std::thread::yield_now();
+                    }
+                    other => return other.is_err(),
+                }
+            }
+        };
+        assert!(failed(&ctx));
+        assert!(failed(&ctx), "a failure is remembered");
+        ctx.forget_image(uri);
+        ctx.include_bytes(uri, encode(&sample(3, 3), ImageFormat::Png));
+        let started = std::time::Instant::now();
+        let mut ready = None;
+        while ready.is_none() && started.elapsed().as_secs() < 30 {
+            std::thread::yield_now();
+            ready = loaded(&ctx, uri);
+        }
+        let Some(ImagePoll::Ready { image }) = ready else {
+            panic!("the picture never decoded");
+        };
+        assert_eq!(image.resolution(), [3, 3]);
+    }
 }

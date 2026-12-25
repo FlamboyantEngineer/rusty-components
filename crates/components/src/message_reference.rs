@@ -216,7 +216,12 @@ impl<'a> MessageReference<'a> {
         let removed = removable && {
             let name = crate::strings::remove_item(self.label);
             let button = Rect::from_min_size(pos2(text_right + gap, rect.min.y), vec2(row, row));
-            ui.put(button, Button::icon(Glyph::XMark, name).size(Size::Xs))
+            // In a child of its own: what follows keeps its distance from the chip.
+            ui.new_child(egui::UiBuilder::new().max_rect(button))
+                .add_sized(
+                    button.size(),
+                    Button::icon(Glyph::XMark, name).size(Size::Xs),
+                )
                 .clicked()
         };
         let text = chip_text(label, &self.presentation);

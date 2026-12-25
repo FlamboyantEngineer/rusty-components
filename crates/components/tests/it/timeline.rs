@@ -813,3 +813,37 @@ fn rc_timeline_4_3_drawn_parts_are_not_read() {
         "no scale, day or today node: {labels:?}"
     );
 }
+
+// RC-TIMELINE-1.7: a bar and a milestone that start before what they wait for are bordered in the
+// danger color, and only they.
+#[test]
+fn a_conflict_borders_its_item_in_danger() {
+    let danger_borders = |sketches: &str, release: &str| {
+        let mut plan = plan();
+        plan.items[1].start = day(sketches);
+        plan.items[2].start = day(release);
+        plan.items[2].end = None;
+        let mut harness = timeline(plan);
+        harness.run();
+        let danger = rusty_components::Theme::of_ctx(&harness.ctx)
+            .tokens
+            .danger
+            .color();
+        ["Sketches", "Release"].map(|name| {
+            let item = harness.rect_of(Role::Button, name).expand(6.0);
+            harness.output().shapes.iter().any(|clipped| {
+                let bordered = if let Shape::Rect(rect) = &clipped.shape {
+                    rect.stroke.color == danger
+                } else if let Shape::Path(path) = &clipped.shape {
+                    path.closed && path.stroke.color == egui::epaint::ColorMode::Solid(danger)
+                } else {
+                    false
+                };
+                bordered && item.contains_rect(clipped.shape.visual_bounding_rect())
+            })
+        })
+    };
+    assert_eq!(danger_borders("2026-03-07", "2026-03-16"), [false, false]);
+    assert_eq!(danger_borders("2026-03-04", "2026-03-16"), [true, false]);
+    assert_eq!(danger_borders("2026-03-07", "2026-03-08"), [false, true]);
+}

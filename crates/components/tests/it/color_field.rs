@@ -134,6 +134,8 @@ fn clears_an_optional_color() {
     harness.focus(Role::Button, "Accent").run();
     harness.press(Key::Delete).run();
     assert_eq!(harness.state().value, None);
+    assert_eq!(harness.state().seen.changes, 1);
+    assert_eq!(harness.state().seen.commits, 1);
 
     let mut harness = field(Some("#3366ff"), |field| field.required(true));
     harness.focus(Role::Button, "Accent").run();

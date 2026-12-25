@@ -527,3 +527,40 @@ fn a_moving_tile_lifts_and_settles() {
         "eases back: {settling:?}"
     );
 }
+
+// RC-DASHBOARD-GRID-2.8: a tile lifts while it is resized, as it does while it moves.
+#[test]
+fn a_resized_tile_lifts_too() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 400.0))
+        .build_ui_state(
+            |ui, layout: &mut Vec<DashboardItem>| {
+                ui.set_width(400.0);
+                let _ = DashboardGrid::new("Overview", layout)
+                    .columns(4)
+                    .row_height(40.0)
+                    .min_column_width(80.0)
+                    .editing(true)
+                    .tile(|item| DashboardTile::new(format!("Tile {}", item.id.to_uppercase())))
+                    .show(ui, |ui, item| {
+                        ui.label(format!("Body {}", item.id));
+                    });
+            },
+            vec![item("a", 0, 0, 2, 1), item("b", 2, 0, 2, 1)],
+        );
+    harness.run();
+    let tile = harness.rect_of(Role::Group, "Tile A");
+    assert_eq!(lift(&harness, tile), (0.0, 1.0), "at rest");
+    let handle = harness.rect_of(Role::Button, "Resize Tile A").center();
+    harness.event(Event::PointerMoved(handle));
+    harness.run();
+    harness.event(primary(handle, true));
+    harness.run();
+    harness.event(Event::PointerMoved(handle + egui::vec2(12.0, 0.0)));
+    harness.run_steps(4);
+    let (shadow, surface) = lift(&harness, harness.rect_of(Role::Group, "Tile A"));
+    assert!(shadow > 0.0, "a shadow under it");
+    assert!((surface - 0.92).abs() < 0.01, "92% opacity: {surface}");
+    harness.event(primary(handle + egui::vec2(12.0, 0.0), false));
+    harness.run();
+}

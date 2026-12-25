@@ -988,3 +988,19 @@ fn list_markers_have_the_texts_color() {
     });
     assert_eq!(number, Some(theme.text()));
 }
+
+// RC-MARKDOWN-2.14: an image inside a link is the link's text, its alt text in italics.
+#[test]
+fn an_image_in_a_link_is_italic_text() {
+    let harness = document(
+        "[![Seed tray](https://example.com/tray.png)](https://example.com/seeds)\n\nPlain words.\n",
+    );
+    assert!(harness.shows(Role::Link, "Seed tray"));
+    let italic = |word: &str| {
+        let texts = painted_text(&harness);
+        let mut found = texts.iter().filter(|(text, _, _, _)| text.contains(word));
+        found.next().map(|(_, _, _, italics)| *italics)
+    };
+    assert_eq!(italic("Seed tray"), Some(true));
+    assert_eq!(italic("Plain words"), Some(false));
+}

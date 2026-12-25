@@ -463,6 +463,8 @@ fn a_refused_save_stays_on_the_named_section() {
         .get_by_role_and_label(Role::TreeItem, "Network")
         .click();
     harness.run();
+    harness.state_mut().state.view.query = "network".to_owned();
+    harness.run();
     harness.get_by_role_and_label(Role::Button, "Save").click();
     harness.run();
     assert!(
@@ -482,6 +484,11 @@ fn a_refused_save_stays_on_the_named_section() {
         harness.state().state.draft().map(|draft| draft.motion),
         Some(true),
         "the draft stays"
+    );
+    assert_eq!(
+        harness.state().state.view.query,
+        "",
+        "the search that would hide the section is over"
     );
     harness.get_by_role_and_label(Role::Heading, "Display");
     harness.get_by_role_and_label(Role::Alert, "Reduced motion needs Bluetooth off.");

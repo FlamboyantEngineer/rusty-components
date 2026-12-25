@@ -38,6 +38,7 @@ struct Lab {
     revealed: Option<Result<(), RevealMiss>>,
     error: Option<String>,
     menu: Vec<(String, String)>,
+    expanded_changes: usize,
 }
 
 fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
@@ -56,6 +57,7 @@ fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
             lab.loads.extend(response.load);
             lab.renamed.extend(response.renamed);
             lab.menu.extend(response.menu_action);
+            lab.expanded_changes += usize::from(response.expanded_changed);
             if response.reveal.is_some() {
                 lab.revealed = response.reveal;
             }
@@ -774,12 +776,14 @@ fn row_menus_expand_and_collapse_every_branch_by_default() {
     assert!(expansion_entry_disabled(&harness, "Collapse all"));
     harness.click(Role::MenuItem, "Expand all").run();
     assert_eq!(expanded(&harness), ["fruit", "roots"]);
+    assert_eq!(harness.state().expanded_changes, 1);
     harness.get_by_role_and_label(Role::TreeItem, "Beet");
     assert_eq!(harness.state().menu, []);
     open_row_menu(&mut harness, "Roots");
     assert!(expansion_entry_disabled(&harness, "Expand all"));
     harness.click(Role::MenuItem, "Collapse all").run();
     assert_eq!(expanded(&harness), Vec::<String>::new());
+    assert_eq!(harness.state().expanded_changes, 2);
     assert!(!harness.shows(Role::TreeItem, "Beet"));
 }
 

@@ -687,3 +687,10 @@ fn a_minimal_card_shows_its_abbreviation() {
     assert!(!painted.iter().any(|text| text == "Orchard row"));
     assert!(!painted.iter().any(|text| text == "Twelve trees"));
 }
+
+// RC-CARD-2.4: `fill` gives the body the card's whole interior, within its border.
+#[test]
+fn a_filled_card_insets_nothing() {
+    let inset = body_inset(|card| card.fill(true));
+    assert!((inset - egui::vec2(1.0, 1.0)).length() < 0.01, "{inset:?}");
+}
