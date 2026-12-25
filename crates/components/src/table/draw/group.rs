@@ -79,7 +79,6 @@ impl<T> Run<'_, '_, T> {
         let name = format!("{heading} {count_words}");
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         accesskit_node(ui.ctx(), row_id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             node.set_level(level);
             node.set_expanded(expanded);

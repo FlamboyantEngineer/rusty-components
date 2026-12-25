@@ -696,8 +696,6 @@ fn describe(ui: &Ui, engine: &Engine, options: &SurfaceOptions<'_>, response: &R
         egui::WidgetInfo::labeled(accesskit::Role::MultilineTextInput, enabled, &label)
     });
     accesskit_node(ui.ctx(), options.id, &mut |node| {
-        node.set_role(accesskit::Role::MultilineTextInput);
-        node.set_label(label.as_str());
         node.set_value(&*engine.plain_text());
         if let Some(placeholder) = placeholder.as_deref() {
             node.set_placeholder(placeholder);

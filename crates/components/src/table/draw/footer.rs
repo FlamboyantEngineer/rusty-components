@@ -110,7 +110,6 @@ impl<T> Run<'_, '_, T> {
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, strings::SUMMARY));
         let index = spot.row;
         accesskit_node(ui.ctx(), id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(index);
         });
         self.paint_surface(ui, rect, rect.top() + 0.5);

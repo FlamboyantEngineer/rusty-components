@@ -257,7 +257,6 @@ impl<'a> MergeView<'a> {
             status.describe(&|| WidgetInfo::labeled(Role::Status, true, &text));
             accesskit_node(ui.ctx(), status.id, &mut |node| {
                 node.set_live(egui::accesskit::Live::Polite);
-                node.set_label(text.clone());
             });
             let previous = memory.current.and_then(|current| current.checked_sub(1));
             let next = memory.current.map_or(0, |current| current + 1);

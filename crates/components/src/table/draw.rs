@@ -1771,7 +1771,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .unwrap_or_default();
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         accesskit_node(ui.ctx(), id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             node.set_level(level);
         });
@@ -2166,7 +2165,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
         accesskit_node(ui.ctx(), id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(1);
         });
         if is_current {
@@ -2318,7 +2316,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
         let nests = self.tree_lane.is_some();
         accesskit_node(ui.ctx(), row_id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot_row);
             if nests {
                 node.set_level(level);
@@ -2708,7 +2705,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let node = ui.interact(cell, id, Sense::hover());
         node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
         accesskit_node(ui.ctx(), node.id, &mut |node| {
-            node.set_role(accesskit::Role::Cell);
             node.set_row_index(row);
             node.set_column_index(lane);
         });
@@ -2809,7 +2805,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let response = ui.interact(cell, id, Sense::hover());
             response.describe(&|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
             accesskit_node(ui.ctx(), id, &mut |node| {
-                node.set_role(accesskit::Role::ColumnHeader);
                 node.set_column_index(first);
                 node.set_column_span(count);
             });
