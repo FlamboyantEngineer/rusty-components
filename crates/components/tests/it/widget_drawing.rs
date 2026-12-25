@@ -636,3 +636,30 @@ fn a_pending_spinner_takes_the_ink_of_its_variant() {
         assert!(!arc.is_empty(), "{variant:?}: no spinner in {ink:?}");
     }
 }
+
+// RC-BUTTON-3.1: an icon button of an attached strip is edged like the buttons beside it, though
+// it draws no edge alone.
+#[test]
+fn icon_buttons_of_an_attached_strip_are_edged() {
+    for attached in [true, false] {
+        let harness = harness_in(all_looks()[0], move |ui| {
+            let _ = rusty_components::ButtonGroup::new()
+                .attached(attached)
+                .button(Button::icon(Glyph::ChevronLeft, "Back"))
+                .button(Button::new("Today"))
+                .button(Button::icon(Glyph::ChevronRight, "On"))
+                .show(ui);
+        });
+        let theme = Theme::of_ctx(&harness.ctx);
+        for label in ["Back", "On"] {
+            let rect = harness.rect_of(Role::Button, label);
+            let (_, stroke) = frame_over(&harness.output().shapes, rect).expect("a frame");
+            let edge = if attached {
+                theme.border()
+            } else {
+                Color32::TRANSPARENT
+            };
+            assert_eq!(stroke.color, edge, "{label}, attached: {attached}");
+        }
+    }
+}

@@ -293,7 +293,13 @@ impl Button {
                 } else {
                     transparent
                 },
-                transparent,
+                if self.position != GroupPosition::Alone && self.icon_only {
+                    // `[data-attached] > [data-content='icon'][data-variant='ghost'] { border: 1px
+                    // solid var(--ref-border) }` (RC-BUTTON-3.1).
+                    theme.border()
+                } else {
+                    transparent
+                },
                 theme.text(),
             ),
             Variant::Secondary | Variant::Chip => (

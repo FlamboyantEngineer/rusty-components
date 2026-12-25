@@ -40,4 +40,4 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
 ## RC-BUTTON-3 Button group
 
 - **3.1** A group lays buttons 8 px apart, or attached edge to edge with only the outer corners
-  rounded.
+  rounded. An icon-only ghost button in an attached strip is edged like the buttons beside it.
