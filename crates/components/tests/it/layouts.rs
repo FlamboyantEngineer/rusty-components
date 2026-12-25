@@ -1019,31 +1019,6 @@ fn dock_pane_lays_out_actions_footer_and_content() {
     );
 }
 
-// RC-DOCK-PANEL-3.5: with `persist(true)` the panel keeps its state in egui's persisted memory;
-// without it, in memory that ends with the app.
-#[cfg(feature = "persistence")]
-#[test]
-fn dock_panel_persists_when_asked() {
-    let persisted = |persist: bool| {
-        let mut harness = Harness::builder()
-            .with_size(vec2(900.0, 400.0))
-            .build_ui(move |ui| {
-                let _ = dock("test-persist", DockPosition::End)
-                    .persist(persist)
-                    .show(ui, |pane| {
-                        pane.content(|ui| {
-                            ui.label("Pane content");
-                        })
-                    });
-            });
-        harness.run();
-        harness
-            .ctx
-            .data(|data| data.len() - data.temp_keys().count())
-    };
-    assert!(persisted(true) > persisted(false));
-}
-
 /// The filled rectangles painted in `color`, also inside a frame's group.
 fn filled_in(
     shapes: &[egui::epaint::ClippedShape],

@@ -651,6 +651,7 @@ def batch(name):
         return [["clippy", "--locked", "--workspace", "--all-targets", *full, *deny],
                 ["clippy", "--locked", "--workspace", "--lib", *full,
                  "--features", "rusty-components/persistence", *library],
+                [*components, "--tests", "--features", "full,persistence", *deny],
                 [*components, "--lib", *library],
                 [*components, "--no-default-features", "--all-targets", *deny],
                 *[[*components, "--lib", "--no-default-features", "--features", f, *library]
@@ -664,7 +665,10 @@ def batch(name):
         # The first stage links the native labs too; `--web` adds the web ones.
         return [["test", "--locked", "--workspace", *full],
                 ["test", "--locked", "-p", "rusty-components", "-p", "rusty-theme",
-                 "--no-default-features"]]
+                 "--no-default-features"],
+                # The tests of saved state, which `full` leaves out, by the names they carry.
+                ["test", "--locked", "-p", "rusty-components", "--features", "full,persistence",
+                 "--lib", "--test", "it", "--", "saved", "composer_drafts", "restart"]]
     return None
 
 
