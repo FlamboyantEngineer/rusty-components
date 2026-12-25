@@ -595,6 +595,7 @@ impl ChatList<'_> {
                             }
                         }
                         if loading_more {
+                            ui.add_space(ROW_GAP);
                             skeleton_rows(ui, &theme, LOADING_MORE_ROWS, self.loading_rows);
                             status(ui, id.with("status"), strings::LOADING_MORE_CONVERSATIONS);
                         }
@@ -744,6 +745,9 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
         } else {
             MIN_HEIGHT
         };
+        if row > 0 {
+            ui.add_space(ROW_GAP);
+        }
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let mut left = rect.min.x + PAD_X;
         let start = match shape {
@@ -754,7 +758,7 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
         if let Some((side, form)) = start {
             let at =
                 Rect::from_min_size(pos2(left, rect.center().y - side / 2.0), vec2(side, side));
-            ui.put(at, Skeleton::new().shape(form).size(vec2(side, side)));
+            Skeleton::new().shape(form).paint(ui, at);
             left += side + 10.0;
         }
         let text_width = rect.max.x - PAD_X - left;
@@ -764,34 +768,21 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
                 pos2(left, rect.center().y - line - 1.0),
                 vec2(text_width * 0.46, line),
             );
-            ui.put(
-                title,
-                Skeleton::new()
-                    .shape(SkeletonShape::Text)
-                    .size(title.size()),
-            );
+            Skeleton::new().shape(SkeletonShape::Text).paint(ui, title);
             let preview = Rect::from_min_size(
                 pos2(left, rect.center().y + 3.0),
                 vec2(text_width * 0.88, line * 0.8),
             );
-            ui.put(
-                preview,
-                Skeleton::new()
-                    .shape(SkeletonShape::Text)
-                    .size(preview.size()),
-            );
+            Skeleton::new()
+                .shape(SkeletonShape::Text)
+                .paint(ui, preview);
         } else {
             let length = lengths.get(row % lengths.len()).copied().unwrap_or(1.0);
             let title = Rect::from_min_size(
                 pos2(left, rect.center().y - line / 2.0),
                 vec2(text_width * length, line),
             );
-            ui.put(
-                title,
-                Skeleton::new()
-                    .shape(SkeletonShape::Text)
-                    .size(title.size()),
-            );
+            Skeleton::new().shape(SkeletonShape::Text).paint(ui, title);
         }
     }
 }

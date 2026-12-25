@@ -91,7 +91,8 @@ impl Skeleton {
         color.gamma_multiply(1.0 - 0.55 * wave)
     }
 
-    fn paint(self, ui: &Ui, rect: Rect) {
+    /// Fills `rect` with the placeholder: no widget, so it takes no room and names nothing.
+    pub(crate) fn paint(self, ui: &Ui, rect: Rect) {
         if ui.is_rect_visible(rect) {
             let theme = Theme::of(ui);
             ui.painter()

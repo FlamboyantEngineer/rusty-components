@@ -565,3 +565,28 @@ fn opens_addresses_with_a_scheme() {
         );
     }
 }
+
+// RC-MESSAGE-REFERENCE-1.1: what follows a chip in a row stands as far from it with a remove
+// button as without.
+#[test]
+fn a_removable_chip_keeps_the_gap_after_it() {
+    let gap = |removable: bool| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, gap: &mut f32| {
+                ui.horizontal(|ui| {
+                    let chip = MessageReference::new("Plan").removable(removable).show(ui);
+                    *gap = ui.label("After").rect.left() - chip.response.rect.right();
+                });
+            },
+            0.0,
+        );
+        harness.run();
+        *harness.state()
+    };
+    assert!(
+        (gap(true) - gap(false)).abs() < 0.1,
+        "{} {}",
+        gap(true),
+        gap(false)
+    );
+}

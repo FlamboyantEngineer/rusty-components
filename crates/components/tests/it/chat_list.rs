@@ -672,3 +672,76 @@ fn rc_chat_list_1_7_the_focused_row_stays_out_of_view() {
     harness.press(Key::ArrowDown).run_steps(3);
     assert_eq!(focused_row(&harness).as_deref(), Some("Note 001"));
 }
+
+/// The filled boxes of a loading list `tall` points tall and at least `wide` wide, in order.
+fn placeholders(rows: rusty_components::ChatListLoadingRows, size: egui::Vec2) -> Vec<egui::Rect> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(360.0, 520.0))
+        .build_ui(move |ui| {
+            let _ = ChatList::new("chats", &[])
+                .loading(Some(ListLoading::Loading))
+                .loading_rows(rows)
+                .now(NOW)
+                .show(ui);
+        });
+    harness.run_steps(2);
+    super::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .filter(|rect| rect.stroke.width <= 0.0 && rect.fill.a() > 0)
+        .map(|rect| rect.rect)
+        .filter(|rect| (rect.height() - size.y).abs() < 0.1 && rect.width() >= size.x - 0.1)
+        .filter(|rect| rect.width() < 330.0)
+        .collect()
+}
+
+// RC-CHAT-LIST-8.1: the placeholder rows stand where the rows they stand for will: as far apart,
+// each text bar in the middle of its row.
+#[test]
+fn rc_chat_list_placeholders_stand_like_rows() {
+    use rusty_components::ChatListLoadingRows;
+    let titled = |id: &str| ChatConversation::new(id, id).glyph(Glyph::ChatBubbleLeft);
+    let mut real = harness(Host {
+        conversations: vec![titled("maps"), titled("tents")],
+        ..Host::default()
+    });
+    real.run_steps(2);
+    let tops: Vec<f32> = real
+        .query_all_by_role(Role::Row)
+        .map(|row| row.rect().top())
+        .collect();
+    let apart = tops[1] - tops[0];
+
+    let middle = |rect: &egui::Rect| rect.center().y;
+    let icons = placeholders(ChatListLoadingRows::Icons, egui::vec2(18.0, 18.0));
+    // `height: 0.8em` of 14 or 13 px type.
+    let line = 0.8 * rusty_theme::Theme::of_ctx(&real.ctx).tokens.font_size;
+    let bars = placeholders(ChatListLoadingRows::Icons, egui::vec2(60.0, line));
+    assert!(icons.len() > 1, "{icons:?}");
+    assert_eq!(icons.len(), bars.len(), "{icons:?} {bars:?}");
+    for (icon, bar) in icons.iter().zip(&bars) {
+        assert!((middle(icon) - middle(bar)).abs() < 1.0, "{icon:?} {bar:?}");
+    }
+    for pair in icons.windows(2) {
+        let step = middle(&pair[1]) - middle(&pair[0]);
+        assert!((step - apart).abs() < 0.5, "{step}, rows {apart}");
+    }
+    // Two lines beside an avatar stand above and below its middle.
+    let avatars = placeholders(ChatListLoadingRows::Avatars, egui::vec2(32.0, 32.0));
+    let titles = placeholders(ChatListLoadingRows::Avatars, egui::vec2(60.0, line));
+    let previews = placeholders(ChatListLoadingRows::Avatars, egui::vec2(60.0, line * 0.8));
+    assert!(avatars.len() > 1, "{avatars:?}");
+    for ((avatar, title), preview) in avatars.iter().zip(&titles).zip(&previews) {
+        assert!(
+            (title.bottom() + 1.0 - middle(avatar)).abs() < 0.5,
+            "{avatar:?} {title:?}"
+        );
+        assert!(
+            (preview.top() - 3.0 - middle(avatar)).abs() < 0.5,
+            "{avatar:?} {preview:?}"
+        );
+    }
+    for pair in avatars.windows(2) {
+        let step = middle(&pair[1]) - middle(&pair[0]);
+        assert!((step - 37.0).abs() < 0.5, "36 px and the 1 px gap: {step}");
+    }
+}
