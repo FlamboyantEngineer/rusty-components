@@ -286,7 +286,7 @@ fn text_has_a_size() {
         ui.label("after");
     });
     assert_default("Heading::line_height", &sizes, |ui, value| {
-        ui.add(with(Heading::new("Head"), value, Heading::line_height));
+        ui.add(with(Heading::new("Head", 2), value, Heading::line_height));
         ui.label("after");
     });
 }
@@ -336,7 +336,7 @@ fn spaces_and_lengths_are_lengths() {
         let status = SaveStatus::new("status", SavePhase::Saved);
         with(status, value, SaveStatus::hide_saved_after).show(ui);
     });
-    assert_default("ScrollRegion::scroll_to", &BAD[..3], |ui, value| {
+    assert_default("ScrollRegion::scroll_to", &[f32::NAN], |ui, value| {
         let region = ScrollRegion::new("region").max_height(100.0);
         let scroll = |region: ScrollRegion, value| region.scroll_to(egui::vec2(0.0, value));
         with(region, value, scroll).show(ui, |ui| {
@@ -422,9 +422,11 @@ fn tables_have_a_height_and_column_widths() {
 #[test]
 fn conversations_have_a_height() {
     use rusty_components::{
-        Chat, ChatConversation, ChatList, ChatMessageData, MessageScroller, ScrollerItem,
+        Chat, ChatConversation, ChatList, ChatMessageData, ChatPart, MessageScroller, ScrollerItem,
     };
-    let messages: [ChatMessageData; 0] = [];
+    let time = "2026-03-02T10:00:00Z";
+    let parts = vec![ChatPart::text("Hello")];
+    let messages = [ChatMessageData::new("m", Some("me"), time, parts)];
     assert_default("Chat::height", &NO_LENGTH, |ui, value| {
         with(Chat::new("chat", &messages, &[], "me"), value, Chat::height).show(ui);
     });
