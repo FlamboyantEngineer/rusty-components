@@ -458,3 +458,29 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
     harness.run();
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
 }
+
+// RC-CONDITION-BUILDER-1.2, RC-SEGMENTED-CHOICE-1.1: in the head of a group the all-or-any choice
+// is as wide as its options, and the buttons that add read as something to press.
+#[test]
+fn the_combinator_is_no_wider_than_its_options() {
+    let mut harness = builder(tree());
+    harness.run();
+    let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent_ink();
+    let painted = super::drawing::painted_texts(&harness);
+    let any: Vec<egui::Rect> = (painted.iter())
+        .filter(|text| text.text == "Any")
+        .map(|text| text.rect)
+        .collect();
+    assert_eq!(any.len(), 2, "one for each group");
+    for rect in any {
+        assert!(rect.right() < 200.0, "{rect:?} of 900 wide");
+    }
+    for label in ["Add rule", "Add group"] {
+        let inks: Vec<_> = (painted.iter())
+            .filter(|text| text.text == label)
+            .map(|text| text.color)
+            .collect();
+        assert!(!inks.is_empty(), "{label} is painted");
+        assert!(inks.iter().all(|ink| *ink == accent), "{label}: {inks:?}");
+    }
+}
