@@ -188,7 +188,8 @@ impl<'a> MathField<'a> {
         let max_length = self.max_length;
         let mut field = TextField::new(self.label.clone(), &mut *self.value)
             .multiline(!(self.submits && self.display == MathDisplay::Inline))
-            .rows(2, Some(8))
+            // `.ui-math-field__editor { height: 120px }`: eight lines of code.
+            .rows(8, Some(8))
             .size(Size::Sm)
             .read_only(self.read_only)
             .enabled(self.enabled)

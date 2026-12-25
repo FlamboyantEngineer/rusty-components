@@ -874,6 +874,8 @@ impl<'a> TextField<'a> {
             autosize: self.autosize,
             read_only: locked,
             highlight: self.highlight,
+            // Highlighted text is source: it is set as code.
+            mono: self.highlight.is_some(),
             ..TextBox::new(control_id, frame)
         };
         let response = text_box(

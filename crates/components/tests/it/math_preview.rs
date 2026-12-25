@@ -635,3 +635,21 @@ fn ornate_letters_draw_where_the_host_has_them() {
     harness.run_steps(3);
     assert_eq!(letters(&harness), "\u{212d}\u{212c}\u{1d53c}\u{3d5}x");
 }
+
+// RC-MATH-PREVIEW-2.1: the source is set as code, in an editor of 120 px at first.
+#[test]
+fn the_source_is_set_as_code() {
+    let mut harness = field(MathDisplay::Display);
+    harness.run();
+    let text = editor(&harness).rect();
+    assert!((80.0..=124.0).contains(&text.height()), "{text:?}");
+    let shapes = &harness.output().shapes;
+    let face = shapes.iter().find_map(|clipped| {
+        let egui::Shape::Text(text) = &clipped.shape else {
+            return None;
+        };
+        let section = text.galley.job.sections.first()?;
+        (text.galley.text() == "x^2").then(|| section.format.font_id.family.clone())
+    });
+    assert_eq!(face, Some(egui::FontFamily::Monospace));
+}
