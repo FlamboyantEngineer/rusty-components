@@ -695,3 +695,22 @@ fn strip_cells_lay_letters_before_their_controls() {
         "the field and the tooltip"
     );
 }
+
+// RC-PROPERTY-PANEL-6.1: two strips of one place may hold cells of one name; each keeps the width
+// of its own, so the page comes to rest.
+#[test]
+fn strips_with_cells_of_one_name_come_to_rest() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui(|ui| {
+            for value in ["1", "1000000"] {
+                PropertyStrip::new().show(ui, |ui| {
+                    PropertyStripCell::new("W", "Width").show(ui, |ui| ui.button(value));
+                });
+            }
+        });
+    harness.run_steps(12);
+    let output = &harness.output().viewport_output;
+    let rest = output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(rest > std::time::Duration::from_secs(1), "{rest:?}");
+}

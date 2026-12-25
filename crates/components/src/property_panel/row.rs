@@ -611,7 +611,8 @@ impl PropertyStripCell {
     pub fn show<R>(self, ui: &mut Ui, control: impl FnOnce(&mut Ui) -> R) -> R {
         // The strip wraps a cell that no longer fits onto the next line: the cell asks for last
         // frame's width, which a wrapping row measures against the room left in it.
-        let width_id = ui.make_persistent_id(("property-strip-cell", &self.letter, &self.label));
+        // Kept by its place: another strip may hold a cell of the same name.
+        let width_id = ui.next_auto_id().with("property-strip-cell");
         let last: Option<f32> = crate::common::memory::recall_drawn(ui.ctx(), width_id);
         let inner = ui.allocate_ui_with_layout(
             // As `ui.horizontal`, at least a control's height, so cells line up on one line.
