@@ -72,9 +72,13 @@ pub(crate) fn read(text: &str) -> Result<Option<Decimal>, DecimalError> {
         return Err(DecimalError::Unreadable);
     }
     let mut text = text.replace(',', "");
-    if text.contains('.') {
-        // Zeros at a fraction's end say nothing, however many there are.
+    if text.contains('.') && text.contains(|c: char| c.is_ascii_digit()) {
+        // Zeros at a fraction's end say nothing, however many there are; one stays behind the
+        // point, which may have no digit before it (`.0`).
         text.truncate(text.trim_end_matches('0').len());
+        if text.ends_with('.') {
+            text.push('0');
+        }
     }
     text.parse().map(Some)
 }
@@ -150,6 +154,9 @@ mod tests {
         let zeros = "0".repeat(40);
         assert_eq!(read(&format!("1.{zeros}")), Ok(Some(d("1"))));
         assert_eq!(read(&format!("0.{zeros}")), Ok(Some(d("0"))));
+        for text in [".0", ".00", "-.0", &format!(".{zeros}")] {
+            assert_eq!(read(text), Ok(Some(d("0"))), "{text}");
+        }
         read(&format!(".{zeros}1")).expect_err("too many fraction digits are refused");
         for text in ["1,5", "12,50", "1,2345", "0.5,5", "-", ".", "abc"] {
             if let Ok(value) = read(text) {
