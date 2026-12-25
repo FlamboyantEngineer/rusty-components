@@ -945,3 +945,47 @@ fn a_truncated_value_shows_whole_in_a_tooltip() {
         "a value that fits shows no tooltip"
     );
 }
+
+// RC-AVATAR-11.1: active is a success dot, away a warning one, busy a danger one, idle a hollow one
+// ringed in the muted color.
+#[test]
+fn each_status_draws_its_own_dot() {
+    let theme = |harness: &Harness<'_>| rusty_components::Theme::of_ctx(&harness.ctx);
+    for status in PresenceStatus::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Avatar::new("Ada Lovelace").status(status));
+        });
+        harness.run();
+        let theme = theme(&harness);
+        let expected = match status {
+            PresenceStatus::Active => (theme.canvas(), theme.tokens.success.color()),
+            PresenceStatus::Away => (theme.canvas(), theme.tokens.warning_fill.color()),
+            PresenceStatus::Busy => (theme.canvas(), theme.tokens.danger.color()),
+            PresenceStatus::Idle => (theme.muted(), theme.canvas()),
+        };
+        let circles = drawn(&harness).circles;
+        let [.., (_, _, ring), (_, _, fill)] = circles[..] else {
+            panic!("{status:?}: a ring and a dot, {circles:?}");
+        };
+        assert_eq!((ring, fill), expected, "{status:?}");
+    }
+}
+
+// RC-AVATAR-2.1: the initials grow with the avatar.
+#[test]
+fn initials_grow_with_the_avatar() {
+    for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Avatar::new("Ada Lovelace").size(size));
+        });
+        harness.run();
+        let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+        let expected = match size {
+            Size::Xs | Size::Sm => tokens.font_size_2xs,
+            Size::Md => tokens.font_size_md,
+            Size::Lg => tokens.font_size_lg,
+        };
+        let drawn = painted_text(&harness, "AL").format.font_id.size;
+        assert!((drawn - expected).abs() < 0.01, "{size:?}: {drawn}");
+    }
+}
