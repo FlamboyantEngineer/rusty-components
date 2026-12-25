@@ -53,6 +53,10 @@ library's picture loader (RC-PICTURE-LOADER-1).
   one after; `TextMatch::query` gives one label its own. Hosts filter with
   `TextMatchQuery::matches`, the same rule.
 - **2.4** The marks only split the text: the label reads the whole text.
+- **2.5** Other widgets inside `with_text_match` mark the published query in their own laid-out
+  text the same way, splitting a run where a hit crosses its formats and keeping each format but
+  the mark's background: Markdown (RC-MARKDOWN-2.21), a chat's plain text parts with their pills
+  and chips (RC-CHAT-PARTS-2) and code blocks.
 
 ## RC-PICTURE-LOADER-1 Picture loader
 

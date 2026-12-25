@@ -36,7 +36,7 @@ pub(crate) use native::native_embedded;
 pub(crate) use people::{between_two, chrome, group};
 pub(crate) use presets::{header, presets};
 pub(crate) use queue::{independent_queues, queue_files, shortcuts_and_queue, slow_host};
-pub(crate) use records::{record_references, records_from_sidebar};
+pub(crate) use records::{record_references, records_from_sidebar, search_marks};
 pub(crate) use states::{starting, states};
 pub(crate) use surfaces::surfaces;
 pub(crate) use thinking::{streaming_caret, thinking, thinking_styles};

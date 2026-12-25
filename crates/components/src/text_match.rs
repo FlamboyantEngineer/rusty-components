@@ -365,9 +365,9 @@ impl TextMatchQuery {
 }
 
 #[cfg(feature = "code")]
-/// The query [`with_text_match`] published, if any.
+/// The query [`with_text_match`] published, if any, and only while it has terms.
 pub(crate) fn published_query(ctx: &egui::Context) -> Option<TextMatchQuery> {
-    memory::load::<TextMatchQuery>(ctx, query_id())
+    memory::load::<TextMatchQuery>(ctx, query_id()).filter(|query| !query.terms.is_empty())
 }
 
 fn query_id() -> egui::Id {
@@ -463,6 +463,62 @@ pub(crate) fn match_job(
     crate::text_runs::job(text, marks, &plain)
 }
 
+#[cfg(feature = "conversation")]
+/// Marks each hit of `query` in `job`'s text with its term's mark, splitting the sections a hit
+/// crosses; the text, and every other format, stay as they were (RC-TEXT-MATCH-2.5).
+pub(crate) fn mark_job(theme: &Theme, job: &mut LayoutJob, query: &TextMatchQuery) {
+    let hits = query.ranges(&job.text);
+    if hits.is_empty() {
+        return;
+    }
+    let sections = std::mem::take(&mut job.sections);
+    let mut marked = Vec::with_capacity(sections.len() + 2 * hits.len());
+    // The first hit that may reach the section: hits and sections both run in text order.
+    let mut first = 0;
+    for section in sections {
+        let (start, end) = (section.byte_range.start.0, section.byte_range.end.0);
+        while hits.get(first).is_some_and(|hit| hit.range.end <= start) {
+            first += 1;
+        }
+        let reaching = hits
+            .get(first..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|hit| hit.range.start < end);
+        let mut at = start;
+        let mut cut = |range: Range<usize>, background: Option<Color32>| {
+            let mut format = section.format.clone();
+            if let Some(background) = background {
+                format.background = background;
+            }
+            marked.push(egui::text::LayoutSection {
+                // Only the section's first piece keeps its leading space.
+                leading_space: if range.start == start {
+                    section.leading_space
+                } else {
+                    0.0
+                },
+                byte_range: range.start.into()..range.end.into(),
+                format,
+                ..section.clone()
+            });
+        };
+        for hit in reaching {
+            let (from, to) = (hit.range.start.max(start), hit.range.end.min(end));
+            if from > at {
+                cut(at..from, None);
+            }
+            cut(from..to, Some(mark_color(theme, hit.term)));
+            at = to;
+        }
+        // An empty section keeps its place, for the space it leads with.
+        if at < end || start == end {
+            cut(at..end, None);
+        }
+    }
+    job.sections = marked;
+}
+
 impl Widget for TextMatch {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
@@ -550,5 +606,48 @@ mod tests {
         }
         assert_ne!(fold_base("a-b"), fold_base("a b"));
         assert_ne!(fold_base("Łódź"), fold_base("rodz"));
+    }
+
+    // RC-TEXT-MATCH-2.5: a hit across two formats marks both pieces; the text, the formats and
+    // a section's leading space stay.
+    #[cfg(feature = "conversation")]
+    #[test]
+    fn marks_split_the_sections_they_cross() {
+        let theme = Theme::new(rusty_theme::Flavor::Reference, false);
+        let italic = TextFormat {
+            italics: true,
+            ..TextFormat::default()
+        };
+        let mut job = LayoutJob::default();
+        job.append("", 2.0, TextFormat::default());
+        job.append("The harb", 1.0, TextFormat::default());
+        job.append("our gate", 0.0, italic);
+        mark_job(&theme, &mut job, &TextMatchQuery::new("harbour"));
+        let pieces: Vec<(&str, bool, bool, f32)> = job
+            .sections
+            .iter()
+            .map(|section| {
+                (
+                    str_part(
+                        &job.text,
+                        section.byte_range.start.0..section.byte_range.end.0,
+                    ),
+                    section.format.background == mark_color(&theme, 0),
+                    section.format.italics,
+                    section.leading_space,
+                )
+            })
+            .collect();
+        assert_eq!(job.text, "The harbour gate");
+        assert_eq!(
+            pieces,
+            [
+                ("", false, false, 2.0),
+                ("The ", false, false, 1.0),
+                ("harb", true, false, 0.0),
+                ("our", true, true, 0.0),
+                (" gate", false, true, 0.0),
+            ]
+        );
     }
 }
