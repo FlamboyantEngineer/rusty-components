@@ -11,8 +11,8 @@ use rusty_theme::{Theme, Weight};
 
 use super::dialog::SettingsError;
 use super::model::{
-    SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
-    prune_sections, search_settings, section_path,
+    LastSearch, SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
+    prune_sections, section_path,
 };
 use crate::common::{access::accesskit_node, setters};
 use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
@@ -80,6 +80,8 @@ pub struct SettingsViewState {
     /// A refused Save, shown on a page (RC-SETTINGS-DIALOG-4.3).
     pub(super) refusal: Option<Refusal>,
     focus_search: bool,
+    /// What the query found last.
+    searched: LastSearch,
     /// The page's heading takes the focus next, with its ring or without.
     focus_title: Option<FocusRing>,
 }
@@ -435,7 +437,7 @@ impl<'a> SettingsView<'a> {
         let page = state.page(self.sections);
         state.expand_new(self.sections, page.map(|page| page.id.as_str()));
         let searching = !state.query.trim().is_empty();
-        let search = search_settings(self.sections, &state.query);
+        let search = state.searched.search(self.sections, &state.query);
         let width = ui.available_width();
         let height = self
             .height
