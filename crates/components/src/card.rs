@@ -594,7 +594,9 @@ impl<'a> Card<'a> {
             crate::common::press::follow(ui, url);
         }
         if (memory.rect.size() - rect.size()).length() > 0.5 || memory.rect.min != rect.min {
-            ui.ctx().request_repaint();
+            // Only a card with presentation steps draws by its last size (RC-LAYOUT-4.1).
+            let first = !memory.rect.is_positive() && self.steps != PresentationSteps::default();
+            crate::common::lay_out_again(ui.ctx(), first, "a card measured");
         }
         memory.rect = rect;
         memory::store(ui.ctx(), id, memory);

@@ -376,7 +376,8 @@ impl<'a> Drawer<'a> {
                     });
                 });
             let height = ui.min_rect().bottom() - top;
-            memory::store(ui.ctx(), footer_id, height);
+            let reason = "a drawer's footer";
+            crate::common::keep_size(ui, footer_id, footer_height, height, reason);
         }
     }
 }

@@ -899,7 +899,11 @@ impl<'a> CommentThread<'a> {
                     out.closed = true;
                 }
             }
-            memory.trailing_width = Some(child.min_rect().width());
+            let drawn = child.min_rect().width();
+            let first = memory.trailing_width.replace(drawn).is_none();
+            if (drawn - trailing_width).abs() > 0.5 {
+                crate::common::lay_out_again(ui.ctx(), first, "a comment thread's controls");
+            }
             trailing_height = row_height;
         }
         ui.allocate_space(vec2(full, lead_height.max(trailing_height)));

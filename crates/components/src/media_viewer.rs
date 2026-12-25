@@ -312,10 +312,8 @@ impl<'a> MediaViewer<'a> {
                     },
                 );
                 let drawn = row.response.rect.width();
-                if (drawn - width).abs() > 0.5 {
-                    memory::store(ui.ctx(), width_id, drawn);
-                    ui.ctx().request_repaint();
-                }
+                let reason = "a media viewer's header";
+                crate::common::keep_size(ui, width_id, width, drawn, reason);
             });
         if let Some(caption) = &item.caption {
             dialog = dialog.description(caption.clone());

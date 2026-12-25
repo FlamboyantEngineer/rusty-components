@@ -1095,7 +1095,9 @@ impl Canvas<'_> {
                 let remove = ui.add(
                     Button::icon(Glyph::XMark, strings::form_layout_remove(label)).size(Size::Sm),
                 );
-                memory::store(ui.ctx(), remove_width_id, remove.rect.width());
+                let drawn = remove.rect.width();
+                let reason = "a form designer's remove button";
+                crate::common::keep_size(ui, remove_width_id, remove_width, drawn, reason);
                 if remove.clicked() {
                     self.actions.push(Action::Remove(node.id.clone()));
                 }
