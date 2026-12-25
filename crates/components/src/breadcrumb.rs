@@ -248,7 +248,18 @@ impl Breadcrumb {
         let mut action = None;
         let mut focus_to = None;
         let layout = Layout::left_to_right(Align::Center);
-        let row = ui.allocate_ui_with_layout(vec2(available, line), layout, |ui| {
+        // As tall as its tallest part from the start: egui centres each part in the row as it is
+        // when the part comes.
+        let has_menu = parts.iter().any(|part| match *part {
+            Part::Crumb(index) => places(index) > 0.0,
+            Part::Overflow => true,
+        });
+        let height = if has_menu {
+            line.max(menu_button)
+        } else {
+            line
+        };
+        let row = ui.allocate_ui_with_layout(vec2(available, height), layout, |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             for part in &parts {
                 match *part {
