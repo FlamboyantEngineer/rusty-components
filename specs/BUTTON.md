@@ -18,7 +18,10 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
   the ink of the variant. Assistive technology is told that the button is busy and unavailable.
 - **1.6** A disabled button is dimmed to the disabled opacity and ignores clicks.
 - **1.7** Selected fills the variants without a fill of their own (secondary, destructive,
-  chip) with the selected color; every variant keeps its border.
+  chip) with the selected color; every variant keeps its border. In the shadcn flavor, whose
+  selected color is see-through, secondary, tertiary, outline and ghost buttons fill with the
+  surface mixed with 10% of the text and draw no border, as `labs/shadcn/button.css` has it;
+  destructive and chip buttons take that fill and keep their border.
 - **1.8** `focusable_when_disabled` keeps a disabled button in the Tab order so its tooltip can
   explain why it is unavailable; it still ignores clicks.
 - **1.9** `tooltip` shows its own text on hover and focus, in place of an icon-only button's

@@ -8,7 +8,7 @@ use egui::{
     Align2, Color32, CornerRadius, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
     WidgetInfo, WidgetText, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::{
     Glyph, Spinner,
@@ -107,6 +107,7 @@ pub struct Button {
     tooltip: Option<String>,
     position: GroupPosition,
     glyph_color: Option<Color32>,
+    content_color: Option<Color32>,
     current: bool,
     min_width: f32,
     name: Option<String>,
@@ -135,6 +136,7 @@ impl Button {
             tooltip: None,
             position: GroupPosition::Alone,
             glyph_color: None,
+            content_color: None,
             current: false,
             min_width: 0.0,
             name: None,
@@ -214,6 +216,14 @@ impl Button {
     /// selection fill (labs/reference/pagination.css `[data-current]`).
     pub(crate) fn current(mut self, current: bool) -> Self {
         self.current = current;
+        self
+    }
+
+    /// Draws the label and glyphs in `color` instead of the variant's ink, as an "Add" button's
+    /// accent or a jump button's info color.
+    #[cfg(any(feature = "compare", feature = "data-views"))]
+    pub(crate) fn content_color(mut self, color: Color32) -> Self {
+        self.content_color = Some(color);
         self
     }
 
@@ -297,14 +307,11 @@ impl Button {
             ),
             Variant::Link => (transparent, transparent, theme.accent_ink()),
         };
-        // As in the stylesheet, selection fills only the variants without a fill of their own.
-        if self.selected
-            && matches!(
-                self.variant,
-                Variant::Secondary | Variant::Destructive | Variant::Chip
-            )
-        {
-            fill = theme.selected();
+        if self.selected {
+            self.select(theme, &mut fill, &mut border);
+        }
+        if let Some(color) = self.content_color {
+            text = color;
         }
         if self.current {
             fill = theme.selected();
@@ -322,6 +329,35 @@ impl Button {
             border = theme.disabled(border);
         }
         (fill, border, text)
+    }
+
+    /// The fill and border of a selected button (RC-BUTTON-1.7).
+    fn select(&self, theme: &Theme, fill: &mut Color32, border: &mut Color32) {
+        // As in the stylesheet, selection fills only the variants without a fill of their own.
+        let plain = matches!(
+            self.variant,
+            Variant::Secondary | Variant::Destructive | Variant::Chip
+        );
+        match theme.flavor {
+            Flavor::Reference if plain => *fill = theme.selected(),
+            Flavor::Reference => {}
+            Flavor::Shadcn => {
+                // `[data-selected] { border-color: transparent; background: color-mix(in oklch,
+                // var(--secondary), var(--foreground) 10%) }` for these four. The chip and the
+                // destructive button keep their borders: the see-through selected color would put
+                // them behind the unselected ones.
+                let edgeless = matches!(
+                    self.variant,
+                    Variant::Secondary | Variant::Tertiary | Variant::Outline | Variant::Ghost
+                );
+                if plain || edgeless {
+                    *fill = Theme::mix(theme.surface(), theme.text(), 0.10);
+                }
+                if edgeless {
+                    *border = Color32::TRANSPARENT;
+                }
+            }
+        }
     }
 
     fn corner(&self, theme: &Theme) -> CornerRadius {

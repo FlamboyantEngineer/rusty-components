@@ -586,3 +586,31 @@ fn disabled_marks_on_a_fill_are_mixed_with_the_canvas() {
     let round = circles_in(&harness, ink).len();
     assert_eq!(round, 2, "the dot and the thumb");
 }
+
+// RC-BUTTON-1.7: in every look a button that is on stands out from one that is off, and not by
+// falling back towards the page.
+#[test]
+fn a_selected_button_stands_out_in_every_look() {
+    for look in all_looks() {
+        let harness = harness_in(look, |ui| {
+            let _on = ui.add(Button::new("On").selected(true));
+            let _off = ui.add(Button::new("Off"));
+        });
+        let theme = Theme::of_ctx(&harness.ctx);
+        let ground = |label: &str| {
+            let rect = harness.rect_of(Role::Button, label);
+            let (fill, _) = frame_over(&harness.output().shapes, rect).expect("a frame");
+            theme.canvas().blend(fill)
+        };
+        let (on, off) = (ground("On"), ground("Off"));
+        if look.0 == Flavor::Shadcn {
+            assert!(contrast(on, off) >= 1.15, "{look:?}: {on:?} on {off:?}");
+            assert!(
+                contrast(on, theme.canvas()) > contrast(off, theme.canvas()),
+                "{look:?}: {on:?} lies between {off:?} and the page"
+            );
+        } else {
+            assert_ne!(on, off, "{look:?}");
+        }
+    }
+}
