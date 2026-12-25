@@ -60,7 +60,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   previous bitmap, stretched, until the new one arrives. `drawing` reports pages near the view still
   being drawn.
 - **2.3** The pages scroll in a focusable document named by `.label(…)` ("Document" by default).
-  A new document starts at its first page unless it opens elsewhere (RC-PDF-VIEWER-4.4).
+  A new document starts at its first page unless it opens elsewhere (RC-PDF-VIEWER-4.4). A page
+  that leaves the view with the focused link on it leaves the focus to the document.
 - **2.2** Each page's text is read once from its glyphs, in the order the page draws them, on
   the engine's worker: a glyph's box spans its advance and the font's usual descent and ascent;
   a glyph on another baseline starts a new line, and a gap wider than 0.15 of the text's height
@@ -144,8 +145,9 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 ## RC-PDF-VIEWER-5 Find
 
 - **5.1** The toolbar's find row, a [find bar](FIND-BAR.md) named "Find in document" (not a
-  landmark of its own), finds the query in the text of every page, ignoring case; whitespace in
-  the query matches any run of whitespace, a line break included, so a phrase is found across
+  landmark of its own), finds the query in the text of every page, ignoring case and
+  whatever the composition of either text; a match covers whole letters with their marks, and
+  whitespace in the query matches any run of whitespace, a line break included, so a phrase is found across
   lines. Each page is searched once, as its text arrives. Every match is highlighted over its page with `--ref-highlight`, the current one with
   `--ref-highlight-current`, 1 px beyond the glyphs with the small radius. A blank query finds
   nothing.
