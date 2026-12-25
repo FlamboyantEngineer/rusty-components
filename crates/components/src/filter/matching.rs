@@ -46,10 +46,13 @@ impl From<bool> for FilterRecordValue {
     }
 }
 
-/// Text without case or accents: decomposed, combining marks dropped, upper- then lower-cased.
+/// Text without case or accents: decomposed, combining marks dropped, upper- then lower-cased; `ß`
+/// as `ss` and a final sigma as a sigma.
 fn fold(text: &str) -> String {
     let bare: String = text.nfd().filter(|c| !is_combining_mark(*c)).collect();
-    bare.to_uppercase().to_lowercase()
+    (bare.to_uppercase().to_lowercase())
+        .replace('ß', "ss")
+        .replace('ς', "σ")
 }
 
 /// A plainly written finite number: `300`, `-4.5`, `2.5e2`; not `1,000`, `0x10` or `Infinity`.
@@ -351,6 +354,15 @@ pub fn matches_filter_condition(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-FILTER-BAR-3.1: capitals, a sigma at a word's end and either sharp s make no difference.
+    #[test]
+    fn text_folds_a_final_sigma_and_a_sharp_s() {
+        assert!(fold("Κωνσταντινος").contains(&fold("ΚΩΝΣ")));
+        assert!(fold("Κωνσταντινος").contains(&fold("κωνς")));
+        assert_eq!(fold("STRAẞE"), fold("STRASSE"));
+        assert_eq!(fold("Straße"), fold("strasse"));
+    }
 
     #[test]
     fn plain_numbers_only() {

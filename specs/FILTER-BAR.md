@@ -48,8 +48,8 @@ key.
 ## RC-FILTER-BAR-3 Matching
 
 - **3.1** `matches_filter_condition(&value, &condition, &field)` tests a `FilterRecordValue`: text
-  without case or accents (decomposed, marks dropped, upper- then lower-cased); numbers, and text
-  that is a plainly written finite number (`300`, `-4.5`, `2.5e2`, not `1,000` or `Infinity`), by
+  without case or accents (decomposed, marks dropped, upper- then lower-cased, `ß` as `ss` and a
+  final sigma as a sigma); numbers, and text that is a plainly written finite number (`300`, `-4.5`, `2.5e2`, not `1,000` or `Infinity`), by
   comparison or an inclusive range; days on, before, after or within a range, a date and time with
   an offset falling on its instant's day in the time zone and other text on the real day it
   starts with, after any space; option values by membership, booleans by equality, and empty as `Null`, empty text
