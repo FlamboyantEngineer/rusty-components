@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::load::{BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
-use egui::{ColorImage, Context};
+use egui::{ColorImage, Context, ViewportId};
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
 
 /// The most decoded bytes a picture may state; a larger one is refused before it is decoded.
@@ -112,8 +112,8 @@ fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError
 
 /// One address's decoding.
 enum Entry {
-    /// Being decoded, by the decoding of this number.
-    Pending(u64),
+    /// Being decoded, by the decoding of this number, for the windows that asked.
+    Pending(u64, Vec<ViewportId>),
     /// Decoded, until the texture loader takes it.
     Ready(Arc<ColorImage>),
     Failed(String),
@@ -131,12 +131,14 @@ impl PictureLoader {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Decodes `bytes` for `uri`, on a thread of its own on the desktop, and wakes the context
-    /// when it is done.
+    /// Decodes `bytes` for `uri`, on a thread of its own on the desktop, and wakes the
+    /// windows that asked when it is done.
     fn decode(&self, ctx: &Context, uri: &str, bytes: egui::load::Bytes) {
         let number = self.started.fetch_add(1, Ordering::Relaxed);
-        self.entries()
-            .insert(uri.to_owned(), Entry::Pending(number));
+        self.entries().insert(
+            uri.to_owned(),
+            Entry::Pending(number, vec![ctx.viewport_id()]),
+        );
         let entries = Arc::clone(&self.entries);
         let ctx = ctx.clone();
         let key = uri.to_owned();
@@ -151,13 +153,19 @@ impl PictureLoader {
             };
             let mut entries = entries.lock().unwrap_or_else(PoisonError::into_inner);
             // An address forgotten while it decoded stays forgotten, or waits for its new bytes.
+            let mut waiting = Vec::new();
             if let Some(slot) = entries.get_mut(&key)
-                && matches!(slot, Entry::Pending(pending) if *pending == number)
+                && let Entry::Pending(pending, windows) = slot
+                && *pending == number
             {
+                waiting = std::mem::take(windows);
                 *slot = entry;
             }
             drop(entries);
-            ctx.request_repaint();
+            // Apart from the UI thread egui knows no window but the first.
+            for window in waiting {
+                ctx.request_repaint_of(window);
+            }
         };
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -183,11 +191,15 @@ impl ImageLoader for PictureLoader {
     fn load(&self, ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
         // egui names a GIF's or WebP's frame after a `#`; the first frame is the picture.
         let uri = egui::decode_animated_image_uri(uri).map_or(uri, |(uri, _frame)| uri);
+        let window = ctx.viewport_id();
         {
             let mut entries = self.entries();
             match entries.remove(uri) {
-                Some(Entry::Pending(number)) => {
-                    entries.insert(uri.to_owned(), Entry::Pending(number));
+                Some(Entry::Pending(number, mut windows)) => {
+                    if !windows.contains(&window) {
+                        windows.push(window);
+                    }
+                    entries.insert(uri.to_owned(), Entry::Pending(number, windows));
                     return Ok(ImagePoll::Pending { size: None });
                 }
                 // The texture made of it holds the pixels from now on: none stay here.
@@ -225,7 +237,7 @@ impl ImageLoader for PictureLoader {
             .values()
             .map(|entry| match entry {
                 Entry::Ready(image) => size_of_val(image.pixels()),
-                Entry::Pending(_) | Entry::Failed(_) => 0,
+                Entry::Pending(..) | Entry::Failed(_) => 0,
             })
             .sum()
     }
@@ -233,7 +245,7 @@ impl ImageLoader for PictureLoader {
     fn has_pending(&self) -> bool {
         self.entries()
             .values()
-            .any(|entry| matches!(entry, Entry::Pending(_)))
+            .any(|entry| matches!(entry, Entry::Pending(..)))
     }
 }
 
@@ -438,5 +450,47 @@ mod tests {
         ctx.include_bytes(uri, png(1500, 1500));
         let image = wait_for(&ctx, uri).expect("decodes");
         assert_eq!(image.resolution(), [1500, 1500]);
+    }
+
+    // RC-PICTURE-LOADER-1.3: the end of a decoding wakes every window that asked for the picture.
+    #[test]
+    fn a_decoding_wakes_the_windows_that_asked() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        ctx.include_bytes("bytes://p", png(1500, 1500));
+        let woken = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&woken);
+        let ui_thread = std::thread::current().id();
+        ctx.set_request_repaint_callback(move |info| {
+            if std::thread::current().id() != ui_thread {
+                let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                seen.push(info.viewport_id);
+            }
+        });
+        let windows = [
+            ViewportId::from_hash_of("one"),
+            ViewportId::from_hash_of("two"),
+        ];
+        for viewport_id in windows {
+            let input = egui::RawInput {
+                viewport_id,
+                viewports: std::iter::once((viewport_id, egui::ViewportInfo::default())).collect(),
+                ..egui::RawInput::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                assert!(loaded(ui.ctx(), "bytes://p").is_none(), "still decodes");
+            });
+            drop(output);
+        }
+        assert!(wait_for(&ctx, "bytes://p").is_some());
+        let started = std::time::Instant::now();
+        let all = |woken: &[ViewportId]| windows.iter().all(|window| woken.contains(window));
+        while started.elapsed().as_secs() < 30
+            && !all(&woken.lock().unwrap_or_else(PoisonError::into_inner))
+        {
+            std::thread::yield_now();
+        }
+        let woken = woken.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(all(&woken), "{woken:?}");
     }
 }

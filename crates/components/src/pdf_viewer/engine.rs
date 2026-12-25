@@ -430,7 +430,7 @@ struct Thread {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Thread {
-    /// Starts a worker that wakes `ctx` whenever it takes or finishes a job.
+    /// Starts a worker that wakes the window `ctx` draws whenever it takes or finishes a job.
     fn spawn(ctx: &Context, wanted: &Arc<Mutex<Wanted>>) -> std::io::Result<Self> {
         if LEFT_BEHIND.load(Ordering::Relaxed) >= MAX_LEFT_BEHIND {
             return Err(std::io::Error::other(
@@ -440,6 +440,8 @@ impl Thread {
         let (finished, done) = channel();
         let (jobs, incoming) = channel::<Job>();
         let status = Arc::new(Mutex::new(Status::default()));
+        // Apart from the UI thread egui knows no window but the first.
+        let window = ctx.viewport_id();
         let ctx = ctx.clone();
         let wanted = Arc::clone(wanted);
         let own = Arc::clone(&status);
@@ -451,7 +453,7 @@ impl Thread {
                     lock(&own).current = Some((Instant::now(), Work::of(&job)));
                     // The time limit runs from here: the next poll sees it, and wakes again
                     // when it is over (RC-PDF-VIEWER-1.9).
-                    ctx.request_repaint();
+                    ctx.request_repaint_of(window);
                     let result = worker.run(job, &wanted);
                     let mut status = lock(&own);
                     status.current = None;
@@ -464,7 +466,7 @@ impl Thread {
                         if finished.send(result).is_err() {
                             break;
                         }
-                        ctx.request_repaint();
+                        ctx.request_repaint_of(window);
                     }
                 }
             })?;

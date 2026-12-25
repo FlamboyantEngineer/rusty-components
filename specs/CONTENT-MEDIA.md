@@ -69,5 +69,5 @@ feature (off by default):
   holds.
 - **1.3** `install_picture_loader(&Context)` installs an egui image loader, once however often it
   is called. It decodes the bytes any bytes loader serves, on a thread of its own on the desktop
-  and in place in a web page, and wakes the context when done. It hands the pixels to the texture
+  and in place in a web page, and wakes every window that asked for the picture when done. It hands the pixels to the texture
   made of them and keeps no copy; bytes in another format are left to the other loaders.
