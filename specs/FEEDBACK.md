@@ -15,6 +15,8 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
 - **1.6** `action` adds links after Retry, in order, each reported by its id in
   `FeedbackResponse::action`.
 - **1.7** Its lines are `line-height: 1.5` of the body size (RC-THEME-3.2).
+- **1.8** It is announced once, when it appears or its words change, whatever comes and goes around
+  it. Errors of the same words in one place are told apart by their order, or by `id_salt`.
 
 ## RC-INLINE-ERROR-2 Tones and pending checks
 
@@ -42,6 +44,8 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
 
 - **2.1** The title and description are the live region, named by both: an assertive alert for a
   danger banner, a polite status otherwise. Actions and dismiss sit outside it.
+- **2.2** It is announced once, whole, when it appears or its words change, whatever comes and goes
+  around it. So are a save status and a loading empty state.
 
 ## RC-BANNER-3 States
 

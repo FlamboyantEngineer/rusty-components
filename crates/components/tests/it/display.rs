@@ -1157,3 +1157,89 @@ fn painted_percentages(harness: &Harness<'_>) -> Vec<String> {
     }
     found
 }
+
+/// The words announced as `harness` goes from one frame to the next that `change` leads to.
+fn announced<S>(harness: &mut Harness<'_, S>, change: impl FnOnce(&mut S)) -> Vec<String> {
+    let before = super::support::spoken(harness);
+    change(harness.state_mut());
+    harness.run_steps(3);
+    super::support::spoken(harness)
+        .into_iter()
+        .filter(|said| !before.contains(said))
+        .map(|(_, text)| text)
+        .collect()
+}
+
+// RC-INLINE-ERROR-1.8, RC-BANNER-2.2: a message is announced once, when it appears or its words
+// change, not again when the widgets around it change. Two errors of the same words are two.
+#[test]
+fn a_message_is_announced_once() {
+    struct Page {
+        above: usize,
+        error: &'static str,
+    }
+    let page = Page {
+        above: 0,
+        error: "Enter a name.",
+    };
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut Page| {
+            for line in 0..page.above {
+                ui.label(format!("Line {line}"));
+            }
+            InlineError::new(page.error).show(ui);
+            InlineError::new("Enter a name.").show(ui);
+            Banner::new("offline")
+                .title("Saved offline")
+                .description("Changes are sent later.")
+                .show(ui);
+            SaveStatus::new("save", SavePhase::Saved).show(ui);
+            EmptyState::new("Loading fruit")
+                .description("One moment.")
+                .variant(EmptyVariant::Loading)
+                .show(ui, |_| {});
+        },
+        page,
+    );
+    harness.run_steps(3);
+    let mut first: Vec<_> = super::support::spoken(&harness)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    first.sort();
+    let once = [
+        "Enter a name.",
+        "Enter a name.",
+        "Loading fruit One moment.",
+        "Saved",
+        "Saved offline Changes are sent later.",
+    ];
+    assert_eq!(first, once, "whole, not whole and in parts");
+    for above in [2, 1, 0] {
+        let again = announced(&mut harness, |page| page.above = above);
+        assert_eq!(again, Vec::<String>::new(), "{above} lines above");
+    }
+    let changed = announced(&mut harness, |page| page.error = "Enter a longer name.");
+    assert_eq!(changed, ["Enter a longer name."]);
+}
+
+// RC-FILE-UPLOAD-3.1: a file's error is not announced again when a file above it goes.
+#[test]
+fn a_file_error_is_announced_once() {
+    use rusty_components::{FileUpload, FileUploadItem};
+    let files = ["one.pdf", "two.pdf", "three.pdf"].map(|name| {
+        let file = FileUploadItem::new(name, name).size(10);
+        file.error("The server refused the file.")
+    });
+    let mut harness = Harness::new_ui_state(
+        |ui, files: &mut Vec<FileUploadItem>| {
+            FileUpload::new("Upload files").files(files).show(ui);
+        },
+        files.to_vec(),
+    );
+    harness.run_steps(3);
+    let again = announced(&mut harness, |files| {
+        let _ = files.remove(0);
+    });
+    assert_eq!(again, Vec::<String>::new());
+}
