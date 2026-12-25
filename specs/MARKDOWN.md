@@ -69,9 +69,11 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   The link's node carries the address (`url`). ui-components leaves the address to the browser's
   status bar.
 - **2.4** Code blocks draw monospace at `0.9em` on the surface with a border, scrolling
-  sideways; inline code monospace on the surface.
+  sideways; while the code is wider than its box, the box joins the tab order and the arrows, Home
+  and End scroll it. Inline code draws monospace on the surface.
 - **2.5** Tables draw through Prose Table, aligned as the divider row says, scrolling sideways
-  when wider than the document.
+  when wider than the document; the frame of such a table joins the tab order, named by the
+  table's headings, and scrolls by key as code does.
 - **2.6** A task item draws a read-only checkbox labelled by its first paragraph, then its other
   blocks.
 - **2.8** `.render_block(&mut |ui, block| -> bool)` is called for every block before it is

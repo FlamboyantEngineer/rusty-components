@@ -820,3 +820,57 @@ fn a_cell_shows_an_image_as_its_link() {
     assert!(harness.shows(Role::Link, "pic"));
     assert!(harness.shows(Role::Link, "bed"));
 }
+
+/// Tabs to the one scroller of `source` in a narrow window and scrolls it by the keys.
+fn check_scrolls_by_key(source: &'static str, painted: &str) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 300.0))
+        .build_ui(move |ui| {
+            let _ = Markdown::new("doc", source).show(ui);
+        });
+    harness.run();
+    let left = |harness: &Harness<'_>| {
+        painted_text(harness)
+            .into_iter()
+            .find(|(text, ..)| text.contains(painted))
+            .map(|(_, rect, ..)| rect.left())
+    };
+    let start = left(&harness).unwrap_or_default();
+    harness.press(Key::Tab).run();
+    let focused = harness.ctx.memory(egui::Memory::focused);
+    assert!(focused.is_some(), "nothing takes the focus");
+    harness.press(Key::ArrowRight).run();
+    let moved = left(&harness).unwrap_or_default();
+    assert!((start - moved - 40.0).abs() < 1.0, "{start} {moved}");
+    harness.press(Key::Home).run();
+    assert!(
+        (left(&harness).unwrap_or_default() - start).abs() < 1.0,
+        "Home"
+    );
+    harness.press(Key::End).run();
+    // Out of view by then, unless it goes on to the end.
+    let end = left(&harness).unwrap_or(f32::NEG_INFINITY);
+    assert!(end < moved, "{end} after {moved} of {painted}");
+    assert_eq!(
+        harness.ctx.memory(egui::Memory::focused),
+        focused,
+        "the focus stays"
+    );
+}
+
+// RC-MARKDOWN-2.4, 2.5: code and a table wider than the document join the tab order and scroll
+// with the arrows, Home and End; one that fits is no Tab stop.
+#[test]
+fn wide_code_and_tables_scroll_by_key() {
+    check_scrolls_by_key(
+        "```\nwater the tomatoes and the beans and the peas and the cucumbers every single morning\n```\n",
+        "water",
+    );
+    check_scrolls_by_key(
+        "| Watering-the-tomatoes | Watering-the-cucumbers | Watering-the-strawberries |\n|---|---|---|\n| a | b | c |\n",
+        "tomatoes",
+    );
+    let mut fits = document("```\nshort\n```\n\n| a |\n|---|\n| b |\n");
+    fits.press(Key::Tab).run();
+    assert_eq!(fits.ctx.memory(egui::Memory::focused), None);
+}

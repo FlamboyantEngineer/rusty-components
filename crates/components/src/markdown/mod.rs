@@ -31,12 +31,13 @@ pub use parse::{
     MarkdownTable, parse_markdown,
 };
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::part::{slice_part, str_part};
-use crate::common::reveal::RevealingScroll as _;
 use crate::common::touch::drag_sense;
 use crate::common::{access::Describe as _, setters};
+use crate::common::{focus_visible, paint_focus_inset};
 use crate::prose_table::{CellAt, Part, TableCells};
+use crate::sideways_scroll::scroll_area;
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
     ProseRow, ProseTable, Separator, TokenKind,
@@ -582,39 +583,47 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
     let font = theme.mono(tokens.font_size * 0.9);
     let restored = restore_pill_text(text, &context.pills);
     let code = restored.strip_suffix('\n').unwrap_or(&restored);
-    egui::Frame::new()
+    let code_info = || {
+        let mut info = WidgetInfo::labeled(Role::Code, true, "");
+        info.current_text_value = Some(code.to_owned());
+        info
+    };
+    let corner = rusty_theme::radius(tokens.radius);
+    let frame = egui::Frame::new()
         .fill(theme.surface())
         .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(rusty_theme::radius(tokens.radius))
+        .corner_radius(corner)
         // `padding: 10px 12px`.
-        .inner_margin(egui::Margin::symmetric(12, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            egui::ScrollArea::horizontal()
-                .id_salt(key)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    let mut job = LayoutJob::default();
-                    job.append(
-                        code,
-                        0.0,
-                        TextFormat {
-                            font_id: font.clone(),
-                            color: theme.text(),
-                            line_height: Some(font.size * 1.45 / 0.9 * 0.9),
-                            ..TextFormat::default()
-                        },
-                    );
-                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
-                    ui.painter().galley(rect.min, galley, theme.text());
-                    response.describe(&|| {
-                        let mut info = WidgetInfo::labeled(Role::Code, true, "");
-                        info.current_text_value = Some(code.to_owned());
-                        info
-                    });
-                });
+        .inner_margin(egui::Margin::symmetric(12, 10));
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (response, scroller) = scroll_area(ui, key, |ui| {
+            let mut job = LayoutJob::default();
+            job.append(
+                code,
+                0.0,
+                TextFormat {
+                    font_id: font.clone(),
+                    color: theme.text(),
+                    line_height: Some(font.size * 1.45 / 0.9 * 0.9),
+                    ..TextFormat::default()
+                },
+            );
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+            ui.painter().galley(rect.min, galley, theme.text());
+            response
         });
+        // The box is the code's one node while it scrolls.
+        scroller.as_ref().unwrap_or(&response).describe(&code_info);
+        scroller
+    });
+    if let Some(scroller) = shown.inner {
+        context.stops += 1;
+        if focus_visible(&scroller) {
+            paint_focus_inset(ui.painter(), shown.response.rect, corner, theme);
+        }
+    }
 }
 
 /// A list: each item after its marker (a bullet, its number or a read-only task checkbox) in a
@@ -741,12 +750,23 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
         size,
         line_height: theme.line_height(size) / size,
     };
-    egui::ScrollArea::horizontal()
-        .id_salt(key)
-        .auto_shrink([false, true])
-        .show_revealing(ui, |ui| {
-            prose.show_cells(ui, &mut cells);
+    let ((), scroller) = scroll_area(ui, key, |ui| {
+        prose.show_cells(ui, &mut cells);
+    });
+    if let Some(scroller) = scroller {
+        context.stops += 1;
+        widget_info(&scroller, &|| {
+            let headings: Vec<_> = table
+                .header
+                .iter()
+                .map(|cell| restore_pill_text(markdown_plain_text(cell), &context.pills))
+                .collect();
+            WidgetInfo::labeled(Role::Group, true, headings.join(", "))
         });
+        if focus_visible(&scroller) {
+            paint_focus_inset(ui.painter(), scroller.rect, CornerRadius::ZERO, theme);
+        }
+    }
 }
 
 /// A Markdown table's cells, each laid out as a paragraph's text.
