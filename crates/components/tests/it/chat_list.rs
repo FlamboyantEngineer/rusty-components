@@ -727,10 +727,10 @@ fn rc_chat_list_placeholders_stand_like_rows() {
     }
     // Two lines beside an avatar stand above and below its middle.
     let avatars = placeholders(ChatListLoadingRows::Avatars, egui::vec2(32.0, 32.0));
-    let titles = placeholders(ChatListLoadingRows::Avatars, egui::vec2(60.0, line));
+    let first_lines = placeholders(ChatListLoadingRows::Avatars, egui::vec2(60.0, line));
     let previews = placeholders(ChatListLoadingRows::Avatars, egui::vec2(60.0, line * 0.8));
     assert!(avatars.len() > 1, "{avatars:?}");
-    for ((avatar, title), preview) in avatars.iter().zip(&titles).zip(&previews) {
+    for ((avatar, title), preview) in avatars.iter().zip(&first_lines).zip(&previews) {
         assert!(
             (title.bottom() + 1.0 - middle(avatar)).abs() < 0.5,
             "{avatar:?} {title:?}"
@@ -744,4 +744,42 @@ fn rc_chat_list_placeholders_stand_like_rows() {
         let step = middle(&pair[1]) - middle(&pair[0]);
         assert!((step - 37.0).abs() < 0.5, "36 px and the 1 px gap: {step}");
     }
+}
+
+// RC-CHAT-LIST-2.3: a row held by the pointer, or with its menu open, keeps the hover fill where
+// the pointer is elsewhere.
+#[test]
+fn a_held_row_and_one_with_its_menu_keep_the_fill() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    let hover = rusty_theme::Theme::of_ctx(&harness.ctx).hover();
+    let ana = row_rect(&harness, "Ana Lopez");
+    let away = egui::pos2(ana.center().x, 500.0);
+    // Held at its edge, then 3 px outside: still the row's press.
+    let edge = ana.center_top() + egui::vec2(0.0, 1.0);
+    let outside = edge - egui::vec2(0.0, 4.0);
+    harness.hover_at(edge);
+    harness.drag_at(edge);
+    harness.run_steps(2);
+    harness.hover_at(outside);
+    harness.run_steps(2);
+    assert_eq!(fill_over(&harness, ana), Some(hover), "held");
+    harness.drop_at(outside);
+    harness.run_steps(2);
+    assert_eq!(fill_over(&harness, ana), None, "let go");
+
+    harness.hover_at(ana.center());
+    harness.run_steps(2);
+    for pressed in [true, false] {
+        harness.event(super::support::button_event(
+            ana.center(),
+            egui::PointerButton::Secondary,
+            pressed,
+        ));
+        harness.run_steps(2);
+    }
+    harness.get_by_role_and_label(Role::MenuItem, "Rename");
+    harness.hover_at(away);
+    harness.run_steps(2);
+    assert_eq!(fill_over(&harness, ana), Some(hover), "its menu is open");
 }
