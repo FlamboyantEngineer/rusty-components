@@ -81,7 +81,9 @@
   strip moves it with the tabs.
 - **1.7** `.counts` puts a count after a tab's label, 6 px apart, in a small subtle badge; zero
   shows nothing and counts above `.count_max` (99 by default) read `<max>+` (`TabsTrigger`
-  `count`, `countMax`). Each tab reserves room for its count.
+  `count`, `countMax`). Each tab reserves room for its count. A non-neutral tone in
+  `.count_tones` fills the corresponding badge with that tone and uses its contrasting text
+  color. Neutral and omitted tones keep the subtle badge.
 - **1.8** `.disabled` dims a tab and refuses its presses; the arrow keys, Home and End pass over
   it (`isDisabled`).
 - **1.9** A tab is told by itself, not by its place: when tabs come, go or change order around it,

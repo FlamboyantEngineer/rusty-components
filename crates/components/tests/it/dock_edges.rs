@@ -2,7 +2,57 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Ui, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{Button, DockPane, DockPanel, DockPosition};
+use rusty_components::{Button, DockPane, DockPanel, DockPosition, Theme, Tone};
+
+// RC-DOCK-PANEL-1.2, RC-DOCK-PANEL-1.3, RC-TABS-1.7: only the marked pane's nonzero
+// count has the chosen fill, even when another pane is active or the dock collapses.
+#[test]
+fn a_highlighted_count_follows_its_pane_to_the_rail() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 500.0))
+        .build_ui_state(
+            |ui, count: &mut u32| {
+                DockPanel::new("counts", "Details")
+                    .pane(DockPane::new("notes", "Notes").count(2))
+                    .pane(
+                        DockPane::new("tasks", "Tasks")
+                            .count(*count)
+                            .count_tone(Tone::Warning),
+                    )
+                    .show(ui, |_| {});
+            },
+            1,
+        );
+    harness.run();
+    let fill = Tone::Warning.fill(&Theme::of_ctx(&harness.ctx));
+    let highlights = |h: &Harness<'_, u32>| {
+        h.output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape {
+                    return (rect.fill == fill).then_some(rect.rect);
+                }
+                None
+            })
+            .collect::<Vec<_>>()
+    };
+    for role in [Role::Tab, Role::Button] {
+        let tasks = harness.get_by_role_and_label(role, "Tasks").rect();
+        let badges = highlights(&harness);
+        assert_eq!(badges.len(), 1);
+        assert!(tasks.contains_rect(badges[0]));
+        if role == Role::Tab {
+            harness
+                .get_by_role_and_label(Role::Button, "Collapse Details")
+                .click();
+            harness.run();
+        }
+    }
+    *harness.state_mut() = 0;
+    harness.run();
+    assert_eq!(highlights(&harness).len(), 0);
+}
 
 #[derive(Default)]
 struct Frame {
