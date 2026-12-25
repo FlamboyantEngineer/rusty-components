@@ -153,28 +153,46 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
     section(
         ui,
         "Leading controls",
-        "A switch before each name; the names keep one tab stop between them.",
+        "A show switch before each name, in a plain, a bordered and a muted row. Tab goes from the \
+         switch to its row; the rows keep one tab stop between them.",
         |ui| {
             List::new("leading")
                 .label("Crops on the map")
                 .show(ui, |list| {
-                    for (key, title) in
-                        [("beans", "Beans"), ("carrots", "Carrots"), ("peas", "Peas")]
-                    {
+                    for (key, title, variant) in [
+                        ("beans", "Beans", RowVariant::Default),
+                        ("carrots", "Carrots", RowVariant::Outline),
+                        ("peas", "Peas", RowVariant::Muted),
+                    ] {
                         let shown = !state.hidden.contains(key);
                         let glyph = if shown { Glyph::Eye } else { Glyph::EyeSlash };
+                        let meta = if shown { "Shown on the map" } else { "Hidden" };
+                        let row = ListRow::new(key, title)
+                            .meta(meta)
+                            .variant(variant)
+                            .size(Size::Sm)
+                            .action();
                         let (switched, row, ()) = list.row_between(
-                            ListRow::new(key, title).size(Size::Xs).action(),
+                            row,
                             |ui| {
                                 ui.add(
                                     Button::icon(glyph, format!("Show {title}"))
                                         .selected(shown)
                                         .variant(Variant::Ghost)
-                                        .size(Size::Xs),
+                                        .size(Size::Sm),
                                 )
                                 .clicked()
                             },
-                            |_| (),
+                            |ui| {
+                                let _more = ui.add(
+                                    Button::icon(
+                                        Glyph::EllipsisHorizontal,
+                                        format!("More about {title}"),
+                                    )
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm),
+                                );
+                            },
                         );
                         if switched && !state.hidden.remove(key) {
                             state.hidden.insert(key);
@@ -182,6 +200,7 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
                         if row.clicked() {
                             log(list.ui(), format!("list: pressed {key}"));
                         }
+                        list.ui().add_space(4.0);
                     }
                 });
         },

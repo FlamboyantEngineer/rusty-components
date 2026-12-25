@@ -564,6 +564,8 @@ impl ListUi<'_> {
             Size::Md | Size::Lg => (40.0, 4.0, 8.0),
         };
         let header_font = theme.font(tokens.font_size_sm, Weight::Regular);
+        // The variant's fill goes under the controls, which draw before it is sized.
+        let chrome_shape = self.ui.painter().add(egui::Shape::Noop);
         let mut cursor_y = outer_top + inset;
         let mut row_shapes = Vec::new();
         // .ui-list-row__header { padding-inline: 8px; padding-block-start: 4px }
@@ -586,10 +588,10 @@ impl ListUi<'_> {
         let trail_width: f32 = memory::load(self.ui.ctx(), trail_key).unwrap_or(0.0);
         let left = self.ui.cursor().min.x + inset;
         let right = left + width - 2.0 * inset;
-        // Leading controls start at the row's edge, or in line with the text of a bordered row.
-        let lead_left = if chrome { left + pad_x } else { left };
+        // .ui-list-row__leading-controls { padding-inline-start: 8px }, then the row's 8px gap.
+        let lead_left = left + 8.0;
         let primary_left = if lead_width > 0.0 {
-            lead_left + lead_width + 4.0
+            lead_left + lead_width + 8.0
         } else {
             left
         };
@@ -674,23 +676,22 @@ impl ListUi<'_> {
         if self.ui.is_rect_visible(outer) {
             let painter = self.ui.painter();
             let corner = rusty_theme::radius(tokens.radius);
-            match row.variant {
-                RowVariant::Default => {}
-                RowVariant::Outline => {
-                    painter.rect_stroke(
-                        outer,
-                        corner,
-                        Stroke::new(1.0, theme.border()),
-                        StrokeKind::Inside,
-                    );
-                }
-                RowVariant::Muted => {
-                    painter.rect_filled(
-                        outer,
-                        corner,
-                        Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle),
-                    );
-                }
+            let frame = match row.variant {
+                RowVariant::Default => None,
+                RowVariant::Outline => Some(egui::epaint::RectShape::stroke(
+                    outer,
+                    corner,
+                    Stroke::new(1.0, theme.border()),
+                    StrokeKind::Inside,
+                )),
+                RowVariant::Muted => Some(egui::epaint::RectShape::filled(
+                    outer,
+                    corner,
+                    Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle),
+                )),
+            };
+            if let Some(frame) = frame {
+                painter.set(chrome_shape, frame);
             }
             paint_primary(painter, primary_rect, &response, &row, enabled, &theme);
             ListRowContent::paint(

@@ -962,8 +962,8 @@ fn trailing_controls_follow_the_primary_control() {
     assert!((end - remove.right() - 8.0).abs() < 1.5, "{remove:?} {end}");
 }
 
-// RC-LIST-ROW-2.13: leading controls stand before the primary control, which keeps clear of them,
-// and Tab goes from them to it. RC-LIST-ROW-1.2: focus on one makes its row the tab stop.
+// RC-LIST-ROW-2.13: leading controls stand before the primary control, 8 px from the row's start
+// and from it, and Tab goes from them to it. RC-LIST-ROW-1.2: focus on one makes its row the stop.
 #[test]
 fn leading_controls_come_before_the_primary_control() {
     let mut harness = Harness::new_ui_state(
@@ -994,9 +994,9 @@ fn leading_controls_come_before_the_primary_control() {
     let mark = button(&harness, "Mark Report");
     let primary = button(&harness, "Report");
     let remove = button(&harness, "Remove Report");
-    assert!((pin.left() - *harness.state()).abs() < 1.5, "{pin:?}");
+    assert!((pin.left() - *harness.state() - 8.0).abs() < 1.5, "{pin:?}");
     assert!((mark.left() - pin.right() - 4.0).abs() < 1.5, "{mark:?}");
-    assert!((primary.left() - mark.right() - 4.0).abs() < 1.5);
+    assert!((primary.left() - mark.right() - 8.0).abs() < 1.5);
     assert!(remove.left() >= primary.right(), "{primary:?} {remove:?}");
 
     harness
@@ -1010,6 +1010,47 @@ fn leading_controls_come_before_the_primary_control() {
         notes.is_focused(),
         "the row of the focused control is the stop"
     );
+}
+
+// RC-LIST-ROW-2.13, RC-LIST-ROW-2.10: a muted row's fill goes under its leading and trailing
+// controls, so their labels stay in sight.
+#[test]
+fn a_muted_row_draws_its_fill_under_its_controls() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_width(400.0);
+        let _ = List::new("crops").show(ui, |list| {
+            let row = ListRow::new("beans", "Beans")
+                .variant(rusty_components::RowVariant::Muted)
+                .action();
+            let _ = list.row_between(
+                row,
+                |ui| {
+                    let _show = ui.button("Show");
+                },
+                |ui| {
+                    let _remove = ui.button("Remove");
+                },
+            );
+        });
+    });
+    harness.run();
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let fill =
+        rusty_components::Theme::mix(theme.surface(), theme.text(), theme.tokens.tint_subtle);
+    let shapes = &harness.output().shapes;
+    let fill_at = shapes
+        .iter()
+        .position(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.fill == fill));
+    let text_at = |word: &str| {
+        shapes.iter().position(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == word)
+        })
+    };
+    assert!(fill_at.is_some(), "the muted fill is painted");
+    for word in ["Show", "Remove"] {
+        assert!(text_at(word) > fill_at, "{word} is painted over the fill");
+    }
 }
 
 // RC-LIST-ROW-2.7: a danger row draws its meta line in the danger color.

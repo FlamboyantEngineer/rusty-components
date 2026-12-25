@@ -53,10 +53,10 @@ acts on, reorders, searches by typing or scrolls through at length.
   trailing controls, across the row.
 - **2.12** `leading_variant` `Icon` frames a glyph in a bordered 32 px square; `Image` crops a
   picture to a square of 40, 32 or 24 px by row size.
-- **2.13** Leading controls draw before the primary control, never inside it, 4 px apart and 4 px
-  from it, at the row's start or, in a row with a `variant`, in line with its padding. They come
-  before the primary control in reading and tab order, as a switch in front of a name does. This
-  is an addition of this library: in ui-components a row has only trailing controls.
+- **2.13** Leading controls (ui-components `leadingControls`) draw before the primary control,
+  never inside it, mirroring the trailing ones: 4 px apart, 8 px from the row's start and 8 px from
+  the primary control. They come before the primary control in reading and tab order, as a switch
+  in front of a name does. A row's `variant` frame or fill goes under both sets of controls.
 
 ## RC-LIST-ROW-3 List view
 
