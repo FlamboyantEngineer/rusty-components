@@ -309,3 +309,50 @@ fn a_record_trigger_sends_references_the_transcript_resolves() {
     );
     harness.get_by_role_and_label(Role::Link, "Open Bonfim");
 }
+
+/// A Markdown table of `rows` rows with a link each, between two buttons, in a small page that
+/// scrolls.
+fn linked_table(rows: usize) -> Harness<'static> {
+    let mut lines = vec!["| Name | Note |".to_owned(), "| --- | --- |".to_owned()];
+    lines.extend((0..rows).map(|row| format!("| [row {row}](#r{row}) | plain |")));
+    let text = lines.join("\n");
+    Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add(rusty_components::Button::new("Start"));
+                Markdown::new("table", &text).show(ui);
+                ui.add(rusty_components::Button::new("End"));
+            });
+        })
+}
+
+// RC-PROSE-TABLE-1.6: Tab goes through the links of a table's rows out of view, and Shift+Tab
+// back, in a table drawn whole and in one long enough to draw only what shows.
+#[test]
+fn tab_reaches_the_links_of_a_table_out_of_view() {
+    use super::support::{Drive as _, focused_label};
+    for rows in [14, 600] {
+        let mut harness = linked_table(rows);
+        harness.run();
+        harness.focus(Role::Button, "Start").run();
+        for row in 0..14 {
+            harness.press(egui::Key::Tab).run_steps(30);
+            assert_eq!(
+                focused_label(&harness),
+                Some(format!("row {row}")),
+                "of {rows}"
+            );
+        }
+        for row in (0..13).rev() {
+            harness
+                .press_with(egui::Modifiers::SHIFT, egui::Key::Tab)
+                .run_steps(30);
+            assert_eq!(
+                focused_label(&harness),
+                Some(format!("row {row}")),
+                "of {rows}"
+            );
+        }
+    }
+}
