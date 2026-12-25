@@ -1337,3 +1337,51 @@ fn a_node_lies_on_the_layouts_grid_at_any_zoom() {
     let node = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
     assert_eq!(node, node.round_ui());
 }
+
+// RC-DIAGRAM-CANVAS-6.4: an entry's links wrap inside the outline at every width.
+#[test]
+fn the_outlines_links_wrap_inside_its_frame() {
+    for (width, editing) in [(240.0, false), (240.0, true), (300.0, true), (460.0, false)] {
+        let mut nodes = vec![
+            DiagramNode::new("cold", "Cold", 0.0, 0.0),
+            DiagramNode::new("heating", "Heating", 200.0, 0.0),
+            DiagramNode::new("done", "Done", 400.0, 0.0),
+        ];
+        let mut edges = vec![
+            DiagramEdge::new("1", "cold", "heating").label("switched on"),
+            DiagramEdge::new("2", "heating", "done").label("warm enough"),
+            DiagramEdge::new("3", "heating", "cold").label("switched off"),
+            DiagramEdge::new("4", "done", "cold").label("cooled"),
+        ];
+        let mut selection = BTreeSet::new();
+        let mut harness = Harness::builder()
+            .with_size(vec2(width + 16.0, 700.0))
+            .build_ui(move |ui| {
+                let mut view = DiagramView::Outline;
+                let _ = DiagramCanvas::new("Oven", &mut nodes, &mut edges)
+                    .selection(&mut selection)
+                    .view(&mut view)
+                    .editing(editing)
+                    .show(ui);
+            });
+        harness.run();
+        // The frame is as wide as the window but for its margin and its own edge.
+        let right = width + 8.0;
+        for entry in ["Cold", "Heating", "Done"] {
+            let entry = harness.get_by_role_and_label(Role::ListItem, entry);
+            assert!(
+                (entry.rect().right() - right).abs() < 2.0,
+                "{width}: {:?}",
+                entry.rect()
+            );
+            for button in entry.query_all_by_role(Role::Button) {
+                assert!(
+                    entry.rect().expand(0.5).contains_rect(button.rect()),
+                    "{width}: {:?} in {:?}",
+                    button.rect(),
+                    entry.rect()
+                );
+            }
+        }
+    }
+}
