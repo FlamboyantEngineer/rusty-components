@@ -593,13 +593,12 @@ fn option_row(
     let label_room = (width - 12.0 - look.kind_width - look.description_width)
         .max(look.label_width.min(8.0 * tokens.font_size_md));
     let label = if row.label.size().x > label_room {
-        let mut job = egui::text::LayoutJob::simple(
+        let job = egui::text::LayoutJob::simple(
             item.label.clone(),
             theme.font(tokens.font_size_md, Weight::Regular),
             theme.text(),
             label_room,
         );
-        job.wrap.break_anywhere = true;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     } else {
         row.label.clone()

@@ -34,8 +34,9 @@ Markdown override (with Markdown), caller attributes and hook classes.
 - **1.5** `line_numbers(true)` numbers the lines, from `first_line_number` (1), in a muted gutter
   `digits * 1ch + 20px` wide that stays put while the code scrolls sideways; the empty line after
   a final line break gets no number, and the numbers never join the copied text.
-- **1.6** `wrap(true)` wraps long lines, which then neither scroll nor add a tab stop; a wrapped
-  numbered line keeps one number.
+- **1.6** `wrap(true)` wraps long lines, at spaces first and inside a word only when the word alone
+  is wider than the block; they then neither scroll nor add a tab stop; a wrapped numbered
+  line keeps one number.
 - **1.7** `small(true)`: `padding: 8px 10px`, code at 0.8 of the body size, an extra-small title.
 - **1.8** `mark_line(index, mark)` tints a line across the block: added in the success tone,
   removed in the danger tone, highlighted in the accent with a 2-point accent bar at its start;

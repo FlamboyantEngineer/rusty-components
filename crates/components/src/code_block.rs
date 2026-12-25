@@ -550,7 +550,6 @@ impl<'a> CodeBlock<'a> {
         let plain = colors.format(None, font, line_height);
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap_width;
-        job.wrap.break_anywhere = true;
         // Pieces of the line, each with its format, before the query's marks split them.
         let mut pieces: Vec<(Range<usize>, TextFormat)> = Vec::new();
         match line.command {
