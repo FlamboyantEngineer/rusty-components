@@ -960,22 +960,12 @@ fn paint_block(
         DocumentBlockType::ListItem => {
             // `list-style: disc`, `circle`, `square` by level, in the indent before the text.
             let center = pos2(text_left - 10.0, top + line_height / 2.0);
-            let color = theme.text();
-            match block.level.unwrap_or(1) {
-                0 | 1 => {
-                    painter.circle_filled(center, 2.5, color);
-                }
-                2 => {
-                    painter.circle_stroke(center, 2.5, Stroke::new(1.0, color));
-                }
-                _ => {
-                    painter.rect_filled(
-                        Rect::from_center_size(center, vec2(4.5, 4.5)),
-                        CornerRadius::ZERO,
-                        color,
-                    );
-                }
-            }
+            let level = block.level.map_or(0, |level| level.saturating_sub(1));
+            painter.add(crate::common::list_bullet(
+                center,
+                level as usize,
+                theme.text(),
+            ));
         }
         DocumentBlockType::Paragraph | DocumentBlockType::Heading => {}
     }

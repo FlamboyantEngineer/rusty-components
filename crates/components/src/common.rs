@@ -695,6 +695,21 @@ pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
     }
 }
 
+/// The marker of a list item `level` lists deep, counted from 0: a disc, a circle, then squares, as
+/// a browser's `list-style`. No interface font has a glyph for all three.
+#[cfg(any(feature = "compare", feature = "rich-text"))]
+pub(crate) fn list_bullet(center: Pos2, level: usize, color: egui::Color32) -> egui::Shape {
+    match level {
+        0 => egui::Shape::circle_filled(center, 2.5, color),
+        1 => egui::Shape::circle_stroke(center, 2.5, Stroke::new(1.0, color)),
+        _ => egui::Shape::rect_filled(
+            Rect::from_center_size(center, Vec2::splat(4.5)),
+            egui::CornerRadius::ZERO,
+            color,
+        ),
+    }
+}
+
 /// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
 /// the next place only in a layout that runs to the right or down: in one that runs to the left or
 /// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
