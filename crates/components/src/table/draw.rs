@@ -357,9 +357,7 @@ pub(super) fn show<T>(
         (response, out)
     });
     let (response, mut done) = outer.inner;
-    let reset = (done.sort_changed && !table.owner_sorts)
-        || ((query_changed || done.filter_changed) && !table.owner_filters);
-    if (reset || query_changed || done.filter_changed)
+    if (done.sort_changed || query_changed || done.filter_changed)
         && table.page_size.is_some()
         && state.page != 1
     {

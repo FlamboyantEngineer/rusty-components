@@ -2043,7 +2043,8 @@ fn a_table_pages_through_the_largest_row_count() {
         );
     harness.run();
     assert_eq!(harness.state().page, usize::MAX);
-    harness.get_by_label(&format!("Page {}", usize::MAX));
+    let last = rusty_components::format::integer(usize::MAX as u64);
+    harness.get_by_label(&format!("Page {last}"));
 }
 
 type BuildTable = for<'a> fn(Table<'a, Fruit>) -> Table<'a, Fruit>;
@@ -2842,4 +2843,35 @@ fn sharing_columns_reach_the_frame_and_do_not_scroll() {
         harness.run();
         assert_eq!(edge(&harness, "A").left(), before, "at {width}");
     }
+}
+
+// RC-TABLE-10.3: a sort the owner applies returns to the first page as well.
+#[test]
+fn a_sort_of_the_owners_returns_to_the_first_page() {
+    let rows: Vec<usize> = (0..6).collect();
+    let state = TableState {
+        page: 3,
+        ..TableState::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, (state, turned): &mut (TableState, usize)| {
+                let columns =
+                    [
+                        TableColumn::new("n", "Number", |row: &usize| row.to_string().into())
+                            .sortable(true),
+                    ];
+                let response = Table::new("Orders", &rows, &columns, ToString::to_string)
+                    .sorted_by_owner(true)
+                    .page_size(2)
+                    .show(ui, state);
+                *turned += usize::from(response.page_changed);
+            },
+            (state, 0),
+        );
+    harness.run();
+    harness.click(Role::ColumnHeader, "Number").run();
+    assert_eq!(harness.state().0.page, 1);
+    assert_eq!(harness.state().1, 1, "the owner is told");
 }
