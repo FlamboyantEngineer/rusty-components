@@ -296,3 +296,12 @@ fn the_theme_and_lab_features() {
         "{labs:?}"
     );
 }
+
+// RC-FEATURES-2.6: `picture-loader` adds the picture loader and is part of `full`.
+#[test]
+fn the_picture_loader_is_a_feature_of_full() {
+    assert_behind("picture-loader", &["picture_loader"]);
+    let table = features(&read("Cargo.toml"));
+    let full = table.get("full").cloned().unwrap_or_default();
+    assert!(full.iter().any(|feature| feature == "picture-loader"));
+}
