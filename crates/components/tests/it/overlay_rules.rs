@@ -2068,3 +2068,62 @@ fn an_updated_toast_is_a_new_message() {
     assert_eq!(open.len(), 20);
     assert_eq!(open.last().map(|(key, _)| *key), Some(task), "in its place");
 }
+
+// RC-OVERLAY-3.2: Tab cycles through the controls of a dialog; the dialog itself, which held focus
+// while it opened, is no stop.
+#[test]
+fn tab_stops_at_the_controls_of_a_dialog_only() {
+    let mut harness = harness(true, |ui, open| {
+        let _ = Dialog::new("d")
+            .title("Title")
+            .primary_action(DialogAction::new("Save"))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.add(Button::new("Body"));
+            });
+    });
+    let mut stops = Vec::new();
+    for _ in 0..5 {
+        stops.push(focused_label(&harness).unwrap_or_default());
+        press(&mut harness, Key::Tab);
+    }
+    assert_eq!(stops, ["Body", "Cancel", "Save", "Body", "Cancel"]);
+}
+
+// RC-OVERLAY-3.2: a dialog without controls, or that starts on itself, keeps the keyboard.
+#[test]
+fn a_dialog_without_controls_keeps_the_keyboard() {
+    let mut harness = harness(true, |ui, open| {
+        ui.add(Button::new("Page"));
+        let _ = Dialog::new("d")
+            .title("Title")
+            .cancel_action(None)
+            .initial_focus(DialogFocus::Dialog)
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Nothing to press");
+            });
+    });
+    for _ in 0..3 {
+        assert_eq!(focused_label(&harness).as_deref(), Some("Title"));
+        press(&mut harness, Key::Tab);
+    }
+    press(&mut harness, Key::Escape);
+    assert!(!*harness.state(), "Escape still closes it");
+}
+
+// RC-HOVER-CARD-1.4: Tab goes from a name whose card is open to the next control of the page.
+#[test]
+fn tab_passes_an_open_hover_card_by() {
+    let mut harness = harness((), |ui, ()| {
+        let trigger = ui.add(Button::new("Ada"));
+        let _ = rusty_components::HoverCard::new("c")
+            .delay(0)
+            .label("Ada Lovelace")
+            .show(&trigger, |ui| ui.label("About Ada"));
+        ui.add(Button::new("Next"));
+    });
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "About Ada"), "the card is open");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ada"));
+    press(&mut harness, Key::Tab);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Next"));
+}

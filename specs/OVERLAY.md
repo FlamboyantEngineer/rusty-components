@@ -48,7 +48,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   or nowhere, as the overlay's initial focus says. An overlay opened by the pointer shows no focus
   ring on the stop it focused.
 - **3.2** A modal overlay traps focus: Tab and Shift+Tab cycle through its focus stops, and the
-  layers beneath it take no presses.
+  layers beneath it take no presses. The overlay itself, which takes focus as it opens, is no stop
+  once focus has gone on to a control.
 - **3.3** Closing, by the reader or by the host, returns focus to the widget that opened it (the one
   the pointer clicked, or the one that had focus), when focus was inside the overlay or nowhere;
   focus the reader moved elsewhere stays there. Closing a dialog opened from a dialog returns focus
@@ -68,7 +69,7 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   picker is one, too, in place or in its trigger's popover.
 
 Differences from ui-components: egui has no DOM order, so the stops of an overlay follow the order
-in which it draws them, and the overlay's own node, which takes focus on open, is a Tab stop too.
+in which it draws them.
 egui may run a pass again with the same input; focus returned on close is asked for again in the
 following passes while nothing has it, so a replayed Escape cannot drop it. A press in egui gives
 most widgets no focus, so the clicked widget counts as the opener.
