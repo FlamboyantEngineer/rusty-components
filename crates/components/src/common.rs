@@ -39,8 +39,8 @@ pub(crate) use self::reveal::{
 use std::sync::Arc;
 
 use egui::{
-    Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Rect, Response,
-    RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
+    Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Pos2, Rect,
+    Response, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
 };
 use rusty_theme::Theme;
 
@@ -764,6 +764,18 @@ fn upright_rect(ui: &Ui, size: Option<egui::Vec2>) -> Rect {
     };
     let free = room.size() - size;
     room.translate(egui::vec2(shift(across, free.x), shift(down, free.y)))
+}
+
+/// A circle `radius` wide with its edge inside, as a CSS border box draws it: egui strokes a circle
+/// outside the radius it is given.
+pub(crate) fn paint_ring(
+    painter: &Painter,
+    center: Pos2,
+    radius: f32,
+    fill: Color32,
+    edge: Stroke,
+) {
+    painter.circle(center, (radius - edge.width).max(0.5), fill, edge);
 }
 
 /// A left-to-right row as [`line_row`] lays it out (`height` tall at least, growing with its

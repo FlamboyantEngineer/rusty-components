@@ -747,7 +747,7 @@ fn step_markers_draw_each_status() {
         .map(|circle| {
             (
                 circle.center.x.round() as i32,
-                (circle.radius * 2.0 + circle.stroke.width).round() as i32,
+                ((circle.radius + circle.stroke.width) * 2.0).round() as i32,
                 circle.stroke,
             )
         })
@@ -965,7 +965,7 @@ fn relative_time_shows_that_it_tells_more() {
             .filter(|clipped| {
                 let at = clipped.shape.visual_bounding_rect();
                 matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == muted)
-                    && words.expand(4.0).contains_rect(at)
+                    && words.expand(1.0).contains_rect(at)
             })
             .count()
     };
@@ -979,7 +979,7 @@ fn relative_time_shows_that_it_tells_more() {
     assert!(harness.shows_label("Dec 14, 2026, 11:55 AM"));
     harness.press(egui::Key::Tab).run();
     assert!(
-        harness.query_by(|node| node.is_focused()).is_none(),
-        "one tab stop"
+        harness.has_focus(Role::Label, "5 minutes ago"),
+        "the only tab stop, Tab comes round to it"
     );
 }

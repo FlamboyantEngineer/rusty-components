@@ -549,14 +549,9 @@ fn paint_thumb(ui: &Ui, center: Pos2, color: Color32, response: &Response) {
         Stroke::new(2.0, Color32::WHITE),
         StrokeKind::Inside,
     );
-    painter.circle_stroke(
-        center,
-        radius + 0.5,
-        Stroke::new(1.0, Color32::from_black_alpha(153)),
-    );
-    painter.circle_stroke(
-        center,
-        radius - 2.5,
-        Stroke::new(1.0, Color32::from_black_alpha(77)),
-    );
+    // A hairline outside the white ring and one inside it.
+    for (radius, alpha) in [(radius + 1.0, 153), (radius - 2.0, 77)] {
+        let edge = Stroke::new(1.0, Color32::from_black_alpha(alpha));
+        crate::common::paint_ring(painter, center, radius, Color32::TRANSPARENT, edge);
+    }
 }

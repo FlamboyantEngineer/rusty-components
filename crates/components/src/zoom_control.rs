@@ -381,9 +381,10 @@ impl<'a> ZoomControl<'a> {
             } else {
                 theme.border_strong()
             };
-            painter.circle(
+            crate::common::paint_ring(
+                painter,
                 center,
-                thumb / 2.0 - 1.0,
+                thumb / 2.0,
                 theme.raised(),
                 Stroke::new(2.0, ring),
             );

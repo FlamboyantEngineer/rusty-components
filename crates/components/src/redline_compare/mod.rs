@@ -522,7 +522,7 @@ impl<'a> RedlineCompare<'a> {
                 notes_ui.add(
                     egui::Label::new(
                         crate::common::rich(
-                            &theme,
+                            theme,
                             format!("\u{2022} {note}"),
                             theme.font(tokens.font_size_sm, Weight::Regular),
                         )
@@ -903,7 +903,13 @@ fn paint_block(
                     painter.circle_filled(center, 2.5, color);
                 }
                 2 => {
-                    painter.circle_stroke(center, 2.5, Stroke::new(1.0, color));
+                    crate::common::paint_ring(
+                        &painter,
+                        center,
+                        2.5,
+                        egui::Color32::TRANSPARENT,
+                        Stroke::new(1.0, color),
+                    );
                 }
                 _ => {
                     painter.rect_filled(

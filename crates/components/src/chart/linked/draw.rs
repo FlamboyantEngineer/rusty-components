@@ -992,7 +992,14 @@ pub(super) fn paint_lane(
                     && let Some(reading) = channel.sample_at(x, axis.scale)
                     && let (Some(px), Some(py)) = (axis.map(x), y.map(reading.y))
                 {
-                    painter.circle_stroke(pos2(px, py), 5.0, Stroke::new(3.0, theme.focus()));
+                    // `r={5}`, whose edge of 2 px straddles it.
+                    crate::common::paint_ring(
+                        &painter,
+                        pos2(px, py),
+                        6.0,
+                        Color32::TRANSPARENT,
+                        Stroke::new(2.0, theme.focus()),
+                    );
                 }
             }
         }
@@ -1191,9 +1198,11 @@ fn points(
         } else {
             Stroke::new(1.0, color)
         };
-        painter.circle(
+        // `r={3.5}`, whose edge straddles it.
+        crate::common::paint_ring(
+            &painter,
             centre,
-            4.0,
+            3.5 + ring.width / 2.0,
             color
                 .gamma_multiply(0.2)
                 .blend(theme.canvas().gamma_multiply(0.8)),

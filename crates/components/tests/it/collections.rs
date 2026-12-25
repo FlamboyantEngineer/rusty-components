@@ -1523,3 +1523,24 @@ fn rc_text_match_2_3_queries_nest_and_override() {
     assert!(query.matches("Line height"));
     assert!(!query.matches("Line spacing"));
 }
+
+// RC-STEPS-1.3: a marker is 20 px across with its edge inside, whatever the width of the edge;
+// egui strokes a circle outside the radius it is given.
+#[test]
+fn step_markers_are_twenty_pixels_across() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_components::Steps::new([
+            rusty_components::Step::new("upload", "Upload"),
+            rusty_components::Step::new("map", "Map"),
+            rusty_components::Step::new("confirm", "Confirm"),
+        ])
+        .current("map")
+        .show(ui);
+    });
+    harness.run();
+    let rings = painted_rings(&harness);
+    assert_eq!(rings.len(), 3);
+    for (_, radius, stroke) in rings {
+        assert_eq!(radius + stroke.width, 10.0, "{stroke:?}");
+    }
+}

@@ -600,10 +600,13 @@ impl<'a> Carousel<'a> {
                 if current {
                     painter.circle_filled(center, 5.0, theme.accent());
                 } else {
-                    if response.hovered() {
-                        painter.circle_filled(center, 5.0, theme.hover());
-                    }
-                    painter.circle_stroke(center, 4.5, Stroke::new(1.0, theme.border_strong()));
+                    let fill = if response.hovered() {
+                        theme.hover()
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let edge = Stroke::new(1.0, theme.border_strong());
+                    crate::common::paint_ring(painter, center, 5.0, fill, edge);
                 }
                 if focus_visible(&response) {
                     paint_focus_halo(painter, rect, CornerRadius::same(5), theme);

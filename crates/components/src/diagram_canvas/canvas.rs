@@ -1349,7 +1349,7 @@ fn paint_port(
     } else {
         theme.border_strong()
     };
-    painter.circle(at, size / 2.0 - 1.0, fill, Stroke::new(2.0, ring));
+    crate::common::paint_ring(painter, at, size / 2.0, fill, Stroke::new(2.0, ring));
 }
 
 /// Keeps the node just moved in view, as one that gains focus is (RC-DIAGRAM-CANVAS-3.4).

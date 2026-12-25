@@ -459,8 +459,13 @@ pub(crate) fn paint_radio_mark(
         if look.read_only {
             painter.extend(dashed_ring(rect, stroke));
         } else {
-            // egui strokes a circle outside its radius, so the ring keeps to the mark.
-            painter.circle_stroke(rect.center(), side / 2.0 - width, stroke);
+            crate::common::paint_ring(
+                painter,
+                rect.center(),
+                side / 2.0,
+                Color32::TRANSPARENT,
+                stroke,
+            );
         }
     }
     CornerRadius::from((side / 2.0) as u8)
