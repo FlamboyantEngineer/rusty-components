@@ -473,7 +473,7 @@ fn text_cannot_spell_a_token() {
         let text = harness
             .get_by_role(Role::Label)
             .accesskit_node()
-            .label()
+            .value()
             .unwrap_or_default();
         assert_eq!(text.matches("@Ana Ruiz").count(), 1, "{spelled}: {text}");
     }

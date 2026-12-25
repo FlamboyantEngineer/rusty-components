@@ -24,8 +24,9 @@ padding. Thumbnails scroll with the wheel as egui's horizontal scroll areas do.
 - **1.4** Page Up and Page Down, and Arrow Left and Arrow Right, show the previous and next item,
   except while the focused viewport scrolls sideways, when the arrows pan; `+` (or `=`) and `-`
   zoom a loaded image. These keys leave the focus where it is: on the stage, which stays the same
-  focus stop for every item, or on the button that holds it. Presses with a modifier, and presses in a text field or a slider, are left
-  alone.
+  focus stop for every item, or on the button that holds it. Presses with a modifier, and presses
+  in a text field, a slider, or a dialog or menu above, are left alone, and a control of a
+  rendered file keeps the arrows and the page keys.
 
 ## RC-MEDIA-VIEWER-2 Images
 

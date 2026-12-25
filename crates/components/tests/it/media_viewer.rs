@@ -495,3 +495,126 @@ fn rc_media_viewer_3_2_no_preview() {
         }
     }
 }
+
+/// Three files beside a dialog that can stand above the viewer, each file drawn as tabs or a list.
+#[derive(Default)]
+struct Files {
+    shown: String,
+    tab: String,
+    list: bool,
+    above: bool,
+    choice: String,
+}
+
+fn files(files: Files) -> Harness<'static, Files> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui_state(
+            |ui, files: &mut Files| {
+                let items = ["a", "b", "c"].map(|id| {
+                    MediaItem::new(id, format!("{id}.pdf"), "").media_type("application/pdf")
+                });
+                let (tab, list) = (&mut files.tab, files.list);
+                let mut render = |ui: &mut egui::Ui, _: &MediaItem| {
+                    if list {
+                        let rows: Vec<_> = (0..40)
+                            .map(|at| {
+                                rusty_components::ListViewEntry::Item(
+                                    rusty_components::ListViewItem::new(
+                                        format!("row{at}"),
+                                        format!("Row {at}"),
+                                    ),
+                                )
+                            })
+                            .collect();
+                        rusty_components::ListView::new("rows").label("Rows").show(
+                            ui,
+                            &rows,
+                            &mut std::collections::BTreeSet::default(),
+                            |_, _| {},
+                        );
+                    } else {
+                        let tabs = ["x", "y", "z"].map(|tab| (tab.to_owned(), tab.to_owned()));
+                        let _ = rusty_components::Tabs::new(tab, tabs).show(ui);
+                    }
+                    true
+                };
+                let mut open = true;
+                let _ = MediaViewer::new("viewer", &items)
+                    .selected(&mut files.shown)
+                    .render_item(&mut render)
+                    .show(ui.ctx(), &mut open);
+                if files.above {
+                    let choice = &mut files.choice;
+                    let _ = rusty_components::Dialog::new("above").title("Rename").show(
+                        ui.ctx(),
+                        &mut open,
+                        |ui, _| {
+                            let kinds = ["p", "q"].map(|kind| (kind.to_owned(), kind.to_owned()));
+                            ui.add(rusty_components::SegmentedChoice::new(choice, kinds));
+                            ui.add(rusty_components::Button::new("Plain"));
+                        },
+                    );
+                }
+            },
+            files,
+        );
+    harness.run_steps(12);
+    harness
+}
+
+// RC-MEDIA-VIEWER-1.4: a control of a rendered file keeps the arrows and the page keys, and the
+// stage still steps with them.
+#[test]
+fn a_control_of_a_file_keeps_its_keys() {
+    let start = || Files {
+        shown: "b".to_owned(),
+        tab: "x".to_owned(),
+        ..Files::default()
+    };
+    let mut harness = files(start());
+    harness.focus(Role::Tab, "x").run_steps(3);
+    harness.press(Key::ArrowRight).run_steps(4);
+    assert_eq!(harness.state().tab, "y");
+    assert_eq!(harness.state().shown, "b");
+
+    let mut harness = files(Files {
+        list: true,
+        ..start()
+    });
+    let row = harness
+        .get_all_by_role(Role::Row)
+        .next()
+        .expect("the list draws rows");
+    row.focus();
+    harness.run_steps(3);
+    harness.press(Key::PageDown).run_steps(4);
+    assert_eq!(harness.state().shown, "b");
+    harness.focus(Role::Group, "b.pdf, viewer").run_steps(3);
+    harness.press(Key::PageDown).run_steps(4);
+    assert_eq!(harness.state().shown, "c");
+}
+
+// RC-MEDIA-VIEWER-1.4: presses in a dialog above the viewer are that dialog's.
+#[test]
+fn a_dialog_above_keeps_its_keys() {
+    let mut harness = files(Files {
+        shown: "b".to_owned(),
+        choice: "p".to_owned(),
+        above: true,
+        ..Files::default()
+    });
+    let radio = harness
+        .get_all_by_role(Role::RadioButton)
+        .next()
+        .expect("the dialog draws the choice");
+    radio.focus();
+    harness.run_steps(3);
+    harness.press(Key::ArrowRight).run_steps(4);
+    assert_eq!(harness.state().choice, "q");
+    assert_eq!(harness.state().shown, "b");
+    harness.focus(Role::Button, "Plain").run_steps(3);
+    harness.press(Key::PageDown).run_steps(4);
+    assert!(harness.has_focus(Role::Button, "Plain"));
+    assert_eq!(harness.state().shown, "b");
+}
