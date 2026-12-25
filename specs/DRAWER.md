@@ -20,6 +20,7 @@
 - **2.2** `escape_dismiss_disabled` and `outside_dismiss_disabled` refuse one way each.
 - **2.3** Dragging the panel toward its edge follows the pointer; released past a third of its
   size it leaves, reported as an outside press, otherwise it springs back.
+  Escape gives the swipe up: the panel springs back and stays open.
 - **2.4** `dismiss_disabled` refuses Escape, outside presses and swiping, and disables the close
   button; the content can still close it.
 - **2.5** An Escape the drawer refuses leaves keyboard focus where it was.

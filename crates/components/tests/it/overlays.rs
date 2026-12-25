@@ -2117,3 +2117,43 @@ fn the_page_spacing_stays_out_of_a_disclosure() {
     assert_eq!(heights(8.0), heights(0.0));
     assert_eq!(heights(20.0), heights(0.0));
 }
+// RC-FOCUS-3.2, RC-DRAWER-2.3: Escape during a swipe puts the drawer back, whether Escape closes it
+// or not.
+#[test]
+fn escape_gives_up_a_drawers_swipe() {
+    for escape_closes in [true, false] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 600.0))
+            .build_ui_state(
+                move |ui, open: &mut bool| {
+                    let _ = rusty_components::Drawer::new("d")
+                        .title("Filters")
+                        .escape_dismiss_disabled(!escape_closes)
+                        .show(ui.ctx(), open, |ui, _| ui.label("Body"));
+                },
+                true,
+            );
+        harness.run_steps(30);
+        let label = crate::drawing::painted_text(&harness, "Body").rect;
+        let start = egui::pos2(label.left() + 20.0, 400.0);
+        harness.event(egui::Event::PointerMoved(start));
+        harness.event(primary(start, true));
+        harness.run_steps(2);
+        for step in 1..=5 {
+            harness.event(egui::Event::PointerMoved(
+                start + egui::vec2(50.0 * step as f32, 0.0),
+            ));
+            harness.run_steps(1);
+        }
+        harness.press(Key::Escape).run_steps(20);
+        assert!(*harness.state(), "it stays open");
+        let back = crate::drawing::painted_text(&harness, "Body").rect;
+        assert!(
+            (back.left() - label.left()).abs() < 1.0,
+            "{back:?} from {label:?}"
+        );
+        harness.event(primary(start, false));
+        harness.run_steps(20);
+        assert!(*harness.state(), "its release does nothing");
+    }
+}
