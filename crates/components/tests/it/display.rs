@@ -1157,3 +1157,63 @@ fn painted_percentages(harness: &Harness<'_>) -> Vec<String> {
     }
     found
 }
+
+/// Where each run of `texts` ends, a message `align`ed in a 200 px column drawing them as the
+/// labels of its footer; the message arrives in an application that was at rest.
+fn late_footer(align: MessageAlign, texts: &'static [&'static str]) -> Vec<egui::Rect> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 200.0))
+        .build_ui_state(
+            move |ui, arrived: &mut bool| {
+                ui.set_max_width(200.0);
+                if *arrived {
+                    Message::new("Late")
+                        .align(align)
+                        .footer(|ui| {
+                            for text in texts {
+                                ui.label(*text);
+                            }
+                        })
+                        .show(ui, |ui| drop(ui.label("Body")));
+                }
+            },
+            false,
+        );
+    harness.run();
+    *harness.state_mut() = true;
+    // Every frame the message asks for, and none beyond.
+    harness.run();
+    let painted = crate::drawing::painted_texts(&harness);
+    texts
+        .iter()
+        .filter_map(|text| painted.iter().find(|painted| painted.text == *text))
+        .map(|painted| painted.rect)
+        .collect()
+}
+
+// RC-MESSAGE-1.2: a text wider than the message wraps inside its footer, on either side, and a
+// footer of more items than one line holds wraps with the frames the message asks for itself.
+#[test]
+fn a_message_footer_wraps_inside_the_message() {
+    let long = &["Delivered to everybody in the walking group yesterday evening at nine"];
+    let several = &[
+        "Delivered this noon",
+        "Read by four people",
+        "Edited two times",
+    ];
+    for align in [MessageAlign::Start, MessageAlign::End] {
+        let rects = late_footer(align, long);
+        assert_eq!(rects.len(), 1, "{align:?}: the footer draws");
+        assert!(rects[0].right() <= 208.5, "{align:?}: {:?}", rects[0]);
+        assert!(rects[0].height() > 25.0, "{align:?}: {:?}", rects[0]);
+        let rects = late_footer(align, several);
+        assert_eq!(rects.len(), 3, "{align:?}: the footer draws");
+        for rect in &rects {
+            assert!(rect.right() <= 208.5, "{align:?}: {rects:?}");
+        }
+        assert!(
+            rects[2].bottom() > rects[0].bottom() + 5.0,
+            "{align:?}: {rects:?}"
+        );
+    }
+}
