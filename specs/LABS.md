@@ -32,6 +32,8 @@
   and pinned table reuse grouping and row order while their data and settings stay the same.
 - **1.9** A lab's content is as wide as the window leaves it beside the outline, 980 px at most, and
   the page opens at its top.
+- **1.10** In a window too narrow for a sample the page also scrolls sideways, and the titles and
+  notes keep to the window's width.
 
 ## RC-LABS-2 Web labs
 

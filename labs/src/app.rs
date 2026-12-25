@@ -42,11 +42,12 @@ struct PageOutline {
 }
 
 impl PageOutline {
-    /// Forgets the sections when another lab opens.
+    /// Forgets the sections when another lab opens, which starts at its top (RC-LABS-1.9).
     fn open(&mut self, lab: Lab) {
         if self.lab != Some(lab) {
             *self = Self {
                 lab: Some(lab),
+                jump: Some(0.0),
                 ..Self::default()
             };
         }
@@ -317,7 +318,7 @@ impl eframe::App for LabApp {
         CentralPanel::no_frame()
             .frame(Frame::new().fill(theme.canvas()))
             .show(ui, |ui| {
-                let mut page = ScrollArea::vertical().auto_shrink(false);
+                let mut page = ScrollArea::both().auto_shrink(false);
                 if let Some(top) = self.outline.jump.take() {
                     page = page.vertical_scroll_offset(top);
                 }
@@ -575,6 +576,92 @@ mod tests {
             }
         }
         assert!(scrolled.is_empty(), "{scrolled:#?}");
+    }
+
+    /// The labs in a window `size` large, opened on `lab`.
+    fn labs(lab: Lab, size: egui::Vec2) -> egui_kittest::Harness<'static, Option<LabApp>> {
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(size)
+            // Some samples hold bare egui controls, which have no name.
+            .with_accessibility_check(false)
+            .build_ui_state(
+                move |ui, app: &mut Option<LabApp>| {
+                    let options = Options { lab, ..read(&[]) };
+                    let app = app.get_or_insert_with(|| LabApp::new(ui.ctx(), options));
+                    eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
+                },
+                None,
+            );
+        harness.run_steps(4);
+        harness
+    }
+
+    fn wheel(harness: &mut egui_kittest::Harness<'static, Option<LabApp>>, delta: egui::Vec2) {
+        for _ in 0..10 {
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: delta / 10.0,
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run_steps(20);
+    }
+
+    // RC-LABS-1.9: another lab opens at its top, however far the last one was read.
+    #[test]
+    fn picking_another_lab_opens_it_at_its_top() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let mut harness = labs(Lab::Link, vec2(1280.0, 400.0));
+        let title = |harness: &egui_kittest::Harness<'static, Option<LabApp>>, lab: Lab| {
+            harness
+                .get_all_by_label(lab.title())
+                .map(|node| node.rect().top())
+                .fold(f32::NEG_INFINITY, f32::max)
+        };
+        let top = title(&harness, Lab::Link);
+        harness.hover_at(egui::pos2(700.0, 300.0));
+        wheel(&mut harness, vec2(0.0, -300.0));
+        assert!(
+            harness
+                .state()
+                .as_ref()
+                .is_some_and(|app| app.outline.offset > 100.0)
+        );
+        if let Some(app) = harness.state_mut() {
+            app.options.lab = Lab::Button;
+        }
+        harness.run_steps(6);
+        assert_eq!(title(&harness, Lab::Button), top);
+    }
+
+    // RC-LABS-1.10: in a narrow window a wide sample scrolls into view sideways, and the text
+    // after it keeps to the window.
+    #[test]
+    fn a_narrow_page_reaches_its_wide_samples() {
+        use egui::Role;
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+        let mut harness = labs(Lab::Barcode, vec2(500.0, 800.0));
+        let right = |harness: &egui_kittest::Harness<'static, Option<LabApp>>| {
+            harness
+                .query_all_by_role(Role::Image)
+                .map(|node| node.rect().right())
+                .fold(0.0, f32::max)
+        };
+        assert!(
+            right(&harness) > 500.0,
+            "no sample is wider than the window"
+        );
+        for label in harness.query_all_by_role(Role::Label) {
+            let text = label.accesskit_node().value().unwrap_or_default();
+            assert!(label.rect().right() <= 500.0, "{text}");
+        }
+        harness.hover_at(egui::pos2(250.0, 400.0));
+        wheel(&mut harness, vec2(-900.0, 0.0));
+        assert!(right(&harness) <= 500.0, "{}", right(&harness));
     }
 
     // RC-LABS-1.6: `--outline off` hides the outline, which shows without it.

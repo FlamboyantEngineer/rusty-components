@@ -12,7 +12,7 @@ use rusty_components::{
 
 use crate::{
     collection_labs::install_lab_images,
-    section::{caption, column, row_top_gap, section},
+    section::{caption, column, log, row_top_gap, section},
 };
 
 const MB: u64 = 1024 * 1024;
@@ -42,7 +42,6 @@ pub struct FileState {
     photo_offer: Vec<OfferedFile>,
     zone_offer: Vec<OfferedFile>,
     next_id: usize,
-    events: Vec<String>,
     /// The files dropped on the two host panels, and what the window's own handler got.
     panels: [Vec<String>; 2],
     window_drops: usize,
@@ -136,7 +135,6 @@ impl Default for FileState {
             photo_offer: Vec::new(),
             zone_offer: Vec::new(),
             next_id: 0,
-            events: Vec::new(),
             panels: [Vec::new(), Vec::new()],
             window_drops: 0,
             signature: None,
@@ -172,29 +170,29 @@ fn chooser_batch(index: usize) -> Vec<OfferedFile> {
     }
 }
 
-fn report(events: &mut Vec<String>, name: &str, upload: &FileUploadResponse) {
+fn report(ui: &Ui, name: &str, upload: &FileUploadResponse) {
     if !upload.selected.is_empty() {
         let names: Vec<&str> = upload
             .selected
             .iter()
             .map(|file| file.name.as_str())
             .collect();
-        events.push(format!("{name}: selected {}", names.join(", ")));
+        log(ui, format!("{name}: selected {}", names.join(", ")));
     }
     if !upload.rejected.is_empty() {
-        events.push(format!("{name}: refused {} file(s)", upload.rejected.len()));
+        log(
+            ui,
+            format!("{name}: refused {} file(s)", upload.rejected.len()),
+        );
     }
     if let Some(removed) = &upload.removed {
-        events.push(format!("{name}: remove {removed}"));
+        log(ui, format!("{name}: remove {removed}"));
     }
     if let Some(moved) = &upload.moved {
-        events.push(format!(
-            "{name}: move {} beside {}",
-            moved.key, moved.target_key
-        ));
-    }
-    if events.len() > 4 {
-        events.drain(..events.len() - 4);
+        log(
+            ui,
+            format!("{name}: move {} beside {}", moved.key, moved.target_key),
+        );
     }
 }
 
@@ -255,29 +253,23 @@ fn advance(ui: &Ui, uploads: &mut Vec<Running>, value: &mut Vec<FileFieldItem>, 
     }
 }
 
-fn field_events(state: &mut FileState, name: &str, response: &FileFieldResponse) {
+fn field_events(ui: &Ui, name: &str, response: &FileFieldResponse) {
     if !response.selected.is_empty() {
         let names: Vec<&str> = response
             .selected
             .iter()
             .map(|file| file.name.as_str())
             .collect();
-        state
-            .events
-            .push(format!("{name}: uploading {}", names.join(", ")));
+        log(ui, format!("{name}: uploading {}", names.join(", ")));
     }
     if !response.rejected.is_empty() {
-        state.events.push(format!(
-            "{name}: refused {} file(s)",
-            response.rejected.len()
-        ));
+        log(
+            ui,
+            format!("{name}: refused {} file(s)", response.rejected.len()),
+        );
     }
     if response.field.committed.is_some() {
-        state.events.push(format!("{name}: committed"));
-    }
-    if state.events.len() > 4 {
-        let extra = state.events.len() - 4;
-        state.events.drain(..extra);
+        log(ui, format!("{name}: committed"));
     }
 }
 
@@ -331,10 +323,7 @@ pub fn file_field(ui: &mut Ui, state: &mut FileState) {
                 &mut state.next_id,
                 now,
             );
-            field_events(state, "Attachments", &response);
-            for event in &state.events {
-                caption(ui, event);
-            }
+            field_events(ui, "Attachments", &response);
         },
     );
     section(
@@ -445,10 +434,7 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
             if let Some(moved) = &response.moved {
                 moved.apply(&mut state.listed, |file| file.id.as_str());
             }
-            report(&mut state.events, "Upload", &response);
-            for event in &state.events {
-                caption(ui, event);
-            }
+            report(ui, "Upload", &response);
         },
     );
     section(
@@ -650,7 +636,7 @@ pub fn signature_pad(ui: &mut Ui, state: &mut FileState) {
                 state.signature_offer = Some(SignatureOffer::NoPaste);
             }
             if response.committed {
-                state.events.push("Signature: committed".to_owned());
+                log(ui, "Signature: committed".to_owned());
             }
         },
     );
