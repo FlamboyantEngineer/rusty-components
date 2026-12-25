@@ -37,6 +37,7 @@ mod list_labs;
 mod motion_lab;
 mod navigation_labs;
 mod number_field_lab;
+mod option_labs;
 mod overlay_labs;
 mod parity;
 mod pdf_labs;

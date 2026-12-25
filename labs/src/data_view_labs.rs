@@ -206,6 +206,7 @@ pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
                 .show(ui);
         },
     );
+    crate::option_labs::timeline(ui);
 }
 
 fn at(text: &str, hour: u32, minute: u32) -> CalendarTime {
@@ -354,6 +355,7 @@ pub fn calendar_view(ui: &mut Ui, state: &mut DataViewState) {
             apply(lab, response);
         },
     );
+    crate::option_labs::calendar_view(ui);
 }
 
 /// Which of the lab's calendars to draw.
@@ -594,6 +596,7 @@ pub fn board(ui: &mut Ui, state: &mut DataViewState) {
             );
         },
     );
+    crate::option_labs::board(ui);
 }
 
 /// The dashboard grid lab's layouts.
@@ -1510,6 +1513,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             .show(ui, &mut lab.large);
         },
     );
+    crate::option_labs::table(ui);
 }
 
 /// The table's rows lab: row groups, pinned rows and reveal (RC-TABLE-13, 18, 19).

@@ -297,6 +297,7 @@ pub fn popover(ui: &mut Ui, state: &mut OverlayState) {
             ui.add_space(120.0);
         },
     );
+    crate::option_labs::popover(ui);
 }
 
 /// Hover cards.
@@ -346,6 +347,7 @@ pub fn hover_card(ui: &mut Ui, state: &OverlayState) {
             ui.add_space(140.0);
         },
     );
+    crate::option_labs::hover_card(ui);
 }
 
 /// Dialogs, confirmations and the unsaved-changes guard.
@@ -560,6 +562,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         }
         log(ui, format!("Leave: {decision:?}"));
     }
+    crate::option_labs::dialog(ui);
 }
 
 /// Drawers.
@@ -630,6 +633,7 @@ pub fn drawer(ui: &mut Ui, state: &mut OverlayState) {
     if let Some(reason) = response.closed {
         log(ui, format!("Drawer closed: {reason:?}"));
     }
+    crate::option_labs::drawer(ui);
 }
 
 /// Toasts.
@@ -710,6 +714,7 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
             let _ = ToastList::new(&state.preview).show(ui);
         },
     );
+    crate::option_labs::toast(ui, &state.queue);
 }
 
 /// Loading cards, overlays and regions.
@@ -791,6 +796,7 @@ pub fn loading_overlay(ui: &mut Ui, state: &mut OverlayState) {
                 .show(ui, stock_list);
         },
     );
+    crate::option_labs::loading_region(ui);
 }
 
 /// A dense list of captions: 240 painted texts, above the 200 shapes where the blur thins out.
