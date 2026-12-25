@@ -821,3 +821,48 @@ fn only_the_cards_in_view_draw_their_frames() {
     };
     assert_eq!(drawn(60), drawn(240));
 }
+
+// RC-BOARD-3.1: a column dragged toward the start shows its bar on the start side of the target,
+// and its own header fades while it is dragged.
+#[test]
+fn a_column_dragged_back_fades_and_shows_its_bar_before() {
+    let mut harness = board(desk());
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let title_alpha = |harness: &Harness<'_, _>| {
+        let texts = super::drawing::painted_texts(harness);
+        let mut title = texts.iter().filter(|text| text.text == "Done");
+        title.next().map(|title| title.color.a())
+    };
+    assert_eq!(title_alpha(&harness), Some(255));
+    let from = harness.rect_of(Role::Button, "Move column Done").center();
+    let to = harness.rect_of(Role::Button, "Move column Doing").center() + egui::vec2(20.0, 0.0);
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(primary(from, true));
+    harness.run();
+    for step in 1..=4 {
+        let at = from + (to - from) * (step as f32 / 4.0);
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    let mut bars = super::drawing::fills_in(&harness, theme.accent());
+    bars.retain(|bar| (bar.width() - 3.0).abs() < 0.01);
+    let doing = harness.rect_of(Role::Grid, "Doing");
+    assert!(
+        matches!(bars[..], [bar] if (bar.left() - doing.left()).abs() < 2.0),
+        "one bar on Doing's start side {doing:?}: {bars:?}"
+    );
+    let faded = title_alpha(&harness).map(f32::from);
+    let expected = 255.0 * theme.tokens.dragging_opacity;
+    assert!(
+        faded.is_some_and(|alpha| (alpha - expected).abs() < 2.0),
+        "{faded:?} for {expected}"
+    );
+    let frame = theme
+        .surface()
+        .gamma_multiply(theme.tokens.dragging_opacity);
+    assert_ne!(super::drawing::fills_in(&harness, frame), []);
+    harness.event(primary(to, false));
+    harness.run();
+}
