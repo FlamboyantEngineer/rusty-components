@@ -1808,3 +1808,49 @@ fn a_collapsed_count_leaves_the_icon_readable() {
     let covered = covered.width().max(0.0) * covered.height().max(0.0);
     assert!(covered < icon.area() / 4.0, "{badge:?} over {icon:?}");
 }
+// RC-REACTION-BAR-1.1, RC-REACTION-BAR-1.4: a chip lies on the surface color and the add button is
+// muted.
+#[test]
+fn reactions_lie_on_the_surface() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ReactionBar::new(&reactions()).show(ui);
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let chip = harness.rect_of_label("🎉 1, reacted by Ana Lima");
+    let frame = crate::drawing::frame_over(&harness.output().shapes, chip);
+    assert_eq!(frame.map(|(fill, _)| fill), Some(theme.surface()));
+    let add = harness.rect_of_label("Add reaction");
+    let muted = crate::drawing::points_in(&harness.output().shapes, theme.muted());
+    assert!(muted.iter().any(|at| add.contains(*at)));
+}
+
+// RC-REACTION-BAR-1.7: each emoji of the summary lies on a disc that overlaps the one before.
+#[test]
+fn the_summarys_last_emoji_is_whole() {
+    let mut harness = Harness::new_ui(|ui| {
+        let list = [
+            Reaction::new("👍").count(2),
+            Reaction::new("🎉").count(2),
+            Reaction::new("👀").count(2),
+        ];
+        let _ = ReactionBar::new(&list)
+            .presentation(ReactionPresentation::Summary)
+            .show(ui);
+    });
+    harness.run();
+    let discs: Vec<f32> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(disc) = &clipped.shape {
+                Some(disc.center.x)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(discs.len(), 3);
+    assert!(discs.is_sorted(), "the last is painted on top: {discs:?}");
+}

@@ -297,7 +297,7 @@ impl PersonPart<'_> {
                     egui::pos2(rect.left() + side / 2.0, rect.center().y),
                     Vec2::splat(side),
                 );
-                person.paint(ui, square);
+                person.clone().size(Size::Xs).paint(ui, square);
             }
             let origin = egui::pos2(rect.left() + lead, rect.center().y - text.size().y / 2.0);
             let name_rect = Rect::from_min_size(origin, text.size());
