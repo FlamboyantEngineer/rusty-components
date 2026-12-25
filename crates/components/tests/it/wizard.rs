@@ -801,6 +801,7 @@ fn a_field_keeps_focus_and_refuses_edits_while_the_check_runs() {
 
 // RC-FORM-1.13: a locked step refuses edits in every kind of control, one without a field around
 // it too.
+#[cfg(all(feature = "code", feature = "data-views"))]
 #[test]
 fn every_control_refuses_edits_while_the_check_runs() {
     #[derive(Clone, Debug, Default, PartialEq)]

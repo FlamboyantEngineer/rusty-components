@@ -729,6 +729,7 @@ impl<'a> Switch<'a> {
 
     /// Marks a switch that changes only what is shown: it stays usable in a locked form
     /// (RC-FORM-1.13).
+    #[cfg(feature = "compare")]
     pub(crate) fn of_view(mut self) -> Self {
         self.of_view = true;
         self
@@ -847,6 +848,7 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
 
     /// Marks a choice of views, which changes only what is shown: it stays usable in a locked
     /// form (RC-FORM-1.13).
+    #[cfg(any(feature = "canvas", feature = "data-views"))]
     pub(crate) fn of_view(mut self) -> Self {
         self.of_view = true;
         self
@@ -859,6 +861,7 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
     }
 
     /// Keeps the segments in the tab order and leaves `current` alone.
+    #[cfg(feature = "data-views")]
     pub(crate) fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
         self
