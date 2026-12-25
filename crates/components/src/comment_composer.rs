@@ -320,6 +320,9 @@ impl<'a> CommentComposer<'a> {
             memory.composing = false;
         }
         if memory.text_focused && enabled {
+            if list_open && !memory.composing {
+                crate::completion::leave_back(ui, control_id);
+            }
             let mut choice_at = None;
             ui.input(|input| {
                 for (index, event) in input.events.iter().enumerate() {

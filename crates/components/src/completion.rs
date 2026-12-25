@@ -220,6 +220,16 @@ pub(crate) fn hold_tab(ui: &Ui, control_id: Id) {
     });
 }
 
+/// Moves the focus back on Shift+Tab from the text box `control_id`, whose open list has the Tabs
+/// kept there ([`hold_tab`]): the list answers Tab alone. Called before the text box draws.
+pub(crate) fn leave_back(ui: &Ui, control_id: Id) {
+    if ui.memory(|memory| memory.has_focus(control_id))
+        && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::Tab))
+    {
+        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::Previous));
+    }
+}
+
 /// `pill` with a space after it, unless `rest`, the text it goes before, starts with one. The
 /// caret goes after that space.
 pub(crate) fn spaced(mut pill: String, rest: &str) -> String {

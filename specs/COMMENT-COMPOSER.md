@@ -62,7 +62,8 @@ classes and caller attributes.
   popup, its expanded state and the active option.
 - **2.2** Choosing: Up and Down move the active option, wrapping at the ends. Enter or Tab
   inserts the active option as a pill followed by a space, reusing a space already there, and
-  places the caret after it; without a visible option Enter breaks the line. A press on an
+  places the caret after it; without a visible option Enter breaks the line. Shift+Tab moves the
+  focus back and picks nothing. A press on an
   option inserts it the same way. Ctrl+Enter submits even while the list shows. Escape closes
   the list, also one that shows only "Loading", a failure or "No results", until the next edit or
   caret move; a second Escape cancels. Backspace or Delete next
@@ -98,8 +99,8 @@ each upload's state, as it reports submits.
   A backslash quotes `\`, `[`, `]` and `|` in the alt text and `\`, `(` and `)` in the source.
   `serialize_comment_image` writes a token (line breaks in the alt text become spaces, the first
   thousand characters kept) or answers `InvalidImageSource`; `parse_comment_images` splits text
-  into `Text` runs and `Image` segments that join back into it; a token in a code span, after a
-  backslash or with a break in its source or alt text stays text. A host or an agent writes
+  into `Text` runs and `Image` segments that join back into it; a token in a code span, which may cross one line
+  break but no blank line, after a backslash or with a break in its source or alt text stays text. A host or an agent writes
   comments with images without the composer: an image alone on its line stands as a block at its
   size, images sharing a line with only spaces between them form a row, and an image inside a
   sentence sits in it at the text's height (RC-COMMENT-THREAD-3.6).

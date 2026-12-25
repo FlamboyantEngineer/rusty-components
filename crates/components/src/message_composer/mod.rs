@@ -943,6 +943,9 @@ impl<'a> MessageComposer<'a> {
         let mut taken = Vec::new();
         let mut choice_at = None;
         let shortcuts = &self.shortcuts;
+        if memory.active.is_some() && !memory.composing {
+            crate::completion::leave_back(ui, control_id);
+        }
         ui.input(|input| {
             for (index, event) in input.events.iter().enumerate() {
                 if choice_at.is_some() {
