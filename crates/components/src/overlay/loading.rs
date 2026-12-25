@@ -150,7 +150,8 @@ impl egui::Widget for LoadingCard {
                         if let Some(hint) = &self.hint {
                             let reserve = if step.is_some() { 64.0 } else { 0.0 };
                             let room = (ui.available_width() - reserve).max(0.0);
-                            ui.allocate_ui(vec2(room, 0.0), |ui| {
+                            let line = ui.fonts_mut(|fonts| fonts.row_height(&small));
+                            ui.allocate_ui(vec2(room, line), |ui| {
                                 crate::common::text_cut(ui, hint, small.clone(), theme.muted());
                             });
                         }

@@ -97,6 +97,7 @@ pub struct InlineError {
     pending: bool,
     retry: Option<FeedbackAction>,
     actions: Vec<FeedbackAction>,
+    small: bool,
 }
 
 impl InlineError {
@@ -108,7 +109,14 @@ impl InlineError {
             pending: false,
             retry: None,
             actions: Vec::new(),
+            small: false,
         }
+    }
+
+    /// Small text and links, as an attachment sets them.
+    pub(crate) fn small(mut self) -> Self {
+        self.small = true;
+        self
     }
 
     setters! {
@@ -147,7 +155,12 @@ impl InlineError {
         } else {
             self.tone.color(&theme)
         };
-        let font = theme.font(tokens.font_size, Weight::Regular);
+        let (font_size, links) = if self.small {
+            (tokens.font_size_sm, Size::Sm)
+        } else {
+            (tokens.font_size, Size::Md)
+        };
+        let font = theme.font(font_size, Weight::Regular);
         // `line-height: inherit`: the document's 1.5 (RC-THEME-3.2).
         let line_height = theme.line_height(font.size);
         let glyph = tokens.icon_size_lg;
@@ -167,7 +180,7 @@ impl InlineError {
                     ui.spacing_mut().interact_size.y = line_height;
                     ui.horizontal_wrapped(|ui| {
                         // margin-inline-end: 0.25em after each part, plus the word space.
-                        ui.spacing_mut().item_spacing = vec2(tokens.font_size * 0.5, 0.0);
+                        ui.spacing_mut().item_spacing = vec2(font_size * 0.5, 0.0);
                         let message = ui.label(
                             RichText::new(&self.message)
                                 .font(font)
@@ -184,10 +197,10 @@ impl InlineError {
                             node.set_label(self.message.as_str());
                         });
                         if let Some(link) = &self.retry {
-                            retry = ui.add(link.button(Size::Md)).clicked();
+                            retry = ui.add(link.button(links)).clicked();
                         }
                         for link in &self.actions {
-                            if ui.add(link.button(Size::Md)).clicked() {
+                            if ui.add(link.button(links)).clicked() {
                                 action = Some(link.id.clone());
                             }
                         }
@@ -291,7 +304,7 @@ impl Banner {
         let glyph = self
             .glyph
             .or_else(|| self.tone_glyph.then(|| self.tone.glyph()).flatten());
-        let icon = tokens.icon_size_md;
+        let icon = tokens.icon_size_lg;
         let (fill, border) = if self.inline {
             (Color32::TRANSPARENT, Color32::TRANSPARENT)
         } else if self.tone == Tone::Neutral {

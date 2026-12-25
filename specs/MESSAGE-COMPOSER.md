@@ -46,7 +46,8 @@ compact row wrapping its controls, IME key code
   stop glyph) and reports `stopped`; without it the button shows its spinner.
 - **1.4** Disabled: with `enabled(false)` the text box, the send and Cancel buttons and the
   built-in controls are disabled, open menus close, and dropped files and insertions are refused.
-- **1.5** Attachments and controls: `attachments` draws above the text box in a wrapping row,
+- **1.5** Attachments and controls: `attachments` draws above the text box in a wrapping row, where
+  an `Attachment` without room goes to the next line and a picture stays small (RC-ATTACHMENT-1.2),
   and the row of controls below it: `start_controls` at the start, then `end_controls` at the
   end, each laid out by a closure given the `ComposerControls`, followed by the send button
   unless a closure placed it.

@@ -2,10 +2,9 @@
 
 Reference: ui-components `specs/ATTACHMENT.md`, `labs/reference/attachment.css`.
 
-Not ported: moving focus after Retry clears an error (egui's
-Retry link has no handle to watch), the attachment itself taking script focus, same-origin
-downloads (Download opens the address in a new tab, or the host saves the file), lazy loading and
-referrer policy (egui's loaders fetch), caller attributes and hook classes.
+Not ported: the attachment itself taking script focus, same-origin downloads (Download opens the
+address in a new tab, or the host saves the file), lazy loading and referrer policy (egui's loaders
+fetch), caller attributes and hook classes.
 
 ## RC-ATTACHMENT-1 Attachment
 
@@ -18,7 +17,8 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
   `Error` with an error, else `Complete`.
 - **1.2** An image with a safe `thumbnail_url` or `url` (the thumbnail preferred) shows as a tile
   on the hover color in the image's shape, scaled to fit 320 by 240 and at least 120 by 107, or
-  160 tall (80 to 480 wide) in a list of several; past those bounds it is cropped, keeping its
+  160 tall (80 to 480 wide) in a list of several, or 112 tall (56 to 336 wide) in the attachments of
+  a message composer; past those bounds it is cropped, keeping its
   middle across and its top down. `dimensions` give the shape before the image loads. With
   `previews(true)` the image is a button named `viewAttachment`; without, an image named by the
   file name. An address that fails to load gives way to the chip; only that address does, so a
@@ -32,8 +32,8 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
   `progress`, or sliding without it.
 - **1.5** A failed attachment has a danger border and shows its `error`, else
   `attachmentFailed`, as an inline error; with `retries(true)` its Retry reports `retried`.
-- **1.6** A complete attachment with a safe `url` offers a small ghost Download button named
-  `downloadFile`, which opens the address in a new tab (outside a web page none is offered for a
+- **1.6** A complete attachment with a safe `url` offers a small ghost Download button, its arrow in
+  the accent ink, named `downloadFile`, which opens the address in a new tab (outside a web page none is offered for a
   relative address, which the platform would take for a file of its own), or with
   `host_downloads(true)` reports `downloaded` for the host to save the file.
 - **1.7** With `removes(true)` the attachment ends with a small ghost remove button (`close`
@@ -56,11 +56,14 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
   its thumbnail, uses the thumbnail in its strip and offers Download for a complete attachment
   with a `url` (reported in `downloaded` with `host_downloads`). The viewer follows the list: when
   its image leaves, it shows the image now at its place, else the last; an empty gallery ends it.
-  Closing it returns focus to the opener.
+  Closing it returns focus to the opener. A viewer that ends with its gallery stays closed when
+  images are listed later, and leaves the focus to `final_focus`, else to the list's first control.
 - **2.3** `removes(true)`, `retries(true)` and `host_downloads(true)` apply to every attachment,
   and the list reports the id of the attachment whose control was pressed.
 - **2.4** When the owner drops an attachment whose remove button held focus, focus moves to the
-  next attachment's remove button, else the previous one's, else to `final_focus`.
+  next attachment's remove button, else the previous one's, else to `final_focus`. When Retry goes
+  with its error, focus moves to that attachment's remove button, else to the nearest control of the
+  list, else to `final_focus`.
 
 - **2.5** A list of more than 100 attachments draws only those in view, the one with the focus and
   its neighbours; the others keep last frame's size and are left out of the accessibility tree. Tab

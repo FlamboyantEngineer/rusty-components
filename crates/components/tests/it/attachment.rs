@@ -253,7 +253,7 @@ fn rc_attachment_3_1_composed_attachments() {
             .description("1.5 KB")
             .glyph(Glyph::Document)
             .action(Glyph::ArrowDownTray, "Download")
-            .action(Glyph::XMark, "Remove")
+            .action(rusty_components::Glyph::XMark, "Remove")
     });
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
@@ -484,4 +484,205 @@ fn a_long_list_draws_the_attachments_in_view() {
     assert!((2.8..3.2).contains(&ratio), "{ratio}");
     long.click(Role::Button, "View 0.png").run_steps(4);
     assert!(long.query_by_label_contains("of 30").is_some());
+}
+
+/// A list whose host uploads again on Retry, and shows a field after it that takes over the focus.
+fn retried(removes: bool) -> Harness<'static, Vec<AttachmentData>> {
+    let failed = AttachmentData {
+        status: Some(AttachmentStatus::Error),
+        ..AttachmentData::new("f", "bad.txt", "text/plain")
+    };
+    Harness::builder()
+        .with_size(egui::vec2(800.0, 300.0))
+        .build_ui_state(
+            move |ui, files: &mut Vec<AttachmentData>| {
+                let field = egui::Id::unique("message");
+                let response = AttachmentList::new(files)
+                    .removes(removes)
+                    .retries(true)
+                    .final_focus(field)
+                    .show(ui);
+                if response.retried.is_some() {
+                    for file in files.iter_mut() {
+                        file.status = Some(AttachmentStatus::Uploading);
+                        file.progress = Some(0.1);
+                    }
+                }
+                let rect = ui.available_rect_before_wrap();
+                ui.interact(rect, field, egui::Sense::click())
+                    .widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, "Message"));
+            },
+            vec![failed],
+        )
+}
+
+// RC-ATTACHMENT-2.4, RC-FOCUS-1.5: Retry goes with its error, and leaves the focus to the remove
+// button, else to where the list hands its focus on.
+#[test]
+fn retry_leaves_the_focus_to_its_attachment() {
+    for (removes, heir) in [(true, "Remove bad.txt"), (false, "Message")] {
+        let mut harness = retried(removes);
+        harness.run();
+        harness.focus(Role::Button, "Retry").run();
+        harness.press(egui::Key::Enter).run_steps(4);
+        harness.get_by_label("Uploading bad.txt");
+        assert!(harness.has_focus(Role::Button, heir), "{heir}");
+    }
+}
+
+// RC-ATTACHMENT-2.2: the viewer ends with the last image and stays closed when the next one
+// arrives; a list of other files keeps the focus.
+#[test]
+fn an_emptied_gallery_ends_its_viewer() {
+    let image = |id: &str| AttachmentData {
+        url: Some("test://200x100".to_owned()),
+        ..AttachmentData::new(id, format!("{id}.png"), "image/png")
+    };
+    for kept in [Vec::new(), vec![pdf("p", "plan.pdf")]] {
+        let mut files = kept.clone();
+        files.push(image("one"));
+        let mut harness = harness(files);
+        harness.run();
+        harness.click(Role::Button, "View one.png").run();
+        harness.get_by_role_and_label(Role::Dialog, "one.png");
+        harness.state_mut().files.clone_from(&kept);
+        harness.run_steps(30);
+        assert!(harness.query_by_role(Role::Dialog).is_none());
+        if !kept.is_empty() {
+            assert!(harness.has_focus(Role::Button, "Download plan.pdf"));
+        }
+        harness.state_mut().files.push(image("two"));
+        harness.run_steps(30);
+        harness.get_by_role_and_label(Role::Button, "View two.png");
+        assert!(harness.query_by_role(Role::Dialog).is_none());
+    }
+}
+
+// RC-ATTACHMENT-1.3, 3.1: a chip centres its name over its size, and composed texts likewise.
+#[test]
+fn chips_centre_their_texts() {
+    let mut harness = harness(vec![pdf("a", "plan.pdf")]);
+    harness.run();
+    let texts = harness
+        .rect_of_label("plan.pdf")
+        .union(harness.rect_of_label("1.5 KB"));
+    let remove = harness.rect_of(Role::Button, "Remove plan.pdf");
+    assert!(
+        (texts.center().y - remove.center().y).abs() <= 1.0,
+        "{texts:?} {remove:?}"
+    );
+    let list = harness.rect_of(Role::List, "Attachments");
+    // Two lines of 20 and 18 px, 4 px apart, in 6 px of padding and the border.
+    assert_eq!(list.height(), 56.0);
+
+    let mut parts = composed(|| {
+        rusty_components::AttachmentParts::new("Report")
+            .description("PDF")
+            .action(rusty_components::Glyph::XMark, "Remove")
+    });
+    parts.run();
+    let texts = parts
+        .rect_of_label("Report")
+        .union(parts.rect_of_label("PDF"));
+    let action = parts.rect_of(Role::Button, "Remove");
+    assert!(
+        (texts.center().y - action.center().y).abs() <= 1.0,
+        "{texts:?} {action:?}"
+    );
+}
+
+// RC-ATTACHMENT-2.1: the rows of a list stand 8 px apart, as its columns do.
+#[test]
+fn rows_stand_8_px_apart() {
+    let mut harness = harness(
+        (0..6)
+            .map(|n| pdf(&format!("{n}"), &format!("{n}.pdf")))
+            .collect(),
+    );
+    harness.run();
+    let button = |name: &str| harness.rect_of(Role::Button, &format!("Remove {name}.pdf"));
+    assert_eq!(button("1").left() - button("0").left(), 228.0);
+    assert_eq!(button("3").top() - button("0").top(), 64.0);
+}
+
+// RC-ATTACHMENT-1.2, RC-MESSAGE-COMPOSER-1.5: a picture in a composer is 112 px tall, and one
+// without room in its row goes to the next line at its own width.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_composers_pictures_are_small_and_wrap() {
+    let schemes = vec!["test".to_owned()];
+    let image = |id: &str, size: &str| AttachmentData {
+        url: Some(format!("test://{size}")),
+        ..AttachmentData::new(id, format!("{id}.png"), "image/png")
+    };
+    let files = [
+        pdf("p", "plan.pdf"),
+        image("small", "60x40"),
+        image("large", "1250x1000"),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(520.0, 500.0))
+        .build_ui(move |ui| {
+            ui.ctx().add_image_loader(Arc::new(TestImages));
+            let _ = rusty_components::MessageComposer::new("composer")
+                .attachments(|ui| {
+                    for file in &files {
+                        rusty_components::Attachment::new(file)
+                            .schemes(&schemes)
+                            .show(ui);
+                    }
+                })
+                .show(ui);
+            ui.horizontal_wrapped(|ui| {
+                ui.set_width(300.0);
+                rusty_components::Attachment::new(&files[1])
+                    .schemes(&schemes)
+                    .show(ui);
+                rusty_components::Attachment::new(&files[2])
+                    .schemes(&schemes)
+                    .show(ui);
+            });
+        });
+    harness.run();
+    let shown = |name: &str| -> Vec<egui::Rect> {
+        let nodes = harness.query_all_by_role_and_label(Role::Image, name);
+        nodes.map(|node| node.rect()).collect()
+    };
+    let (small, large) = (shown("small.png"), shown("large.png"));
+    assert_eq!(small[0].size(), egui::vec2(168.0, 112.0));
+    assert_eq!(large[0].size(), egui::vec2(140.0, 112.0));
+    assert!(large[0].top() > small[0].bottom(), "{small:?} {large:?}");
+    assert_eq!(large[1].size(), egui::vec2(300.0, 240.0));
+    assert!(large[1].top() > small[1].bottom(), "{small:?} {large:?}");
+}
+
+// RC-ATTACHMENT-1.2, 1.6: a finished picture keeps the frame's round corners, one with a progress
+// bar under it is square there; the download arrow is accent-colored.
+#[test]
+fn a_finished_picture_is_round_at_every_corner() {
+    let image = |id: &str, status: AttachmentStatus| AttachmentData {
+        url: Some("test://200x120".to_owned()),
+        status: Some(status),
+        ..AttachmentData::new(id, format!("{id}.png"), "image/png")
+    };
+    for (status, round) in [
+        (AttachmentStatus::Complete, true),
+        (AttachmentStatus::Uploading, false),
+    ] {
+        let mut harness = harness(vec![image("sky", status)]);
+        harness.run_steps(4);
+        let at = harness.rect_of(Role::Button, "View sky.png");
+        let picture = crate::drawing::painted_rects(&harness.output().shapes)
+            .into_iter()
+            .find(|rect| rect.rect == at && rect.brush.is_some());
+        let corner = picture.map(|picture| picture.corner_radius);
+        assert_eq!(corner.map(|corner| corner.sw > 0), Some(round));
+        assert_eq!(corner.map(|corner| corner.nw > 0), Some(true));
+        if round {
+            let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+            let arrow = harness.rect_of(Role::Button, "Download sky.png");
+            let drawn = crate::drawing::points_in(&harness.output().shapes, theme.accent_ink());
+            assert!(drawn.iter().any(|point| arrow.contains(*point)));
+        }
+    }
 }

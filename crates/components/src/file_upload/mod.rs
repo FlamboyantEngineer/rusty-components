@@ -567,17 +567,29 @@ impl<'a> FileUpload<'a> {
                 let browse_id = id.with("browse-width");
                 let browse_width = remembered(ui, browse_id);
                 let text_width = (ui.available_width() - browse_width - 10.0).max(0.0);
+                let title = galley(
+                    ui,
+                    self.label.as_str(),
+                    theme.font(tokens.font_size_md, Weight::Strong),
+                );
+                // The row centres the block by the height it asks for.
+                let gap = 2.0;
+                let mut text_height = title.size().y;
+                if !description.is_empty() {
+                    let lines = egui::WidgetText::from(description.as_str()).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Wrap),
+                        text_width,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    );
+                    text_height += gap + lines.size().y;
+                }
                 ui.allocate_ui_with_layout(
-                    vec2(text_width, 0.0),
+                    vec2(text_width, text_height),
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(text_width);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        let title = galley(
-                            ui,
-                            self.label.as_str(),
-                            theme.font(tokens.font_size_md, Weight::Strong),
-                        );
+                        ui.spacing_mut().item_spacing.y = gap;
                         let (rect, _) = ui.allocate_exact_size(title.size(), Sense::hover());
                         ui.painter().galley(rect.min, title, theme.text());
                         if !description.is_empty() {
