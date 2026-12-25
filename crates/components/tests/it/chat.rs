@@ -2303,3 +2303,23 @@ fn a_quote_gives_the_words_of_the_message() {
         );
     }
 }
+// RC-CHAT-5.4: the header's own buttons are small and 4 px apart, whatever the page's spacing.
+#[test]
+fn the_headers_buttons_are_small_and_close() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui(|ui| {
+            ui.spacing_mut().item_spacing.x = 20.0;
+            let _ = Chat::new("small", &[], &people(), "me")
+                .settings_button(true)
+                .history_button(true)
+                .new_chat_button(true)
+                .show(ui);
+        });
+    harness.run_steps(4);
+    let [settings, history, new_chat] =
+        ["AI settings", "Chat history", "New chat"].map(|name| harness.rect_of(Role::Button, name));
+    assert_eq!(settings.size(), egui::vec2(24.0, 24.0));
+    assert!((history.left() - settings.right() - 4.0).abs() < 0.5);
+    assert!((new_chat.left() - history.right() - 4.0).abs() < 0.5);
+}
