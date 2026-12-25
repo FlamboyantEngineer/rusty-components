@@ -1192,13 +1192,15 @@ fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
     ui.input_mut(|input| {
         let shift = input.modifiers.shift;
         let alt = input.modifiers.alt;
+        // Ctrl, Cmd, and Alt where nothing moves, belong to others (RC-FOCUS-1.8).
+        let held = input.modifiers.ctrl || input.modifiers.command || alt && !editing;
         for (key, direction, step) in [
             (Key::ArrowUp, DiagramDirection::Up, vec2(0.0, -1.0)),
             (Key::ArrowDown, DiagramDirection::Down, vec2(0.0, 1.0)),
             (Key::ArrowLeft, DiagramDirection::Left, vec2(-1.0, 0.0)),
             (Key::ArrowRight, DiagramDirection::Right, vec2(1.0, 0.0)),
         ] {
-            if input.consume_key(input.modifiers, key) {
+            if !held && input.consume_key(input.modifiers, key) {
                 return Some(if editing && !alt {
                     NodeKey::Move(step * if shift { 5.0 } else { 1.0 })
                 } else {

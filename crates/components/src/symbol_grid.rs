@@ -94,7 +94,8 @@ pub(crate) fn key_target(
     vertical: impl FnOnce(Vertical) -> Option<usize>,
     name: impl Fn(usize) -> Option<String>,
 ) -> Option<usize> {
-    let pressed = |key| ui.input(|input| input.key_pressed(key));
+    let bare = !ui.input(|input| input.modifiers.any());
+    let pressed = |key| bare && ui.input(|input| input.key_pressed(key));
     if pressed(Key::ArrowLeft) {
         return at.checked_sub(1);
     }

@@ -10,6 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 use super::value::{Channel, ColorFormat, Hsba};
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::keys::take_exact;
 use crate::common::part::str_part;
 use crate::{
     Button, ColorSwatchPicker, Input, SegmentedChoice, SwatchItem, SwatchSize, Variant,
@@ -156,29 +157,29 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
             let mut x = 0.0;
             let mut y = 0.0;
             for (modifiers, step) in [(Modifiers::NONE, 1.0), (Modifiers::SHIFT, 10.0)] {
-                if input.consume_key(modifiers, Key::ArrowLeft) {
+                if take_exact(input, modifiers, Key::ArrowLeft) {
                     x -= step;
                 }
-                if input.consume_key(modifiers, Key::ArrowRight) {
+                if take_exact(input, modifiers, Key::ArrowRight) {
                     x += step;
                 }
-                if input.consume_key(modifiers, Key::ArrowDown) {
+                if take_exact(input, modifiers, Key::ArrowDown) {
                     y -= step;
                 }
-                if input.consume_key(modifiers, Key::ArrowUp) {
+                if take_exact(input, modifiers, Key::ArrowUp) {
                     y += step;
                 }
             }
-            if input.consume_key(Modifiers::NONE, Key::PageUp) {
+            if take_exact(input, Modifiers::NONE, Key::PageUp) {
                 y += 10.0;
             }
-            if input.consume_key(Modifiers::NONE, Key::PageDown) {
+            if take_exact(input, Modifiers::NONE, Key::PageDown) {
                 y -= 10.0;
             }
-            if input.consume_key(Modifiers::NONE, Key::Home) {
+            if take_exact(input, Modifiers::NONE, Key::Home) {
                 x = -100.0;
             }
-            if input.consume_key(Modifiers::NONE, Key::End) {
+            if take_exact(input, Modifiers::NONE, Key::End) {
                 x = 100.0;
             }
             (x, y)
@@ -264,14 +265,14 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
                 (Key::PageUp, 10.0),
                 (Key::PageDown, -10.0),
             ] {
-                if input.consume_key(Modifiers::NONE, key) {
+                if take_exact(input, Modifiers::NONE, key) {
                     value += step;
                 }
             }
-            if input.consume_key(Modifiers::NONE, Key::Home) {
+            if take_exact(input, Modifiers::NONE, Key::Home) {
                 value = 0.0;
             }
-            if input.consume_key(Modifiers::NONE, Key::End) {
+            if take_exact(input, Modifiers::NONE, Key::End) {
                 value = max;
             }
         });

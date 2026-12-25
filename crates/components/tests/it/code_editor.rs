@@ -1268,3 +1268,27 @@ fn a_hover_source_is_asked_once_for_each_character() {
     }
     assert_eq!(asked(), 4, "an edit asks again");
 }
+
+// RC-CODE-EDITOR-3.5: among three problems Shift+F8 goes back, not on.
+#[test]
+fn shift_f8_goes_back_among_three_problems() {
+    let diagnostics: &'static [CodeDiagnostic] = Box::leak(Box::new([
+        CodeDiagnostic::error(1, "First").column(5),
+        CodeDiagnostic::error(2, "Second").column(5),
+        CodeDiagnostic::error(3, "Third").column(5),
+    ]));
+    let mut harness = harness(PROBLEMS, move |editor| editor.diagnostics(diagnostics));
+    focus(&mut harness, Role::MultilineTextInput);
+    let mut read = Vec::new();
+    for modifiers in [
+        Modifiers::NONE,
+        Modifiers::NONE,
+        Modifiers::SHIFT,
+        Modifiers::SHIFT,
+    ] {
+        harness.press_with(modifiers, Key::F8).run();
+        read.push(status(&harness));
+    }
+    // Back from the first goes round to the last.
+    assert_eq!(read, ["First", "Second", "First", "Third"]);
+}

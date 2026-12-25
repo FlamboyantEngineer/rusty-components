@@ -949,7 +949,8 @@ impl ListView {
                     crate::common::press::down(input, Key::Enter),
                     crate::common::press::down(input, Key::Space),
                     input.key_pressed(Key::ArrowRight),
-                    [Key::PageDown, Key::PageUp].map(|key| input.key_pressed(key)),
+                    [Key::PageDown, Key::PageUp]
+                        .map(|key| !input.modifiers.alt && input.key_pressed(key)),
                 )
             });
             if down || up {

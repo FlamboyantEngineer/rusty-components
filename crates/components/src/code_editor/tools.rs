@@ -17,6 +17,7 @@ use super::{
 };
 use crate::FindBar;
 use crate::common::access::accesskit_node;
+use crate::common::keys::take_exact;
 use crate::common::part::str_part;
 use crate::common::text_edit::{byte_to_char, char_to_byte};
 
@@ -47,9 +48,9 @@ impl CodeEditor<'_> {
         }
         // RC-CODE-EDITOR-3.5: F8 and Shift+F8 select the next and previous marked range.
         let forward = ui.input_mut(|input| {
-            if input.consume_key(Modifiers::NONE, Key::F8) {
+            if take_exact(input, Modifiers::NONE, Key::F8) {
                 Some(true)
-            } else if input.consume_key(Modifiers::SHIFT, Key::F8) {
+            } else if take_exact(input, Modifiers::SHIFT, Key::F8) {
                 Some(false)
             } else {
                 None

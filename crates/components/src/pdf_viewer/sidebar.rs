@@ -13,6 +13,7 @@ use super::engine::RenderKey;
 use super::navigation::{PdfLinkTarget, PdfOutlineItem};
 use super::{Inner, PageTexture, PdfViewer, Report, Target, bitmap_size, strings};
 use crate::common::access::Describe as _;
+use crate::common::keys::take_exact;
 use crate::common::{access::info_chosen, focus_visible, paint_focus_inset};
 use crate::split::{Orientation, ResizeHandle};
 use crate::theme::radius;
@@ -402,13 +403,13 @@ impl PdfViewer<'_> {
             let last = inner.sizes.len().saturating_sub(1);
             let moved = ui.input_mut(|input| {
                 let none = egui::Modifiers::NONE;
-                if input.consume_key(none, Key::ArrowDown) {
+                if take_exact(input, none, Key::ArrowDown) {
                     Some((index + 1).min(last))
-                } else if input.consume_key(none, Key::ArrowUp) {
+                } else if take_exact(input, none, Key::ArrowUp) {
                     Some(index.saturating_sub(1))
-                } else if input.consume_key(none, Key::Home) {
+                } else if take_exact(input, none, Key::Home) {
                     Some(0)
-                } else if input.consume_key(none, Key::End) {
+                } else if take_exact(input, none, Key::End) {
                     Some(last)
                 } else {
                     None

@@ -1,5 +1,6 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
+use crate::common::keys::take_exact;
 use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, info_labeled},
@@ -429,13 +430,13 @@ fn move_between_triggers(ui: &Ui, triggers: &[(Id, bool)]) {
     };
     let count = enabled.len();
     let target = ui.input_mut(|input| {
-        if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
+        if take_exact(input, Modifiers::NONE, Key::ArrowDown) {
             Some((index + 1) % count)
-        } else if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
+        } else if take_exact(input, Modifiers::NONE, Key::ArrowUp) {
             Some((index + count - 1) % count)
-        } else if input.consume_key(Modifiers::NONE, Key::Home) {
+        } else if take_exact(input, Modifiers::NONE, Key::Home) {
             Some(0)
-        } else if input.consume_key(Modifiers::NONE, Key::End) {
+        } else if take_exact(input, Modifiers::NONE, Key::End) {
             Some(count - 1)
         } else {
             None

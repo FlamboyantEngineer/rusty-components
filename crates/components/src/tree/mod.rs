@@ -3,6 +3,7 @@
 
 mod model;
 
+use crate::common::keys::take_exact;
 use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{memory, setters};
@@ -1355,12 +1356,19 @@ impl<'a> Tree<'a> {
         let clears = self.selects() && !pass.state.selected.is_empty();
         crate::fit::hold_row_keys(ui, row_id, clears);
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
-        let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let pressed = |key| ui.input_mut(|input| take_exact(input, Modifiers::NONE, key));
         let press = |key| ui.input_mut(|input| press::take(input, Modifiers::NONE, key));
 
-        // With Ctrl or Cmd they move focus alone (RC-TREE-3.2).
-        let moves =
-            |key| pressed(key) || ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));
+        // With Ctrl or Cmd they move focus alone, with Shift they extend the selection
+        // (RC-TREE-3.2).
+        let moves = |key| {
+            ui.input_mut(|input| {
+                let (plain, command) = (Modifiers::NONE, Modifiers::COMMAND);
+                [plain, Modifiers::SHIFT, command, command | Modifiers::SHIFT]
+                    .into_iter()
+                    .any(|held| take_exact(input, held, key))
+            })
+        };
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
         let usable = |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);

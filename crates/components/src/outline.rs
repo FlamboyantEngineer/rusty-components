@@ -485,7 +485,11 @@ impl<'a> Outline<'a> {
         if let Some((place, focused, node)) = focused {
             crate::fit::hold_arrows_of(ui, link_id(node.heading));
             state.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
-            let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+            let pressed = |key| {
+                ui.input_mut(|input| {
+                    crate::common::keys::take_exact(input, egui::Modifiers::NONE, key)
+                })
+            };
             let has_children = node.has_children;
             let mut target = None;
             let onward = step_pressed(ui, Arrows::Vertical, false)

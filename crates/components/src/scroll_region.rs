@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::keys::take_exact;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_halo};
 use crate::common::{memory, setters};
@@ -548,17 +549,17 @@ fn thumb_keys(ui: &Ui, axis: usize, at: f32, visible: f32, range: f32) -> Option
     };
     ui.input_mut(|input| {
         let mods = egui::Modifiers::NONE;
-        if input.consume_key(mods, back) {
+        if take_exact(input, mods, back) {
             Some(at - 40.0)
-        } else if input.consume_key(mods, forward) {
+        } else if take_exact(input, mods, forward) {
             Some(at + 40.0)
-        } else if input.consume_key(mods, Key::PageUp) {
+        } else if take_exact(input, mods, Key::PageUp) {
             Some(at - visible)
-        } else if input.consume_key(mods, Key::PageDown) {
+        } else if take_exact(input, mods, Key::PageDown) {
             Some(at + visible)
-        } else if input.consume_key(mods, Key::Home) {
+        } else if take_exact(input, mods, Key::Home) {
             Some(0.0)
-        } else if input.consume_key(mods, Key::End) {
+        } else if take_exact(input, mods, Key::End) {
             Some(range)
         } else {
             None

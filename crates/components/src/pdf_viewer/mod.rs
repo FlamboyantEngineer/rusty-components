@@ -28,6 +28,7 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::common::access::accesskit_node;
+use crate::common::keys::take_exact;
 use crate::common::part::slice_part;
 use crate::common::{access::Describe as _, setters};
 use crate::common::{focus_visible, overlay_frame, paint_focus_inset, rove};
@@ -1415,33 +1416,33 @@ impl<'a> PdfViewer<'a> {
             let mut scroll = Vec2::ZERO;
             ctx.input_mut(|input| {
                 let none = egui::Modifiers::NONE;
-                if input.consume_key(none, Key::Home) {
+                if take_exact(input, none, Key::Home) {
                     inner.target = Some(Target::Page(0));
-                } else if input.consume_key(none, Key::End) {
+                } else if take_exact(input, none, Key::End) {
                     inner.target = Some(Target::Page(count.saturating_sub(1)));
-                } else if input.consume_key(none, Key::PageDown) {
+                } else if take_exact(input, none, Key::PageDown) {
                     if fits_page {
                         inner.target = Some(Target::Page((inner.current_page + 1).min(count - 1)));
                     } else {
                         scroll.y += view;
                     }
-                } else if input.consume_key(none, Key::PageUp) {
+                } else if take_exact(input, none, Key::PageUp) {
                     if fits_page {
                         inner.target = Some(Target::Page(inner.current_page.saturating_sub(1)));
                     } else {
                         scroll.y -= view;
                     }
-                } else if input.consume_key(none, Key::Space) {
+                } else if take_exact(input, none, Key::Space) {
                     scroll.y += view;
-                } else if input.consume_key(egui::Modifiers::SHIFT, Key::Space) {
+                } else if take_exact(input, egui::Modifiers::SHIFT, Key::Space) {
                     scroll.y -= view;
-                } else if input.consume_key(none, Key::ArrowDown) {
+                } else if take_exact(input, none, Key::ArrowDown) {
                     scroll.y += ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowUp) {
+                } else if take_exact(input, none, Key::ArrowUp) {
                     scroll.y -= ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowRight) {
+                } else if take_exact(input, none, Key::ArrowRight) {
                     scroll.x += ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowLeft) {
+                } else if take_exact(input, none, Key::ArrowLeft) {
                     scroll.x -= ARROW_STEP;
                 }
             });

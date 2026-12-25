@@ -39,8 +39,8 @@ use crate::common::{
     setters,
 };
 use crate::common::{focus_visible, memory, paint_focus_inset};
-use crate::fit::Typeahead;
 use crate::fit::one_line_job;
+use crate::fit::{Arrows, Step, Typeahead, step_pressed};
 use crate::symbol_grid::{self, Vertical};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
@@ -729,18 +729,11 @@ impl<'a> EmojiPicker<'a> {
         let count = tabs.len();
         let tab_at = |index: usize| id.with(("tab", tabs.get(index).map_or("", |tab| tab.id)));
         if let Some(index) = (0..count).find(|index| ui.memory(|m| m.has_focus(tab_at(*index)))) {
-            let step = ui.input(|i| {
-                if i.key_pressed(Key::ArrowRight) {
-                    Some(1)
-                } else if i.key_pressed(Key::ArrowLeft) {
-                    Some(count - 1)
-                } else if i.key_pressed(Key::Home) {
-                    Some(count - index)
-                } else if i.key_pressed(Key::End) {
-                    Some(count - 1 - index)
-                } else {
-                    None
-                }
+            let step = step_pressed(ui, Arrows::Horizontal, false).map(|step| match step {
+                Step::Next => 1,
+                Step::Previous => count - 1,
+                Step::First => count - index,
+                Step::Last => count - 1 - index,
             });
             if let Some(step) = step {
                 selected = (index + step) % count;
@@ -1175,15 +1168,11 @@ impl<'a> EmojiPicker<'a> {
                         },
                     );
                 });
-                let step = ui.input(|i| {
-                    if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowDown) {
-                        Some(1)
-                    } else if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowUp) {
-                        Some(count - 1)
-                    } else {
-                        None
-                    }
-                });
+                let step = match step_pressed(ui, Arrows::Both, false) {
+                    Some(Step::Next) => Some(1),
+                    Some(Step::Previous) => Some(count - 1),
+                    Some(Step::First | Step::Last) | None => None,
+                };
                 if let Some(step) = step {
                     let next = (index + step) % count;
                     pick = SkinTone::ALL.get(next).copied();

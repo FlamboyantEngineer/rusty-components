@@ -284,9 +284,10 @@ impl<'a> RelationColumns<'a> {
                                 if out.focused {
                                     focused_now = Some(place);
                                     let (left, right) = ui.input(|input| {
+                                        let bare = input.modifiers.is_none();
                                         (
-                                            input.key_pressed(Key::ArrowLeft),
-                                            input.key_pressed(Key::ArrowRight),
+                                            bare && input.key_pressed(Key::ArrowLeft),
+                                            bare && input.key_pressed(Key::ArrowRight),
                                         )
                                     });
                                     if left != right {

@@ -355,3 +355,28 @@ fn an_empty_field_holds_nothing_and_clear_returns_to_it() {
         "Clear returns to the empty field"
     );
 }
+
+/// RC-COLOR-FIELD-1.3: Shift with an arrow moves the area's thumb ten steps, not one.
+#[test]
+fn shift_takes_ten_steps_in_the_area() {
+    let mut harness = field(Some("#808080"), |field| field);
+    open(&mut harness);
+    let area = |harness: &Harness<'_, State>| {
+        let node = harness.get_by_role_and_label(Role::Slider, "Saturation and brightness");
+        node.accesskit_node()
+            .numeric_value()
+            .unwrap_or_default()
+            .round() as i32
+    };
+    assert_eq!(area(&harness), 0);
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(area(&harness), 1);
+    harness
+        .press_with(egui::Modifiers::SHIFT, Key::ArrowRight)
+        .run();
+    assert_eq!(area(&harness), 11);
+    harness
+        .press_with(egui::Modifiers::SHIFT, Key::ArrowLeft)
+        .run();
+    assert_eq!(area(&harness), 1);
+}

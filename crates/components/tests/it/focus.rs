@@ -6,8 +6,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Dialog, Input, NumberField, PinInput, ScrollRegion, SearchField, SegmentedChoice,
-    TextField, Theme, ToolbarRow,
+    Accordion, Button, CharacterCategory, CharacterGrid, Dialog, GridCharacter, Input, ListView,
+    ListViewEntry, ListViewItem, Menubar, MultiDateField, NumberField, Outline, OutlineHeading,
+    PinInput, ScrollRegion, SearchField, SegmentedChoice, TextField, Theme, ToolbarRow, Tree,
+    TreeNode, TreeState,
 };
 
 use super::support::{Drive as _, wheel_event};
@@ -1075,5 +1077,98 @@ fn focus_stays_in_a_card_while_others_come_and_go() {
             "todo".to_owned()
         })
         .show(ui, |ui, card, _| act(ui, card));
+    });
+}
+
+/// Checks that Alt with `key` changes nothing in the group `name`, which `tabs` Tabs reach, and
+/// that the page can still read it; then that the key alone does something.
+fn assert_alt_is_left_to_the_page(
+    name: &str,
+    tabs: usize,
+    key: Key,
+    mut show: impl FnMut(&mut egui::Ui) + 'static,
+) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, left: &mut usize| {
+                show(ui);
+                *left += usize::from(ui.input(|input| input.key_pressed(key)));
+            },
+            0,
+        );
+    harness.run();
+    for _ in 0..tabs {
+        harness.press(Key::Tab).run();
+    }
+    let seen = |harness: &Harness<'_, usize>| -> Vec<_> {
+        harness
+            .query_all_by(|node| node.label().is_some() || node.value().is_some())
+            .map(|node| {
+                let shown = node.accesskit_node();
+                (
+                    shown.label(),
+                    shown.value(),
+                    node.is_focused(),
+                    shown.data().is_expanded(),
+                )
+            })
+            .collect()
+    };
+    let before = seen(&harness);
+    assert!(before.iter().any(|(_, _, focused, _)| *focused), "{name}");
+    harness.press_with(Modifiers::ALT, key).run();
+    assert_eq!(seen(&harness), before, "{name} with Alt");
+    assert!(*harness.state() > 0, "{name} leaves the key");
+    harness.press(key).run();
+    assert_ne!(seen(&harness), before, "{name} with the key alone");
+}
+
+// RC-FOCUS-1.8: a key of a group held with a modifier is left to the page, which may read it as a
+// shortcut of its own: nothing moves, folds or steps, and the key is still there.
+#[test]
+fn a_group_leaves_a_key_with_alt_to_the_page() {
+    let mut open = std::collections::BTreeSet::new();
+    let mut state = TreeState::default();
+    let nodes = [TreeNode::new("a", "Fruit").children(vec![TreeNode::new("b", "Pears")])];
+    assert_alt_is_left_to_the_page("a tree", 1, Key::ArrowRight, move |ui| {
+        let _ = Tree::new("tree", "Food").show(ui, &nodes, &mut state, |_, _| {});
+    });
+    assert_alt_is_left_to_the_page("an outline", 2, Key::ArrowLeft, |ui| {
+        let headings = [
+            OutlineHeading::new("a", "Fruit", 1),
+            OutlineHeading::new("b", "Pears", 2),
+        ];
+        let _ = Outline::new("outline", &headings).show(ui);
+    });
+    assert_alt_is_left_to_the_page("menubar titles", 1, Key::ArrowRight, |ui| {
+        Menubar::new().show(ui, |bar| {
+            for title in ["File", "Edit"] {
+                bar.menu(title, |menu| {
+                    let _ = menu.item("New");
+                });
+            }
+        });
+    });
+    assert_alt_is_left_to_the_page("an accordion", 1, Key::ArrowDown, |ui| {
+        Accordion::new("sections").show(ui, |group| {
+            for title in ["One", "Two"] {
+                let _ = group.item(title, title, |ui| ui.label("Body"));
+            }
+        });
+    });
+    assert_alt_is_left_to_the_page("a character grid", 2, Key::ArrowRight, |ui| {
+        let marks = [("§", "Section sign"), ("¶", "Pilcrow sign")];
+        let marks = marks.map(|(mark, name)| GridCharacter::new(mark, name));
+        let categories = [CharacterCategory::new("marks", "Marks", marks)];
+        let _ = CharacterGrid::new("symbols", &categories).show(ui);
+    });
+    let mut days = vec!["2026-03-06".to_owned()];
+    assert_alt_is_left_to_the_page("a calendar", 3, Key::ArrowRight, move |ui| {
+        let _ = MultiDateField::new("Days", &mut days).show(ui);
+    });
+    let rows = ["a", "b", "c"].map(|key| ListViewEntry::Item(ListViewItem::new(key, key)));
+    assert_alt_is_left_to_the_page("a list", 1, Key::PageDown, move |ui| {
+        let _ = ListView::new("list").show(ui, &rows, &mut open, |_, _| {});
     });
 }

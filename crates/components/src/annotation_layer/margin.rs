@@ -419,7 +419,9 @@ impl<'a> AnnotationMargin<'a> {
             // Arrow keys, Home and End on the card itself (in icons its marker) move between them.
             if target.has_focus() && step.is_none() {
                 for key in [Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End] {
-                    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, key)) {
+                    if ui.input_mut(|input| {
+                        crate::common::keys::take_exact(input, Modifiers::NONE, key)
+                    }) {
                         step = Some((index, key));
                     }
                 }

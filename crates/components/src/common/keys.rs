@@ -12,6 +12,23 @@ pub(crate) fn removal_pressed(ui: &Ui) -> bool {
     })
 }
 
+/// Takes `key` from the input when it was pressed with exactly `modifiers`. egui's `consume_key`
+/// lets extra Shift and Alt pass, so asking for the bare key first also takes Shift with it, and a
+/// shortcut of the host's with Alt (RC-FOCUS-1.8).
+pub(crate) fn take_exact(input: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
+    let mut taken = false;
+    input.events.retain(|event| {
+        let hit = matches!(
+            event,
+            Event::Key { key: pressed, pressed: true, modifiers: held, .. }
+                if *pressed == key && held.matches_exact(modifiers)
+        );
+        taken |= hit;
+        !hit
+    });
+    taken
+}
+
 /// Takes Control+Enter or Command+Enter from the input.
 #[cfg(feature = "conversation")]
 pub(crate) fn consume_submit(input: &mut egui::InputState) -> bool {
