@@ -101,7 +101,14 @@ impl<'a> Disclosure<'a> {
 
     /// Draws the disclosure, its panel holding `content` while expanded or animating.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> DisclosureResponse<R> {
-        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+        crate::common::upright(ui, |ui| {
+            without_gaps(ui, |ui, gap| {
+                self.show_upright(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = gap;
+                    content(ui)
+                })
+            })
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
@@ -158,6 +165,17 @@ impl<'a> Disclosure<'a> {
             inner,
         }
     }
+}
+
+/// Runs `add` with no space of the page's between what it puts below each other; it is given that
+/// space, for the caller's own content.
+fn without_gaps<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, f32) -> R) -> R {
+    let gap = ui.spacing().item_spacing.y;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        add(ui, gap)
+    })
+    .inner
 }
 
 /// The trigger row: indicator, title and the caller's actions (RC-DISCLOSURE-1.1).
@@ -358,11 +376,18 @@ impl<'a> Accordion<'a> {
 
     /// Draws the group; `content` adds its disclosures with [`AccordionUi::item`].
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
-        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+        crate::common::upright(ui, |ui| {
+            without_gaps(ui, |ui, gap| self.show_upright(ui, gap, content))
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
+    fn show_upright<R>(
+        self,
+        ui: &mut Ui,
+        gap: f32,
+        content: impl FnOnce(&mut AccordionUi<'_>) -> R,
+    ) -> R {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id);
         let keys_id = id.with("keys");
@@ -379,6 +404,7 @@ impl<'a> Accordion<'a> {
         let width = ui.available_width();
         let mut group = AccordionUi {
             ui,
+            gap,
             id,
             keys,
             multiple: self.multiple,
@@ -453,6 +479,8 @@ fn move_between_triggers(ui: &Ui, triggers: &[(Id, bool)]) {
 /// Adds disclosures to an [`Accordion`].
 pub struct AccordionUi<'u> {
     ui: &'u mut Ui,
+    /// The page's space between items, for the panels' content.
+    gap: f32,
     id: Id,
     keys: Vec<String>,
     multiple: bool,
@@ -490,10 +518,14 @@ impl AccordionUi<'_> {
             Disclosure::new(self.id.with(&key), title).indicator_position(IndicatorPosition::Start),
         );
         let enabled = disclosure.enabled && self.enabled;
+        let gap = self.gap;
         let response = disclosure
             .enabled(enabled)
             .expanded(&mut expanded)
-            .show(self.ui, content);
+            .show(self.ui, |ui| {
+                ui.spacing_mut().item_spacing.y = gap;
+                content(ui)
+            });
         self.triggers.push((response.trigger.id, enabled));
         if response.changed {
             self.keys.retain(|open| *open != key);

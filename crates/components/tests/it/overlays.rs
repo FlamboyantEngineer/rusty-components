@@ -2072,3 +2072,48 @@ fn escape_gives_up_a_toasts_swipe() {
         assert_eq!(*harness.state(), dismissed, "escape: {escape}");
     }
 }
+// RC-DISCLOSURE-1.1, RC-DISCLOSURE-3.1: the page's spacing stays out of a disclosure and between
+// the rows of an accordion, and inside a panel it is the page's.
+#[test]
+fn the_page_spacing_stays_out_of_a_disclosure() {
+    let heights = |gap: f32| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(400.0, 500.0))
+            .build_ui_state(
+                move |ui, inside: &mut f32| {
+                    ui.spacing_mut().item_spacing.y = gap;
+                    rusty_components::Accordion::new("faq").show(ui, |group| {
+                        for name in ["One", "Two", "Three"] {
+                            group.item(name, name, |ui| {
+                                ui.label("Text");
+                            });
+                        }
+                    });
+                    rusty_components::Disclosure::new("d", "Alone")
+                        .default_expanded(true)
+                        .show(ui, |ui| {
+                            *inside = ui.spacing().item_spacing.y;
+                            ui.label("Shown")
+                        });
+                },
+                0.0,
+            );
+        harness.run();
+        assert_eq!(*harness.state(), gap, "the content keeps the page's");
+        let top = |name| {
+            harness
+                .get_by_role_and_label(Role::Button, name)
+                .rect()
+                .top()
+        };
+        let title = harness.get_by_role_and_label(Role::Button, "Alone").rect();
+        let shown = crate::drawing::painted_text(&harness, "Shown").rect.top();
+        [
+            top("Two") - top("One"),
+            top("Three") - top("Two"),
+            shown - title.bottom(),
+        ]
+    };
+    assert_eq!(heights(8.0), heights(0.0));
+    assert_eq!(heights(20.0), heights(0.0));
+}
