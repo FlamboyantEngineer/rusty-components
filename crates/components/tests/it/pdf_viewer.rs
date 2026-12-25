@@ -1617,3 +1617,26 @@ fn rc_pdf_viewer_2_7_rc_features_1_10_the_predefined_maps_come_with_their_featur
         assert_eq!(missing, ["UniJIS-UCS2-H"]);
     }
 }
+
+// RC-PDF-VIEWER-11.4: a move of less than a hundredth of a point is not reported.
+#[test]
+fn a_position_moved_by_a_hair_is_not_reported() {
+    let mut harness = open(Host::new(Some(long_pdf(5))));
+    harness.hover_at(egui::pos2(300.0, 300.0));
+    // Past the room over the first page.
+    harness.event(super::support::wheel_event(egui::vec2(0.0, -100.0)));
+    harness.run_steps(30);
+    let before = harness
+        .state()
+        .position
+        .map_or(0.0, |position| position.top);
+    assert!(before > 1.0, "{before}");
+    harness.state_mut().position = None;
+    harness.event(super::support::wheel_event(egui::vec2(0.0, -0.005)));
+    harness.run_steps(20);
+    assert_eq!(harness.state().position, None);
+    harness.event(super::support::wheel_event(egui::vec2(0.0, -0.05)));
+    harness.run_steps(20);
+    let moved = harness.state().position.map(|position| position.top);
+    assert!(moved.is_some_and(|top| top > before), "{moved:?}");
+}
