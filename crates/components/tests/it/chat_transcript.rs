@@ -1618,3 +1618,60 @@ fn a_press_stops_the_glide() {
         assert_eq!((top - at).abs() < 1.0, stops, "{at} -> {top}");
     }
 }
+
+/// The bubble of the one message `harness` shows.
+fn bubble_of(harness: &Harness<'_>) -> egui::Rect {
+    let bubble = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            (rect.stroke.width > 0.0 && rect.rect.height() > 20.0).then_some(rect.rect)
+        } else {
+            None
+        }
+    });
+    bubble.unwrap_or_else(|| panic!("no bubble"))
+}
+
+// RC-BUBBLE-1.1: a message written in Markdown is as wide as its text, as a plain one is, and
+// stands at its side; a long one wraps at the limit.
+#[test]
+fn a_markdown_bubble_fits_its_text() {
+    let shown = |origin: ChatOrigin, text: &'static str, markdown: bool| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(700.0, 400.0))
+            .build_ui(move |ui| {
+                let message = ChatMessage::new("m").origin(origin);
+                let _ = if markdown {
+                    message.show(ui, |ui| {
+                        rusty_components::Markdown::new("text", text).show(ui);
+                    })
+                } else {
+                    message.show_text(ui, text)
+                };
+            });
+        harness.run_steps(6);
+        bubble_of(&harness)
+    };
+    for origin in [ChatOrigin::Received, ChatOrigin::Sent] {
+        let (plain, marked) = (
+            shown(origin, "Hi there", false),
+            shown(origin, "Hi there", true),
+        );
+        assert!(
+            (plain.left() - marked.left()).abs() < 1.0,
+            "{plain:?} {marked:?}"
+        );
+        assert!(
+            (plain.right() - marked.right()).abs() < 1.0,
+            "{plain:?} {marked:?}"
+        );
+        let quoted = shown(origin, "- one\n- two\n\n> three\n", true);
+        assert!(quoted.width() < 120.0, "{quoted:?}");
+        let long = "Water the beds in the morning before the sun is over the wall, and again in the evening once it has gone behind the shed.";
+        let (plain, marked) = (shown(origin, long, false), shown(origin, long, true));
+        assert!(
+            (plain.width() - marked.width()).abs() < 2.0,
+            "{plain:?} {marked:?}"
+        );
+        assert!(marked.height() > 50.0, "{marked:?}");
+    }
+}

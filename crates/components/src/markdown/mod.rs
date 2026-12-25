@@ -279,6 +279,9 @@ impl<'a> Markdown<'a> {
             UiBuilder::new().layout(Layout::top_down(Align::Min)),
             |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                if !crate::conversation::in_bubble(ui) {
+                    ui.set_min_width(ui.available_width());
+                }
                 draw_blocks(ui, &mut context, &document.children, false, 0);
             },
         );
@@ -540,14 +543,15 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             child.spacing_mut().item_spacing = vec2(0.0, 0.0);
             child.style_mut().visuals.override_text_color = Some(theme.muted());
             draw_blocks(&mut child, context, children, false, depth + 1);
-            let bottom = child.min_rect().bottom().max(top);
+            let used = child.min_rect();
+            let bottom = used.bottom().max(top);
             drop(child);
             ui.painter().rect_filled(
                 Rect::from_x_y_ranges(left..=left + 3.0, top..=bottom),
                 CornerRadius::ZERO,
                 theme.border(),
             );
-            ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
+            ui.allocate_exact_size(vec2(used.right() - left, bottom - top), Sense::hover());
         }
         MarkdownBlock::List(list) => draw_list(ui, context, list, depth),
         MarkdownBlock::Table(table) => draw_table(ui, context, table),
@@ -666,7 +670,8 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             );
             let used = row.min_rect();
             drop(row);
-            item_ui.allocate_exact_size(vec2(1.0, used.height()), Sense::hover());
+            let taken = (used.right() - left - gutter).max(1.0);
+            item_ui.allocate_exact_size(vec2(taken, used.height()), Sense::hover());
         } else {
             let marker = if list.ordered {
                 format!("{}.", list.start.saturating_add(index as u64))
@@ -682,9 +687,10 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             list_ui.painter().galley(pos2(x, y), galley, theme.muted());
         }
         draw_blocks(&mut item_ui, context, blocks, list.tight, depth + 1);
-        let bottom = item_ui.min_rect().bottom().max(item_top + line);
+        let used = item_ui.min_rect();
+        let bottom = used.bottom().max(item_top + line);
         drop(item_ui);
-        list_ui.allocate_exact_size(vec2(width, bottom - item_top), Sense::hover());
+        list_ui.allocate_exact_size(vec2(used.right() - left, bottom - item_top), Sense::hover());
     };
     draw_run(
         &mut list_ui,
@@ -693,9 +699,10 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
         &gap,
         &mut draw_item,
     );
-    let bottom = list_ui.min_rect().bottom().max(top);
+    let used = list_ui.min_rect();
+    let bottom = used.bottom().max(top);
     drop(list_ui);
-    ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
+    ui.allocate_exact_size(vec2(used.right() - left, bottom - top), Sense::hover());
 }
 
 /// A table through [`ProseTable`], scrolling sideways in its frame. Its cells draw their
@@ -913,7 +920,10 @@ fn draw_inlines(
                 job.wrap.max_width = width;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                 let (rect, line) = ui.allocate_exact_size(
-                    vec2(width, galley.size().y.max(size * line_height)),
+                    vec2(
+                        galley.size().x.min(width),
+                        galley.size().y.max(size * line_height),
+                    ),
                     Sense::hover(),
                 );
                 // Dragging across the text selects it (RC-MARKDOWN-2.20), over the text alone.
@@ -928,7 +938,7 @@ fn draw_inlines(
                 // image's name and role be (RC-MARKDOWN-2.14).
                 let own = response
                     .take()
-                    .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
+                    .unwrap_or_else(|| ui.allocate_exact_size(egui::Vec2::ZERO, Sense::hover()).1);
                 let image = Image::new(key, src, alt.clone()).fallback(alt);
                 let shown = image.show(ui).response;
                 response = Some(own.union(shown));
@@ -938,7 +948,7 @@ fn draw_inlines(
                 // The block keeps a response of its own, so naming it leaves the math's name be.
                 let own = response
                     .take()
-                    .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
+                    .unwrap_or_else(|| ui.allocate_exact_size(egui::Vec2::ZERO, Sense::hover()).1);
                 context.stops += 1;
                 let shown = math::draw_display(ui, id, &token, context.math.renderer);
                 response = Some(own.union(shown));
@@ -946,7 +956,7 @@ fn draw_inlines(
         }
     }
     response.unwrap_or_else(|| {
-        let (_, empty) = ui.allocate_exact_size(vec2(width, size * line_height), Sense::hover());
+        let (_, empty) = ui.allocate_exact_size(vec2(0.0, size * line_height), Sense::hover());
         empty
     })
 }

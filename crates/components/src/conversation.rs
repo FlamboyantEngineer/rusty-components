@@ -1,8 +1,8 @@
 //! Bubbles and messages: the parts of a conversation (`specs/CONVERSATION.md`).
 
 use egui::{
-    Align, Color32, Frame, InnerResponse, Layout, Margin, Rect, Role, Stroke, Ui, UiBuilder, Vec2,
-    pos2, vec2,
+    Align, Color32, Frame, InnerResponse, Layout, Margin, Rect, Role, Stroke, Ui, UiBuilder,
+    UiStackInfo, Vec2, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -95,6 +95,17 @@ impl BubbleVariant {
     }
 }
 
+/// Marks a bubble's `Ui` for what draws inside it.
+const BUBBLE_TAG: &str = "rusty-components/bubble";
+
+/// Whether `ui` draws in a bubble, which is as wide as its content: running text there takes the
+/// room of its words, not the whole line.
+#[cfg(feature = "conversation")]
+pub(crate) fn in_bubble(ui: &Ui) -> bool {
+    let mut around = ui.stack().iter();
+    around.any(|part| part.tags().contains(BUBBLE_TAG))
+}
+
 /// The edge of a bubble its reactions overlap (`data-side`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ReactionSide {
@@ -179,6 +190,7 @@ impl Bubble {
         let rect = Rect::from_min_size(pos2(x, row.min.y), vec2(max_width, f32::INFINITY));
         let builder = UiBuilder::new()
             .max_rect(rect)
+            .ui_stack_info(UiStackInfo::default().with_tag(BUBBLE_TAG))
             .layout(Layout::top_down(Align::Min));
         let response = ui.scope_builder(builder, |ui| {
             Frame::new()

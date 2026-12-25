@@ -47,7 +47,9 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   quotes `0.75em` apart (margins collapse; none above the first block or below the last),
   paragraphs of tight list items without spacing. Lists draw their bullet or number in a `1.5em`
   gutter; block quotes after a 3-point border in the muted color; thematic breaks as a
-  separator.
+  separator. The document takes the width of its place; in a bubble (RC-BUBBLE-1.1) its text,
+  lists and quotes take the width of their words, and code, tables, rules and display math the
+  whole line.
 - **2.2** With `.heading_id_prefix`, the response's document carries prefixed ids; for a document
   the host parsed itself, `list_markdown_headings` puts the same prefix before them. A link to
   `#slug` of one of the document's headings, or to its prefixed id (as written or percent-decoded
