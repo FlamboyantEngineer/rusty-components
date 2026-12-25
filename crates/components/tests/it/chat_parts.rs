@@ -1202,3 +1202,29 @@ fn rc_chat_sources_2_1_the_marker() {
     assert_eq!(opened, ["https://example.com/grain"]);
     harness.get_by_role_and_label(Role::Button, "Source 2: Unsafe");
 }
+
+// RC-CHAT-SOURCES-2.1: a marker is raised: its top is the top of the text before it.
+#[test]
+fn a_source_marker_is_raised() {
+    let grain = source("Grain storage", Some("https://example.com/grain"));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 80.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.horizontal(|ui| {
+                ui.label("Rye keeps");
+                ui.add(rusty_components::ChatCitation::new(1, &grain));
+            });
+        });
+    harness.run_steps(2);
+    let marker = harness.rect_of(Role::Link, "Source 1: Grain storage");
+    let drawn = crate::drawing::painted_text(&harness, "[1]").rect;
+    assert!(
+        (drawn.top() - marker.top()).abs() < 0.5,
+        "{drawn:?} {marker:?}"
+    );
+    assert!(
+        marker.bottom() - drawn.bottom() > 0.5,
+        "{drawn:?} {marker:?}"
+    );
+}
