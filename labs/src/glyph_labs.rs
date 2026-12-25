@@ -73,7 +73,10 @@ fn named(ui: &mut Ui) {
     section(
         ui,
         "Every glyph by name",
-        "The 190 provider names of ui-components (GlyphName), each drawn at 24 px with a 1.5 stroke in the text color. Glyph::named finds a glyph by its name.",
+        &format!(
+            "The {} provider names of ui-components (GlyphName), each drawn at 24 px with a 1.5 stroke in the text color. Glyph::named finds a glyph by its name.",
+            Glyph::NAMED.len()
+        ),
         |ui| {
             let color = Theme::of(ui).text();
             cells(ui, "named", Glyph::NAMED, |ui, (name, glyph)| {
