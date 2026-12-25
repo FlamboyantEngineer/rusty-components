@@ -16,7 +16,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 28, 32 or
   40 px tall at `Sm`, `Md` and `Lg`, with the radius; hover takes the hover fill, a press the
   pressed fill. The label has priority over metadata. Metadata truncates to the remaining space
-  and disappears if even an ellipsis would overlap the trailing controls.
+  and disappears if even an ellipsis would overlap the trailing controls; it is part of the row's
+  accessible description either way.
 - **1.3** The expand button draws a chevron to the end (down when expanded) or, with
   `ExpandGlyph::PlusMinus`, plus and minus, in the muted color.
 - **1.4** `.label_painter(&mut paint)` hands each row's rect, level, indent and expansion to the

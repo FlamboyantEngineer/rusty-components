@@ -395,3 +395,52 @@ fn disabled_and_read_only_pickers_say_so() {
         assert_eq!(node.data().is_read_only(), !disabled, "{label}");
     }
 }
+
+// RC-MENU-2.6, RC-TREE-1.2, RC-LIST-ROW-2.11, RC-SEGMENTED-BAR-1.5: what a row or a group paints
+// beside its name is told to assistive technology too.
+#[test]
+fn texts_beside_a_name_are_told() {
+    let mut harness = page((), |ui, ()| {
+        ui.add(rusty_components::MenuItem::new("Cut").shortcut("Ctrl+X"));
+        ui.add(
+            rusty_components::MenuItem::new("Drafts")
+                .description("Not sent yet")
+                .trailing("12"),
+        );
+        let _ = rusty_components::List::new("beds").show(ui, |list| {
+            list.row(
+                rusty_components::ListRow::new("one", "Greenhouse")
+                    .action()
+                    .header("Indoors")
+                    .footer("Checked every morning"),
+            )
+        });
+        let nodes = [rusty_components::TreeNode::new("main", "main.rs").meta("14 KB")];
+        let mut state = rusty_components::TreeState::default();
+        let _ =
+            rusty_components::Tree::new("files", "Files").show(ui, &nodes, &mut state, |_, _| {});
+        ui.add(
+            rusty_components::SegmentedBar::new([rusty_components::Segment::new("Passed", 30.0)])
+                .label("Checks"),
+        );
+    });
+    harness.run();
+    let node = |role, label| {
+        let node = harness.get_by_role_and_label(role, label).accesskit_node();
+        (
+            node.description(),
+            node.data().keyboard_shortcut().map(str::to_owned),
+        )
+    };
+    let text = |text: &str| Some(text.to_owned());
+    assert_eq!(node(Role::MenuItem, "Cut"), (None, text("Ctrl+X")));
+    assert_eq!(
+        node(Role::MenuItem, "Drafts"),
+        (text("Not sent yet 12"), None)
+    );
+    assert_eq!(node(Role::TreeItem, "main.rs"), (text("14 KB"), None));
+    assert_eq!(node(Role::Group, "Checks"), (text("30 total"), None));
+    for line in ["Indoors", "Checked every morning"] {
+        assert!(harness.shows(Role::Label, line), "{line}");
+    }
+}

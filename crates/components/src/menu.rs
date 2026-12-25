@@ -194,18 +194,18 @@ impl MenuItem {
                 theme.font(tokens.font_size_sm, Weight::Regular),
             )
         });
-        let end_text = self
+        let shortcut = self
             .shortcut
             .as_ref()
-            .map(|written| crate::common::chord::chord_text(ui.ctx(), written))
-            .or_else(|| self.trailing.clone())
-            .map(|text| {
-                galley(
-                    ui,
-                    text.as_str(),
-                    theme.font(tokens.font_size_xs, Weight::Regular),
-                )
-            });
+            .map(|written| crate::common::chord::chord_text(ui.ctx(), written));
+        let trailing = self.trailing.as_ref().filter(|_| shortcut.is_none());
+        let end_text = shortcut.as_ref().or(trailing).map(|text| {
+            galley(
+                ui,
+                text.as_str(),
+                theme.font(tokens.font_size_xs, Weight::Regular),
+            )
+        });
         // A checkable row with a glyph keeps both: the check, then the glyph (RC-MENU-2.4).
         let lead_check = self.checked.is_some() && !self.check_at_end;
         let both = self.glyph.is_some() && lead_check;
@@ -249,9 +249,20 @@ impl MenuItem {
             info.selected = self.checked;
             info
         });
-        if let Some(description) = &self.description {
+        let described: Vec<&str> = self
+            .description
+            .iter()
+            .chain(trailing)
+            .map(String::as_str)
+            .collect();
+        if shortcut.is_some() || !described.is_empty() {
             accesskit_node(ui.ctx(), response.id, &mut |node| {
-                node.set_description(description.clone());
+                if let Some(shortcut) = &shortcut {
+                    node.set_keyboard_shortcut(shortcut.as_str());
+                }
+                if !described.is_empty() {
+                    node.set_description(described.join(" "));
+                }
             });
         }
         let level = Level::of(ui);

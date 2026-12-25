@@ -27,7 +27,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **2.5** `badge` draws a small info [Badge](TEXT.md) 6 px after the label (`<Badge size="sm"
   tone="info">`).
 - **2.6** `focusable_when_disabled` keeps a disabled row reachable by keyboard so its description
-  can be read; it still refuses presses. A row's description is its accessible description.
+  can be read; it still refuses presses. A row's description and trailing text are its accessible
+  description, and its shortcut its accessible keyboard shortcut.
 - **2.7** `chip` draws any [Badge](TEXT.md), small, after the label, chips 6 px apart in the order
   given, with their tone and glyph (chips in labels, as ui-components' Chat Model Picker draws
   "Recommended" or a usage warning); `badge` is an info chip.

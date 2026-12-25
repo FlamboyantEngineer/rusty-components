@@ -491,6 +491,14 @@ impl ListUi<'_> {
         )
     }
 
+    /// Tells assistive technology a row's header or footer, a text painted at `at`
+    /// (RC-LIST-ROW-2.11).
+    fn tell_line(&self, id: Id, at: Pos2, galley: &Galley, text: &str) {
+        let rect = Rect::from_min_size(at, galley.size());
+        let line = self.ui.interact(rect, id, Sense::hover());
+        crate::common::access::widget_info(&line, &|| WidgetInfo::labeled(Role::Label, true, text));
+    }
+
     /// [`ListUi::row_with`]'s body, compiled once for every caller's `trailing`.
     fn row_dyn(&mut self, row: ListRow<'_>, trailing: &mut dyn FnMut(&mut Ui)) -> Response {
         let index = self.drawn.len();
@@ -536,7 +544,9 @@ impl ListUi<'_> {
                 width - 16.0,
             );
             cursor_y += 4.0;
-            row_shapes.push((pos2(self.ui.cursor().min.x + 8.0, cursor_y), galley.clone()));
+            let at = pos2(self.ui.cursor().min.x + 8.0, cursor_y);
+            self.tell_line(row_id.with("header"), at, &galley, &row.header);
+            row_shapes.push((at, galley.clone()));
             cursor_y += galley.size().y + 4.0;
         }
         // Trailing controls take last frame's width; the primary control takes the rest.
@@ -624,7 +634,9 @@ impl ListUi<'_> {
                 theme.muted(),
                 width - 16.0,
             );
-            row_shapes.push((pos2(left + 8.0, cursor_y), galley.clone()));
+            let at = pos2(left + 8.0, cursor_y);
+            self.tell_line(row_id.with("footer"), at, &galley, &row.footer);
+            row_shapes.push((at, galley.clone()));
             cursor_y += galley.size().y + 4.0;
         }
         let outer = Rect::from_min_max(

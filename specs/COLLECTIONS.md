@@ -41,7 +41,7 @@
 - **1.4** The legend lists a swatch, the label, the count (strong) and the share as a percentage
   with at most one decimal (muted). `show_legend` draws it; otherwise only assistive technology
   reads it.
-- **1.5** The total reads "N total"; `show_total(false)` hides it; `format` formats counts and
+- **1.5** The total reads "N total" and describes the group; `show_total(false)` hides it; `format` formats counts and
   the total.
 - **1.6** `BarSize` `Sm` to `Xxxl` draws 4 to 24 px tracks and 16 to 96 px rings; `Xl` and up
   draw the label, total and legend larger, `Xxxl`'s label larger still.

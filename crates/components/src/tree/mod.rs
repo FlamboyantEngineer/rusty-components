@@ -930,7 +930,12 @@ impl<'a> Tree<'a> {
             WidgetInfo::labeled(Role::TreeItem, !node.disabled, name)
         });
         let level = visit.level;
-        let is_new = node.new;
+        let described: Vec<&str> = node
+            .new
+            .then_some("New")
+            .into_iter()
+            .chain(node.meta.as_deref().filter(|meta| !meta.is_empty()))
+            .collect();
         let link = node.link;
         crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
             builder.set_level(level);
@@ -947,8 +952,8 @@ impl<'a> Tree<'a> {
                     egui::accesskit::AriaCurrent::True
                 });
             }
-            if is_new {
-                builder.set_description("New");
+            if !described.is_empty() {
+                builder.set_description(described.join(", "));
             }
         });
         // Paint the row's surface.

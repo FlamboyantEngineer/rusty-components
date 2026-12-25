@@ -50,7 +50,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   with rounded corners; `size` `Md` (40 px rows, 4 × 8 px padding), `Sm` (32 px, 2 × 8 px, sm
   text) or `Xs` (24 px, 0 × 6 px, xs text).
 - **2.11** `header` draws a muted line before the primary control and `footer` one after the
-  trailing controls, across the row.
+  trailing controls, across the row. Assistive technology reads each as a text of its own.
 - **2.12** `leading_variant` `Icon` frames a glyph in a bordered 32 px square; `Image` crops a
   picture to a square of 40, 32 or 24 px by row size.
 
