@@ -480,7 +480,30 @@ mod tests {
     fn a_decoding_wakes_the_windows_that_asked() {
         let ctx = Context::default();
         install_picture_loader(&ctx);
-        ctx.include_bytes("bytes://p", png(1500, 1500));
+        let windows = [
+            ViewportId::from_hash_of("one"),
+            ViewportId::from_hash_of("two"),
+        ];
+        let draw = |asks: bool| {
+            for viewport_id in windows {
+                let info = egui::ViewportInfo::default();
+                let input = egui::RawInput {
+                    viewport_id,
+                    viewports: std::iter::once((viewport_id, info)).collect(),
+                    ..egui::RawInput::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    if asks {
+                        assert!(loaded(ui.ctx(), "bytes://p").is_none(), "still decodes");
+                    }
+                });
+                output.textures_delta.clear();
+            }
+        };
+        // egui wakes no window that already waits to be drawn, as in its first frames.
+        for _ in 0..4 {
+            draw(false);
+        }
         let woken = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&woken);
         let ui_thread = std::thread::current().id();
@@ -490,21 +513,8 @@ mod tests {
                 seen.push(info.viewport_id);
             }
         });
-        let windows = [
-            ViewportId::from_hash_of("one"),
-            ViewportId::from_hash_of("two"),
-        ];
-        for viewport_id in windows {
-            let input = egui::RawInput {
-                viewport_id,
-                viewports: std::iter::once((viewport_id, egui::ViewportInfo::default())).collect(),
-                ..egui::RawInput::default()
-            };
-            let output = ctx.run_ui(input, |ui| {
-                assert!(loaded(ui.ctx(), "bytes://p").is_none(), "still decodes");
-            });
-            drop(output);
-        }
+        ctx.include_bytes("bytes://p", png(1500, 1500));
+        draw(true);
         assert!(wait_for(&ctx, "bytes://p").is_some());
         let started = std::time::Instant::now();
         let all = |woken: &[ViewportId]| windows.iter().all(|window| woken.contains(window));

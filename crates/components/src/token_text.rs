@@ -592,7 +592,8 @@ mod tests {
         assert!((galley.rows[0].height() - plain.rows[0].height()).abs() < 0.01);
         let last = &galley.rows[0].glyphs[16];
         let end = pills[0].right() - (last.pos.x + last.advance_width);
-        assert!((end - PILL_PAD).abs() < 0.5, "end padding: {end}");
+        // egui sets each glyph on a whole pixel, the letter as well as the end's.
+        assert!((end - PILL_PAD).abs() < 1.0, "end padding: {end}");
     }
 
     #[test]
