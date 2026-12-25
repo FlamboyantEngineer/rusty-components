@@ -5,7 +5,7 @@ use crate::common::{
     access::{accesskit_node, info_labeled},
     setters,
 };
-use crate::common::{live_region, muted_text};
+use crate::common::{keep_size, live_region, muted_text};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
@@ -568,8 +568,8 @@ impl<'a> Dialog<'a> {
                 node.set_description(description.as_str());
             });
         }
-        let footer_height =
-            memory::load::<f32>(ui.ctx(), self.id.with("footer-height")).unwrap_or(0.0);
+        let footer_id = self.id.with("footer-height");
+        let footer_height = memory::load::<f32>(ui.ctx(), footer_id).unwrap_or(0.0);
         let has_footer = self.has_footer();
         if let Some(fill) = self.fill {
             let bottom = (panel.top() + fill).min(panel.bottom());
@@ -591,7 +591,7 @@ impl<'a> Dialog<'a> {
                     self.footer(ui, &theme, focus_button, parts);
                 });
                 let height = ui.min_rect().bottom() - start;
-                memory::store(ui.ctx(), self.id.with("footer-height"), height);
+                keep_size(ui, footer_id, footer_height, height, "a dialog's footer");
             }
             return;
         }
@@ -627,7 +627,7 @@ impl<'a> Dialog<'a> {
                 self.footer(ui, &theme, focus_button, parts);
             });
             let height = ui.min_rect().bottom() - start;
-            memory::store(ui.ctx(), self.id.with("footer-height"), height);
+            keep_size(ui, footer_id, footer_height, height, "a dialog's footer");
         }
     }
 
@@ -835,10 +835,7 @@ impl<'a> Dialog<'a> {
                             }
                         }
                         let width = ui.min_rect().right() - start;
-                        if (width - last).abs() > 0.5 {
-                            memory::store(ui.ctx(), width_id, width);
-                            ui.ctx().request_repaint();
-                        }
+                        keep_size(ui, width_id, last, width, "a dialog's actions");
                     });
                 });
             });
@@ -934,11 +931,9 @@ fn panel_rect(
         height.unwrap_or(240.0).min(max_height)
     };
     let rect = Rect::from_center_size(room.center(), vec2(width, h));
-    // Keep the panel's full height limit available to the body.
-    Rect::from_min_max(
-        pos2(rect.left(), rect.top()),
-        pos2(rect.right(), rect.top() + max_height.max(h)).min(room.max),
-    )
+    // The body has the panel's whole height limit wherever the panel stood last, also past the
+    // screen: a tall one then takes its height at once, not half of the rest each frame.
+    Rect::from_min_size(rect.min, vec2(width, max_height.max(h)))
 }
 
 /// The part of `panel` that the dialog `id` filled in the last pass.

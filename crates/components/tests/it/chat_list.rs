@@ -672,3 +672,18 @@ fn rc_chat_list_1_7_the_focused_row_stays_out_of_view() {
     harness.press(Key::ArrowDown).run_steps(3);
     assert_eq!(focused_row(&harness).as_deref(), Some("Note 001"));
 }
+
+// RC-FOCUS-2.5: a conversation says which of how many it is.
+#[test]
+fn conversations_tell_their_place() {
+    let mut harness = harness(host());
+    harness.run();
+    let count = harness.state().conversations.len();
+    let places: Vec<_> = harness
+        .query_all_by_role(Role::Row)
+        .map(|row| row.accesskit_node().data().position_in_set())
+        .collect();
+    assert_eq!(places, (0..count).map(Some).collect::<Vec<_>>());
+    let list = harness.get_by_role(Role::Grid);
+    assert_eq!(list.accesskit_node().data().size_of_set(), Some(count));
+}

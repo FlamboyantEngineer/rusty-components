@@ -179,7 +179,7 @@ impl Expansion<'_> {
         let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut own = kept.choice;
         let choice = own.follow(choice, default_expanded);
-        let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
+        let focus_within = crate::focus::inside(ui, kept.panel);
         let mut open = choice.unwrap_or((automatic && active) || focus_within);
         let before = open;
         let mut panel_rect = None;
@@ -541,7 +541,7 @@ fn activity_line(ui: &Ui, label: &str, active: bool) -> TraceLine {
 
 /// A duration in milliseconds as whole seconds, rounded.
 fn whole_seconds(duration_ms: Option<u64>) -> Option<u64> {
-    duration_ms.map(|ms| (ms + 500) / 1000)
+    duration_ms.map(|ms| ms.saturating_add(500) / 1000)
 }
 
 pub(crate) use announce::{show_announcements, throttled_announce};

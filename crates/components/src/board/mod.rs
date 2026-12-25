@@ -846,7 +846,7 @@ impl<T> Board<'_, T> {
         painter.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let count_text = match column.limit {
             Some(limit) => strings::card_count_of_limit(count, limit),
-            None => count.to_string(),
+            None => strings::grouped(count),
         };
         let count_name = strings::card_count(count, column.limit);
         let inner = if collapsed {
@@ -1013,7 +1013,7 @@ impl<T> Board<'_, T> {
         count_pill(
             &mut child,
             theme,
-            &count.to_string(),
+            &strings::grouped(count),
             &strings::card_count(count, None),
             false,
         );

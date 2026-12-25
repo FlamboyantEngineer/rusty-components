@@ -222,7 +222,7 @@ impl CardGrid {
                 };
                 let members = crate::common::access::Members::of(ui);
                 let response = crate::common::press::once(ui.interact(cell, item_id, sense));
-                let selected = selection.contains(&item.key);
+                let selected = self.selection_mode.holds(selection, &item.key);
                 let text = item.text_value.clone();
                 if toggles {
                     crate::common::access::info_chosen(

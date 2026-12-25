@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use crate::{
     Date,
     common::sort::positions,
-    text_match::{MatchOptions, TextMatchQuery, normalize_match_text},
+    text_match::{MatchOptions, TextMatchQuery, fold_base},
 };
 
 /// What a cell holds, read from its row by its column (`TableCellValue`).
@@ -209,13 +209,7 @@ pub(super) fn sort_key(value: &CellValue) -> SortKey {
 
 /// Text folded for collation (case and accents ignored) and split into text and digit runs.
 fn natural_chunks(text: &str) -> Vec<Chunk> {
-    let folded = normalize_match_text(
-        text,
-        MatchOptions {
-            match_words: false,
-            ignore_accents: true,
-        },
-    );
+    let folded = fold_base(text);
     let mut chunks = Vec::new();
     let mut run = String::new();
     let mut digits = false;
@@ -243,14 +237,30 @@ fn natural_chunks(text: &str) -> Vec<Chunk> {
     chunks
 }
 
+/// How digits stand to `text` in their place: before a letter, after a space or a mark, as a
+/// collator places them.
+fn digits_before(text: &str) -> Ordering {
+    if text.starts_with(char::is_alphabetic) {
+        Ordering::Less
+    } else {
+        Ordering::Greater
+    }
+}
+
 fn compare_chunks(left: &[Chunk], right: &[Chunk]) -> Ordering {
-    for (a, b) in left.iter().zip(right) {
+    for (at, (a, b)) in left.iter().zip(right).enumerate() {
         let order = match (a, b) {
             (Chunk::Digits(a), Chunk::Digits(b)) => a.len().cmp(&b.len()).then_with(|| a.cmp(b)),
-            // Digits order before letters, as a collator places them.
-            (Chunk::Digits(_), Chunk::Text(_)) => Ordering::Less,
-            (Chunk::Text(_), Chunk::Digits(_)) => Ordering::Greater,
-            (Chunk::Text(a), Chunk::Text(b)) => a.cmp(b),
+            (Chunk::Digits(_), Chunk::Text(b)) => digits_before(b),
+            (Chunk::Text(a), Chunk::Digits(_)) => digits_before(a).reverse(),
+            // Digits after a text stand against what goes on in the other: `Item1`, `Item one`.
+            (Chunk::Text(a), Chunk::Text(b)) => {
+                match (a.strip_prefix(b.as_str()), b.strip_prefix(a.as_str())) {
+                    (None, Some(rest)) if left.len() > at + 1 => digits_before(rest),
+                    (Some(rest), None) if right.len() > at + 1 => digits_before(rest).reverse(),
+                    _ => a.cmp(b),
+                }
+            }
         };
         if order != Ordering::Equal {
             return order;
@@ -406,6 +416,28 @@ mod tests {
             Some(values[row].clone())
         });
         assert_eq!(order, vec![2, 4, 7, 8, 5, 3, 1, 6, 0]);
+    }
+
+    // RC-TABLE-2.2: a letter with a stroke stands with its base letter, and digits after a space or
+    // a mark but before a letter.
+    #[test]
+    fn text_orders_as_a_collator_for_english_does() {
+        for order in [
+            &["Lukas", "Łukasz", "Mia", "Zoe"][..],
+            &["Oscar", "Øyvind", "Pia", "Zoe"],
+            &["Dora", "Đorđe", "Eva", "Zoe"],
+            &["Émile", "Erik", "Zoe"],
+            &[
+                "Item", "Item one", "Item-2", "Item1", "Item2", "Item10", "Itemize",
+            ],
+        ] {
+            for pair in order.windows(2) {
+                let before = compare_cell_values(&text(pair[0]), &text(pair[1]));
+                assert_eq!(before, Ordering::Less, "{pair:?}");
+                let after = compare_cell_values(&text(pair[1]), &text(pair[0]));
+                assert_eq!(after, Ordering::Greater, "{pair:?}");
+            }
+        }
     }
 
     #[test]

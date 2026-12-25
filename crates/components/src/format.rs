@@ -193,6 +193,18 @@ pub(crate) fn group_thousands(digits: &str) -> String {
     grouped
 }
 
+/// `text`, a plain decimal number, with its whole part grouped by threes: `-1234.5678` to
+/// `-1,234.5678`.
+pub(crate) fn group_whole(text: &str) -> String {
+    let (sign, digits) = text
+        .strip_prefix('-')
+        .map_or(("", text), |rest| ("-", rest));
+    match digits.split_once('.') {
+        Some((whole, fraction)) => format!("{sign}{}.{fraction}", group_thousands(whole)),
+        None => format!("{sign}{}", group_thousands(digits)),
+    }
+}
+
 #[cfg(test)]
 mod integer_tests {
     // RC-FORMAT-1.1

@@ -23,7 +23,8 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
 - **1.5** A grid cell, a disclosure's body and other containers leave their content's height open.
   A widget that fills its space (a split, a resize handle, split tabs, a dock panel, a navigation
   rail) takes the window's height there, so what follows it stays on the page; give it a height of
-  its own (`ui.allocate_ui`) for another.
+  its own (`ui.allocate_ui`) for another. A widget's width is always finite: an overflow list
+  measures its items in a room wider than any window.
 - **1.6** A size, gap, bound or offset that is no number, or a negative length, counts as not
   given: the widget keeps its default, since hosts work sizes out and read saved ones back.
 

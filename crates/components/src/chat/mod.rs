@@ -1438,13 +1438,15 @@ impl<'a> Chat<'a> {
         }
         let bottom = column.min_rect().max.y - top;
         let excess = (state.excess + column.min_rect().max.y - rect.max.y).max(0.0);
-        if (excess - state.excess).abs() > 0.5 {
+        // What stands over the edge while the log's room is not known says nothing yet.
+        let first = state.bottom_height <= 0.0;
+        if !first && (excess - state.excess).abs() > 0.5 {
             state.excess = excess;
             ui.ctx().request_repaint();
         }
         if (bottom - state.bottom_height).abs() > 0.5 {
             state.bottom_height = bottom;
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), first, "a chat's composer");
         }
         if state.editing_queued != queued_edit_before {
             out.queued_edit_changed = Some(state.editing_queued.clone());

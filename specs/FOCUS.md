@@ -63,6 +63,9 @@
   tree or table row, a group row, an outline entry and a branch of a choice open and close without
   being chosen or followed; a combobox and a date field open and close their list or calendar, and a
   text box with suggestions closes them.
+- **2.5** The rows of a list, a tree and a list of conversations and the options of a completion
+  list tell their place among all of them, and what holds them how many there are, also while only
+  the ones in view are drawn (`aria-posinset`, `aria-setsize`). A tree row counts its siblings.
 
 ## RC-FOCUS-3 Drags
 

@@ -235,23 +235,17 @@ fn text_box_upright(
         Sense::CLICK,
     );
 
+    // The end comes after the text, so that Tab goes from the text to its buttons; the text leaves
+    // it the room it took last.
+    let end_id = options.control_id.with("end-width");
+    let end_kept: Option<f32> = end
+        .as_ref()
+        .and_then(|_| crate::common::memory::recall_drawn(ui.ctx(), end_id));
+    let end_drawn = end_kept.unwrap_or(0.0);
     let mut end_width = 0.0;
-    if let Some(end) = end {
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_max(
-                    row.min,
-                    pos2(row.max.x - 2.0, row.max.y),
-                ))
-                .layout(Layout::right_to_left(Align::Center)),
-        );
-        child.spacing_mut().item_spacing = vec2(4.0, 0.0);
-        end(&mut child);
-        let drawn = child.min_rect().width();
-        if drawn > 0.0 {
-            pad_end = 2.0;
-            end_width = drawn + gap;
-        }
+    if end_drawn > 0.0 {
+        pad_end = 2.0;
+        end_width = end_drawn + gap;
     }
     let mut start_width = 0.0;
     if let Some(start) = start {
@@ -383,6 +377,26 @@ fn text_box_upright(
             read,
         )
     };
+    if let Some(end) = end {
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(Rect::from_min_max(
+                    row.min,
+                    pos2(row.max.x - 2.0, row.max.y),
+                ))
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        child.spacing_mut().item_spacing = vec2(4.0, 0.0);
+        end(&mut child);
+        let drawn = child.min_rect().width().max(0.0);
+        let moved = (drawn - end_drawn).abs() > 0.5;
+        if end_kept.is_none() || moved {
+            crate::common::memory::keep_drawn(ui.ctx(), end_id, drawn);
+        }
+        if moved {
+            crate::common::lay_out_again(ui.ctx(), end_kept.is_none(), "the end of a text field");
+        }
+    }
     // Asked after the text registers: egui takes focus from a focused widget the press missed.
     if frame_hit.clicked() && ui.is_enabled() {
         ui.memory_mut(|memory| memory.request_focus(options.control_id));

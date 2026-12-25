@@ -214,9 +214,25 @@ impl Theme {
         color.gamma_multiply(self.disabled_opacity())
     }
 
+    /// The color of a mark on a fill of a disabled control, dimmed with it: CSS fades the finished
+    /// picture, so what lies on the fill is mixed with the canvas behind the control, not made
+    /// see-through over a fill already dimmed (RC-THEME-2.6).
+    pub fn disabled_on(&self, mark: Color32) -> Color32 {
+        Self::mix(self.canvas(), mark, self.tokens.disabled_opacity)
+    }
+
     /// `color`, [dimmed](Self::disabled) unless `enabled`.
     pub fn faded(&self, color: Color32, enabled: bool) -> Color32 {
         if enabled { color } else { self.disabled(color) }
+    }
+
+    /// `mark` on a control's fill, [dimmed with it](Self::disabled_on) unless `enabled`.
+    pub fn faded_on(&self, mark: Color32, enabled: bool) -> Color32 {
+        if enabled {
+            mark
+        } else {
+            self.disabled_on(mark)
+        }
     }
 }
 

@@ -40,6 +40,28 @@ pub(crate) fn focused_in(ui: &Ui, area: Rect) -> Option<Id> {
     held_in(ui, area).map(|held| held.id)
 }
 
+/// Whether the focused control stands in `area`, a place of `ui`'s, by this pass or, where it has
+/// not drawn yet, the last one. A dialog or menu that lies over the area is not in it, nor is what
+/// stands beside the view that `area` runs on out of.
+pub(crate) fn inside(ui: &Ui, area: Option<Rect>) -> bool {
+    let Some(area) = area else {
+        return false;
+    };
+    let focused = ui.memory(egui::Memory::focused);
+    focused
+        .and_then(|focused| ui.ctx().read_response(focused))
+        .is_some_and(|control| {
+            control.layer_id == ui.layer_id() && holds(area, ui.clip_rect(), &control)
+        })
+}
+
+/// Whether `area`, of which `view` shows, holds `control`. One scrolled out of sight itself counts
+/// by its place alone.
+pub(crate) fn holds(area: Rect, view: Rect, control: &Response) -> bool {
+    let seen = control.interact_rect;
+    area.contains_rect(control.rect) && (!seen.is_positive() || view.intersects(seen))
+}
+
 fn held_in(ui: &Ui, area: Rect) -> Option<Held> {
     let id = ui.memory(egui::Memory::focused)?;
     ui.ctx().viewport(|viewport| {

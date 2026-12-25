@@ -102,6 +102,10 @@ fn sides_list_items_in_order_with_counts() {
     harness.get_by_role_and_label(Role::SearchInput, "Filter Chosen");
     assert_eq!(transfer_count_text(1, 0), "1 item");
     assert_eq!(transfer_count_text(8, 2), "8 items, 2 selected");
+    assert_eq!(
+        transfer_count_text(12_345, 1_234),
+        "12,345 items, 1,234 selected"
+    );
 }
 
 // RC-TRANSFER-LIST-2.1, RC-TRANSFER-LIST-2.2, RC-TRANSFER-LIST-2.6: selected rows move with the

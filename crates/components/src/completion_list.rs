@@ -178,14 +178,14 @@ pub(crate) struct ListKeys {
 
 #[cfg(any(feature = "code", feature = "rich-text"))]
 impl ListKeys {
-    /// Takes the open list's keys out of this frame's input; keys an input method owns are left
-    /// alone.
+    /// Takes the open list's keys out of this frame's input; keys an input method owns and keys
+    /// pressed with a modifier are left alone.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "egui's keys: only the named ones act here, and egui adds more"
     )]
     pub(crate) fn take(ui: &Ui) -> Self {
-        use egui::{Event, Key, Modifiers};
+        use egui::{Event, Key};
         let mut keys = Self::default();
         ui.input_mut(|input| {
             let composing = input
@@ -195,39 +195,34 @@ impl ListKeys {
             if composing {
                 return;
             }
-            for event in &input.events {
-                if let Event::Key {
+            input.events.retain(|event| {
+                let Event::Key {
                     key,
                     pressed: true,
                     modifiers,
                     ..
                 } = event
-                    && modifiers.is_none()
-                {
-                    match key {
-                        Key::ArrowDown => keys.step += 1,
-                        Key::ArrowUp => keys.step -= 1,
-                        Key::Enter | Key::Tab => {
-                            keys.choose = true;
-                            #[cfg(feature = "conversation")]
-                            {
-                                keys.enter = *key == Key::Enter;
-                            }
-                        }
-                        Key::Escape => keys.dismiss = true,
-                        _ => {}
-                    }
+                else {
+                    return true;
+                };
+                if !modifiers.is_none() {
+                    return true;
                 }
-            }
-            for key in [
-                Key::ArrowDown,
-                Key::ArrowUp,
-                Key::Enter,
-                Key::Tab,
-                Key::Escape,
-            ] {
-                while input.consume_key(Modifiers::NONE, key) {}
-            }
+                match key {
+                    Key::ArrowDown => keys.step += 1,
+                    Key::ArrowUp => keys.step -= 1,
+                    Key::Enter | Key::Tab => {
+                        keys.choose = true;
+                        #[cfg(feature = "conversation")]
+                        {
+                            keys.enter = *key == Key::Enter;
+                        }
+                    }
+                    Key::Escape => keys.dismiss = true,
+                    _ => return true,
+                }
+                false
+            });
         });
         keys
     }
@@ -459,6 +454,7 @@ impl<'a> CompletionList<'a> {
                             });
                             accesskit_node(ui.ctx(), response.id, &mut |node| {
                                 node.set_selected(active);
+                                node.set_position_in_set(index);
                             });
                             if response.hovered() && moved && !active {
                                 hovered = Some(index);
@@ -476,6 +472,7 @@ impl<'a> CompletionList<'a> {
         let listbox = ui.interact(scroll.inner_rect, self.id, Sense::hover());
         accesskit_node(ui.ctx(), self.id, &mut |node| {
             node.set_role(Role::ListBox);
+            node.set_size_of_set(self.items.len());
             node.set_label(label.as_str());
         });
         members.join(&listbox);
@@ -601,13 +598,12 @@ fn option_row(
     let label_room = (width - 12.0 - look.kind_width - look.description_width)
         .max(look.label_width.min(8.0 * tokens.font_size_md));
     let label = if row.label.size().x > label_room {
-        let mut job = egui::text::LayoutJob::simple(
+        let job = egui::text::LayoutJob::simple(
             item.label.clone(),
             theme.font(tokens.font_size_md, Weight::Regular),
             theme.text(),
             label_room,
         );
-        job.wrap.break_anywhere = true;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     } else {
         row.label.clone()

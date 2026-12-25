@@ -28,7 +28,8 @@ key.
 
 - **2.1** Each condition on a known field draws a pill chip whose button reads the field (strong),
   the operator (muted) and the value (`filter_condition_text`): a one-sided range reads as its
-  comparison, lists by their option labels joined with "or", booleans as True or False, and an
+  comparison, a range of days once for what its ends share (`Mar 2 – 9, 2024`), numbers with their
+  thousands grouped, lists by their option labels joined with "or", booleans as True or False, and an
   incomplete condition only its field and operator, with a dashed border. A condition on an
   unknown field draws "<id> is no longer available" with its remove button only.
 - **2.2** Pressing a chip's button opens a popover titled by the field (the chip's border turns
@@ -48,8 +49,8 @@ key.
 ## RC-FILTER-BAR-3 Matching
 
 - **3.1** `matches_filter_condition(&value, &condition, &field)` tests a `FilterRecordValue`: text
-  without case or accents (decomposed, marks dropped, upper- then lower-cased); numbers, and text
-  that is a plainly written finite number (`300`, `-4.5`, `2.5e2`, not `1,000` or `Infinity`), by
+  without case or accents (decomposed, marks dropped, upper- then lower-cased, `ß` as `ss` and a
+  final sigma as a sigma); numbers, and text that is a plainly written finite number (`300`, `-4.5`, `2.5e2`, not `1,000` or `Infinity`), by
   comparison or an inclusive range; days on, before, after or within a range, a date and time with
   an offset falling on its instant's day in the time zone and other text on the real day it
   starts with, after any space; option values by membership, booleans by equality, and empty as `Null`, empty text

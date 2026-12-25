@@ -347,7 +347,8 @@ impl<'a> Outline<'a> {
             }
         } else if self.tracking {
             let tracked = self.tracked.clone();
-            if state.hold_tracking && reader_scrolled(ui) {
+            let area = ui.ctx().read_response(id).map(|outline| outline.rect);
+            if state.hold_tracking && reader_scrolled(ui, crate::focus::inside(ui, area)) {
                 state.hold_tracking = false;
             }
             if tracked != state.last_tracked && !state.hold_tracking {
@@ -366,7 +367,8 @@ impl<'a> Outline<'a> {
         let outer = ui.available_rect_before_wrap();
         let members = crate::common::access::Members::of(ui);
         let drawn = crate::common::column(ui, outer.width(), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
+            // `.ui-outline__list` has no gap; the 2px of `.ui-outline__row` lie along the row.
+            ui.spacing_mut().item_spacing.y = 0.0;
             if headings.is_empty() {
                 EmptyState::show_small(ui, self.loading, self.empty.as_deref());
                 return (None, None);
@@ -532,11 +534,10 @@ impl<'a> Outline<'a> {
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         // line-height: 1.4, padding-block: 3px
         let row_height = (theme.tokens.font_size_md * 1.4).round() + 6.0;
-        // The whole row is as high as its toggle, and as any row of controls.
+        // The whole row is as high as its toggle, and no less than its link.
         let toggle_height = if nested { toggle_size } else { 0.0 };
-        let room_height = row_height
-            .max(toggle_height)
-            .max(ui.spacing().interact_size.y);
+        let room_height = row_height.max(toggle_height);
+        ui.spacing_mut().interact_size.y = room_height;
         // Assistive technology reads every row; without it a row out of view that Tab does not
         // stop at only takes its room.
         let heard = ui
@@ -683,14 +684,15 @@ impl<'a> Outline<'a> {
     }
 }
 
-/// Whether the reader scrolled this frame: a wheel turn, a touch or a press (RC-OUTLINE-2.2).
-fn reader_scrolled(ui: &Ui) -> bool {
+/// Whether the reader scrolled this frame: a wheel turn, a touch, a press or a key, which is the
+/// outline's own while it has the focus (RC-OUTLINE-2.2).
+fn reader_scrolled(ui: &Ui, focused: bool) -> bool {
     ui.input(|input| {
         input.events.iter().any(|event| {
             matches!(
                 event,
                 egui::Event::MouseWheel { .. } | egui::Event::Touch { .. }
-            )
+            ) || (!focused && matches!(event, egui::Event::Key { pressed: true, .. }))
         }) || input.pointer.any_pressed()
     })
 }

@@ -39,9 +39,11 @@ related items in a direction; the owner keeps the `RelationPath`.
 
 - **2.1** Arrow Up and Arrow Down move between a column's items, choosing them in a side column.
   Arrow Left and Right move focus to the column before or after, onto its chosen item or else its
-  first; at the first and last columns focus stays. When a shorter path closes the column holding
-  focus, focus moves to the deepest column left on the same side, onto its chosen item or else its
-  first, else to the middle column; focus that had left the columns stays where it is.
+  first; at the first and last columns focus stays. When the column holding focus closes or has no
+  items left, as after a shorter path or a walk from another item, focus moves to the deepest column
+  with items on the same side, onto its chosen item or else its first, else to the middle column;
+  focus that had left the columns stays where it is. A crumb pressed by keyboard hands its focus to
+  the middle column.
 
 ## RC-RELATION-COLUMNS-3 Accessibility
 

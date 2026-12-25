@@ -201,13 +201,9 @@ pub fn can_step_chosen_keys(chosen: &[String], selected: &BTreeSet<String>, forw
 
 /// `itemCount` and `itemsAndSelected`: a side's count (RC-TRANSFER-LIST-1.3).
 pub fn transfer_count_text(total: usize, selected: usize) -> String {
-    let items = if total == 1 {
-        "1 item".to_owned()
-    } else {
-        format!("{total} items")
-    };
+    let items = crate::strings::item_count(total);
     if selected > 0 {
-        format!("{items}, {selected} selected")
+        format!("{items}, {} selected", crate::strings::grouped(selected))
     } else {
         items
     }
@@ -215,11 +211,7 @@ pub fn transfer_count_text(total: usize, selected: usize) -> String {
 
 /// `itemsMovedTo`: what a move across announces (RC-TRANSFER-LIST-2.6).
 pub fn items_moved_text(count: usize, label: &str) -> String {
-    if count == 1 {
-        format!("1 item moved to {label}")
-    } else {
-        format!("{count} items moved to {label}")
-    }
+    format!("{} moved to {label}", crate::strings::item_count(count))
 }
 
 /// Each side's filter and selection, kept between frames.

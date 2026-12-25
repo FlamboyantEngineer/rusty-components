@@ -914,3 +914,62 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
     harness.event(primary(edge, false));
     harness.run();
 }
+
+#[test]
+fn select_all_takes_nothing_while_no_row_shows() {
+    // RC-TABLE-3.1: rows behind a loading notice, no rows and rows that are all disabled.
+    let multiple: Configure = |table| table.selection_mode(SelectionMode::Multiple);
+    let mut loading = sheet(colors(), multiple);
+    loading.loading = true;
+    let disabled: Configure = |table| {
+        table
+            .selection_mode(SelectionMode::Multiple)
+            .disabled_keys(&["a", "b", "c", "d", "e"])
+    };
+    for (what, sheet) in [
+        ("loading", loading),
+        ("empty", sheet(Vec::new(), multiple)),
+        ("disabled", sheet(colors(), disabled)),
+    ] {
+        let mut harness = show(sheet);
+        assert!(
+            harness.is_disabled(Role::CheckBox, "Select All"),
+            "{what}: the box is unavailable"
+        );
+        harness.click(Role::CheckBox, "Select All").run();
+        assert_eq!(selected(&harness), Vec::<&str>::new(), "{what}: a press");
+        harness.focus(Role::ColumnHeader, "Name").run();
+        key(&mut harness, Modifiers::COMMAND, Key::A);
+        assert_eq!(selected(&harness), Vec::<&str>::new(), "{what}: Ctrl+A");
+    }
+    let mut ready = show(sheet(colors(), multiple));
+    assert!(!ready.is_disabled(Role::CheckBox, "Select All"));
+    ready.click(Role::CheckBox, "Select All").run();
+    assert_eq!(selected(&ready).len(), 5);
+    ready.click(Role::CheckBox, "Select All").run();
+    assert_eq!(selected(&ready), Vec::<&str>::new());
+}
+
+// RC-LIST-ROW-3.3: a table in single selection shows one row of a set that holds more.
+#[test]
+fn a_single_selection_shows_one_row_of_a_table() {
+    let rows = [1_usize, 2, 3];
+    let mut harness = Harness::new_ui(move |ui| {
+        let columns = [TableColumn::new("n", "Number", |row: &usize| {
+            row.to_string().into()
+        })];
+        let mut state = TableState {
+            selected: rows.iter().map(ToString::to_string).collect(),
+            ..TableState::default()
+        };
+        let _ = Table::new("Orders", &rows, &columns, ToString::to_string)
+            .selection_mode(SelectionMode::Single)
+            .show(ui, &mut state);
+    });
+    harness.run();
+    let selected = harness
+        .query_all_by_role(Role::Row)
+        .filter(|node| node.accesskit_node().is_selected() == Some(true))
+        .count();
+    assert_eq!(selected, 1);
+}

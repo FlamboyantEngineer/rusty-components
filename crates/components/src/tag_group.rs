@@ -422,7 +422,7 @@ impl TagsLayout<'_, '_> {
             };
             let members = crate::common::access::Members::of(ui);
             let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
-            let is_selected = selection.contains(&tag.key);
+            let is_selected = self.selection_mode.holds(selection, &tag.key);
             let shows_remove = self.shows_remove(index);
             let text = tag.text.clone();
             let ring = response.has_focus() && focus_visible(&response);
@@ -603,13 +603,15 @@ impl TagsLayout<'_, '_> {
             let indices = if self
                 .tags
                 .get(index)
-                .is_some_and(|tag| selection.contains(&tag.key))
+                .is_some_and(|tag| self.selection_mode.holds(selection, &tag.key))
             {
                 self.tags
                     .iter()
                     .enumerate()
                     .take(count)
-                    .filter(|(at, tag)| selection.contains(&tag.key) && usable(*at))
+                    .filter(|(at, tag)| {
+                        self.selection_mode.holds(selection, &tag.key) && usable(*at)
+                    })
                     .map(|(at, _)| at)
                     .collect()
             } else {

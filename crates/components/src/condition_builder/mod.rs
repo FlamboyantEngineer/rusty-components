@@ -326,7 +326,8 @@ fn group(
             0.0,
             8.0,
             |ui| {
-                ui.scope(|ui| {
+                // A row, where the switch is as wide as its options.
+                ui.horizontal(|ui| {
                     let before = group.combinator;
                     ui.add(
                         SegmentedChoice::new(
@@ -367,11 +368,15 @@ fn group(
                 }
             });
         }
+        // `.ui-condition-builder__add-rule, .ui-condition-builder__add-group { color:
+        // var(--ref-accent-ink) }`.
+        let ink = theme.accent_ink();
         // `.ui-condition-builder__group-actions { gap: 4px }`.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let add = ui.add(
                 Button::new(strings::ADD_RULE)
+                    .content_color(ink)
                     .start_glyph(Glyph::Plus)
                     .variant(Variant::Ghost)
                     .size(Size::Sm),
@@ -386,6 +391,7 @@ fn group(
                 && ui
                     .add(
                         Button::new(strings::ADD_GROUP)
+                            .content_color(ink)
                             .start_glyph(Glyph::Plus)
                             .variant(Variant::Ghost)
                             .size(Size::Sm),

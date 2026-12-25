@@ -1142,7 +1142,8 @@ impl<'a> ChatTranscript<'a> {
             e.message_ref().is_some()
                 && self.row_id(&e.key) != focused
                 && ctx.read_response(self.row_id(&e.key)).is_some_and(|row| {
-                    row.layer_id == control.layer_id && row.rect.contains_rect(control.rect)
+                    row.layer_id == control.layer_id
+                        && crate::focus::holds(row.rect, row.interact_rect, &control)
                 })
         })
     }
@@ -1323,8 +1324,8 @@ impl<'a> ChatTranscript<'a> {
             words.as_str(),
             theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
         );
-        let last: f32 =
-            memory::load(ui.ctx(), self.id.with("unread-width")).unwrap_or(text.size().x + 100.0);
+        let width_id = self.id.with("unread-width");
+        let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(text.size().x + 100.0);
         let height = tokens.control_height_xs + 8.0;
         let rect = Rect::from_center_size(
             pos2(log.center().x, log.min.y + 8.0 + height / 2.0),
@@ -1375,10 +1376,7 @@ impl<'a> ChatTranscript<'a> {
                 .into(),
             ]),
         );
-        if (used - last).abs() > 0.5 {
-            memory::store(ui.ctx(), self.id.with("unread-width"), used);
-            ui.ctx().request_repaint();
-        }
+        crate::common::keep_size(ui, width_id, last, used, "a bar of unread messages");
         if jump.clicked() {
             memory.pending_focus = self.key_owned(first);
             memory.focus_top = true;

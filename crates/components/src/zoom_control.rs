@@ -91,16 +91,7 @@ fn slider_stops(levels: &[f64], value: f64) -> (Vec<f64>, usize) {
 
 /// A percentage as the control shows it, without rounding: `137.5%`, `1,600%`.
 pub fn format_zoom(value: f64) -> String {
-    let text = format!("{value}");
-    let (whole, fraction) = text
-        .split_once('.')
-        .map_or((text.as_str(), None), |(w, f)| (w, Some(f)));
-    let (sign, digits) = whole.strip_prefix('-').map_or(("", whole), |d| ("-", d));
-    let grouped = crate::format::group_thousands(digits);
-    match fraction {
-        Some(fraction) => format!("{sign}{grouped}.{fraction}%"),
-        None => format!("{sign}{grouped}%"),
-    }
+    format!("{}%", crate::format::group_whole(&value.to_string()))
 }
 
 /// A preset of the preset menu (RC-ZOOM-CONTROL-1.10).

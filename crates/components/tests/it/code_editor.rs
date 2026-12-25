@@ -1346,3 +1346,39 @@ fn a_wave_under_a_long_line_is_drawn_where_it_shows() {
     assert!(shown > 50, "the wave shows: {shown}");
     assert!(long < 400, "{long} points");
 }
+
+// RC-CODE-EDITOR-4.3, 6.3: the open list takes its plain keys only: with Shift they stay the
+// editor's, so Enter breaks the line, Tab takes a level off and the arrows select.
+#[test]
+fn shifted_keys_pass_the_open_list() {
+    for (key, text) in [
+        (Key::ArrowUp, "x\n  to"),
+        (Key::Tab, "x\nto"),
+        (Key::Enter, "x\n  to\n"),
+    ] {
+        let words = vocabulary();
+        let mut harness = harness("x\n  ", move |editor| {
+            editor.indent_with_tab(true).completions(words)
+        });
+        focus(&mut harness, Role::MultilineTextInput);
+        type_letters(&mut harness, "to");
+        harness.run_steps(8);
+        assert!(harness.shows(Role::ListBox, "Suggestions"));
+        harness.press_with(Modifiers::SHIFT, key).run_steps(8);
+        assert_eq!(harness.state().text, text, "{key:?}");
+        let selects = (harness.state().selection.as_ref()).is_some_and(|range| !range.is_empty());
+        assert_eq!(selects, key == Key::ArrowUp, "{key:?}");
+    }
+}
+
+// RC-CODE-EDITOR-2.1: the numbers stop at the largest one.
+#[test]
+fn a_line_number_stops_at_the_largest() {
+    let mut harness = harness("a\nb", |editor| {
+        editor.line_numbers(true).first_line_number(usize::MAX)
+    });
+    harness.run();
+    let largest = usize::MAX.to_string();
+    let shown = super::drawing::painted_texts(&harness);
+    assert_eq!(shown.iter().filter(|text| text.text == largest).count(), 2);
+}

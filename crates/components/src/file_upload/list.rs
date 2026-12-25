@@ -15,7 +15,6 @@ use crate::fit::one_line;
 use crate::{
     Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
     common::{
-        focus_within,
         memory::{keep_drawn, recall_drawn},
         reorder::{RowDrag, alt_step, drop_line, row_under_pointer},
     },
@@ -245,8 +244,10 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             ui.set_opacity(tokens.dragging_opacity);
         }
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 4.0;
+        // `column-gap: 8px`, none between the rows.
+        ui.spacing_mut().item_spacing.y = 0.0;
         let line = Size::Sm.control_height(tokens);
+        ui.spacing_mut().interact_size.y = line;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
             ui.set_min_height(line);
@@ -304,7 +305,10 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             accesskit_node(ui.ctx(), bar.id, &mut |node| node.set_label(name.as_str()));
         }
         if let Some(error) = &file.error {
-            InlineError::new(error.clone()).id_salt(&file.id).show(ui);
+            InlineError::new(error.clone())
+                .font_size(tokens.font_size_md)
+                .id_salt(&file.id)
+                .show(ui);
         }
     });
     let rect = shown.response.rect;
@@ -316,7 +320,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     item.describe(&|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
     // Alt+ArrowUp and Alt+ArrowDown anywhere in the row but a text control move it one place.
     let focused =
-        focus_within(ui.ctx(), Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
+        crate::focus::inside(ui, Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
     let mut keyed = None;
     if options.reorderable && options.enabled && focused && !ui.ctx().text_edit_focused() {
         keyed = alt_step(ui, Key::ArrowUp, Key::ArrowDown);

@@ -702,10 +702,7 @@ fn vertical_layout(
     );
     steps(&mut left);
     let used = left.min_rect();
-    if (used.width() - last).abs() > 0.5 {
-        memory::store(ui.ctx(), width_id, used.width());
-        ui.ctx().request_repaint();
-    }
+    crate::common::keep_size(ui, width_id, last, used.width(), "a wizard's steps");
     let x = origin.x + column + 16.0;
     let mut right = ui.new_child(
         UiBuilder::new()

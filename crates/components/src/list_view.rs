@@ -50,12 +50,21 @@ pub enum SelectionMode {
 }
 
 impl SelectionMode {
+    /// Whether `key` is selected: with `Single` only the first key of a selection that holds more,
+    /// as one kept from `Multiple` does (RC-LIST-ROW-3.3).
+    pub(crate) fn holds(self, selection: &BTreeSet<String>, key: &str) -> bool {
+        match self {
+            Self::Single => selection.first().is_some_and(|first| first == key),
+            Self::None | Self::Multiple => selection.contains(key),
+        }
+    }
+
     /// Selects or deselects `key`; whether the selection changed.
     pub(crate) fn toggle(self, selection: &mut BTreeSet<String>, key: &str) -> bool {
         match self {
             Self::None => return false,
             Self::Single => {
-                let was = selection.contains(key);
+                let was = self.holds(selection, key);
                 selection.clear();
                 if !was {
                     selection.insert(key.to_owned());
@@ -320,10 +329,10 @@ pub struct ListView {
     focus_row: Option<String>,
 }
 
-/// One frame's work, shared by the rows as they draw.
 /// The meta line of a row and what assistive technology reads for it, asked for as the row is drawn.
 type DrawnMeta<'m> = &'m mut dyn FnMut(&ListViewItem<'_>) -> (String, String);
 
+/// One frame's work, shared by the rows as they draw.
 struct Pass<'s> {
     id: Id,
     memory: ViewMemory,
@@ -666,6 +675,7 @@ impl ListView {
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading.is_some();
+        crate::common::access::set_size(ui.ctx(), response.id, items.len());
         crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if !label.is_empty() {
@@ -773,13 +783,23 @@ impl ListView {
         match line {
             Line::Header(section) => header(ui, section, fixed, theme),
             Line::Item(item) => {
+                // The headers before it are no rows of the set.
+                let headers = if lines.len() == pass.order.len() {
+                    0
+                } else {
+                    (lines.iter().take(index))
+                        .filter(|line| matches!(line, Line::Header(_)))
+                        .count()
+                };
+                let row_id = pass.id.with(("row", &item.key));
                 let previous_item = index
                     .checked_sub(1)
                     .is_some_and(|before| matches!(lines.get(before), Some(Line::Item(_))));
                 let members = crate::common::access::Members::of(ui);
                 let rect =
                     self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme);
-                members.join_id(ui.ctx(), pass.id.with(("row", &item.key)));
+                members.join_id(ui.ctx(), row_id);
+                crate::common::access::place_in_set(ui.ctx(), row_id, index - headers);
                 rect
             }
         }
@@ -800,7 +820,7 @@ impl ListView {
         let tokens = theme.tokens;
         let row_id = pass.id.with(("row", &item.key));
         let disabled = self.is_disabled(&item.key);
-        let selected = pass.selection.contains(&*item.key);
+        let selected = self.selection_mode.holds(pass.selection, &item.key);
         let is_stop = !disabled && pass.memory.stop.as_deref() == Some(&*item.key);
         let dragging = pass
             .memory
@@ -1062,10 +1082,11 @@ impl ListView {
 
     /// The rows a drag of `key` moves: the selection when the row is in it, else the row.
     fn drag_keys(&self, pass: &Pass<'_>, key: &str) -> Vec<String> {
-        if pass.selection.contains(key) {
+        let mode = self.selection_mode;
+        if mode.holds(pass.selection, key) {
             pass.selection
                 .iter()
-                .filter(|selected| !self.is_disabled(selected))
+                .filter(|other| mode.holds(pass.selection, other) && !self.is_disabled(other))
                 .cloned()
                 .collect()
         } else {

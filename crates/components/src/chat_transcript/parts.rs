@@ -146,7 +146,7 @@ fn day_label(date: &str, now: f64, reader: &Clock) -> Option<String> {
         day
     };
     let now = now.floor() as i64;
-    let today = (now + reader.offset_at(now)).div_euclid(86_400);
+    let today = now.saturating_add(reader.offset_at(now)).div_euclid(86_400);
     Some(match day.days() - today {
         0 => "Today".to_owned(),
         -1 => "Yesterday".to_owned(),

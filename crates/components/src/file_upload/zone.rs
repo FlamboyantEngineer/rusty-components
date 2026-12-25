@@ -58,13 +58,14 @@ impl FileDropZone {
         ui: &mut Ui,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> FileDropResponse<R> {
+        let enabled = self.enabled && ui.is_enabled();
         let background = ui.painter().add(Shape::Noop);
         let shown = ui.scope(add_contents);
         let rect = shown.response.rect;
         let id = ui.make_persistent_id(("rusty-file-drop-zone", &self.id_salt));
         // A hover sense: the zone is no Tab stop and takes no presses from what it holds.
         let response = ui.interact(rect, id, Sense::hover());
-        info_labeled(&response, egui::Role::Group, self.enabled, &self.label);
+        info_labeled(&response, egui::Role::Group, enabled, &self.label);
         let (hovering, dropped_files) = ui.input(|input| {
             (
                 !input.raw.hovered_files.is_empty(),
@@ -72,7 +73,7 @@ impl FileDropZone {
             )
         });
         // Registered every pass, so that the choice between zones sees all of them.
-        let target = self.enabled && is_file_target(ui, id, rect);
+        let target = enabled && is_file_target(ui, id, rect);
         let files_hovered = target && hovering;
         if files_hovered {
             paint_hover(ui, rect, background);

@@ -8,7 +8,7 @@ use rusty_theme::Size;
 use crate::{
     Button, DropdownMenu, Glyph, Menu, MenuItem, Variant,
     common::setters,
-    fit::{Widths, kept_items},
+    fit::{TOLERANCE, Widths, kept_items},
 };
 
 /// The end of a row that items leave from when they do not fit (`data-collapse-from`).
@@ -205,6 +205,7 @@ impl OverflowList {
             .iter()
             .map(|key| widths.get(*key).unwrap_or(0.0))
             .collect();
+        let same_room = widths.solve(available, self.gap, &sizes);
         let indicator = widths.get(indicator_key).unwrap_or(0.0);
         let visible = kept_items(
             &sizes,
@@ -224,8 +225,14 @@ impl OverflowList {
             .collect();
         let layout = Layout::left_to_right(Align::Center);
         let mut remeasure = false;
-        let height = self.against_end.unwrap_or(0.0);
-        let part_height = self.against_end.unwrap_or(ui.spacing().interact_size.y);
+        // The list asks for the height its parts take: in a row that centres them, a lower block
+        // would start at the row's middle and hang down from there.
+        let height = self.against_end.unwrap_or_else(|| {
+            let parts = keys.iter().chain(std::iter::once(&indicator_key));
+            parts
+                .filter_map(|key| widths.get(height_key(*key)))
+                .fold(0.0, f32::max)
+        });
         let inner = ui.allocate_ui_with_layout(vec2(available, height), layout, |ui| {
             ui.spacing_mut().item_spacing.x = self.gap;
             if self.against_end.is_some() {
@@ -241,10 +248,16 @@ impl OverflowList {
                     Some(overflow) if !hidden_items.is_empty() => {
                         let drawn = ui
                             .scope_builder(crate::common::keyed(ui, indicator_key), |ui| {
-                                in_row(ui, part_height, |ui| overflow(ui, &hidden_items))
+                                in_row(ui, height, |ui| overflow(ui, &hidden_items))
                             })
                             .inner;
-                        widths.record(indicator_key, drawn.rect.width())
+                        // An indicator may be wider for fewer hidden items: while nothing else
+                        // changed its width only grows, so the row comes to rest.
+                        let kept = if same_room { indicator } else { 0.0 };
+                        let taller = self.against_end.is_none()
+                            && drawn.rect.height() > height + TOLERANCE
+                            && widths.record(height_key(indicator_key), drawn.rect.height());
+                        widths.record(indicator_key, drawn.rect.width().max(kept)) || taller
                     }
                     _ => false,
                 }
@@ -256,19 +269,27 @@ impl OverflowList {
                 let (Some(entry), Some(&key)) = (items.get(index), keys.get(index)) else {
                     continue;
                 };
+                // A scope of its own: what an item holds (focus, an open menu) stays with it while
+                // items before it come and go.
                 let drawn = ui
                     .scope_builder(crate::common::keyed(ui, key), |ui| {
-                        in_row(ui, part_height, |ui| item(ui, entry, index))
+                        in_row(ui, height, |ui| item(ui, entry, index))
                     })
                     .inner;
                 remeasure |= widths.record(key, drawn.rect.width());
+                if self.against_end.is_none() && drawn.rect.height() > height + TOLERANCE {
+                    remeasure |= widths.record(height_key(key), drawn.rect.height());
+                }
             }
             if self.collapse_from == CollapseFrom::End {
                 remeasure |= draw_indicator(ui, &mut widths);
             }
         });
-        let mut known = keys.clone();
-        known.push(indicator_key);
+        let mut known: Vec<Id> = keys
+            .iter()
+            .flat_map(|&key| [key, height_key(key)])
+            .collect();
+        known.extend([indicator_key, height_key(indicator_key)]);
         widths.retain(&known);
         widths.store(ui.ctx(), id);
         if remeasure {
@@ -281,6 +302,11 @@ impl OverflowList {
             hidden,
         }
     }
+}
+
+/// Where the height of the part `key` is kept beside its width.
+fn height_key(key: Id) -> Id {
+    key.with("height")
 }
 
 /// Draws a part of the row in a row of its own, `height` tall.
@@ -302,27 +328,37 @@ fn measure_new<T>(
     let mut measured = false;
     for (index, (entry, &key)) in items.iter().zip(keys).enumerate() {
         if widths.get(key).is_none() {
-            let width = measure(ui, key, |ui| item(ui, entry, index));
-            measured |= widths.record(key, width);
+            let size = measure(ui, key, |ui| item(ui, entry, index));
+            measured |= widths.record(key, size.x);
+            widths.record(height_key(key), size.y);
         }
     }
     measured
 }
 
-/// The natural width of what `content` draws, laid out in an invisible sizing pass that takes
+/// The natural size of what `content` draws, laid out in an invisible sizing pass that takes
 /// no room in `ui`.
-fn measure(ui: &mut Ui, key: Id, content: impl FnOnce(&mut Ui)) -> f32 {
+fn measure(ui: &mut Ui, key: Id, content: impl FnOnce(&mut Ui)) -> egui::Vec2 {
+    /// The room an item is measured in: wider than any window, and finite, as every room a widget
+    /// is given (RC-LAYOUT-1.5).
+    const ROOM: f32 = 10_000.0;
     let mut child = ui.new_child(
         UiBuilder::new()
             .id_salt(key.with("measure"))
             .max_rect(egui::Rect::from_min_size(
                 ui.cursor().min,
-                vec2(f32::INFINITY, f32::INFINITY),
+                egui::Vec2::splat(ROOM),
             ))
             .layout(Layout::left_to_right(Align::Center))
             .sense(Sense::hover())
             .invisible()
             .sizing_pass(),
     );
-    child.horizontal(content).response.rect.width()
+    // A row as low as its content, whose own controls keep their least height.
+    let least = std::mem::take(&mut child.spacing_mut().interact_size.y);
+    let row = child.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = least;
+        content(ui);
+    });
+    row.response.rect.size()
 }

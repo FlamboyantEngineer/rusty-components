@@ -23,7 +23,7 @@ pub struct LoadMoreResponse {
 /// The visible text: `label`, then the remaining count when given (RC-LOAD-MORE-1.2).
 pub fn load_more_text(label: &str, remaining: Option<u64>) -> String {
     match remaining {
-        Some(count) => format!("{label} ({count} remaining)"),
+        Some(count) => format!("{label} ({} remaining)", crate::strings::grouped(count)),
         None => label.to_owned(),
     }
 }

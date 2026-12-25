@@ -657,7 +657,11 @@ impl<'a> CommentComposer<'a> {
                     accesskit_node(ui.ctx(), submit.id, &mut |node| {
                         node.set_keyboard_shortcut(submit_keys.clone());
                     });
-                    memory.actions_width = Some(child.min_rect().width());
+                    let drawn = child.min_rect().width();
+                    let first = memory.actions_width.replace(drawn).is_none();
+                    if (drawn - row_width).abs() > 0.5 {
+                        crate::common::lay_out_again(ui.ctx(), first, "a comment's buttons");
+                    }
                 }
                 if memory.failed {
                     // `.ui-comment-composer__error`.

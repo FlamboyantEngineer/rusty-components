@@ -119,6 +119,7 @@ pub struct InlineError {
     pending: bool,
     retry: Option<FeedbackAction>,
     actions: Vec<FeedbackAction>,
+    font_size: Option<f32>,
 }
 
 impl InlineError {
@@ -131,7 +132,14 @@ impl InlineError {
             pending: false,
             retry: None,
             actions: Vec::new(),
+            font_size: None,
         }
+    }
+
+    /// Writes the message in the type size of the row it stands in (`font-size: inherit`).
+    pub(crate) fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size);
+        self
     }
 
     setters! {
@@ -177,7 +185,8 @@ impl InlineError {
         } else {
             self.tone.color(&theme)
         };
-        let font = theme.font(tokens.font_size, Weight::Regular);
+        let size = self.font_size.unwrap_or(tokens.font_size);
+        let font = theme.font(size, Weight::Regular);
         // `line-height: inherit`: the document's 1.5 (RC-THEME-3.2).
         let line_height = theme.line_height(font.size);
         let glyph = tokens.icon_size_lg;
@@ -198,7 +207,7 @@ impl InlineError {
                     ui.spacing_mut().interact_size.y = line_height;
                     ui.horizontal_wrapped(|ui| {
                         // margin-inline-end: 0.25em after each part, plus the word space.
-                        ui.spacing_mut().item_spacing = vec2(tokens.font_size * 0.5, 0.0);
+                        ui.spacing_mut().item_spacing = vec2(size * 0.5, 0.0);
                         let message = ui.label(
                             RichText::new(&self.message)
                                 .font(font)

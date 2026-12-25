@@ -392,3 +392,22 @@ fn rc_chat_activity_2_4_the_readers_choice_over_steps() {
     harness.get_by_label("Held step");
     assert_eq!(harness.state().toggled, [false, true]);
 }
+
+// RC-CHAT-ACTIVITY-1.4: a duration as long as they come is still written.
+#[test]
+fn the_longest_duration_is_written() {
+    let mut harness = Harness::new_ui(|ui| {
+        ChatSteps::new("long")
+            .duration_ms(Some(u64::MAX))
+            .show(ui, |ui| {
+                ui.label("Endless step");
+            });
+    });
+    harness.run();
+    let shown = super::drawing::painted_texts(&harness);
+    assert!(
+        shown.iter().any(|text| text.text.starts_with("Worked for")),
+        "{:?}",
+        shown.iter().map(|text| &text.text).collect::<Vec<_>>()
+    );
+}

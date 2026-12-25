@@ -485,3 +485,29 @@ fn add_group_stops_at_the_depth_limit() {
         assert!(harness.shows_label("No rules yet."));
     }
 }
+
+// RC-CONDITION-BUILDER-1.2, RC-SEGMENTED-1.3: in the head of a group the all-or-any choice
+// is as wide as its options, and the buttons that add read as something to press.
+#[test]
+fn the_combinator_is_no_wider_than_its_options() {
+    let mut harness = builder(tree());
+    harness.run();
+    let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent_ink();
+    let painted = super::drawing::painted_texts(&harness);
+    let any: Vec<egui::Rect> = (painted.iter())
+        .filter(|text| text.text == "Any")
+        .map(|text| text.rect)
+        .collect();
+    assert_eq!(any.len(), 2, "one for each group");
+    for rect in any {
+        assert!(rect.right() < 200.0, "{rect:?} of 900 wide");
+    }
+    for label in ["Add rule", "Add group"] {
+        let inks: Vec<_> = (painted.iter())
+            .filter(|text| text.text == label)
+            .map(|text| text.color)
+            .collect();
+        assert!(!inks.is_empty(), "{label} is painted");
+        assert!(inks.iter().all(|ink| *ink == accent), "{label}: {inks:?}");
+    }
+}

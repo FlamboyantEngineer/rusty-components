@@ -2,7 +2,8 @@
 //! checked against the reference partials' rules.
 
 use crate::drawing::{
-    assert_draws_glyph, assert_draws_turned_glyph, frame_over, outline, painted_text, painted_texts,
+    assert_draws_glyph, assert_draws_turned_glyph, circles_in, frame_over, outline, painted_text,
+    painted_texts,
 };
 use egui::{Color32, Rect, Role, Shape};
 use egui_kittest::{Harness, kittest::Queryable as _};
@@ -10,7 +11,7 @@ use rusty_components::{
     Badge, BadgeVariant, Button, DropdownMenu, Glyph, Link, Separator, Size, Tone, Underline,
     Variant,
 };
-use rusty_theme::{Theme, Weight};
+use rusty_theme::{Flavor, Theme, Weight};
 
 use super::support::Drive as _;
 
@@ -499,4 +500,168 @@ fn separators_rule_the_width_with_a_centred_label() {
         (vertical.0.x - vertical.1.x).abs() < 0.01 && vertical.1.y > vertical.0.y,
         "a vertical rule down the row: {vertical:?}"
     );
+}
+
+/// How far two colors stand apart, as WCAG counts contrast.
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |color: Color32| {
+        let [r, g, b, _] = egui::Rgba::from(color).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The four looks a widget draws in.
+fn all_looks() -> [(Flavor, egui::Theme); 4] {
+    [
+        (Flavor::Reference, egui::Theme::Light),
+        (Flavor::Reference, egui::Theme::Dark),
+        (Flavor::Shadcn, egui::Theme::Light),
+        (Flavor::Shadcn, egui::Theme::Dark),
+    ]
+}
+
+fn harness_in(
+    (flavor, theme): (Flavor, egui::Theme),
+    show: impl FnMut(&mut egui::Ui) + 'static,
+) -> Harness<'static> {
+    let mut harness = Harness::new_ui(show);
+    rusty_theme::install(&harness.ctx, flavor);
+    harness.ctx.set_theme(theme);
+    harness.run();
+    harness
+}
+
+// RC-BUTTON-1.6, RC-THEME-2.6: a disabled filled button fades as one picture: its text is mixed
+// with the canvas and stays readable on the paler fill.
+#[test]
+fn a_disabled_primary_button_stays_readable() {
+    for look in all_looks() {
+        for variant in [Variant::Primary, Variant::Accent] {
+            let harness = harness_in(look, move |ui| {
+                ui.add(Button::new("Save").variant(variant).enabled(false));
+            });
+            let theme = Theme::of_ctx(&harness.ctx);
+            let (fill, _, ink) = drawn_look(&harness).expect("a frame");
+            let ground = theme.canvas().blend(fill);
+            let ink = ground.blend(ink);
+            let mixed = Theme::mix(
+                theme.canvas(),
+                theme.on_fill(),
+                theme.tokens.disabled_opacity,
+            );
+            assert!(contrast(ink, mixed) < 1.02, "{look:?} {variant:?}: {ink:?}");
+            let least = if look == (Flavor::Reference, egui::Theme::Light) {
+                2.2
+            } else {
+                1.5
+            };
+            let seen = contrast(ink, ground);
+            assert!(seen >= least, "{look:?} {variant:?}: {seen}");
+        }
+    }
+}
+
+// RC-CHECKBOX-1.5, RC-THEME-2.6: so do the tick of a disabled box, the dot of a radio, the thumb of
+// a switch and the text of a boolean field's button.
+#[test]
+fn disabled_marks_on_a_fill_are_mixed_with_the_canvas() {
+    let harness = harness_in(all_looks()[1], |ui| {
+        ui.add_enabled_ui(true, |ui| {
+            ui.add_enabled(false, rusty_components::Checkbox::new(&mut true, "Tick"));
+            ui.add_enabled(false, rusty_components::Switch::new(&mut true, "Switch"));
+            ui.add_enabled(false, rusty_components::Radio::new(&mut 1, 1, "Dot"));
+        });
+    });
+    let theme = Theme::of_ctx(&harness.ctx);
+    let ink = Theme::mix(
+        theme.canvas(),
+        theme.on_fill(),
+        theme.tokens.disabled_opacity,
+    );
+    assert!(ink.is_opaque());
+    let shapes = &harness.output().shapes;
+    assert!(!outline(shapes, ink).is_empty(), "no tick in {ink:?}");
+    // The tick's line ends are circles too, of its width.
+    let round = circles_in(&harness, ink);
+    let marks = round.iter().filter(|(_, radius)| *radius > 2.0).count();
+    assert_eq!(marks, 2, "the dot and the thumb: {round:?}");
+}
+
+// RC-BUTTON-1.7: in every look a button that is on stands out from one that is off, and not by
+// falling back towards the page.
+#[test]
+fn a_selected_button_stands_out_in_every_look() {
+    for look in all_looks() {
+        let harness = harness_in(look, |ui| {
+            let _on = ui.add(Button::new("On").selected(true));
+            let _off = ui.add(Button::new("Off"));
+        });
+        let theme = Theme::of_ctx(&harness.ctx);
+        let ground = |label: &str| {
+            let rect = harness.rect_of(Role::Button, label);
+            let (fill, _) = frame_over(&harness.output().shapes, rect).expect("a frame");
+            theme.canvas().blend(fill)
+        };
+        let (on, off) = (ground("On"), ground("Off"));
+        if look.0 == Flavor::Shadcn {
+            assert!(contrast(on, off) >= 1.15, "{look:?}: {on:?} on {off:?}");
+            assert!(
+                contrast(on, theme.canvas()) > contrast(off, theme.canvas()),
+                "{look:?}: {on:?} lies between {off:?} and the page"
+            );
+        } else {
+            assert_ne!(on, off, "{look:?}");
+        }
+    }
+}
+
+// RC-BUTTON-1.5: the spinner of a pending button has the ink of its variant, dimmed.
+#[test]
+fn a_pending_spinner_takes_the_ink_of_its_variant() {
+    for variant in [Variant::Primary, Variant::Accent, Variant::Destructive] {
+        let harness = harness_in(all_looks()[0], move |ui| {
+            let _save = ui.add(Button::new("Save").variant(variant).pending(true));
+        });
+        let theme = Theme::of_ctx(&harness.ctx);
+        let ink = if variant == Variant::Destructive {
+            theme.disabled(theme.tokens.danger.color())
+        } else {
+            Theme::mix(
+                theme.canvas(),
+                theme.on_fill(),
+                theme.tokens.disabled_opacity,
+            )
+        };
+        let arc = outline(&harness.output().shapes, ink);
+        assert!(!arc.is_empty(), "{variant:?}: no spinner in {ink:?}");
+    }
+}
+
+// RC-BUTTON-3.1: an icon button of an attached strip is edged like the buttons beside it, though
+// it draws no edge alone.
+#[test]
+fn icon_buttons_of_an_attached_strip_are_edged() {
+    for attached in [true, false] {
+        let harness = harness_in(all_looks()[0], move |ui| {
+            let _ = rusty_components::ButtonGroup::new()
+                .attached(attached)
+                .button(Button::icon(Glyph::ChevronLeft, "Back"))
+                .button(Button::new("Today"))
+                .button(Button::icon(Glyph::ChevronRight, "On"))
+                .show(ui);
+        });
+        let theme = Theme::of_ctx(&harness.ctx);
+        for label in ["Back", "On"] {
+            let rect = harness.rect_of(Role::Button, label);
+            let (_, stroke) = frame_over(&harness.output().shapes, rect).expect("a frame");
+            let edge = if attached {
+                theme.border()
+            } else {
+                Color32::TRANSPARENT
+            };
+            assert_eq!(stroke.color, edge, "{label}, attached: {attached}");
+        }
+    }
 }

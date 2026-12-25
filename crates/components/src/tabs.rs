@@ -375,12 +375,9 @@ impl Strip<'_> {
     fn count(&self, index: usize) -> Option<Badge> {
         let count = self.counts.get(index).copied().unwrap_or(0);
         (count > 0).then(|| {
-            let text = if count > self.count_max {
-                format!("{}+", self.count_max)
-            } else {
-                count.to_string()
-            };
-            Badge::new(text).size(Size::Sm)
+            Badge::count(count as usize)
+                .max(self.count_max as usize)
+                .size(Size::Sm)
         })
     }
 

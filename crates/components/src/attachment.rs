@@ -17,7 +17,7 @@ use crate::common::{access::Describe as _, setters};
 use crate::{
     Button, Glyph, InlineError, ProgressBar, Variant,
     common::{
-        focus_visible, focus_within,
+        focus_visible,
         memory::{keep_drawn, recall_drawn},
         paint_focus_inset,
     },
@@ -812,7 +812,10 @@ impl<'a> AttachmentList<'a> {
                         thumbnail: shown.thumbnail,
                     };
                     keep_drawn(ui.ctx(), drawn_id, drawn);
-                    if focus_within(ui.ctx(), Some(shown.response.rect)) {
+                    if last.is_none() && (drawn.size.x - width).abs() > 0.5 {
+                        crate::common::lay_out_again(ui.ctx(), true, "an attachment measured");
+                    }
+                    if crate::focus::inside(ui, Some(shown.response.rect)) {
                         memory.focused = Some(data.id.clone());
                     }
                     if shown.remove.as_ref().is_some_and(Response::has_focus) {

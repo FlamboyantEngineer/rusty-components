@@ -330,3 +330,20 @@ fn many_views_in_a_row_keep_their_room() {
     assert!(after > lefts[1] + 10.0, "{after} from {}", lefts[1]);
     assert!((tab_rect(&harness, "C").left() - lefts[2]).abs() < 2.0);
 }
+
+// RC-SPLIT-TABS-2.4: a view that the host's layout closes hands its focus on as one the reader
+// closes: to the view beside it, or to the one that took its tabs.
+#[test]
+fn a_view_the_host_closes_hands_its_focus_on() {
+    let both = vec!["Notes", "Later"];
+    for (left, takes) in [(vec!["Notes", "Drafts"], "Notes"), (both, "Later")] {
+        let mut harness = harness(two_views());
+        harness.run();
+        harness.focus(Role::Tab, "Later").run();
+        let mut group = SplitTabsNode::group("left", left);
+        assert!(group.select(&takes) || takes == "Notes");
+        harness.state_mut().layout = group;
+        harness.run_steps(8);
+        assert_eq!(focused_label(&harness).as_deref(), Some(takes));
+    }
+}

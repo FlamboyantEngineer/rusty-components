@@ -590,3 +590,51 @@ fn submit_waits_for_every_answer() {
     harness.press(Key::Enter).run_steps(2);
     assert_eq!(harness.state().submitted.len(), 0);
 }
+
+// RC-CHAT-QUESTION-1.1, 1.2: a question that opens with a block other than a paragraph is drawn as
+// Markdown, and its words name the card and its choices.
+#[test]
+fn a_question_that_opens_with_a_table_or_a_list_reads_as_words() {
+    for (question, words) in [
+        (
+            "| Cut | Note |\n|---|---|\n| A | **big** |",
+            "Cut Note A big",
+        ),
+        ("- one\n- two", "one two"),
+        ("> **Which** loaf?", "Which loaf?"),
+    ] {
+        let mut data = loaves();
+        data.questions = vec![ChatQuestionItem {
+            options: vec![ChatQuestionOption::new("rye", "Rye")],
+            ..ChatQuestionItem::new("bread", question, QuestionSelection::Single)
+        }];
+        let mut harness = harness(data, true);
+        harness.run();
+        assert!(
+            harness.shows(Role::Group, &format!("Question: {words}")),
+            "{question}"
+        );
+        assert!(harness.shows(Role::RadioGroup, words), "{question}");
+        assert!(!harness.shows(Role::Heading, words), "{question}");
+        let raw = super::drawing::painted_texts(&harness);
+        assert!(
+            !raw.iter()
+                .any(|line| line.text.contains("**") || line.text.contains('|'))
+        );
+    }
+}
+
+// RC-CHAT-QUESTION-1.5: an option's description is smaller than the label it explains.
+#[test]
+fn a_description_is_smaller_than_its_label() {
+    let mut harness = harness(loaves(), true);
+    harness.run();
+    let size = |text: &str| {
+        super::drawing::painted_text(&harness, text)
+            .format
+            .font_id
+            .size
+    };
+    assert!((size("Dense and dark.") - 12.0).abs() < 0.01);
+    assert!(size("Dense and dark.") < size("Rye"));
+}

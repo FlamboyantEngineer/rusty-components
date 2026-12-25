@@ -1272,3 +1272,47 @@ fn typing_in_an_outline_ignores_accents() {
     harness.type_in(Role::Link, "Alps", "e").run();
     assert!(harness.has_focus(Role::Link, "Évora"));
 }
+
+// RC-OUTLINE-2.2: a key pressed outside the outline, as one that scrolls the page, ends the hold of
+// a followed entry; one that moves along the outline does not.
+#[test]
+fn a_key_outside_the_outline_ends_the_hold() {
+    let mut harness = outline_harness();
+    harness.state_mut().tracked = Some("intro");
+    harness.run();
+    harness.click(Role::Link, "Testing").run();
+    harness.press(Key::ArrowUp).run();
+    harness.state_mut().tracked = Some("design");
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("testing"));
+    harness.ctx.memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
+    harness.run();
+    harness.press(Key::PageDown).run();
+    harness.state_mut().tracked = Some("model");
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("model"));
+}
+
+// RC-OUTLINE-1.1: entries follow each other without a gap, each a line of 13 px text in 3 px of
+// padding.
+#[test]
+fn outline_entries_stand_a_line_apart() {
+    let mut harness = outline_harness();
+    harness.run();
+    let tops: Vec<f32> = ["Introduction", "Design", "Model", "Views", "Testing"]
+        .iter()
+        .map(|label| {
+            super::drawing::painted_text(&harness, label)
+                .rect
+                .center()
+                .y
+        })
+        .collect();
+    for pair in tops.windows(2) {
+        assert!((pair[1] - pair[0] - 24.0).abs() < 1.0, "{tops:?}");
+    }
+}

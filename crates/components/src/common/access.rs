@@ -74,6 +74,18 @@ pub(crate) fn set_level(node: &mut accesskit::Node, level: usize) {
     node.set_level(level.saturating_sub(1));
 }
 
+/// Writes the place of a row, tree item or option among its siblings, from 0: assistive technology
+/// reads "3 of 20", also where the rows out of view are not drawn (RC-FOCUS-2.5). How many there
+/// are stands on the node that holds them, as [`set_size`] writes it.
+pub(crate) fn place_in_set(ctx: &Context, id: Id, place: usize) {
+    accesskit_node(ctx, id, &mut |node| node.set_position_in_set(place));
+}
+
+/// Writes how many items [`place_in_set`] counts in the list, grid or tree `id`.
+pub(crate) fn set_size(ctx: &Context, id: Id, count: usize) {
+    accesskit_node(ctx, id, &mut |node| node.set_size_of_set(count));
+}
+
 /// Writes where the widget is on its node. A `Ui` that takes focus enters the tree before its
 /// content is laid out, with a place made of infinities: call this once its size is known, with
 /// its response (RC-FOCUS-2.2).
@@ -178,6 +190,27 @@ impl Members {
             for child in std::mem::take(&mut joining) {
                 node.push_child(child);
             }
+        });
+    }
+}
+
+/// Moves nodes that `ui` drew into others it drew: each pair's first, a tree's item, into its
+/// second, the item it hangs under. Assistive technology counts an item's siblings on the closest
+/// node around it (RC-FOCUS-2.5).
+pub(crate) fn nest(ui: &Ui, pairs: &[(Id, Id)]) {
+    let moved: std::collections::BTreeSet<accesskit::NodeId> =
+        pairs.iter().map(|(item, _)| item.accesskit_id()).collect();
+    if moved.is_empty() {
+        return;
+    }
+    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+        let mut kept = node.children().to_vec();
+        kept.retain(|child| !moved.contains(child));
+        node.set_children(kept);
+    });
+    for (item, parent) in pairs {
+        accesskit_node(ui.ctx(), *parent, &mut |node| {
+            node.push_child(item.accesskit_id());
         });
     }
 }

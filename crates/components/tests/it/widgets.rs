@@ -1578,3 +1578,21 @@ fn a_buttons_states_keep_its_box() {
     let close = crate::drawing::painted_text(&harness, "Close");
     assert_ne!(close.color, theme.text(), "dimmed");
 }
+
+// RC-BUTTON-1.5: a pending button tells assistive technology that it is busy and takes no press,
+// and keeps its name and the focus.
+#[test]
+fn a_pending_button_reads_as_busy() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Button::new("Save").pending(true));
+        ui.add(ToggleButton::new(&mut true, "Pin").button(|button| button.pending(true)));
+        ui.add(Button::new("Send"));
+    });
+    harness.focus(Role::Button, "Save").run_steps(2);
+    for (label, pending) in [("Save", true), ("Pin", true), ("Send", false)] {
+        let node = harness.get_by_role_and_label(Role::Button, label);
+        assert_eq!(node.accesskit_node().is_disabled(), pending, "{label}");
+        assert_eq!(node.accesskit_node().data().is_busy(), pending, "{label}");
+    }
+    assert!(harness.has_focus(Role::Button, "Save"));
+}

@@ -1665,3 +1665,67 @@ fn a_messages_footer_reads_its_state() {
     assert!(!gone.shows(Role::Button, "Retry"));
     assert!(gone.query_by_label_contains("Noon?").is_none());
 }
+
+// RC-CHAT-TRANSCRIPT-3.3: a control under the log is in no message, though the last one, half
+// scrolled out of view, runs on under it: Escape there moves no focus into the log.
+#[test]
+fn escape_under_the_log_stays_out_of_it() {
+    let texts: Vec<String> = (0..2)
+        .map(|n| format!("Note {n} {}", "with many words ".repeat(80)))
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 500.0))
+        .build_ui(move |ui| {
+            let entries: Vec<TranscriptEntry> = texts
+                .iter()
+                .enumerate()
+                .map(|(n, text)| {
+                    TranscriptEntry::message(
+                        n.to_string(),
+                        TranscriptMessage::new(ChatOrigin::Received, text.clone()).author("Ben"),
+                    )
+                })
+                .collect();
+            let _ = ChatTranscript::new("chat", &entries)
+                .height(200.0)
+                .show(ui, |ui, row| {
+                    let text = texts.get(row.index).cloned().unwrap_or_default();
+                    let _ = ChatMessage::new(row.index.to_string())
+                        .row(row)
+                        .author(ChatAuthor::new("Ben"))
+                        .show_text(ui, &text);
+                });
+            // In from the edge, as in a composer: inside the messages' own width.
+            ui.horizontal(|ui| {
+                ui.add_space(80.0);
+                let _attach = ui.button("Attach files");
+            });
+        });
+    harness.run_steps(6);
+    // Up the log: the last message now runs on under the button.
+    harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 100.0)));
+    harness.event(wheel_event(vec2(0.0, 150.0)));
+    harness.run_steps(6);
+    let button = harness.rect_of(Role::Button, "Attach files");
+    let under = harness
+        .query_all_by_role(Role::Article)
+        .any(|message| message.rect().bottom() > button.bottom());
+    assert!(under, "a message runs on under the button");
+    harness.focus(Role::Button, "Attach files").run_steps(4);
+    harness.press(Key::Escape).run_steps(4);
+    let in_log = harness
+        .query_all_by_role(Role::Article)
+        .any(|message| message.is_focused());
+    assert!(!in_log, "the focus went into the log");
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: a clock out of every range names the day by its date.
+#[test]
+fn a_clock_without_a_day_names_the_date() {
+    for now in [f64::NEG_INFINITY, f64::INFINITY] {
+        for offset in [-3_600, 3_600] {
+            let label = rusty_components::chat_day_label("2026-12-18", now, offset).expect("a day");
+            assert!(label.contains("2026"), "{label}");
+        }
+    }
+}

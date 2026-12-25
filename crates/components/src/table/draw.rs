@@ -23,7 +23,7 @@ use super::{
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     order::{OrderCache, order_rows},
     rows::next_sort,
-    sizing::{ColumnWidth, Track, track_widths},
+    sizing::{ColumnWidth, Track, track_widths, whole_widths},
     tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
 };
 use crate::common::access::Describe as _;
@@ -357,9 +357,7 @@ pub(super) fn show<T>(
         (response, out)
     });
     let (response, mut done) = outer.inner;
-    let reset = (done.sort_changed && !table.owner_sorts)
-        || ((query_changed || done.filter_changed) && !table.owner_filters);
-    if (reset || query_changed || done.filter_changed)
+    if (done.sort_changed || query_changed || done.filter_changed)
         && table.page_size.is_some()
         && state.page != 1
     {
@@ -1037,7 +1035,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn layout_columns(&mut self, ui: &Ui) {
-        let available = (ui.available_width() - 2.0).max(0.0);
+        // What the frame's border leaves, in whole points.
+        let available = (ui.available_width() - 2.0).max(0.0).floor();
         let tracks: Vec<Track> = self
             .lanes
             .iter()
@@ -1057,10 +1056,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .map_or_else(Track::default, |column| self.track(ui, column)),
             })
             .collect();
-        self.widths = track_widths(&tracks, available)
-            .into_iter()
-            .map(f32::round)
-            .collect();
+        self.widths = whole_widths(track_widths(&tracks, available));
         let mut left = 0.0;
         self.lefts = self
             .widths
@@ -1796,6 +1792,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let inner = Rect::from_x_y_ranges(left..=right, rect.y_range()).shrink2(vec2(16.0, 12.0));
         let mut child = ui.new_child(
             UiBuilder::new()
+                .scope_id(id.with("content"))
                 .max_rect(inner)
                 .layout(Layout::top_down(Align::Min)),
         );
@@ -1914,15 +1911,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The rows a drag of `key` moves: the selected movable rows when it is selected, else it.
     fn drag_keys(&self, key: &str) -> Vec<String> {
-        if self.state.selected.contains(key) {
+        if self.holds(key) {
             self.order
                 .iter()
-                .filter(|known| self.state.selected.contains(*known) && self.movable(known))
+                .filter(|known| self.holds(known) && self.movable(known))
                 .cloned()
                 .collect()
         } else {
             vec![key.to_owned()]
         }
+    }
+
+    /// Whether the row of `key` is selected.
+    fn holds(&self, key: &str) -> bool {
+        self.table.selection_mode.holds(&self.state.selected, key)
     }
 
     fn start_drag(&mut self, key: &str) {
@@ -2317,7 +2319,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let row: &'a T = node.row;
         let key = node.key.clone();
         let spot_row = at + 1;
-        let selected = self.state.selected.contains(&key);
+        let selected = self.holds(&key);
         let disabled = self.is_disabled(&key);
         let mark = self.row_mark(row);
         let theme = self.theme;
@@ -2632,7 +2634,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                         }
                         ColumnAlign::End => Layout::right_to_left(Align::Center),
                     };
-                    let builder = UiBuilder::new().max_rect(inner).layout(layout);
+                    // The cell's own scope: a control of one name in every row is not one control.
+                    let builder = UiBuilder::new()
+                        .scope_id(id.with("content"))
+                        .max_rect(inner)
+                        .layout(layout);
                     add(&mut ui.new_child(builder));
                     return;
                 }
@@ -2888,7 +2894,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             (false, false)
         };
-        response.describe(&|| WidgetInfo::labeled(role, true, &label));
+        let enabled = kind != Lane::Select || self.can_select_all();
+        response.describe(&|| WidgetInfo::labeled(role, enabled, &label));
         accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(role);
             node.set_row_index(0);
@@ -2928,8 +2935,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                         CheckMark {
                             checked: all,
                             indeterminate: some && !all,
-                            hovered,
-                            enabled: true,
+                            hovered: hovered && enabled,
+                            enabled,
                             ..CheckMark::default()
                         },
                         &theme,
@@ -3463,7 +3470,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn activate_header(&mut self, ui: &Ui, kind: Lane) {
         match kind {
-            Lane::Select => self.toggle_all(),
+            Lane::Select if self.can_select_all() => self.toggle_all(),
             Lane::Data(_)
                 if let Some(column) = self.column_of(kind).filter(|column| column.sortable) =>
             {
@@ -3472,8 +3479,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.state.sort = next_sort(&self.state.sort, &column, keep);
                 self.out.sort_changed = true;
             }
-            Lane::Data(_) | Lane::Actions => {}
+            Lane::Data(_) | Lane::Select | Lane::Actions => {}
         }
+    }
+
+    /// Whether the header's checkbox has rows to take: enabled ones, and no notice in their place, so
+    /// that rows are never selected unseen (RC-TABLE-3.1).
+    fn can_select_all(&self) -> bool {
+        self.notice.is_none() && self.selectable_keys().next().is_some()
     }
 
     /// The header checkbox: every enabled row the table presents, on every page, or none.
@@ -3488,7 +3501,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             *selection.range = Range::default();
             let before = selection.selected.len();
             if !keeps {
-                selection.selected.retain(|key| !keys.contains(key));
+                for key in &keys {
+                    selection.selected.remove(key);
+                }
             }
             selection.selected.len() != before
         });
@@ -3909,7 +3924,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Ctrl+A: every enabled row.
     fn toggle_all_on(&mut self) {
         let (all, _) = self.select_all_state();
-        if !all {
+        if !all && self.can_select_all() {
             self.toggle_all();
         }
     }
@@ -4109,18 +4124,26 @@ struct RowFills {
 
 /// Draws `content` left to right in the middle of `rect`, by the width it took last time under its
 /// cell's id, else by what another cell of its column took.
+/// The content has a scope of the cell's, as an aligned cell's has.
 fn centred(ui: &mut Ui, (cell, column): (Id, Id), rect: Rect, content: impl FnOnce(&mut Ui)) {
+    let scope = cell.with("content");
     let [cell, column] = [cell, column].map(|id| id.with("content-width"));
     let ctx = ui.ctx().clone();
     let known: Option<f32> = recall_drawn(&ctx, cell).or_else(|| recall_drawn(&ctx, column));
     let width = known.unwrap_or(rect.width()).min(rect.width());
     let left = rect.center().x - width / 2.0;
     let builder = UiBuilder::new()
+        .scope_id(scope)
         .max_rect(rect.with_min_x(left))
         .layout(Layout::left_to_right(Align::Center));
     let mut child = ui.new_child(builder);
     content(&mut child);
-    let used = child.min_rect().width();
+    // Content that fills the room it got, such as a progress bar, takes the whole cell the next time.
+    let used = if child.min_rect().right() >= rect.right() - 0.5 {
+        rect.width()
+    } else {
+        child.min_rect().width()
+    };
     keep_drawn(&ctx, cell, used);
     keep_drawn(&ctx, column, used);
     if known.is_none_or(|known| (known - used).abs() > 0.5) {

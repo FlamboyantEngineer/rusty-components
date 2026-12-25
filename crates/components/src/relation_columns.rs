@@ -159,6 +159,7 @@ pub fn choose_relation(
 
 /// `relatedCount`: how an item's count of further items is read.
 pub fn related_count_text(count: usize, direction: RelationDirection) -> String {
+    let count = crate::strings::grouped(count);
     match direction {
         RelationDirection::Upstream => format!("{count} upstream"),
         RelationDirection::Downstream => format!("{count} downstream"),
@@ -255,7 +256,7 @@ impl<'a> RelationColumns<'a> {
             UiBuilder::new().layout(Layout::top_down(Align::Min)),
             |ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
-                if let Some(path) = self.trail(ui, &columns) {
+                if let Some(path) = self.trail(ui, id, &columns) {
                     next_path = Some(path);
                 }
                 ScrollArea::horizontal()
@@ -352,7 +353,7 @@ impl<'a> RelationColumns<'a> {
 
     /// The trail of the chosen chain; activating a crumb keeps the choices up to it
     /// (RC-RELATION-COLUMNS-1.4).
-    fn trail(&self, ui: &mut Ui, columns: &[RelationColumn]) -> Option<RelationPath> {
+    fn trail(&self, ui: &mut Ui, id: egui::Id, columns: &[RelationColumn]) -> Option<RelationPath> {
         let steps: Vec<(&RelationColumn, &RelationItem)> = columns
             .iter()
             .filter_map(|column| {
@@ -376,6 +377,12 @@ impl<'a> RelationColumns<'a> {
             .label(format!("Relation path {}", self.label))
             .show(ui);
         let index: usize = trail.action?.parse().ok()?;
+        if crate::focus::inside(ui, Some(trail.response.rect)) {
+            // The crumb pressed is the last one now, which is no link: its focus goes to the start
+            // item's column (RC-FOCUS-1.5).
+            let start: ColumnPlace = (None, 0);
+            memory::store(ui.ctx(), id.with("focus-to"), start);
+        }
         let (column, _) = steps.get(index)?;
         let mut path = RelationPath::default();
         if let Some(direction) = column.direction {
@@ -404,18 +411,15 @@ fn columns_path(columns: &[RelationColumn]) -> RelationPath {
     path
 }
 
-/// Where focus goes when the column holding it closed: the deepest column left on its side, else
-/// the start item's (RC-RELATION-COLUMNS-2.1).
+/// Where focus goes when the column holding it closed or has no items left: the deepest column with
+/// items on its side, else the start item's (RC-RELATION-COLUMNS-2.1).
 fn recovered_focus(memory: &WalkMemory, columns: &[RelationColumn]) -> Option<ColumnPlace> {
     let (direction, depth) = memory.focused?;
-    if columns
-        .iter()
-        .any(|column| column.direction == direction && column.depth == depth)
-    {
+    let filled = || columns.iter().filter(|column| !column.items.is_empty());
+    if filled().any(|column| column.direction == direction && column.depth == depth) {
         return None;
     }
-    columns
-        .iter()
+    filled()
         .filter(|column| column.direction == direction)
         .max_by_key(|column| column.depth)
         .or_else(|| columns.iter().find(|column| column.direction.is_none()))
@@ -469,7 +473,7 @@ fn draw_column(
             let count = column.items.len();
             let count_galley = galley(
                 ui,
-                count.to_string(),
+                crate::strings::grouped(count),
                 theme.font(tokens.font_size_sm, Weight::Regular),
             );
             let job = egui::text::LayoutJob::simple_singleline(title.clone(), font, theme.text());

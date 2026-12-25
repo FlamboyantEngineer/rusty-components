@@ -707,6 +707,9 @@ impl<'a> Tree<'a> {
             let (area, _) =
                 ui.allocate_exact_size(vec2(width, row_height * total as f32), Sense::hover());
             let clip = ui.clip_rect().expand(row_height * 4.0);
+            let row_id = |node: &TreeNode| id.with(("row", &node.id));
+            let mut drawn = BTreeSet::new();
+            let mut nested = Vec::new();
             for (index, line) in lines.iter().enumerate() {
                 let rect = Rect::from_min_size(
                     pos2(area.min.x, area.min.y + row_height * index as f32),
@@ -725,8 +728,16 @@ impl<'a> Tree<'a> {
                     Line::Row { visit, expanded } => {
                         let members = crate::common::access::Members::of(ui);
                         self.row(ui, pass, visit, expanded, rect, &theme, actions);
+                        drawn.insert(visit);
                         if let Some(visit) = visits.get(visit) {
-                            members.join_id(ui.ctx(), pass.id.with(("row", &visit.node.id)));
+                            let item = row_id(visit.node);
+                            members.join_id(ui.ctx(), item);
+                            let parent = visit.parent.filter(|parent| drawn.contains(parent));
+                            nested.extend(
+                                parent
+                                    .and_then(|parent| visits.get(parent))
+                                    .map(|parent| (item, row_id(parent.node))),
+                            );
                         }
                     }
                     Line::Loader { visit } => {
@@ -736,6 +747,7 @@ impl<'a> Tree<'a> {
                     }
                 }
             }
+            crate::common::access::nest(ui, &nested);
         };
         // Bounded by its own height or its container's, the tree scrolls (RC-TREE-4.5).
         let max_height = self.max_height.unwrap_or(f32::INFINITY);
@@ -776,6 +788,7 @@ impl<'a> Tree<'a> {
         let busy = self.loading && !empty;
         crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(Role::Tree);
+            node.set_size_of_set(nodes.len());
             node.set_label(label.as_str());
             if multiple {
                 node.set_multiselectable();
@@ -934,7 +947,7 @@ impl<'a> Tree<'a> {
         {
             pass.toggle_expanded(&node.id, open);
         }
-        let selected = pass.state.selected.contains(&node.id);
+        let selected = self.selection_mode.holds(&pass.state.selected, &node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();
         let name = node.text();
@@ -947,6 +960,11 @@ impl<'a> Tree<'a> {
         let link = node.link;
         crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
             crate::common::access::set_level(builder, level);
+            // Its place among its siblings, and how many children it holds itself (RC-FOCUS-2.5).
+            builder.set_position_in_set(visit.place);
+            if !node.children.is_empty() {
+                builder.set_size_of_set(node.children.len());
+            }
             if selects {
                 builder.set_selected(selected);
             }

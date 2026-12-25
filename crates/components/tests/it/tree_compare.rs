@@ -307,3 +307,30 @@ fn rc_tree_compare_3_3_compares_only_when_the_trees_change() {
     assert_eq!(reads.get(), second);
     assert!(harness.shows(Role::TreeItem, "Seeds, added"));
 }
+
+// RC-TREE-COMPARE-2.2, 4.2: a changed row takes the warning fill's tint, a moved one the arrows of a
+// move, and its jump button the info color.
+#[test]
+fn rows_take_the_colors_of_their_change() {
+    let mut harness = harness(false);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let tint = theme.tint(tokens.warning_fill.color(), tokens.tint);
+    let fills = super::drawing::fills_in(&harness, tint);
+    let name = super::drawing::painted_text(&harness, "South plot").rect;
+    assert!(
+        fills.iter().any(|fill| fill.contains_rect(name)),
+        "{tint:?}: {name:?} in {fills:?}"
+    );
+    let jump = harness
+        .get_all_by_role(Role::Button)
+        .find(|button| {
+            (button.accesskit_node().label()).is_some_and(|label| label.contains("position"))
+        })
+        .expect("a jump button")
+        .rect();
+    let shapes = &harness.output().shapes;
+    let arrow = super::drawing::points_in(shapes, tokens.info.color());
+    assert!(arrow.iter().any(|point| jump.contains(*point)), "{jump:?}");
+}

@@ -16,11 +16,13 @@ use crate::{
     CommentImageData, CommentImageSegment, CommentTextSegment, HoverCard, Markdown, MessageToken,
     TokenKind,
     chat_text_tokens::token_format,
+    choice::paint_focus_outline,
     comment_text_images::{
         Gallery, ImageBlock, ImageResolver, gallery_images, image_blocks, image_row, inline_size,
         missing_text, paint_inline, paint_missing_frame, picture_button,
     },
     common::{
+        focus_visible,
         memory::{self, memo},
         setters,
     },
@@ -629,6 +631,11 @@ fn mention_card(
     memory::store(ui.ctx(), held_id, held);
     if chip.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if focus_visible(&chip) {
+        let theme = Theme::of(ui);
+        let corner = rusty_theme::radius(theme.tokens.radius_sm);
+        paint_focus_outline(ui, rect, corner, &theme);
     }
 }
 

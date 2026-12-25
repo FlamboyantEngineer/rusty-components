@@ -202,6 +202,10 @@ fn load_more_loads_on_press() {
         load_more_text("Load more", Some(0)),
         "Load more (0 remaining)"
     );
+    assert_eq!(
+        load_more_text("Load more", Some(12_345)),
+        "Load more (12,345 remaining)"
+    );
     let mut harness = Harness::new_ui_state(
         |ui, loads: &mut Loads| {
             let response = LoadMore::new("messages")

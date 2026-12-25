@@ -492,6 +492,7 @@ impl ChatList<'_> {
                                 });
                         }
                         let count = rows.len();
+                        crate::common::access::set_size(ui.ctx(), ui.unique_id(), count);
                         let windowed = count > crate::list_view::AUTO_VIRTUALIZE_ROWS;
                         for (index, conversation) in rows.iter().enumerate() {
                             let key = conversation.id.as_str();
@@ -542,6 +543,7 @@ impl ChatList<'_> {
                             );
                             let label = row_label(conversation, time.as_deref());
                             crate::common::access::info_labeled(&response, Role::Row, true, &label);
+                            crate::common::access::place_in_set(ui.ctx(), response.id, index);
                             let description = conversation.last_message.clone();
                             accesskit_node(ui.ctx(), response.id, &mut |node| {
                                 node.set_selected(is_selected);

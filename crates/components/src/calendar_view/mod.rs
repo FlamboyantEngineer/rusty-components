@@ -533,7 +533,7 @@ impl<'a> CalendarView<'a> {
 fn period_title(view: CalendarViewKind, focus: Date, first_day: u32, range: AgendaRange) -> String {
     let week = || {
         let days = layout::week_days(focus, first_day);
-        layout::format_week(days[0], days[6])
+        days[0].medium_range(days[6])
     };
     match view {
         CalendarViewKind::Month => crate::date_time_field::month_heading(focus),
@@ -591,11 +591,8 @@ fn toolbar(
         let font = theme.font(theme.tokens.font_size_lg, Weight::Strong);
         let galley = crate::common::galley(ui, title, font);
         // The title takes the room the choice of view leaves, as measured last pass.
-        let views_width = if views.len() > 1 {
-            memory::load::<f32>(ui.ctx(), views_key).unwrap_or(220.0) + 4.0
-        } else {
-            0.0
-        };
+        let laid = memory::load::<f32>(ui.ctx(), views_key).unwrap_or(220.0);
+        let views_width = if views.len() > 1 { laid + 4.0 } else { 0.0 };
         let width = (ui.available_width() - views_width).max(galley.size().x);
         let (rect, response) =
             ui.allocate_exact_size(vec2(width, galley.size().y.max(28.0)), Sense::hover());
@@ -615,7 +612,7 @@ fn toolbar(
                     .size(Size::Sm),
             );
             let measured = choice.rect.width();
-            memory::store(ui.ctx(), views_key, measured);
+            crate::common::keep_size(ui, views_key, laid, measured, "the views of a calendar");
             *chosen = current;
         }
     });

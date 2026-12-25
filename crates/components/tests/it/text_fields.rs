@@ -1421,3 +1421,29 @@ fn an_invalid_control_shows_the_focus() {
         }
     }
 }
+
+// RC-TEXT-FIELD-2.4, 3.2: Tab goes from the text to the buttons after it, the restore button too,
+// and commits once it leaves the field.
+#[test]
+fn tab_reaches_the_buttons_after_the_text() {
+    let mut harness = field_harness("first", |field| {
+        field
+            .show_restore_button(true)
+            .kind(TextFieldType::Password)
+            .allows_reveal(true)
+    });
+    harness.focus(Role::PasswordInput, "Host").run();
+    harness.type_in(Role::PasswordInput, "Host", "!").run();
+    for name in ["Show Host", "Restore Host"] {
+        harness.press(Key::Tab).run();
+        assert!(harness.has_focus(Role::Button, name), "{name}");
+        assert_eq!(harness.state().commits, Vec::<String>::new());
+    }
+    harness.press_with(egui::Modifiers::SHIFT, Key::Tab).run();
+    harness.press_with(egui::Modifiers::SHIFT, Key::Tab).run();
+    assert!(harness.has_focus(Role::PasswordInput, "Host"));
+    let text = harness.rect_of(Role::PasswordInput, "Host");
+    for name in ["Restore Host", "Show Host"] {
+        assert!(harness.rect_of(Role::Button, name).left() >= text.right());
+    }
+}

@@ -95,7 +95,9 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   select rows into `TableState::selected`, reported in `selection_changed` (and every selection
   press in `selection_pressed`). Multiple selection adds a 44 point checkbox column: a row's box
   toggles it, and the header's box (checked, mixed or clear) selects every enabled row the table
-  presents, on every page and under closed rows, or clears them. Space toggles the focused row; Ctrl+A selects every
+  presents, on every page and under closed rows, or clears them. The header's box is unavailable, and
+  Ctrl+A selects nothing, while a loading, empty or error notice stands for the rows or no row is
+  enabled, so rows are never selected unseen. Space toggles the focused row; Ctrl+A selects every
   enabled row. In replace mode a press replaces the selection and Ctrl adds a row. In both modes Shift with a
   press selects a range from the row last pressed, in place of the last such range and beside the
   other selected rows (with no row pressed yet, from the first row reached): the rows

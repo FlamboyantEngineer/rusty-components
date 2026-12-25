@@ -429,11 +429,7 @@ impl<'a> FileUpload<'a> {
             .rules
             .max_files
             .is_some_and(|max| self.files.len() + memory.handed >= max);
-        let focus_within = ui
-            .ctx()
-            .memory(egui::Memory::focused)
-            .and_then(|focused| ui.ctx().read_response(focused))
-            .is_some_and(|focused| inner.response.rect.contains_rect(focused.rect));
+        let focus_within = crate::focus::inside(ui, Some(inner.response.rect));
         memory::store(ui.ctx(), id, memory);
         let response = command.or(list).unwrap_or_else(|| inner.response.clone());
         FileUploadResponse {

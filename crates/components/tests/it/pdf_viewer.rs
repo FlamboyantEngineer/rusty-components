@@ -148,6 +148,8 @@ struct Host {
     default_sidebar_open: bool,
     /// The host shows something else in the viewer's place.
     hidden: bool,
+    /// A dialog with one button lies over the viewer.
+    dialog: bool,
     sidebar_open: bool,
     rotation: u16,
     rotations: Vec<u16>,
@@ -193,6 +195,7 @@ impl Host {
             document: None,
             default_sidebar_open: false,
             hidden: false,
+            dialog: false,
             sidebar_open: false,
             rotation: 0,
             rotations: Vec::new(),
@@ -268,6 +271,11 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             host.rotation = response.rotation;
             host.rotations.extend(response.rotation_changed);
             host.downloads.extend(response.download);
+            if host.dialog {
+                egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
+                    let _agree = ui.button("Agree");
+                });
+            }
         },
         host,
     )
@@ -1644,4 +1652,20 @@ fn rc_pdf_viewer_4_6_shift_and_space_scroll_back() {
         tops[2] < tops[1] && tops[3] < tops[2],
         "Shift+Space scrolls up: {tops:?}"
     );
+}
+
+// RC-PDF-VIEWER-3.5, 5.8: a dialog over the viewer is not in it: its keys leave the pages alone and
+// the focus stays in it.
+#[test]
+fn rc_pdf_viewer_3_5_5_8_keys_in_a_dialog_over_the_pages_are_the_dialogs() {
+    let mut harness = open_wide(Host::new(Some(report())));
+    harness.state_mut().dialog = true;
+    harness.run_steps(3);
+    harness.focus(Role::Button, "Agree").run_steps(2);
+    harness
+        .press_with(Modifiers::COMMAND, Key::Equals)
+        .run_steps(3);
+    assert_eq!(harness.state().zoom, PdfZoom::PageWidth);
+    harness.press_with(Modifiers::COMMAND, Key::F).run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Agree"));
 }

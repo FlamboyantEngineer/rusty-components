@@ -226,3 +226,18 @@ fn announces_completed_arrivals() {
     harness.run_steps(4);
     harness.get_by_label_contains("1 new message");
 }
+
+// RC-FOCUS-1.1: the viewport is a Tab stop, so it shows its focus.
+#[test]
+fn a_focused_viewport_draws_a_ring() {
+    let mut harness = harness(host(12, ScrollerMode::Follow, ScrollerOpening::End));
+    harness.run();
+    let focus = rusty_theme::Theme::of_ctx(&harness.ctx).focus();
+    let rings = |harness: &Harness<'_, Host>| {
+        super::drawing::rings_in(&harness.output().shapes, focus).len()
+    };
+    let before = rings(&harness);
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Region, "Conversation"));
+    assert!(rings(&harness) > before);
+}

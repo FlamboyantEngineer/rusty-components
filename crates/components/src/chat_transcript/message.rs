@@ -524,8 +524,8 @@ impl<'a> ChatMessage<'a> {
             .flatten()
             .any(|rect| crate::common::layer::pointer_over(ui, rect));
         let focus_within = focused == Some(id)
-            || crate::common::focus_within(ui.ctx(), memory.rect)
-            || crate::common::focus_within(ui.ctx(), memory.actions);
+            || crate::focus::inside(ui, memory.rect)
+            || crate::focus::inside(ui, memory.actions);
         let open = hovered || focus_within;
 
         let sent = self.origin == ChatOrigin::Sent;

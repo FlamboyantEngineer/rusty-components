@@ -312,6 +312,8 @@ impl<'a> CodeBlock<'a> {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.set_min_height(Size::Sm.control_height(tokens_theme));
+                    // The line is as tall as its buttons, not as egui's least control.
+                    ui.spacing_mut().interact_size.y = 0.0;
                     crate::common::row_with_trail(
                         ui,
                         id.with("header"),
@@ -427,7 +429,9 @@ impl<'a> CodeBlock<'a> {
         let font = theme.mono(tokens_theme.font_size_md * scale);
         let line_height = font.size * 1.45;
         let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        let last_number = self.first_line_number + lines.len().saturating_sub(1);
+        let last_number = self
+            .first_line_number
+            .saturating_add(lines.len().saturating_sub(1));
         let digits = last_number.to_string().len();
         // `--ref-code-block-gutter: digits * 1ch + 20px`, numbers `padding-inline: 8px 12px`.
         let gutter = if self.line_numbers {
@@ -514,7 +518,7 @@ impl<'a> CodeBlock<'a> {
             let galley = lay_out(line, tokens);
             code_painter.galley(pos2(view.left() - offset, y), galley, theme.text());
             if self.line_numbers {
-                let number = (self.first_line_number + index).to_string();
+                let number = self.first_line_number.saturating_add(index).to_string();
                 let number = painter.layout_no_wrap(number, font.clone(), theme.muted());
                 painter.galley(
                     pos2(area.left() + gutter - 12.0 - number.size().x, y),
@@ -549,7 +553,6 @@ impl<'a> CodeBlock<'a> {
         let plain = colors.format(None, font, line_height);
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap_width;
-        job.wrap.break_anywhere = true;
         // Pieces of the line, each with its format, before the query's marks split them.
         let mut pieces: Vec<(Range<usize>, TextFormat)> = Vec::new();
         match line.command {

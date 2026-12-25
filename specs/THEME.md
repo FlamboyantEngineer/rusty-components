@@ -28,6 +28,9 @@
   stylesheets compute per component.
 - **2.5** A disabled widget is dimmed to the disabled opacity once: by its own colors when it is
   disabled itself, by egui when the `Ui` around it is, and once when both are.
+- **2.6** A disabled control fades as one picture, as CSS `opacity` does: its fill is see-through at
+  the disabled opacity, and a mark on that fill is `Theme::disabled_on`, the mark mixed with the
+  canvas, so white text on the accent stays readable.
 
 ## RC-THEME-3 Fonts
 

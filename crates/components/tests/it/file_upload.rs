@@ -1283,3 +1283,32 @@ fn many_refusals_are_counted_until_a_clean_offer() {
     harness.click(Role::Button, "Upload files").run();
     assert!(harness.query_by_role(Role::Alert).is_none());
 }
+
+/// RC-FILE-UPLOAD-3.2, 3.3: a row is a line of small buttons in 4 px of padding and a border, and
+/// an error stands right under it in the row's type size.
+#[test]
+fn rows_are_a_line_of_small_buttons_high() {
+    let files = vec![
+        FileUploadItem::new("a", "report.pdf").size(10),
+        FileUploadItem::new("b", "plan.pdf")
+            .size(10)
+            .error("The server refused it"),
+    ];
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = FileUpload::new("Upload files")
+            .files(&files)
+            .removable(true)
+            .show(ui);
+    });
+    harness.run();
+    let rows: Vec<egui::Rect> = (harness.get_all_by_role(Role::ListItem))
+        .map(|row| row.rect())
+        .collect();
+    let [plain, failed] = rows[..] else {
+        panic!("two rows: {rows:?}");
+    };
+    assert!((plain.height() - 34.0).abs() < 0.5, "{plain:?}");
+    assert!((failed.height() - 53.5).abs() < 1.5, "{failed:?}");
+    let error = super::drawing::painted_text(&harness, "The server refused it");
+    assert!((error.format.font_id.size - 13.0).abs() < 0.01);
+}

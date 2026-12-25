@@ -750,7 +750,7 @@ impl<'a> DockPanel<'a> {
             let usable = !pane.disabled && !forced;
             let label = galley(ui, pane.label.as_str(), font.clone());
             let count = (pane.count > 0).then(|| {
-                Badge::new(pane.count.to_string())
+                Badge::count(pane.count as usize)
                     .variant(BadgeVariant::Solid)
                     .size(Size::Sm)
             });

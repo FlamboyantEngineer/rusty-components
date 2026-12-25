@@ -8,7 +8,7 @@ use egui::{
     Align2, Color32, CornerRadius, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
     WidgetInfo, WidgetText, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::{
     Glyph, Spinner,
@@ -163,12 +163,6 @@ impl Button {
         self
     }
 
-    /// Writes the label and the glyphs in `color` instead of the variant's color, while enabled.
-    pub(crate) fn content_color(mut self, color: Color32) -> Self {
-        self.content_color = Some(color);
-        self
-    }
-
     setters! {
         /// How the button draws.
         variant(variant: Variant) = variant;
@@ -224,6 +218,13 @@ impl Button {
     /// selection fill (labs/reference/pagination.css `[data-current]`).
     pub(crate) fn current(mut self, current: bool) -> Self {
         self.current = current;
+        self
+    }
+
+    /// Draws the label and glyphs in `color` instead of the variant's ink, as an "Add" button's
+    /// accent or a jump button's info color.
+    pub(crate) fn content_color(mut self, color: Color32) -> Self {
+        self.content_color = Some(color);
         self
     }
 
@@ -299,7 +300,13 @@ impl Button {
                 } else {
                     transparent
                 },
-                transparent,
+                if self.position != GroupPosition::Alone && self.icon_only {
+                    // `[data-attached] > [data-content='icon'][data-variant='ghost'] { border: 1px
+                    // solid var(--ref-border) }` (RC-BUTTON-3.1).
+                    theme.border()
+                } else {
+                    transparent
+                },
                 theme.text(),
             ),
             Variant::Secondary | Variant::Chip => (
@@ -313,25 +320,90 @@ impl Button {
             ),
             Variant::Link => (transparent, transparent, theme.accent_ink()),
         };
-        // As in the stylesheet, selection fills only the variants without a fill of their own.
-        if self.selected
-            && matches!(
-                self.variant,
-                Variant::Secondary | Variant::Destructive | Variant::Chip
-            )
-        {
-            fill = theme.selected();
+        if self.selected {
+            self.select(theme, &mut fill, &mut border);
+        }
+        if let Some(color) = self.content_color {
+            text = color;
         }
         if self.current {
             fill = theme.selected();
             text = theme.text();
         }
         if !self.enabled || self.pending {
+            // Text on a fill of the button's own fades with it (RC-THEME-2.6).
+            let filled = matches!(self.variant, Variant::Primary | Variant::Accent);
+            text = if filled && !self.current {
+                theme.disabled_on(text)
+            } else {
+                theme.disabled(text)
+            };
             fill = theme.disabled(fill);
             border = theme.disabled(border);
-            text = theme.disabled(text);
         }
         (fill, border, text)
+    }
+
+    /// What the button senses: `self.enabled` counts the `Ui`'s state too.
+    fn sense(&self) -> Sense {
+        if !self.enabled && !self.focusable_when_disabled {
+            Sense::hover()
+        } else if !self.enabled || self.pending {
+            Sense::focusable_noninteractive()
+        } else if self.tab_stop {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        }
+    }
+
+    /// Tells assistive technology the button's name and state.
+    fn describe(&self, ui: &Ui, response: &Response) {
+        crate::common::access::widget_info(response, &|| {
+            let name = self.name.as_deref().unwrap_or_else(|| self.label.text());
+            let mut info = WidgetInfo::labeled(Role::Button, self.enabled && !self.pending, name);
+            if self.selected {
+                info.selected = Some(true);
+            }
+            info
+        });
+        if self.pending {
+            // `aria-disabled` and a busy spinner (RC-BUTTON-1.5).
+            crate::common::access::accesskit_node(
+                ui.ctx(),
+                response.id,
+                &mut egui::accesskit::Node::set_busy,
+            );
+        }
+    }
+
+    /// The fill and border of a selected button (RC-BUTTON-1.7).
+    fn select(&self, theme: &Theme, fill: &mut Color32, border: &mut Color32) {
+        // As in the stylesheet, selection fills only the variants without a fill of their own.
+        let plain = matches!(
+            self.variant,
+            Variant::Secondary | Variant::Destructive | Variant::Chip
+        );
+        match theme.flavor {
+            Flavor::Reference if plain => *fill = theme.selected(),
+            Flavor::Reference => {}
+            Flavor::Shadcn => {
+                // `[data-selected] { border-color: transparent; background: color-mix(in oklch,
+                // var(--secondary), var(--foreground) 10%) }` for these four. The chip and the
+                // destructive button keep their borders: the see-through selected color would put
+                // them behind the unselected ones.
+                let edgeless = matches!(
+                    self.variant,
+                    Variant::Secondary | Variant::Tertiary | Variant::Outline | Variant::Ghost
+                );
+                if plain || edgeless {
+                    *fill = Theme::mix(theme.surface(), theme.text(), 0.10);
+                }
+                if edgeless {
+                    *border = Color32::TRANSPARENT;
+                }
+            }
+        }
     }
 
     fn corner(&self, theme: &Theme) -> CornerRadius {
@@ -420,31 +492,14 @@ impl Widget for Button {
                 height,
             )
         };
-        let sense = if !enabled && !this.focusable_when_disabled {
-            Sense::hover()
-        } else if !enabled || this.pending {
-            Sense::focusable_noninteractive()
-        } else if this.tab_stop {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
-        let (rect, response) = ui.allocate_exact_size(desired, sense);
+        let (rect, response) = ui.allocate_exact_size(desired, this.sense());
         let response = crate::common::press::once(response);
-        crate::common::access::widget_info(&response, &|| {
-            let name = this.name.as_deref().unwrap_or_else(|| this.label.text());
-            let mut info = WidgetInfo::labeled(Role::Button, enabled, name);
-            if this.selected {
-                info.selected = Some(true);
-            }
-            info
-        });
+        this.describe(ui, &response);
 
         if ui.is_rect_visible(rect) {
             let hovered = response.hovered() && enabled && !this.pending;
             let pressed = response.is_pointer_button_down_on() && enabled && !this.pending;
             let (fill, border, text) = this.colors(&theme, hovered, pressed);
-            let text = this.content_color.filter(|_| enabled).unwrap_or(text);
             // `.ui-button { transition: background-color, border-color var(--ref-duration-fast) }`
             // (RC-BUTTON-1.10).
             let fast = theme.tokens.duration_fast;
@@ -470,6 +525,9 @@ impl Widget for Button {
             if focus_visible(&response) {
                 paint_focus_halo(painter, rect, corner, &theme);
             }
+            let on_fill = matches!(this.variant, Variant::Primary | Variant::Accent);
+            let marks = crate::common::mark_painter(ui);
+            let painter = if on_fill { &marks } else { painter };
             // The content keeps its place under the spinner, so pending never resizes the button.
             let content_color = if this.pending {
                 Color32::TRANSPARENT
@@ -518,13 +576,10 @@ impl Widget for Button {
                 glyph_at(glyph, &mut x, turns);
             }
             if this.pending {
-                Spinner::new()
-                    .size(icon)
-                    .color(theme.disabled(theme.text()))
-                    .paint(
-                        ui,
-                        egui::Rect::from_center_size(rect.center(), Vec2::splat(icon)),
-                    );
+                Spinner::new().size(icon).color(text).paint(
+                    ui,
+                    egui::Rect::from_center_size(rect.center(), Vec2::splat(icon)),
+                );
             }
         }
         let response = match (this.tooltip, this.icon_only) {
@@ -580,13 +635,14 @@ impl<'a> ToggleButton<'a> {
 impl Widget for ToggleButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let label = self.button.label.text().to_owned();
+        let usable = ui.is_enabled() && self.button.enabled && !self.button.pending;
         let mut response = ui.add(self.button.selected(*self.on));
         if response.clicked() {
             *self.on = !*self.on;
             response.mark_changed();
         }
         crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::selected(Role::Button, ui.is_enabled(), *self.on, &label)
+            WidgetInfo::selected(Role::Button, usable, *self.on, &label)
         });
         response
     }
