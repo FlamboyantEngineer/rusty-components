@@ -392,17 +392,9 @@ impl<'a> EmojiPicker<'a> {
     /// trigger opens it with focus in the search field; choosing an emoji, Escape or a press
     /// outside closes it and focus returns to the trigger (RC-EMOJI-PICKER-3.1).
     pub fn popover(self, trigger: &Response, placement: Placement) -> EmojiPopoverResponse {
-        let name = self
-            .label
-            .clone()
-            .unwrap_or_else(|| strings::EMOJI_PICKER.to_owned());
-        let mut picker = self.framed(false).auto_focus(false);
-        picker.nested = true;
+        let (popover, picker) = self.auto_focus(false).in_popover(placement);
         let mut chosen = None;
-        let response = Popover::new(("emoji-picker", picker.id_salt))
-            .label(name)
-            .placement(placement)
-            .flush(true)
+        let response = popover
             .initial_focus(InitialFocus::First)
             .show(trigger, |ui, close| {
                 let shown = picker.show(ui);
@@ -415,6 +407,21 @@ impl<'a> EmojiPicker<'a> {
             open: response.open,
             chosen,
         }
+    }
+
+    /// The popover a picker stands in, named as the picker, and the picker as it draws there.
+    pub(crate) fn in_popover(self, placement: Placement) -> (Popover, Self) {
+        let name = self
+            .label
+            .clone()
+            .unwrap_or_else(|| strings::EMOJI_PICKER.to_owned());
+        let mut picker = self.framed(false);
+        picker.nested = true;
+        let popover = Popover::new(("emoji-picker", picker.id_salt))
+            .label(name)
+            .placement(placement)
+            .flush(true);
+        (popover, picker)
     }
 
     /// Draws the picker.

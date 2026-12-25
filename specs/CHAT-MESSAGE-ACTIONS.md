@@ -11,8 +11,7 @@ response reports each command, and `delete_request` tells the actions how a conf
 as ui-components awaits `onDelete`'s promise. `ChatReaction`, `set_chat_reaction` and
 `chat_reaction_entries` keep a chat's reactions by participant.
 
-Not ported: the emoji picker in React (it offers the reaction bar's quick emoji until the library
-has an emoji picker, with no custom or recent emoji), `menuIcons`, a long touch opening the menu,
+Not ported: the custom emoji, the host's recent emoji and another emoji set in React, a long touch opening the menu,
 clipboard failures (egui's clipboard always takes the text), `setChatReaction` over a whole
 conversation (it works on one message's reactions until the chat's message model is ported), hook
 classes and caller attributes.
@@ -44,9 +43,10 @@ classes and caller attributes.
   apart), a "Comment (optional)" text area, then Skip and Submit (primary) at the end, 10 px apart.
   Submit reports the rating with the chosen reasons in their offered order and the trimmed
   comment (none when empty); Skip, Escape or a press outside reports the rating alone.
-- **3.2** React: a popover below the button's start with the quick emoji (`quick_emoji`, the
-  reaction bar's by default), focus on the first; choosing one reports `reacted` and closes it;
-  Escape or a press outside closes it.
+- **3.2** React: a popover below the button's start with the [Emoji Picker](EMOJI-PICKER.md), focus
+  in its search; choosing an emoji reports `reacted` with its glyph in the chosen skin tone and
+  closes it; Escape or a press outside closes it. The host's `quick_emoji`, when given, are a row of
+  buttons above the picker.
 - **3.3** Delete: a danger confirmation titled "Delete message?", described "The message will be
   removed from the conversation.", with Cancel (focused) and Delete. Confirming reports `deleted`;
   then `delete_request(Pending)` keeps it waiting, `Failed` keeps it open with an error, and
