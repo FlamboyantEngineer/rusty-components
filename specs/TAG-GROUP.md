@@ -2,8 +2,9 @@
 
 Reference: ui-components `specs/TAG-GROUP.md`, `labs/reference/tag-group.css`.
 
-Not ported: identity tags with avatars, rich tag content (tags hold text), and right-to-left
-arrows.
+Not ported: identity tags with avatars, rich tag content (tags hold text), right-to-left arrows and
+`disallowEmptySelection`. Tab leaves the group from the focused tag, where in ui-components it first
+reaches that tag's remove button (UIC-TAG-GROUP-2.1); Delete and Backspace remove the tag.
 
 ## RC-TAG-GROUP-1 Tags
 

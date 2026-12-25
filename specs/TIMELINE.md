@@ -11,7 +11,8 @@ clock that knows the reader's zone, so the owner passes `today`.
 
 Not ported: row property columns (duration, dependencies), assignees and their table column, item
 links and menus, chunked drawing of long timelines (egui draws only what the viewport shows),
-right-to-left axes.
+right-to-left axes, and the set of expanded groups held by the caller (the timeline keeps which
+groups are collapsed).
 
 ## RC-TIMELINE-1 Chart
 

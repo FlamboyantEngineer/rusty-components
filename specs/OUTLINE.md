@@ -66,5 +66,6 @@ outline numbers. `format_outline_number` follows Outline Number.
 
 ## Not ported
 
-Controlled expanded keys and `defaultExpandedKeys`, right-to-left key swapping, and per-entry
-redraw (egui redraws every frame).
+Controlled expanded keys and `defaultExpandedKeys`, right-to-left key swapping, per-entry redraw
+(egui redraws every frame), focus moving to the nearest entry when the focused heading is removed
+(UIC-OUTLINE-4.1), and the mark on an entry that holds the current heading (`data-current-within`).

@@ -37,4 +37,5 @@ Reference: ui-components `specs/NAVIGATION-MENU.md`, `labs/reference/navigation-
   is open, for the press, the pointer and the focus, also where it reaches past the panel's edge.
 - **2.5** An open id naming no item leaves every panel closed.
 
-Not ported: the column layout of narrow containers.
+Not ported: the column layout of narrow containers, and `openDelay` and `closeDelay` as settings (the
+times are fixed, 2.3).

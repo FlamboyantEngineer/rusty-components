@@ -49,3 +49,5 @@
   as it does on Escape during the swipe.
 
 Differences from ui-components: no promise toasts; the host updates a pending toast itself.
+Not ported: F6 moving focus to the region, the direction and distance of a swipe as settings, and
+another place for the region than the bottom end.

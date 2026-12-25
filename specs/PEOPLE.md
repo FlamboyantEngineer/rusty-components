@@ -1,5 +1,11 @@
 # Avatar, avatar group, user identity
 
+Not ported for the avatar: pressing it (UIC-AVATAR-11.3), the person card (11.6, 11.8), the name
+tooltip (11.7), the corner badge (4.2) and the `fill` size. Not ported for the group: `showsList`
+(UIC-AVATAR-GROUP-2.2), `overflowCount` and `hiddenNames` for people the caller does not pass,
+person actions and cards, the overflow menu (11.4 to 11.7), the dots layout and groups composed by
+the caller (13.1).
+
 ## RC-AVATAR-1 Content and color
 
 - **1.1** An avatar shows a picture when `image` is set and loads, else initials. An

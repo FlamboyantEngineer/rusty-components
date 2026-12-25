@@ -9,6 +9,10 @@ UIC-NUMBER-FIELD-1.3, 3.1, 9, 10 and 11; the steppers and adornments of the ordi
 radixes, typed units, scrubbing, preset steps and locales other than English: one exact mode
 serves every use.
 
+Not ported either: `largeStep` and `smallStep` (UIC-NUMBER-FIELD-3.2), the undo chord putting back
+the value's text while typing (2.4), the restore button (2.3), a place for the end adornment (3.1)
+and glyphs of the caller's own on the step buttons (3.6).
+
 ## RC-NUMBER-FIELD-1 Contract
 
 - **1.1** `Decimal` is exact (`units / 10^scale` in an `i128`, at most 36 digits), never a float:
