@@ -1,15 +1,15 @@
 //! Popover (`specs/POPOVER.md`).
 
 use crate::common::memory;
-use crate::common::press::{pressed_at, pressed_on};
+use crate::common::press::pressed_on;
 use crate::common::{access::accesskit_node, setters};
 use crate::heading::with_section_level;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
 use super::{
-    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, over,
-    panel_frame, settle, stack_touch, title_row, within,
+    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, panel_frame,
+    pressed_beyond, settle, stack_touch, title_row, within,
 };
 
 /// `POPOVER_OFFSET`: the gap between the trigger and the panel.
@@ -375,16 +375,10 @@ fn closed<R>(reason: Option<CloseReason>) -> PopoverResponse<R> {
 /// nor its trigger. The page keeps the press: in the browser it moves focus out, which closes the
 /// popover, while in egui a press focuses little but text fields (RC-POPOVER-2.3).
 fn pressed_outside(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
-    let Some(pos) = pressed_at(ctx) else {
-        return false;
-    };
-    if trigger.is_some_and(|trigger| {
+    let on_trigger = trigger.is_some_and(|trigger| {
         pressed_on(ctx, trigger.layer_id, &[trigger.interact_rect]) == Some(true)
-    }) {
-        return false;
-    }
-    ctx.layer_id_at(pos)
-        .is_none_or(|at| at != layer && !over(ctx, at, layer))
+    });
+    !on_trigger && pressed_beyond(ctx, layer)
 }
 
 /// Whether keyboard focus is on a widget outside the popover's layer and its trigger.
