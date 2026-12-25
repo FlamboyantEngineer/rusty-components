@@ -12,7 +12,7 @@ use rusty_components::{
 
 use super::host::lab_time;
 use super::{ChatLab, PLANNER, READER, assistant_people, narrow, text_message};
-use crate::section::{caption, either, either_mut, section};
+use crate::section::{Later, caption, either, either_mut, section};
 
 /// A sample record: its id, label, and what the host shows for it.
 struct Record {
@@ -186,7 +186,7 @@ fn reference_ids(sent: &ChatOutgoingMessage) -> String {
 #[derive(Debug, Default)]
 struct Accepting {
     refuses: bool,
-    waiting: Option<(usize, ChatOutgoingMessage, f64)>,
+    waiting: Later<(usize, ChatOutgoingMessage)>,
     failed: bool,
     log: String,
 }
@@ -202,15 +202,13 @@ impl Accepting {
         if std::mem::take(&mut self.failed) {
             return Submission::Failed;
         }
-        let now = ui.input(|i| i.time);
-        let Some((index, sent, due)) = self.waiting.take() else {
-            return Submission::Idle;
+        let Some((index, sent)) = self.waiting.take(ui) else {
+            return if self.waiting.is_waiting() {
+                Submission::Pending
+            } else {
+                Submission::Idle
+            };
         };
-        if now < due {
-            self.waiting = Some((index, sent, due));
-            ui.ctx().request_repaint();
-            return Submission::Pending;
-        }
         if self.refuses {
             "Not sent: the draft and its references are kept.".clone_into(&mut self.log);
             self.failed = true;
@@ -339,8 +337,7 @@ pub(crate) fn record_references(ui: &mut Ui, lab: &mut ChatLab) {
                 .show(ui)
             });
             if let Some(sent) = out.sent {
-                let now = ui.input(|i| i.time);
-                state.host.waiting = Some((index, sent, now + 0.7));
+                state.host.waiting = Later::due_in(ui, 0.7, (index, sent));
             }
             caption(
                 ui,
@@ -446,8 +443,7 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                     .show(ui)
                 });
                 if let Some(sent) = out.sent {
-                    let now = ui.input(|i| i.time);
-                    state.host.waiting = Some((index, sent, now + 0.7));
+                    state.host.waiting = Later::due_in(ui, 0.7, (index, sent));
                 }
                 if let Some(draft) = out.draft_changed {
                     *either_mut(&mut state.drafts, second) = draft

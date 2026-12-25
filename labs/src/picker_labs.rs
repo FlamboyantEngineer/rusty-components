@@ -9,7 +9,7 @@ use rusty_components::{
     SelectField, Size, Switch, TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
 };
 
-use crate::section::{caption, log, row_top as row, section};
+use crate::section::{Later, caption, log, row_top as row, section};
 
 /// A captioned column of `width` inside a row.
 fn column(ui: &mut Ui, width: f32, title: &str, content: impl FnOnce(&mut Ui)) {
@@ -50,7 +50,7 @@ pub struct PickerState {
     reviewers: Vec<String>,
     /// The lab's search: the query it answered, the query asked and when.
     people_answer: (String, Vec<PickerPerson>),
-    people_asked: Option<(String, f64)>,
+    people_asked: Later<String>,
 }
 
 impl Default for PickerState {
@@ -137,7 +137,7 @@ impl Default for PickerState {
             ],
             reviewers: vec!["u2".to_owned(), "g1".to_owned()],
             people_answer: (String::new(), Vec::new()),
-            people_asked: None,
+            people_asked: Later::default(),
             zones: {
                 let mut zones: [Option<String>; 7] = Default::default();
                 zones[0] = Some("Europe/Paris".to_owned());
@@ -1307,19 +1307,13 @@ fn directory() -> [PickerPerson; 9] {
 
 pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
     // The lab's search answers 0.4 s after the query changes.
-    let now = ui.input(|input| input.time);
-    if let Some((query, at)) = state.people_asked.clone() {
-        if now - at > 0.4 {
-            let needle = query.to_lowercase();
-            let found = directory()
-                .into_iter()
-                .filter(|person| person.name.to_lowercase().contains(&needle))
-                .collect();
-            state.people_answer = (query, found);
-            state.people_asked = None;
-        } else {
-            ui.ctx().request_repaint();
-        }
+    if let Some(query) = state.people_asked.take(ui) {
+        let needle = query.to_lowercase();
+        let found = directory()
+            .into_iter()
+            .filter(|person| person.name.to_lowercase().contains(&needle))
+            .collect();
+        state.people_answer = (query, found);
     }
     let me = directory()[0].clone();
     let recent = vec![
@@ -1327,7 +1321,7 @@ pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
         directory()[7].clone(),
         directory()[0].clone(),
     ];
-    let loading = state.people_asked.is_some();
+    let loading = state.people_asked.is_waiting();
     let results = state.people_answer.1.clone();
     section(
         ui,
@@ -1343,7 +1337,7 @@ pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
                     .placeholder("Search people")
                     .show(ui);
                 if response.query_changed {
-                    state.people_asked = Some((response.query.clone(), now));
+                    state.people_asked = Later::due_in(ui, 0.4, response.query.clone());
                 }
                 if response.field.combobox.changed.is_some() {
                     log(ui, format!("owner: {:?}", state.owners[0]));
@@ -1356,7 +1350,7 @@ pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
                     .loading(loading)
                     .show(ui);
                 if response.query_changed {
-                    state.people_asked = Some((response.query, now));
+                    state.people_asked = Later::due_in(ui, 0.4, response.query);
                 }
             });
         },

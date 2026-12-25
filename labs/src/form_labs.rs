@@ -24,7 +24,7 @@ use rusty_components::{
 };
 
 use crate::picker_labs::lab_now;
-use crate::section::{caption, log, section};
+use crate::section::{Later, caption, log, section};
 
 /// The sample document: titled sections of plain paragraphs.
 const DOCUMENT: [(&str, &str); 4] = [
@@ -114,7 +114,7 @@ pub struct FormState {
     account: String,
     live: [String; 2],
     contact: [String; 3],
-    saving_until: Option<f64>,
+    saving: Later<()>,
     layout: Vec<FormLayoutNode<bool>>,
     layout_selected: Option<String>,
     layout_values: BTreeMap<String, String>,
@@ -168,7 +168,7 @@ impl Default for FormState {
             account: "ACC-0042".to_owned(),
             live: [String::new(), "ab".to_owned()],
             contact: <[String; 3]>::default(),
-            saving_until: None,
+            saving: Later::default(),
             layout: sample_layout(),
             layout_selected: None,
             layout_values: BTreeMap::new(),
@@ -595,8 +595,7 @@ pub fn form(ui: &mut Ui, state: &mut FormState) {
 /// A form that saves for a second and then starts over for the next record.
 fn contact_form(ui: &mut Ui, state: &mut FormState) {
     ui.spacing_mut().item_spacing.y = 12.0;
-    let now = ui.input(|input| input.time);
-    let saving = state.saving_until.is_some();
+    let saving = state.saving.is_waiting();
     let [first, last, city] = &mut state.contact;
     let form = Form::new("contact").pending(saving).show(ui, |ui, form| {
         ui.horizontal(|ui| {
@@ -620,17 +619,12 @@ fn contact_form(ui: &mut Ui, state: &mut FormState) {
         });
     });
     if form.submitted {
-        state.saving_until = Some(now + 1.0);
+        state.saving = Later::due_in(ui, 1.0, ());
     }
-    if let Some(until) = state.saving_until {
-        if now < until {
-            ui.ctx().request_repaint();
-        } else {
-            state.saving_until = None;
-            log(ui, format!("Contact: added {}", state.contact[0]));
-            state.contact = <[String; 3]>::default();
-            Form::reset(ui.ctx(), form.id);
-        }
+    if state.saving.take(ui).is_some() {
+        log(ui, format!("Contact: added {}", state.contact[0]));
+        state.contact = <[String; 3]>::default();
+        Form::reset(ui.ctx(), form.id);
     }
 }
 

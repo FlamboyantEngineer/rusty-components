@@ -20,7 +20,7 @@ use rusty_components::{
 };
 use rusty_theme::Weight;
 
-use crate::section::{caption, cycled, section};
+use crate::section::{Later, caption, cycled, section};
 
 fn day(text: &str) -> Date {
     Date::parse(text).unwrap_or_else(|| Date::from_days(0))
@@ -1088,7 +1088,7 @@ struct TableLab {
     reveal: Option<(&'static str, Option<&'static str>, bool)>,
     revealed: Option<String>,
     more_rows: Vec<Stock>,
-    more_since: Option<f64>,
+    more_due: Later<()>,
     paged_rows: Vec<Stock>,
     large_rows: Vec<Stock>,
     added: usize,
@@ -1198,7 +1198,7 @@ impl Default for TableLab {
             reveal: None,
             revealed: None,
             more_rows: stock(20),
-            more_since: None,
+            more_due: Later::default(),
             paged_rows: stock(240),
             large_rows: stock(10_000),
             added: 0,
@@ -1232,16 +1232,10 @@ fn loading_more(ui: &mut Ui, lab: &mut TableLab, columns: &[TableColumn<'_, Stoc
         "Loading more",
         "Scroll to the end: the table asks for more rows, shows a loader while they arrive, and asks again once they did, up to 100 rows.",
         |ui| {
-            let now = ui.input(|input| input.time);
-            let loading = lab.more_since.is_some_and(|since| now - since < 3.0);
-            if lab.more_since.is_some() && !loading {
-                lab.more_since = None;
+            if lab.more_due.take(ui).is_some() {
                 let start = lab.more_rows.len();
                 lab.more_rows
                     .extend(stock(100).into_iter().skip(start).take(20));
-            }
-            if loading {
-                ui.ctx().request_repaint();
             }
             let response = Table::new("Arriving stock", &lab.more_rows, columns, |row| {
                 row.id.clone()
@@ -1249,12 +1243,12 @@ fn loading_more(ui: &mut Ui, lab: &mut TableLab, columns: &[TableColumn<'_, Stoc
             .max_height(300.0)
             .sticky_header(true)
             .load_more(lab.more_rows.len() < 100)
-            .loading_more(loading)
+            .loading_more(lab.more_due.is_waiting())
             .loading_message("Loading more stock")
             .size(Size::Sm)
             .show(ui, &mut lab.more);
-            if response.load_more && lab.more_since.is_none() {
-                lab.more_since = Some(now);
+            if response.load_more && !lab.more_due.is_waiting() {
+                lab.more_due = Later::due_in(ui, 3.0, ());
             }
             caption(ui, &format!("{} rows loaded.", lab.more_rows.len()));
         },
