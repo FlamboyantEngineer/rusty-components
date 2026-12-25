@@ -139,7 +139,8 @@ impl DescriptionList {
         let layout = |ui: &Ui, text: &str, font: egui::FontId, color, wrap: f32| {
             ui.fonts_mut(|fonts| fonts.layout(text.to_owned(), font, color, wrap.max(1.0)))
         };
-        let mut builder = UiBuilder::new();
+        // Two lists in one place are two lists: the rows' ids go by the list's own place.
+        let mut builder = UiBuilder::new().id_salt(("description-list", ui.next_auto_id()));
         if let Some(name) = &self.name {
             builder = builder
                 .accessibility_role(Role::List)

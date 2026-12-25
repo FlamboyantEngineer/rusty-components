@@ -1753,3 +1753,28 @@ fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
 }
+
+// RC-REACTION-BAR-1.9: two bars in one place are two bars, each with its own chips.
+#[test]
+fn two_reaction_bars_answer_their_own_presses() {
+    let mut harness = Harness::new_ui_state(
+        |ui, toggled: &mut Vec<usize>| {
+            for bar in 0..2 {
+                let list = [Reaction::new("👍").count(2)];
+                if ReactionBar::new(&list).show(ui).toggled.is_some() {
+                    toggled.push(bar);
+                }
+            }
+        },
+        Vec::new(),
+    );
+    harness.run_steps(2);
+    for bar in 0..2 {
+        let chips: Vec<_> = harness.get_all_by_label_contains("👍").collect();
+        assert_eq!(chips.len(), 2, "a chip in each bar");
+        chips[bar].click();
+        drop(chips);
+        harness.run_steps(2);
+    }
+    assert_eq!(*harness.state(), [0, 1]);
+}

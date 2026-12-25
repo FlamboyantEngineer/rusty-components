@@ -185,7 +185,13 @@ impl<'a> ReactionBar<'a> {
     }
 
     /// Draws the bar. A read-only bar or a summary without reactions draws nothing.
-    pub fn show(mut self, ui: &mut Ui) -> ReactionResponse {
+    pub fn show(self, ui: &mut Ui) -> ReactionResponse {
+        // Two bars in one place are two bars: the chips' ids go by the bar's own place.
+        let own = egui::UiBuilder::new().id_salt(("reaction-bar", ui.next_auto_id()));
+        ui.scope_builder(own, |ui| self.show_in(ui)).inner
+    }
+
+    fn show_in(mut self, ui: &mut Ui) -> ReactionResponse {
         install_color_emoji(ui.ctx());
         let shown: Vec<&Reaction> = self.reactions.iter().filter(|r| r.total() > 0).collect();
         let mut toggled = None;

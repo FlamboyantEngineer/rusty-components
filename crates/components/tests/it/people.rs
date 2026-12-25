@@ -945,3 +945,17 @@ fn a_truncated_value_shows_whole_in_a_tooltip() {
         "a value that fits shows no tooltip"
     );
 }
+
+// RC-DESCRIPTION-LIST-1.2: two lists in one place keep a row of the same label each.
+#[test]
+fn two_description_lists_keep_their_rows() {
+    let mut harness = Harness::new_ui(|ui| {
+        for owner in ["Ada", "Grace"] {
+            ui.add(DescriptionList::new([DescriptionRow::new("Owner", owner)]));
+        }
+    });
+    harness.run();
+    for row in ["Owner Ada", "Owner Grace"] {
+        harness.get_by_role_and_label(Role::ListItem, row);
+    }
+}
