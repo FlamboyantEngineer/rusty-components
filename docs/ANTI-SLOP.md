@@ -90,7 +90,7 @@ files; review reads that diff.
 | `commented-out-code` | a `//` line that is a statement, an item or a lone brace | 0 |
 | `module-wide-suppression` | `#![allow(…)]` or `#![expect(…)]`, also behind a `cfg_attr`, and either on a whole `mod` that is not a test module | 0 |
 | `unknown-requirement-id` | an `RC-` id the code names that no spec defines | 0 |
-| `requirement-without-test` | a requirement (`- **n.m**`) no test names, in a test file or a `#[cfg(test)]` module (a comment on library code tests nothing): by id in a comment (`RC-MENU-3.1, 3.2`, `RC-TREE-1.1 to 1.4` and `RC-TREE-1.1 to RC-TREE-1.4` name each), or in its name, `rc_<area>_<n>_<m>`, the numbers read in pairs (`rc_menu_3_1_3_2_…` names 3.1 and 3.2) | 0 |
+| `requirement-without-test` | a requirement (`- **n.m**`) no test names, in a test file or a `#[cfg(test)]` module (a comment on library code tests nothing): by id in a comment (`RC-MENU-3.1, 3.2`, `RC-TREE-1.1 to 1.4` and `RC-TREE-1.1 to RC-TREE-1.4` name each; the id of a group alone names none), or in its name, `rc_<area>_<n>_<m>`, the numbers read in pairs (`rc_menu_3_1_3_2_…` names 3.1 and 3.2) | 0 |
 | `weakened-lint` | a lint the workspace turns off beyond `WORKSPACE_ALLOWED`, one of `REQUIRED_LINTS` or `NO_PANICS` that is missing or turned down, or a member with its own lint table | 0 |
 | `mocking-crate` | `mockall`, `mockito`, `faux` and other stand-ins in `Cargo.lock`: pass a real host through the widget's seam | 0 |
 

@@ -318,7 +318,8 @@ def check_ids(findings, tests_name):
         if rid not in groups and rid not in requirements:
             findings["unknown-requirement-id"].append((rel, line, rid))
     for rid, rel in requirements.items():
-        if rid not in tests_name and rid.rsplit(".", 1)[0] not in tests_name:
+        # The id of its group names no requirement: a test says which of them it proves.
+        if rid not in tests_name:
             findings["requirement-without-test"].append((rel, 0, rid))
 
 

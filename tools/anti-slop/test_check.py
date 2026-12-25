@@ -131,6 +131,13 @@ class Check(unittest.TestCase):
                           ("Cargo.toml", 0, "clippy::todo = allow"),
                           ("tools/clean-build.py", 0, "NO_PANICS lacks clippy::panic")])
 
+    def test_the_id_of_a_group_names_no_requirement(self):
+        self.seed("crates/widgets/tests/it/widget.rs",
+                  "// RC-WIDGET-1, RC-WIDGET-1.1 to 1.2\n#[test]\nfn one() { assert!(true); }\n")
+        self.assertEqual(self.findings("unknown-requirement-id"), [])
+        self.assertEqual(self.findings("requirement-without-test"),
+                         [("specs/WIDGET.md", 0, "RC-WIDGET-1.3")])
+
     def test_requirement_ids(self):
         self.seed("crates/widgets/src/lib.rs", "// RC-WIDGET-1.4 and RC-WIDGET-1 and RC-OTHER-2.1\n")
         self.assertEqual([w for _, _, w in self.findings("unknown-requirement-id")],
