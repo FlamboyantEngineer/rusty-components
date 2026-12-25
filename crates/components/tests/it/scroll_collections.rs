@@ -1103,3 +1103,85 @@ fn an_outline_draws_the_entries_in_view() {
     assert!(all > 400, "a reader meets every entry: {all}");
     assert!(few < all / 4, "{few} of {all} widgets");
 }
+
+/// A four-slide carousel with a button on each slide, beside a text field. The host keeps its
+/// own `index` when `holds`.
+fn swiped(holds: bool) -> Harness<'static, (usize, Option<usize>, String)> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, (index, changed, text): &mut (usize, Option<usize>, String)| {
+            let mut shown = *index;
+            let out = Carousel::new("pictures", "Pictures", 4)
+                .index(&mut shown)
+                .swiping(true)
+                .show(ui, |ui, slide| {
+                    ui.set_min_height(120.0);
+                    let _open = ui.button(format!("Open {}", slide + 1));
+                });
+            *changed = out.changed.or(*changed);
+            if !holds {
+                *index = shown;
+            }
+            let name = ui.label("Note");
+            ui.text_edit_singleline(text).labelled_by(name.id);
+        },
+        (0, None, String::new()),
+    );
+    harness.run();
+    harness
+}
+
+// RC-CAROUSEL-2.2: a swipe takes the focus of the slide it leaves to the slide it shows.
+#[test]
+fn a_swipe_carries_the_focus() {
+    let mut harness = swiped(false);
+    harness.focus(Role::Button, "Open 1").run();
+    let from = harness.rect_of(Role::Group, "1 of 4").right_bottom() - egui::vec2(12.0, 12.0);
+    super::support::drag(&mut harness, from, from - egui::vec2(200.0, 0.0), 10);
+    assert_eq!(harness.state().0, 1);
+    assert!(harness.has_focus(Role::Group, "2 of 4"));
+}
+
+// RC-CAROUSEL-2.2: a page turn the host refuses owes no focus later.
+#[test]
+fn a_refused_page_turn_takes_no_focus_later() {
+    let mut harness = swiped(true);
+    harness.focus(Role::Button, "Open 1").run();
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(harness.state().1, Some(1), "the turn is reported");
+    assert!(harness.shows(Role::Group, "1 of 4"), "and refused");
+    harness.get_by_role(Role::TextInput).focus();
+    harness.run();
+    harness.state_mut().0 = 1;
+    harness.run();
+    assert!(harness.shows(Role::Group, "2 of 4"));
+    assert!(harness.get_by_role(Role::TextInput).is_focused());
+}
+
+// RC-CAROUSEL-1.1, RC-CAROUSEL-1.3, RC-CAROUSEL-3.1: a slide's content stands in the slide, the slide in the
+// polite live region, so a move is announced; the current picker is current, not pressed.
+#[test]
+fn a_slide_stands_in_the_live_viewport() {
+    let mut harness = swiped(false);
+    for slide in 1..=2 {
+        let mut chain = Vec::new();
+        let (open, dot) = (format!("Open {slide}"), format!("Slide {slide}"));
+        let mut node = Some(
+            harness
+                .get_by_role_and_label(Role::Button, &open)
+                .accesskit_node(),
+        );
+        while let Some(at) = node {
+            if at.role() == Role::Group {
+                chain.push((at.label(), at.live()));
+            }
+            node = at.parent();
+        }
+        let polite = egui::accesskit::Live::Polite;
+        assert_eq!(chain.len(), 2, "{chain:?}");
+        assert_eq!(chain[0].0, Some(format!("{slide} of 4")));
+        assert_eq!(chain[1], (None, polite));
+        let picker = harness.get_by_role_and_label(Role::Button, &dot);
+        assert_eq!(picker.accesskit_node().toggled(), None);
+        harness.click(Role::Button, "Next slide").run();
+    }
+}
