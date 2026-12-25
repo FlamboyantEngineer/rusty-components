@@ -1106,12 +1106,15 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
     section(
         ui,
         "A filtered panel",
-        "The query “size” keeps the rows that match, opens their sections and marks the terms.",
+        "The query “size” keeps the rows that match, opens their sections and marks the terms; the header’s own text stands before the search box.",
         |ui| {
             at_width(ui, 560.0, |ui| {
                 let mut query = std::mem::take(&mut state.property.filtered_query);
                 let _ = PropertyPanel::new("filtered")
                     .label("Filtered properties")
+                    .header(|ui| {
+                        ui.label("Text box");
+                    })
                     .searchable(true)
                     .query(&mut query)
                     .show(ui, |ui| {
