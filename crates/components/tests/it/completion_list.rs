@@ -194,3 +194,28 @@ fn rc_completion_list_1_1_floats_at_the_caret() {
     // Kept on its side, it is cut to its least height and covers the caret rather than flip.
     assert!(list.bottom() > low.bottom(), "kept below: {list:?}");
 }
+
+// RC-COMPLETION-LIST-1.1: the list is as wide as its widest option, at least 120 and at most 420 px.
+#[test]
+fn a_completion_list_is_as_wide_as_its_options() {
+    let width = |label: String| {
+        let items = [Completion::new(label)];
+        let anchor = Rect::from_min_size(pos2(40.0, 30.0), vec2(1.0, 18.0));
+        let mut harness = Harness::builder()
+            .with_size(vec2(900.0, 400.0))
+            .build_ui(move |ui| {
+                let shown: Vec<&Completion> = items.iter().collect();
+                let id = egui::Id::unique("widths");
+                let _ = CompletionList::new(id, anchor, &shown).show(ui.ctx());
+            });
+        harness.run_steps(3);
+        // The panel's 4 px padding and 1 px border stand on both sides of an option.
+        options_box(&harness).width()
+    };
+    let least = width("a".to_owned());
+    let most = width("a much longer suggestion ".repeat(8));
+    let between = width("a suggestion of a middling length".to_owned());
+    assert!((110.0..=120.0).contains(&least), "{least}");
+    assert!((410.0..=420.0).contains(&most), "{most}");
+    assert!(between > least + 40.0 && between < most - 40.0, "{between}");
+}
