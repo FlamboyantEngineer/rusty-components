@@ -320,6 +320,7 @@ fn the_approval_buttons_take_one_row() {
         assert!((0.0..40.0).contains(&gap), "{in_message} {approve} {after}");
     }
 }
+
 // RC-CHAT-TOOL-CALL-4.3: Escape goes to Deny, and from Deny on to what is around the card.
 #[test]
 fn escape_on_deny_goes_on_to_the_dialog() {
@@ -356,6 +357,7 @@ fn escape_on_deny_goes_on_to_the_dialog() {
     }
     assert!(!*harness.state(), "the dialog closes");
 }
+
 // RC-CHAT-TOOL-CALL-1.1: the label is strong and muted at the page's size, 8 px stand before the
 // status, and the body begins under the label's glyph.
 #[test]
@@ -380,4 +382,68 @@ fn a_card_reads_at_the_page_text_size() {
         .rect();
     let arguments = crate::drawing::painted_text(&harness, "Arguments").rect;
     assert!((arguments.left() - card.left() - 28.0).abs() < 0.5);
+}
+
+// RC-CHAT-TOOL-CALL-1.3: each status reads its own word, and only a running call is busy.
+#[test]
+fn every_status_reads_its_word() {
+    for (status, word) in [
+        (ToolCallStatus::Pending, "Pending"),
+        (ToolCallStatus::Running, "Running"),
+        (ToolCallStatus::ApprovalRequested, "Needs approval"),
+        (ToolCallStatus::Succeeded, "Done"),
+        (ToolCallStatus::Failed, "Failed"),
+        (ToolCallStatus::Denied, "Denied"),
+        (ToolCallStatus::Cancelled, "Cancelled"),
+    ] {
+        let call = ToolCallData {
+            status,
+            ..ToolCallData::new("c", "search_recipes")
+        };
+        let mut harness = harness(host(call));
+        harness.run_steps(2);
+        let name = format!("Search recipes {word}");
+        let trigger = harness.get_by_role_and_label(Role::Button, &name);
+        assert_eq!(
+            trigger.accesskit_node().data().is_busy(),
+            status == ToolCallStatus::Running,
+            "{word}"
+        );
+    }
+}
+
+// RC-CHAT-TOOL-CALL-1.4: a duration takes the unit of its rounded value.
+#[test]
+fn a_duration_near_a_minute_reads_as_one() {
+    let mut harness = harness(host(ToolCallData {
+        duration_ms: Some(59_950),
+        ..search()
+    }));
+    harness.run_steps(2);
+    assert!(harness.shows(Role::Button, "Search recipes Done 1 minute"));
+}
+
+// RC-CHAT-TOOL-CALL-3.1: the card opens and closes with its status until the reader toggles it;
+// from then on the reader's choice holds.
+#[test]
+fn a_card_follows_its_status_until_it_is_pressed() {
+    let mut harness = harness(host(asking()));
+    let expanded = |harness: &Harness<'_, Host>, word: &str| {
+        harness.is_expanded(Role::Button, &format!("Set oven temperature {word}"))
+    };
+    harness.run_steps(2);
+    assert_eq!(expanded(&harness, "Needs approval"), Some(true));
+    harness.state_mut().call.status = ToolCallStatus::Succeeded;
+    harness.run_steps(4);
+    assert_eq!(expanded(&harness, "Done"), Some(false));
+    harness
+        .click(Role::Button, "Set oven temperature Done")
+        .run_steps(4);
+    harness.state_mut().call.status = ToolCallStatus::Failed;
+    harness.run_steps(4);
+    assert_eq!(
+        expanded(&harness, "Failed"),
+        Some(true),
+        "the reader's choice"
+    );
 }

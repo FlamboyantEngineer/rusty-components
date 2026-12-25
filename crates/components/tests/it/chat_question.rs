@@ -538,3 +538,55 @@ fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
         "the card holds focus"
     );
 }
+
+// RC-CHAT-QUESTION-3.1, RC-CHAT-QUESTION-3.4: the arrow keys, Home and End go along the tabs and
+// keep each draft; the first question has no Back, and Back focuses the chosen radio.
+#[test]
+fn the_tabs_keep_the_drafts() {
+    let mut harness = harness(loaves(), true);
+    harness.run_steps(3);
+    assert!(!harness.shows(Role::Button, "Back"));
+    harness.click(Role::RadioButton, "Rye").run_steps(3);
+    harness.focus(Role::Tab, "Bread").run_steps(2);
+    let when = "When should it be ready?";
+    for (key, second) in [
+        (Key::ArrowRight, true),
+        (Key::Home, false),
+        (Key::End, true),
+        (Key::ArrowLeft, false),
+        (Key::ArrowRight, true),
+    ] {
+        harness.press(key).run_steps(3);
+        assert_eq!(harness.shows(Role::TextInput, when), second, "{key:?}");
+    }
+    harness.focus(Role::TextInput, when).run_steps(2);
+    harness
+        .type_in(Role::TextInput, when, "Friday")
+        .run_steps(2);
+    harness.click(Role::Button, "Back").run_steps(4);
+    assert!(harness.has_focus(Role::RadioButton, "Rye"));
+    assert_eq!(
+        chosen(&harness, Role::RadioButton, "Rye"),
+        Some(Toggled::True)
+    );
+    harness.click(Role::Tab, "Question 2").run_steps(3);
+    assert_eq!(
+        harness.value_of(Role::TextInput, when).as_deref(),
+        Some("Friday")
+    );
+}
+
+// RC-CHAT-QUESTION-1.1, RC-CHAT-QUESTION-2.2: one question names its card alone, and Submit keeps
+// the focus but sends nothing while a question has no answer.
+#[test]
+fn submit_waits_for_every_answer() {
+    let mut harness = harness(one_question(toppings()), true);
+    harness.run_steps(3);
+    let first = toppings().question;
+    harness.get_by_role_and_label(Role::Group, &format!("Question: {first}"));
+    assert!(harness.is_disabled(Role::Button, "Submit"));
+    harness.focus(Role::Button, "Submit").run_steps(2);
+    assert!(harness.has_focus(Role::Button, "Submit"));
+    harness.press(Key::Enter).run_steps(2);
+    assert_eq!(harness.state().submitted.len(), 0);
+}

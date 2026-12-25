@@ -1618,3 +1618,48 @@ fn a_press_stops_the_glide() {
         assert_eq!((top - at).abs() < 1.0, stops, "{at} -> {top}");
     }
 }
+
+// RC-CHAT-TRANSCRIPT-2.8, RC-CHAT-TRANSCRIPT-2.9, RC-CHAT-TRANSCRIPT-2.10: each delivery reads its
+// word, an error its text, and a deleted message keeps neither quote, error nor Retry.
+#[test]
+fn a_messages_footer_reads_its_state() {
+    let message = |delivery, deleted| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 400.0))
+            .build_ui(move |ui| {
+                let _ = ChatMessage::new("1")
+                    .origin(ChatOrigin::Sent)
+                    .author(ChatAuthor::new("Ana Lopez"))
+                    .quote(ChatQuoteData::new("Ben Okafor", "Noon?"))
+                    .delivery(delivery)
+                    .error(Some("The line is busy."))
+                    .retry(true)
+                    .deleted(deleted)
+                    .show_text(ui, "Hello");
+            });
+        harness.run_steps(4);
+        harness
+    };
+    for (delivery, word) in [
+        (ChatDelivery::Sending, "Sending"),
+        (ChatDelivery::Sent, "Sent"),
+        (ChatDelivery::Delivered, "Delivered"),
+        (ChatDelivery::Read, "Read"),
+        (ChatDelivery::Failed, "Not sent"),
+    ] {
+        let harness = message(delivery, false);
+        assert!(harness.shows_label(word), "{word}");
+        let error = harness.query_all_by_label("The line is busy.").next();
+        assert!(error.is_some(), "the error's text");
+        assert!(harness.shows(Role::Button, "Retry"));
+    }
+    let gone = message(ChatDelivery::Failed, true);
+    assert!(gone.shows_label("Message deleted"));
+    assert!(
+        gone.query_all_by_label("The line is busy.")
+            .next()
+            .is_none()
+    );
+    assert!(!gone.shows(Role::Button, "Retry"));
+    assert!(gone.query_by_label_contains("Noon?").is_none());
+}

@@ -2267,6 +2267,7 @@ fn boxes(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
         found.push(frame.clone());
     }
 }
+
 // RC-CHAT-2.3: a quote gives a message's words: Markdown without its marks, plain text and code as
 // written, and the names of its files when it says nothing.
 #[test]
@@ -2303,6 +2304,7 @@ fn a_quote_gives_the_words_of_the_message() {
         );
     }
 }
+
 // RC-CHAT-5.4: the header's own buttons are small and 4 px apart, whatever the page's spacing.
 #[test]
 fn the_headers_buttons_are_small_and_close() {

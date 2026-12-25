@@ -1103,6 +1103,28 @@ fn an_outline_draws_the_entries_in_view() {
     assert!(all > 400, "a reader meets every entry: {all}");
     assert!(few < all / 4, "{few} of {all} widgets");
 }
+
+// RC-CAROUSEL-1.1: the tallest slide sets the height, whichever shows.
+#[test]
+fn the_tallest_slide_sets_a_carousels_height() {
+    let mut harness = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _ = Carousel::new("heights", "Pictures", 2)
+                .index(index)
+                .show(ui, |ui, slide| {
+                    ui.allocate_space(egui::vec2(80.0, if slide == 0 { 40.0 } else { 160.0 }));
+                });
+            ui.label("Below");
+        },
+        0_usize,
+    );
+    harness.run();
+    let low = harness.rect_of_label("Below").top();
+    assert!(low >= 160.0, "{low}");
+    harness.click(Role::Button, "Next slide").run();
+    assert_eq!(harness.rect_of_label("Below").top(), low);
+}
+
 // RC-OUTLINE-5.1: typed letters find an entry whatever its accents, its first letter's too.
 #[test]
 fn typing_in_an_outline_ignores_accents() {

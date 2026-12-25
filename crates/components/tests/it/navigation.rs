@@ -1778,6 +1778,7 @@ fn two_reaction_bars_answer_their_own_presses() {
     }
     assert_eq!(*harness.state(), [0, 1]);
 }
+
 // RC-NAVIGATION-RAIL-2.3: the count of a collapsed rail hangs off the icon's corner, over the next
 // entry's fill, and leaves the icon readable.
 #[test]
@@ -1808,6 +1809,7 @@ fn a_collapsed_count_leaves_the_icon_readable() {
     let covered = covered.width().max(0.0) * covered.height().max(0.0);
     assert!(covered < icon.area() / 4.0, "{badge:?} over {icon:?}");
 }
+
 // RC-REACTION-BAR-1.1, RC-REACTION-BAR-1.4: a chip lies on the surface color and the add button is
 // muted.
 #[test]
@@ -1853,4 +1855,48 @@ fn the_summarys_last_emoji_is_whole() {
         .collect();
     assert_eq!(discs.len(), 3);
     assert!(discs.is_sorted(), "the last is painted on top: {discs:?}");
+}
+
+// RC-ACTION-ROW-1.5, RC-ACTION-ROW-1.6: a pending action refuses presses, and a pending or
+// disabled one with a menu does not open it.
+#[test]
+fn a_pending_action_refuses_its_press_and_its_menu() {
+    let mut harness = Harness::new_ui_state(
+        |ui, pressed: &mut Pressed| {
+            let items = || vec![MenuEntry::item("up", "Move up").into()];
+            let actions = [
+                RowAction::new("save", "Save").pending(true),
+                RowAction::new("move", "Move").items(items()).pending(true),
+                RowAction::new("sort", "Sort").items(items()).enabled(false),
+            ];
+            let response = ActionRow::new("row").show(ui, &actions);
+            pressed.pressed.extend(response.pressed);
+        },
+        Pressed::default(),
+    );
+    harness.run_steps(3);
+    for name in ["Save", "Move", "Sort"] {
+        harness.click_label(name).run_steps(4);
+        assert!(!harness.shows_label("Move up"), "{name}");
+    }
+    assert_eq!(harness.state().pressed, Vec::<String>::new());
+}
+
+// RC-BREADCRUMB-1.7: the menu of hidden crumbs reports the one chosen.
+#[test]
+fn a_hidden_crumb_is_reported_from_the_menu() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 80.0))
+        .build_ui_state(
+            |ui, chosen: &mut Vec<String>| {
+                let trail = Breadcrumb::new(trail()).overflow(BreadcrumbOverflow::Menu);
+                chosen.extend(trail.show(ui).action);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    harness.get_by_label_contains("more item").click();
+    harness.run();
+    harness.click_label("Garden").run();
+    assert_eq!(*harness.state(), ["garden"]);
 }

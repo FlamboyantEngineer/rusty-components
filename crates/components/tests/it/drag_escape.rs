@@ -499,6 +499,8 @@ fn assert_keys_keep_the_dialog(
     harness.run_steps(6);
     if let Some(row) = harness.query_by_role_and_label(egui::Role::RowHeader, start) {
         row.click();
+    } else if let Some(row) = harness.query_by_role_and_label(egui::Role::Row, start) {
+        row.focus();
     } else {
         harness.focus_label(start);
     }
@@ -508,7 +510,11 @@ fn assert_keys_keep_the_dialog(
     }
     assert_eq!(*harness.state(), 0, "{start}: nothing moved");
     assert!(open.get(), "{start}: the dialog stays open");
-    assert_eq!(focused_label(&harness).as_deref(), Some(end));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some(end),
+        "{start}: the focus"
+    );
     harness.press(Key::Escape).run_steps(3);
     assert!(!open.get(), "{start}: the next Escape is the dialog's");
 }
@@ -551,5 +557,5 @@ fn escape_ends_a_keyboard_edit_and_no_dialog() {
             .moved
             .is_some()
     };
-    assert_keys_keep_the_dialog(list, ("Drag Apples", "Drag Apples"), &moving);
+    assert_keys_keep_the_dialog(list, ("Apples", "Drag Apples"), &from_row);
 }

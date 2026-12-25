@@ -821,3 +821,24 @@ fn only_the_cards_in_view_draw_their_frames() {
     };
     assert_eq!(drawn(60), drawn(240));
 }
+
+// RC-BOARD-1.2: a column's count reads its number of cards, its limit, and that it is over it.
+#[test]
+fn a_columns_count_reads_its_limit() {
+    let mut state = desk();
+    if let Some(done) = state.columns.last_mut() {
+        *done = BoardColumn::new("done", "Done").limit(5);
+    }
+    let mut harness = board(state);
+    harness.run();
+    for text in [
+        "3 cards",
+        "2 cards, over the limit of 1",
+        "0 cards, limit 5",
+    ] {
+        assert!(
+            harness.query_all_by_label_contains(text).next().is_some(),
+            "{text}"
+        );
+    }
+}
