@@ -271,3 +271,33 @@ fn the_current_thumbnail_keeps_its_border() {
         },
     );
 }
+
+// RC-TIMELINE-2.4: the done part of a bar has the bar's corners only where it ends the bar.
+#[test]
+fn a_done_part_ends_in_a_straight_edge() {
+    for (progress, square) in [(0.5, true), (1.0, false)] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let rows = [TimelineRow::new("row", "Row")];
+            let first = Date::parse("2026-03-02").expect("a date");
+            let bar = TimelineItem::bar("a", "row", "Notes", first, first.add_days(4))
+                .tone(Tone::Info)
+                .progress(progress);
+            let _ = Timeline::new("Plan", &rows, &[bar]).show(ui);
+        });
+        harness.run_steps(4);
+        let theme = Theme::of_ctx(&harness.ctx);
+        let done = theme.tint(Tone::Info.fill(&theme), theme.tokens.tint_strong);
+        let corner = harness.output().shapes.iter().find_map(|clipped| {
+            if let Shape::Rect(rect) = &clipped.shape
+                && rect.fill == done
+            {
+                Some(rect.corner_radius)
+            } else {
+                None
+            }
+        });
+        let corner = corner.expect("the done part is painted");
+        assert!(corner.nw > 0);
+        assert_eq!(corner.ne == 0, square, "{progress}");
+    }
+}

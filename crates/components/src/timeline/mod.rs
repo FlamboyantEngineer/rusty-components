@@ -1145,7 +1145,12 @@ fn paint_item(
                 Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()))
             });
             if let Some(done) = done {
-                painter.rect_filled(done, radius, done_fill);
+                // The bar's corners, and a straight edge where the rest of the bar goes on.
+                let mut corner = radius;
+                if done.max.x < rect.max.x {
+                    (corner.ne, corner.se) = (0, 0);
+                }
+                painter.rect_filled(done, corner, done_fill);
             }
             let border = if conflict {
                 tokens.danger.color()
