@@ -515,15 +515,19 @@ const OPEN_TABS: [&str; 6] = ["Start", "Drafts", "Ideas", "Later", "Archive", "S
 
 pub fn tabs(ui: &mut Ui, state: &mut BasicState) {
     section(ui, "With a panel", "", |ui| {
-        let _ = ui.add(Tabs::new(
-            &mut state.tab,
-            [
-                (0, "Overview"),
-                (1, "Activity"),
-                (2, "Settings"),
-                (3, "Members"),
-            ],
-        ));
+        let _ = ui.add(
+            Tabs::new(
+                &mut state.tab,
+                [
+                    (0, "Overview"),
+                    (1, "Activity"),
+                    (2, "Settings"),
+                    (3, "Members"),
+                ],
+            )
+            .counts(vec![0, 3, 0, 8])
+            .count_tones(vec![Tone::Neutral, Tone::Warning]),
+        );
         ui.add_space(8.0);
         let text = [
             "A summary of the project.",

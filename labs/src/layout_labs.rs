@@ -718,7 +718,8 @@ fn details_panel(id: impl std::hash::Hash + std::fmt::Debug) -> DockPanel<'stati
         .pane(
             DockPane::new("comments", "Comments")
                 .glyph(Glyph::ChatBubbleLeft)
-                .count(12),
+                .count(12)
+                .count_tone(Tone::Warning),
         )
         .pane(DockPane::new("history", "History").glyph(Glyph::History))
 }

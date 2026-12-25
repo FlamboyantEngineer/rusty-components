@@ -14,14 +14,14 @@ use self::salts::Salt;
 use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::{Group, focus_clicked};
-use crate::common::{keys::removal_pressed, setters};
+use crate::common::{Tone, keys::removal_pressed, setters};
 use crate::fit::Arrows;
 use crate::{
     DropPosition, Glyph,
     common::{drag_dropped, focus_visible, galley, paint_focus_inset, reorder::alt_step, touch},
     menu::{Menu, MenuItem, context_menu_opened},
     strings,
-    text::Badge,
+    text::{Badge, BadgeVariant},
 };
 
 /// A tab's move (`reorder.onMove`, RC-TABS-2). The tabs never reorder themselves: the owner
@@ -103,6 +103,7 @@ pub struct Tabs<'a, T: PartialEq + Clone> {
     icons: Vec<Option<Glyph>>,
     descriptions: Vec<Option<String>>,
     counts: Vec<u32>,
+    count_tones: Vec<Tone>,
     count_max: u32,
     disabled: Vec<bool>,
     reorder: bool,
@@ -146,6 +147,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             icons: Vec::new(),
             descriptions: Vec::new(),
             counts: Vec::new(),
+            count_tones: Vec::new(),
             count_max: 99,
             disabled: Vec::new(),
             reorder: false,
@@ -172,9 +174,12 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         icons(icons: Vec<Option<Glyph>>) = icons;
         /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
         descriptions(descriptions: Vec<Option<String>>) = descriptions;
-        /// A count after each tab's label, by position, in a subtle badge; zero shows nothing
+        /// A count after each tab's label, by position, in a badge; zero shows nothing
         /// (`count`, RC-TABS-1.7).
         counts(counts: Vec<u32>) = counts;
+        /// Count tones by position. A non-neutral tone gives the badge a solid fill.
+        /// Neutral and omitted tones keep the subtle badge (RC-TABS-1.7).
+        count_tones(tones: Vec<Tone>) = tones;
         /// Counts above `max` show as `<max>+`; 99 by default (`countMax`, RC-TABS-1.7).
         count_max(max: u32) = max;
         /// Disabled tabs, by position: dimmed, refused by presses and skipped by the arrow keys
@@ -205,6 +210,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             icons,
             descriptions,
             counts,
+            count_tones,
             count_max,
             disabled,
             reorder,
@@ -222,6 +228,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             icons: &icons,
             descriptions: &descriptions,
             counts: &counts,
+            count_tones: &count_tones,
             count_max,
             disabled: &disabled,
             reorder,
@@ -344,6 +351,7 @@ struct Strip<'s> {
     icons: &'s [Option<Glyph>],
     descriptions: &'s [Option<String>],
     counts: &'s [u32],
+    count_tones: &'s [Tone],
     count_max: u32,
     disabled: &'s [bool],
     reorder: bool,
@@ -380,7 +388,13 @@ impl Strip<'_> {
             } else {
                 count.to_string()
             };
-            Badge::new(text).size(Size::Sm)
+            let tone = self.count_tones.get(index).copied().unwrap_or_default();
+            let badge = Badge::new(text).size(Size::Sm);
+            if tone == Tone::Neutral {
+                badge
+            } else {
+                badge.tone(tone).variant(BadgeVariant::Solid)
+            }
         })
     }
 
