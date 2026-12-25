@@ -656,12 +656,18 @@ impl<'a> CodeEditor<'a> {
             CursorIcon::ResizeVertical
         };
         let handle = handle.on_hover_cursor(icon);
-        if handle.dragged() {
-            let delta = handle.drag_delta();
-            memory.height = Some((surface.height() + delta.y).max(72.0));
+        if handle.drag_started() {
+            memory.grip_from = vec2(width, surface.height());
+        }
+        // From where the drag began, so past a limit and back the grip meets the pointer again.
+        if handle.dragged()
+            && let Some(travel) = crate::common::drag::travel(&handle)
+        {
+            let size = memory.grip_from + travel;
+            memory.height = Some(size.y.max(72.0));
             if self.resize == CodeResize::Both {
                 let room = ui.available_rect_before_wrap().right() - left;
-                memory.width = Some((width + delta.x).clamp(200.0, room.max(200.0)));
+                memory.width = Some(size.x.clamp(200.0, room.max(200.0)));
             }
         }
         let painter = ui.painter();
@@ -1047,6 +1053,8 @@ pub(crate) struct Memory {
     /// The reader's resized height and width.
     height: Option<f32>,
     width: Option<f32>,
+    /// The surface's size when the drag of its grip began.
+    grip_from: egui::Vec2,
 }
 
 impl Memory {

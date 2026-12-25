@@ -1333,3 +1333,22 @@ fn both_resizes_the_width_within_its_room() {
     let least = surface(&harness).width();
     assert!((least - 200.0).abs() < 2.5, "{least}");
 }
+
+// RC-CODE-EDITOR-1.8: the grip stays with the pointer: one that ran past the smallest size and
+// came back leaves the editor as large as it was.
+#[test]
+fn the_grip_meets_a_pointer_that_ran_past_the_smallest_size() {
+    let mut harness = both_ways(800.0);
+    let before = surface(&harness).size();
+    drag_grip(
+        &mut harness,
+        &[
+            egui::vec2(-150.0, -150.0),
+            egui::vec2(-300.0, -300.0),
+            egui::vec2(-150.0, -150.0),
+            egui::vec2(0.0, 0.0),
+        ],
+    );
+    let after = surface(&harness).size();
+    assert!((after - before).length() < 1.0, "{before:?} {after:?}");
+}
