@@ -698,7 +698,7 @@ fn swipe<S>(harness: &mut Harness<'_, S>, from: Pos2, distance: f32) {
 // RC-ANNOUNCER-1.1, RC-ANNOUNCER-1.2, RC-ANNOUNCER-1.3: messages land in the region of their
 // politeness, again when repeated.
 #[test]
-fn announcer_fills_its_live_regions() {
+fn announcer_adds_its_messages_and_nothing_else() {
     let mut harness = harness(0_u32, |ui, presses| {
         let announcer = Announcer::new("announcer");
         if ui.add(Button::new("Announce")).clicked() {
@@ -708,6 +708,8 @@ fn announcer_fills_its_live_regions() {
         }
         announcer.show(ui);
     });
+    assert!(harness.query_by_role(Role::Status).is_none());
+    assert!(harness.query_by_role(Role::Alert).is_none());
     harness.click(Role::Button, "Announce").run();
     harness.click(Role::Button, "Announce").run();
     let ctx = harness.ctx.clone();
@@ -720,7 +722,9 @@ fn announcer_fills_its_live_regions() {
         announcer.messages(&ctx, Politeness::Assertive),
         ["Connection lost", "Connection lost"]
     );
-    assert_eq!(harness.query_all_by_label("Copied").count(), 2);
+    let count = |role, label| harness.query_all_by_role_and_label(role, label).count();
+    assert_eq!(count(Role::Status, "Copied"), 2);
+    assert_eq!(count(Role::Alert, "Connection lost"), 2);
 }
 
 // --- Loading ------------------------------------------------------------------------------------
