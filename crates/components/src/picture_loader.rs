@@ -7,7 +7,9 @@ use std::io::Cursor;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use egui::load::{BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
+use egui::load::{
+    BytesLoadResult, BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint,
+};
 use egui::{ColorImage, Context, ViewportId};
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
 
@@ -183,14 +185,34 @@ impl PictureLoader {
     }
 }
 
+/// The address without the number egui puts after a `#`, the frame of a GIF or WebP.
+fn without_frame(uri: &str) -> Option<&str> {
+    egui::decode_animated_image_uri(uri)
+        .ok()
+        .map(|(plain, _frame)| plain)
+}
+
+/// The bytes of `uri`. A number after a `#` may be a frame egui adds, whose picture is the address
+/// before it, or part of the host's own address: egui numbers what is named a GIF or WebP, and
+/// bytes it knows to be one, so any other address is asked for as given first.
+fn bytes_of(ctx: &Context, uri: &str) -> BytesLoadResult {
+    let Some(plain) = without_frame(uri) else {
+        return ctx.try_load_bytes(uri);
+    };
+    let framed = ["gif", "webp"]
+        .iter()
+        .any(|kind| egui::load::has_extension(plain, kind));
+    let (first, second) = if framed { (plain, uri) } else { (uri, plain) };
+    ctx.try_load_bytes(first)
+        .or_else(|_| ctx.try_load_bytes(second))
+}
+
 impl ImageLoader for PictureLoader {
     fn id(&self) -> &'static str {
         ID
     }
 
     fn load(&self, ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        // egui names a GIF's or WebP's frame after a `#`; the first frame is the picture.
-        let uri = egui::decode_animated_image_uri(uri).map_or(uri, |(uri, _frame)| uri);
         let window = ctx.viewport_id();
         {
             let mut entries = self.entries();
@@ -211,7 +233,7 @@ impl ImageLoader for PictureLoader {
                 None => {}
             }
         }
-        match ctx.try_load_bytes(uri)? {
+        match bytes_of(ctx, uri)? {
             BytesPoll::Pending { size } => Ok(ImagePoll::Pending { size }),
             BytesPoll::Ready { bytes, .. } => {
                 // Other loaders may take what this one does not decode (SVG, say).
@@ -225,7 +247,8 @@ impl ImageLoader for PictureLoader {
     }
 
     fn forget(&self, uri: &str) {
-        self.entries().remove(uri);
+        self.entries()
+            .retain(|kept, _| kept != uri && without_frame(kept) != Some(uri));
     }
 
     fn forget_all(&self) {
@@ -492,5 +515,33 @@ mod tests {
         }
         let woken = woken.lock().unwrap_or_else(PoisonError::into_inner);
         assert!(all(&woken), "{woken:?}");
+    }
+
+    // RC-PICTURE-LOADER-1.3: an address of the host's own that ends in a number loads as given;
+    // the number egui gives a GIF's frames is no part of its address.
+    #[test]
+    fn numbered_addresses_load_as_given() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        ctx.include_bytes("bytes://photo", png(30, 3));
+        ctx.include_bytes("bytes://photo#1", png(10, 1));
+        ctx.include_bytes("bytes://photo#2", png(20, 2));
+        for (uri, width) in [
+            ("bytes://photo#1", 10),
+            ("bytes://photo#2", 20),
+            ("bytes://photo", 30),
+        ] {
+            let image = wait_for(&ctx, uri).expect("decodes");
+            assert_eq!(image.resolution()[0], width, "{uri}");
+        }
+        ctx.include_bytes("bytes://a.gif", encode(&sample(8, 8), ImageFormat::Gif));
+        let image = wait_for(&ctx, "bytes://a.gif#0").expect("decodes");
+        assert_eq!(image.resolution(), [8, 8]);
+        // Forgetting the picture forgets its frames.
+        assert!(loaded(&ctx, "bytes://a.gif#0").is_none());
+        ctx.forget_image("bytes://a.gif");
+        ctx.include_bytes("bytes://a.gif", encode(&sample(4, 4), ImageFormat::Gif));
+        let image = wait_for(&ctx, "bytes://a.gif#0").expect("decodes");
+        assert_eq!(image.resolution(), [4, 4]);
     }
 }
