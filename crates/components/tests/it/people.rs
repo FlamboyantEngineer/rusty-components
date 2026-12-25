@@ -207,6 +207,8 @@ fn relative_words() {
     assert_eq!(describe_relative_time("soon", NOON, 0, 7), None);
     let past = describe_relative_time("2026-12-13", NOON, 0, 7).map(|d| d.relation);
     assert_eq!(past, Some(Relation::Past));
+    let long = describe_relative_time("2023-02-07", NOON, 0, 5_000).map(|d| d.text);
+    assert_eq!(long.as_deref(), Some("1,406 days ago"));
 }
 
 // RC-RELATIVE-TIME-1.4, RC-RELATIVE-TIME-3.1: the words are read, the absolute date describes

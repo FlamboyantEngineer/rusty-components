@@ -5,6 +5,7 @@ use egui::{CursorIcon, Response, Role, Sense, Shape, Stroke, Ui, Widget, WidgetI
 use rusty_theme::{Theme, Weight};
 
 use crate::common::{part::str_part, setters};
+use crate::date::two_digits;
 use crate::{
     Date, TooltipExt as _,
     common::{focus_visible, galley, paint_focus_halo},
@@ -21,13 +22,6 @@ enum Value {
     DateTime { seconds: i64, offset: Option<i64> },
 }
 
-/// A clock part of exactly two digits.
-fn two_digits(text: &str) -> Option<i64> {
-    (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| text.parse().ok())
-        .flatten()
-}
-
 /// `HH`, `HHMM` or `HH:MM` after an offset's sign, in seconds.
 fn parse_offset(text: &str) -> Option<i64> {
     let (hours, minutes) = match text.len() {
@@ -35,15 +29,15 @@ fn parse_offset(text: &str) -> Option<i64> {
         4 => text.split_at_checked(2)?,
         _ => text.split_once(':')?,
     };
-    let (hours, minutes) = (two_digits(hours)?, two_digits(minutes)?);
+    let (hours, minutes) = (two_digits::<i64>(hours)?, two_digits::<i64>(minutes)?);
     (hours <= 23 && minutes <= 59).then_some(hours * 3600 + minutes * 60)
 }
 
 /// `HH:MM`, `HH:MM:SS` or `HH:MM:SS.fff`, in whole seconds.
 fn parse_clock(text: &str) -> Option<i64> {
     let mut parts = text.split(':');
-    let hours = two_digits(parts.next()?)?;
-    let minutes = two_digits(parts.next()?)?;
+    let hours = two_digits::<i64>(parts.next()?)?;
+    let minutes = two_digits::<i64>(parts.next()?)?;
     let seconds = match parts.next() {
         Some(seconds) => {
             let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, "0"));
@@ -123,11 +117,7 @@ fn clock(seconds: i64) -> String {
 }
 
 fn unit(count: i64, singular: &str) -> String {
-    if count == 1 {
-        format!("1 {singular}")
-    } else {
-        format!("{count} {singular}s")
-    }
+    crate::strings::counted(count, singular, &format!("{singular}s"))
 }
 
 /// Just past the moment the words change, in seconds: a coming moment's count falls once less

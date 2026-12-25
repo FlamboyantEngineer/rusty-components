@@ -1,6 +1,8 @@
 //! What a tool call shows as text: its label from its name, its duration and its JSON
 //! (`format-tool-call.ts`).
 
+use crate::strings;
+
 /// A word written in capitals, such as an acronym, keeps its case in a derived label.
 fn is_capitalized(word: &str) -> bool {
     word.chars().count() > 1 && word == word.to_uppercase() && word != word.to_lowercase()
@@ -101,18 +103,15 @@ pub fn duration_short(milliseconds: u64) -> String {
 /// `toolCallDuration` long: `350 milliseconds`, `1.2 seconds`, `2 minutes 5 seconds`.
 #[must_use]
 pub fn duration_long(milliseconds: u64) -> String {
-    fn plural(count: u64, one: &str, other: &str) -> String {
-        format!("{count} {}", if count == 1 { one } else { other })
-    }
     match split_duration(milliseconds) {
-        Duration::Milliseconds(ms) => plural(ms, "millisecond", "milliseconds"),
+        Duration::Milliseconds(ms) => strings::counted(ms, "millisecond", "milliseconds"),
         Duration::Tenths(10) => "1 second".to_owned(),
         Duration::Tenths(tenths) => format!("{} seconds", tenths_text(tenths)),
         Duration::Minutes(minutes, seconds) => {
-            let mut text = plural(minutes, "minute", "minutes");
+            let mut text = strings::counted(minutes, "minute", "minutes");
             if seconds > 0 {
                 text.push(' ');
-                text.push_str(&plural(seconds, "second", "seconds"));
+                text.push_str(&strings::counted(seconds, "second", "seconds"));
             }
             text
         }
