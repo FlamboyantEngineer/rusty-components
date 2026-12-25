@@ -330,3 +330,40 @@ fn a_drop_zone_shows_a_drag_and_a_disabled_one_takes_nothing() {
     drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().1, 1);
 }
+
+/// RC-FILE-UPLOAD-4.2: a zone in a disabled part of the page takes nothing and draws nothing, and
+/// reads as unavailable.
+#[test]
+fn a_drop_zone_in_a_disabled_region_takes_nothing() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, taken: &mut usize| {
+                ui.add_enabled_ui(false, |ui| {
+                    *taken += rusty_components::FileDropZone::new("panel")
+                        .label("Panel")
+                        .show(ui, |ui| {
+                            ui.allocate_space(vec2(300.0, 100.0));
+                        })
+                        .dropped
+                        .len();
+                });
+            },
+            0,
+        );
+    harness.run();
+    assert!(harness.is_disabled(Role::Group, "Panel"));
+    let rect = harness.get_by_role_and_label(Role::Group, "Panel").rect();
+    harness.event(Event::PointerMoved(rect.center()));
+    harness
+        .input_mut()
+        .hovered_files
+        .push(egui::HoveredFile::default());
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let rings = crate::drawing::rings_in(&harness.output().shapes, theme.tokens.success.color());
+    assert_eq!(rings, Vec::new(), "no border");
+    harness.input_mut().hovered_files.clear();
+    drop_file(&mut harness, "/tmp/a.png");
+    assert_eq!(*harness.state(), 0);
+}
