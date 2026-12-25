@@ -325,10 +325,19 @@ impl Badge {
         (height, padding, font_size, font_size + 2.0)
     }
 
+    /// Whether the badge is a glyph alone, in the middle of a round badge.
+    fn is_glyph_alone(&self) -> bool {
+        self.text.is_empty() && self.glyph.is_some()
+    }
+
     /// The size the badge takes.
     pub(crate) fn desired_size(&self, ui: &Ui) -> Vec2 {
         let theme = Theme::of(ui);
         let (height, padding, font_size, icon) = self.metrics(&theme);
+        if self.is_glyph_alone() {
+            // `.ui-comment-thread__status[data-icon-only] { min-width: 18px; padding: 0 }`.
+            return Vec2::splat(height);
+        }
         let label = galley(
             ui,
             self.text.as_str(),
@@ -398,7 +407,11 @@ impl Badge {
             StrokeKind::Inside,
         );
         // Inside the 1 px border.
-        let mut x = rect.min.x + 1.0 + padding;
+        let mut x = if self.is_glyph_alone() {
+            rect.center().x - icon / 2.0
+        } else {
+            rect.min.x + 1.0 + padding
+        };
         if let Some(glyph) = self.glyph {
             glyph.paint(
                 painter,

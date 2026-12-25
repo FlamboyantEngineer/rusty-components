@@ -185,7 +185,13 @@ impl<'a> ReactionBar<'a> {
     }
 
     /// Draws the bar. A read-only bar or a summary without reactions draws nothing.
-    pub fn show(mut self, ui: &mut Ui) -> ReactionResponse {
+    pub fn show(self, ui: &mut Ui) -> ReactionResponse {
+        // Two bars in one place are two bars: the chips' ids go by the bar's own place.
+        let own = egui::UiBuilder::new().id_salt(("reaction-bar", ui.next_auto_id()));
+        ui.scope_builder(own, |ui| self.show_in(ui)).inner
+    }
+
+    fn show_in(mut self, ui: &mut Ui) -> ReactionResponse {
         install_color_emoji(ui.ctx());
         let shown: Vec<&Reaction> = self.reactions.iter().filter(|r| r.total() > 0).collect();
         let mut toggled = None;
@@ -284,7 +290,8 @@ impl<'a> ReactionBar<'a> {
         } else if hovered {
             theme.hover()
         } else {
-            theme.canvas()
+            // `.ui-button[data-variant='chip'] { background: var(--ref-surface) }`.
+            theme.surface()
         };
         let painter = ui.painter();
         painter.rect(
@@ -322,8 +329,10 @@ impl<'a> ReactionBar<'a> {
     /// The add button and the emoji picker it opens (RC-REACTION-BAR-1.4); returns the emoji
     /// chosen this frame.
     fn picker(&mut self, ui: &mut Ui, takes_focus: bool) -> Option<String> {
+        // `.ui-reaction-bar__add { color: var(--ref-muted) }`.
         let button = Button::icon(Glyph::FaceSmile, "Add reaction")
             .variant(Variant::Ghost)
+            .content_color(Theme::of(ui).muted())
             .size(Size::Sm);
         let trigger = ui.add(button);
         if takes_focus {
@@ -391,7 +400,7 @@ impl<'a> ReactionBar<'a> {
             Stroke::new(1.0, border),
             StrokeKind::Inside,
         );
-        for (position, emoji) in stack.into_iter().enumerate().rev() {
+        for (position, emoji) in stack.into_iter().enumerate() {
             let center = pos2(
                 rect.min.x + 3.0 + 8.0 + 11.0 * position as f32,
                 rect.center().y,

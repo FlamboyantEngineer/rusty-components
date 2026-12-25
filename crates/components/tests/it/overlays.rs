@@ -401,7 +401,12 @@ fn confirmation_focuses_cancel_and_reports() {
             *open = false;
         }
     });
-    let _ = harness.get_by_role_and_label(Role::AlertDialog, "Delete this project?");
+    let dialog = harness.get_by_role_and_label(Role::AlertDialog, "Delete this project?");
+    assert_eq!(
+        dialog.accesskit_node().description().as_deref(),
+        Some("This cannot be undone."),
+        "the message describes it"
+    );
     assert_eq!(focused_label(&harness).as_deref(), Some("Cancel"));
     harness.click(Role::Button, "Delete").run();
     assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
@@ -690,10 +695,10 @@ fn swipe<S>(harness: &mut Harness<'_, S>, from: Pos2, distance: f32) {
 
 // --- Announcer ----------------------------------------------------------------------------------
 
-// RC-ANNOUNCER-1.1, RC-ANNOUNCER-1.2, RC-ANNOUNCER-1.3: messages land in the region of their
-// politeness, again when repeated.
+// RC-ANNOUNCER-1.1, RC-ANNOUNCER-1.2, RC-ANNOUNCER-1.3: each message is a status or an alert, again
+// when repeated; without messages there is neither.
 #[test]
-fn announcer_fills_its_live_regions() {
+fn announcer_adds_its_messages_and_nothing_else() {
     let mut harness = harness(0_u32, |ui, presses| {
         let announcer = Announcer::new("announcer");
         if ui.add(Button::new("Announce")).clicked() {
@@ -703,6 +708,8 @@ fn announcer_fills_its_live_regions() {
         }
         announcer.show(ui);
     });
+    assert!(harness.query_by_role(Role::Status).is_none());
+    assert!(harness.query_by_role(Role::Alert).is_none());
     harness.click(Role::Button, "Announce").run();
     harness.click(Role::Button, "Announce").run();
     let ctx = harness.ctx.clone();
@@ -715,7 +722,9 @@ fn announcer_fills_its_live_regions() {
         announcer.messages(&ctx, Politeness::Assertive),
         ["Connection lost", "Connection lost"]
     );
-    assert_eq!(harness.query_all_by_label("Copied").count(), 2);
+    let count = |role, label| harness.query_all_by_role_and_label(role, label).count();
+    assert_eq!(count(Role::Status, "Copied"), 2);
+    assert_eq!(count(Role::Alert, "Connection lost"), 2);
 }
 
 // --- Loading ------------------------------------------------------------------------------------
@@ -2066,4 +2075,137 @@ fn escape_gives_up_a_toasts_swipe() {
         harness.run_steps(PASSES);
         assert_eq!(*harness.state(), dismissed, "escape: {escape}");
     }
+}
+
+// RC-DISCLOSURE-1.1, RC-DISCLOSURE-3.1: the page's spacing stays out of a disclosure and between
+// the rows of an accordion, and inside a panel it is the page's.
+#[test]
+fn the_page_spacing_stays_out_of_a_disclosure() {
+    let heights = |gap: f32| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(400.0, 500.0))
+            .build_ui_state(
+                move |ui, inside: &mut f32| {
+                    ui.spacing_mut().item_spacing.y = gap;
+                    rusty_components::Accordion::new("faq").show(ui, |group| {
+                        for name in ["One", "Two", "Three"] {
+                            group.item(name, name, |ui| {
+                                ui.label("Text");
+                            });
+                        }
+                    });
+                    rusty_components::Disclosure::new("d", "Alone")
+                        .default_expanded(true)
+                        .show(ui, |ui| {
+                            *inside = ui.spacing().item_spacing.y;
+                            ui.label("Shown")
+                        });
+                },
+                0.0,
+            );
+        harness.run();
+        assert_eq!(*harness.state(), gap, "the content keeps the page's");
+        let top = |name| {
+            harness
+                .get_by_role_and_label(Role::Button, name)
+                .rect()
+                .top()
+        };
+        let title = harness.get_by_role_and_label(Role::Button, "Alone").rect();
+        let shown = crate::drawing::painted_text(&harness, "Shown").rect.top();
+        [
+            top("Two") - top("One"),
+            top("Three") - top("Two"),
+            shown - title.bottom(),
+        ]
+    };
+    assert_eq!(heights(8.0), heights(0.0));
+    assert_eq!(heights(20.0), heights(0.0));
+}
+
+// RC-FOCUS-3.2, RC-DRAWER-2.3: Escape during a swipe puts the drawer back, whether Escape closes it
+// or not.
+#[test]
+fn escape_gives_up_a_drawers_swipe() {
+    for escape_closes in [true, false] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 600.0))
+            .build_ui_state(
+                move |ui, open: &mut bool| {
+                    let _ = rusty_components::Drawer::new("d")
+                        .title("Filters")
+                        .escape_dismiss_disabled(!escape_closes)
+                        .show(ui.ctx(), open, |ui, _| ui.label("Body"));
+                },
+                true,
+            );
+        harness.run_steps(30);
+        let label = crate::drawing::painted_text(&harness, "Body").rect;
+        let start = egui::pos2(label.left() + 20.0, 400.0);
+        harness.event(egui::Event::PointerMoved(start));
+        harness.event(primary(start, true));
+        harness.run_steps(2);
+        for step in 1..=5 {
+            harness.event(egui::Event::PointerMoved(
+                start + egui::vec2(50.0 * step as f32, 0.0),
+            ));
+            harness.run_steps(1);
+        }
+        harness.press(Key::Escape).run_steps(20);
+        assert!(*harness.state(), "it stays open");
+        let back = crate::drawing::painted_text(&harness, "Body").rect;
+        assert!(
+            (back.left() - label.left()).abs() < 1.0,
+            "{back:?} from {label:?}"
+        );
+        harness.event(primary(start, false));
+        harness.run_steps(20);
+        assert!(*harness.state(), "its release does nothing");
+    }
+}
+
+// RC-TOUR-2.4: a tour the host closes starts over when it opens again.
+#[test]
+fn a_tour_the_host_closed_starts_over() {
+    let steps = ["One", "Two"].map(|name| rusty_components::TourStep::new(name, "Text"));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, (open, step): &mut (bool, usize)| {
+                let _ = rusty_components::Tour::new("t", &steps).show(ui.ctx(), open, step);
+            },
+            (true, 0),
+        );
+    harness.run_steps(4);
+    harness.click(Role::Button, "Next").run_steps(4);
+    assert_eq!(harness.state().1, 1);
+    harness.state_mut().0 = false;
+    harness.run_steps(4);
+    assert_eq!(harness.state().1, 0);
+    // The step a host sets while the tour is closed is where it opens.
+    harness.state_mut().1 = 1;
+    harness.run_steps(2);
+    harness.state_mut().0 = true;
+    harness.run_steps(4);
+    assert_eq!(*harness.state(), (true, 1));
+}
+
+// RC-LOADING-1.1: the title's row and the row of the step are as tall as their text.
+#[test]
+fn a_loading_cards_rows_are_as_tall_as_their_text() {
+    let height = |step: bool| {
+        let mut harness = harness((), move |ui, ()| {
+            let card = LoadingCard::new().label("Importing").progress(0.42);
+            ui.add(if step { card.step(2, 3) } else { card });
+        });
+        harness.run_steps(2);
+        raised_frame(&harness).map_or(0.0, |frame| frame.height())
+    };
+    let (plain, stepped) = (height(false), height(true));
+    // Padding and border 34, a title of 21, a gap of 8 and the bar.
+    assert!((64.0..=70.0).contains(&plain), "{plain}");
+    assert!(
+        (22.0..=28.0).contains(&(stepped - plain)),
+        "{stepped} {plain}"
+    );
 }

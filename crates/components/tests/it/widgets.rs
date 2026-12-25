@@ -1543,3 +1543,38 @@ fn an_accent_bar_marks_the_current_thumbnail() {
         assert!(bars[0].top() > picture.bottom(), "{slide}: under it");
     }
 }
+
+// RC-BUTTON-1.4, RC-BUTTON-1.5, RC-BUTTON-1.6: an icon button is a ghost square; a pending button
+// keeps its size and its focus; a disabled one is dimmed.
+#[test]
+fn a_buttons_states_keep_its_box() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Button::icon(rusty_components::Glyph::Trash, "Delete"));
+        ui.add(Button::new("Save"));
+        ui.add(Button::new("Save").pending(true));
+        ui.add(Button::new("Close").enabled(false));
+    });
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let icon = harness.rect_of(Role::Button, "Delete");
+    assert_eq!(icon.width(), icon.height());
+    let frame = crate::drawing::frame_over(&harness.output().shapes, icon);
+    assert!(frame.is_none_or(|(fill, _)| fill == egui::Color32::TRANSPARENT));
+    let saves: Vec<_> = harness
+        .get_all_by_role_and_label(Role::Button, "Save")
+        .collect();
+    let [plain, pending] = &saves[..] else {
+        panic!("two Save buttons");
+    };
+    assert_eq!(plain.rect().size(), pending.rect().size());
+    pending.focus();
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_all_by_role_and_label(Role::Button, "Save")
+            .last()
+            .is_some_and(|save| save.is_focused())
+    );
+    let close = crate::drawing::painted_text(&harness, "Close");
+    assert_ne!(close.color, theme.text(), "dimmed");
+}

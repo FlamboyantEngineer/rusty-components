@@ -330,10 +330,11 @@ impl egui::Widget for ProseTable {
 }
 
 impl ProseTable {
-    /// The size of its text: the medium text size unless the table sets its own.
+    /// The size of its text: that of the text around it (`.ui-prose-table { font: inherit }`)
+    /// unless the table sets its own.
     fn size(&self, ui: &Ui) -> f32 {
         self.text_size
-            .unwrap_or_else(|| Theme::of(ui).tokens.font_size_md)
+            .unwrap_or_else(|| egui::FontSelection::Default.resolve(ui.style()).size)
     }
 
     /// Draws the table with `cells` in place of its rows' plain text: its rows give their number

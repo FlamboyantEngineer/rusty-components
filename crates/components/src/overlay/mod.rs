@@ -369,10 +369,11 @@ pub(crate) fn stack_touch(ctx: &Context, id: Id) -> bool {
 }
 
 /// Takes an Escape pressed this pass for the overlay `id`: only when it is the newest open overlay,
-/// no menu or select of egui is open in it, and no widget drawn before took the key
-/// (RC-OVERLAY-2.1).
+/// no menu or select of egui is open in it, no widget drawn before took the key, and it ended no
+/// drag: egui stops the dragged widget on the pass of the Escape (RC-OVERLAY-2.1).
 pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
     is_newest(ctx, id)
+        && ctx.drag_stopped_id().or(ctx.dragged_id()).is_none()
         && !egui::Popup::is_any_open(ctx)
         && !ctx.input(|input| {
             input
@@ -437,6 +438,8 @@ struct FocusState {
     /// The widget of that layer that had focus as this pass began, or that an Escape of this pass
     /// took it from.
     inside: Option<Id>,
+    /// The overlay's own stop held focus last, and nothing took it since.
+    anchored: bool,
     /// The last pass the overlay showed in.
     seen: u64,
 }
@@ -517,6 +520,7 @@ impl Focus {
             stage: 0,
             layer: None,
             inside: None,
+            anchored: false,
             seen: pass,
         };
         memory::store(ctx, self.id, state);
@@ -580,7 +584,19 @@ impl Focus {
             ui.memory_mut(|memory| memory.move_focus(FocusDirection::Next));
         }
         let rect = Rect::from_min_size(ui.cursor().min, Vec2::ZERO);
-        let response = ui.interact(rect, anchor_id, Sense::FOCUSABLE);
+        // A stop only while the overlay opens and until focus has gone on from it, as an element
+        // focused by program is in a page (RC-OVERLAY-3.2).
+        let opening = initial != InitialFocus::None && state.as_ref().is_some_and(|s| s.stage < 3);
+        let held = match ui.memory(egui::Memory::focused) {
+            Some(focused) => focused == anchor_id,
+            None => state.as_ref().is_some_and(|state| state.anchored),
+        };
+        let sense = if opening || held {
+            Sense::FOCUSABLE
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, anchor_id, sense);
         widget_info(&response, &|| {
             WidgetInfo::labeled(Role::GenericContainer, true, label)
         });
@@ -589,6 +605,7 @@ impl Focus {
             return;
         };
         state.layer = Some(ui.layer_id());
+        state.anchored = held;
         match (initial, state.stage) {
             (InitialFocus::None, _) => {}
             // The first pass: blocking starts with the next pass, so ask for the anchor then.

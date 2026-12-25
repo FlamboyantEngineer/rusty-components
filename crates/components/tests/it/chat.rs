@@ -2267,3 +2267,61 @@ fn boxes(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
         found.push(frame.clone());
     }
 }
+
+// RC-CHAT-2.3: a quote gives a message's words: Markdown without its marks, plain text and code as
+// written, and the names of its files when it says nothing.
+#[test]
+fn a_quote_gives_the_words_of_the_message() {
+    let marked = "**Bring** the [map](https://x.test/a) and `rope`\n\n- one\n- two";
+    let file = |id: &str, name: &str| AttachmentData::new(id, name, "application/pdf");
+    let files = ChatPart::Files(rusty_components::ChatFilesPart {
+        id: None,
+        attachments: vec![file("f1", "map.pdf"), file("f2", "route.pdf")],
+    });
+    let plain = ChatPart::Text(ChatTextPart {
+        text: "2 * 3 * 4".to_owned(),
+        format: Some(rusty_components::ChatTextFormat::Plain),
+        ..ChatTextPart::default()
+    });
+    for (parts, words) in [
+        (vec![text(marked)], "Bring the map and rope one two"),
+        (vec![plain], "2 * 3 * 4"),
+        (vec![files.clone()], "map.pdf, route.pdf"),
+        (vec![text("**Two** files"), files], "Two files"),
+    ] {
+        let quoted = ChatMessageData::new("m1", Some("ana"), "2026-03-02T09:00:00Z", parts);
+        let mut answer = message("m2", Some("me"), "2026-03-02T09:05:00Z", "Will do");
+        answer.reply_to = Some("m1".to_owned());
+        let mut harness = harness(host(vec![quoted, answer], ChatPreset::Assistant));
+        harness.run();
+        let shown: Vec<_> = crate::drawing::painted_texts(&harness)
+            .into_iter()
+            .map(|painted| painted.text)
+            .collect();
+        assert!(
+            shown.iter().any(|shown| shown == words),
+            "{words}: {shown:?}"
+        );
+    }
+}
+
+// RC-CHAT-5.4: the header's own buttons are small and 4 px apart, whatever the page's spacing.
+#[test]
+fn the_headers_buttons_are_small_and_close() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui(|ui| {
+            ui.spacing_mut().item_spacing.x = 20.0;
+            let _ = Chat::new("small", &[], &people(), "me")
+                .settings_button(true)
+                .history_button(true)
+                .new_chat_button(true)
+                .show(ui);
+        });
+    harness.run_steps(4);
+    let [settings, history, new_chat] =
+        ["AI settings", "Chat history", "New chat"].map(|name| harness.rect_of(Role::Button, name));
+    assert_eq!(settings.size(), egui::vec2(24.0, 24.0));
+    assert!((history.left() - settings.right() - 4.0).abs() < 0.5);
+    assert!((new_chat.left() - history.right() - 4.0).abs() < 0.5);
+}

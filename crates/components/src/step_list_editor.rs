@@ -16,6 +16,8 @@ use crate::common::{Tone, galley};
 use crate::drag_handle::DragHandle;
 use crate::feedback::EmptyState;
 use crate::field::{Density, LabelLayout};
+use crate::fit::Seat;
+use crate::focus;
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
 use crate::outline::{NumberOptions, format_outline_number};
@@ -208,6 +210,8 @@ struct EditorMemory {
     /// go.
     focus: Option<FocusTarget>,
     focusing: Option<FocusTarget>,
+    /// The step holding the focus.
+    seat: Seat,
     /// The step being dragged by its handle.
     drag: RowDrag,
 }
@@ -280,6 +284,10 @@ impl<'a> StepListEditor<'a> {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: EditorMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         memory.focusing = memory.focus.take();
+        if memory.focusing.is_none() && memory.seat.lost(ui, steps, |step| &step.id) {
+            let heir = memory.seat.next(steps, |step| &step.id);
+            memory.focusing = Some(next_focus(steps, heir));
+        }
         let announcer = self
             .announcer
             .unwrap_or_else(|| Announcer::new(id.with("moves")));
@@ -316,6 +324,10 @@ impl<'a> StepListEditor<'a> {
                             }
                         }
                     });
+                    let held = rows.iter().find_map(|(step, rect)| {
+                        focus::focused_in(ui, *rect).map(|focused| (step.as_str(), focused))
+                    });
+                    memory.seat.note(steps, |step| &step.id, held);
                     Self::drag_feedback(ui, steps, &rows, &mut memory, &mut action);
                 }
                 if !self.read_only {
@@ -702,6 +714,13 @@ fn new_step_id(steps: &[EditorStep], memory: &mut EditorMemory) -> String {
     }
 }
 
+/// Where the focus goes from a step that left the list: into the step at `heir`, or to Add step
+/// when none is left (RC-STEP-LIST-EDITOR-2.2, RC-STEP-LIST-EDITOR-4.2).
+fn next_focus(steps: &[EditorStep], heir: Option<usize>) -> FocusTarget {
+    heir.and_then(|heir| steps.get(heir))
+        .map_or(FocusTarget::Add, |step| FocusTarget::Field(step.id.clone()))
+}
+
 /// Applies a step's action; returns whether the steps changed.
 fn apply_action(
     steps: &mut Vec<EditorStep>,
@@ -741,12 +760,10 @@ fn apply_action(
         },
         StepAction::Delete => {
             steps.remove(index);
-            memory.focus = Some(
-                steps
-                    .get(index)
-                    .or_else(|| index.checked_sub(1).and_then(|before| steps.get(before)))
-                    .map_or(FocusTarget::Add, |step| FocusTarget::Field(step.id.clone())),
-            );
+            memory.focus = Some(next_focus(
+                steps,
+                Some(index.min(steps.len().saturating_sub(1))),
+            ));
             true
         }
         StepAction::Drop(target) => match resolve_step_drop(steps, step_id, &target) {

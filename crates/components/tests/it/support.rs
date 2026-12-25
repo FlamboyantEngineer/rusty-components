@@ -346,3 +346,20 @@ pub(super) fn drawn_at_every_width(show: impl Fn(&mut Ui) + 'static) -> Harness<
     }
     harness
 }
+
+/// What screen readers were told of: every node of a live region that has words, by its id. A node
+/// that joins them is announced, one that stays is not.
+pub(super) fn spoken<S>(harness: &Harness<'_, S>) -> Vec<(String, String)> {
+    harness
+        .root()
+        .children_recursive()
+        .filter_map(|node| {
+            let node = node.accesskit_node();
+            let text = node.label().or_else(|| node.value())?;
+            let told = node.live() != egui::accesskit::Live::Off
+                && node.role() != Role::TextRun
+                && !text.is_empty();
+            told.then(|| (format!("{:?}", node.id()), text))
+        })
+        .collect()
+}

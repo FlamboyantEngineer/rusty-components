@@ -114,6 +114,8 @@ impl egui::Widget for LoadingCard {
                 // width.
                 ui.set_width((width - 34.0).max(0.0));
                 ui.spacing_mut().item_spacing.y = 8.0;
+                // The rows are as tall as their text, not as a control.
+                ui.spacing_mut().interact_size.y = 0.0;
                 ui.horizontal(|ui| {
                     ui.label(
                         crate::common::rich(

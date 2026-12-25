@@ -401,6 +401,7 @@ pub fn file_field(ui: &mut Ui, state: &mut FileState) {
             });
         },
     );
+    crate::option_labs::file_field(ui);
 }
 
 impl FileState {
@@ -518,6 +519,7 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
                 .show(ui);
         },
     );
+    crate::option_labs::file_upload(ui);
 }
 
 /// Two host panels that take files (RC-FILE-UPLOAD-4), and the window's own handler, which

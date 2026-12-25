@@ -632,3 +632,58 @@ fn a_title_and_a_footer_take_no_more_than_their_lines() {
     // 8 px of padding around an 18 px line and the rule over it.
     assert!((footer - title - 35.0).abs() < 1.5, "{footer} over {title}");
 }
+
+// RC-CARD-6.2: a card that holds its own state starts as `default_expanded` says, and its toggle
+// hides the footer with the body.
+#[test]
+fn a_card_that_holds_its_state_starts_collapsed() {
+    let mut harness = Harness::new_ui(|ui| {
+        Card::new("own")
+            .title("Harvest")
+            .collapsible(true)
+            .default_expanded(false)
+            .footer(|ui| {
+                ui.label("Footer text");
+            })
+            .show(ui, |ui| {
+                ui.label("Body text");
+            });
+    });
+    harness.run();
+    for shown in [false, true, false] {
+        assert_eq!(harness.shows_label("Body text"), shown);
+        assert_eq!(harness.shows_label("Footer text"), shown);
+        harness.click(Role::Button, "Details Harvest").run();
+    }
+}
+
+// RC-CARD-7.1, RC-CARD-7.2: a card lower than its compact height is compact; a minimal one shows
+// its abbreviation in place of the title.
+#[test]
+fn a_minimal_card_shows_its_abbreviation() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(240.0, 400.0))
+        .build_ui(|ui| {
+            Card::new("minimal")
+                .title("Orchard row")
+                .abbreviation("OR")
+                .summary(|ui| {
+                    ui.label("Twelve trees");
+                })
+                .presentation_steps(PresentationSteps {
+                    compact: None,
+                    minimal: Some(PresentationStep::width(360.0)),
+                })
+                .show(ui, |ui| {
+                    ui.label("Body text");
+                });
+        });
+    harness.run();
+    let painted: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|painted| painted.text)
+        .collect();
+    assert!(painted.iter().any(|text| text == "OR"), "{painted:?}");
+    assert!(!painted.iter().any(|text| text == "Orchard row"));
+    assert!(!painted.iter().any(|text| text == "Twelve trees"));
+}

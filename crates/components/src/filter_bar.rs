@@ -211,9 +211,9 @@ impl<'a> FilterBar<'a> {
                         Button::new(strings::ADD_FILTER)
                             .start_glyph(Glyph::Plus)
                             .variant(Variant::Ghost)
+                            .content_color(Theme::of(ui).accent_ink())
                             .size(Size::Sm),
                     )
-                    .chevron(false)
                     .size(Size::Sm)
                     .show(ui, |menu| {
                         let mut chosen = None;
@@ -231,8 +231,10 @@ impl<'a> FilterBar<'a> {
                     if !conditions.is_empty()
                         && ui
                             .add(
+                                // `.ui-filter-bar__clear { color: var(--ref-muted) }`.
                                 Button::new(strings::CLEAR_ALL_FILTERS)
                                     .variant(Variant::Ghost)
+                                    .content_color(Theme::of(ui).muted())
                                     .size(Size::Sm),
                             )
                             .clicked()
@@ -427,7 +429,7 @@ fn pill(ui: &mut Ui, theme: &Theme, text_width: f32) -> (Response, Rect) {
     let height = Size::Sm.control_height(theme.tokens);
     let text = vec2(text_width + 2.0 * CHIP_PADDING, height);
     // `.ui-filter-bar__chip-remove { margin-inline-end: 2px }`, inside a 1-pixel border.
-    let size = vec2(text.x + height - 4.0 + 2.0 + 2.0, height + 2.0);
+    let size = vec2(text.x + height + 2.0 + 2.0, height + 2.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let corner = rusty_theme::radius(theme.tokens.radius_full);
     ui.painter().rect_filled(rect, corner, theme.surface());
@@ -445,7 +447,7 @@ fn finish_pill(
 ) -> bool {
     let corner = rusty_theme::radius(Theme::of(ui).tokens.radius_full);
     paint_border(ui, rect, corner, border, dashed);
-    let side = text.height() - 4.0;
+    let side = text.height();
     let remove = Rect::from_min_size(
         pos2(text.max.x, rect.center().y - side / 2.0),
         Vec2::splat(side),

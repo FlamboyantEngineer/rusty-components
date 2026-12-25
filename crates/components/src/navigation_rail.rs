@@ -88,6 +88,8 @@ pub struct RailUi<'u> {
     order: Vec<Id>,
     response: NavigationRailResponse,
     expand_rail: bool,
+    /// The counts of a collapsed rail, drawn over the icons after the last entry.
+    badges: Vec<(Rect, Badge)>,
 }
 
 impl RailUi<'_> {
@@ -175,15 +177,34 @@ impl RailUi<'_> {
                         order: std::mem::take(&mut self.order),
                         response: std::mem::take(&mut self.response),
                         expand_rail: self.expand_rail,
+                        badges: std::mem::take(&mut self.badges),
                     };
                     add(&mut nested);
                     self.order = nested.order;
                     self.response = nested.response;
                     self.expand_rail = nested.expand_rail;
+                    self.badges = nested.badges;
                 });
             });
         }
         response
+    }
+
+    /// Draws the counts of a collapsed rail over its entries, inside `clip`.
+    fn paint_badges(&mut self, clip: Rect) {
+        if self.badges.is_empty() {
+            return;
+        }
+        let theme = Theme::of(self.ui);
+        let mut over = self.ui.new_child(UiBuilder::new());
+        over.set_clip_rect(clip);
+        for (rect, badge) in &self.badges {
+            // `box-shadow: 0 0 0 2px var(--ref-canvas)`.
+            let ring = rect.expand(2.0);
+            let round = rusty_theme::radius(ring.height() / 2.0);
+            over.painter().rect_filled(ring, round, theme.canvas());
+            badge.paint(&over, *rect);
+        }
     }
 
     /// The id of the entry `label` of the group or the rail being built: entries of one label are
@@ -217,6 +238,11 @@ impl RailUi<'_> {
         let response = crate::common::press::once(self.ui.interact(rect, id, Sense::click()));
         self.order.push(id);
         let count_text = count.and_then(rail_count_text);
+        // `.ui-badge[data-count][data-size='sm']`, "99+" past 99 (RC-NAVIGATION-RAIL-2.3).
+        let badge = count
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|count| *count > 0)
+            .map(|count| Badge::count(count).max(99).size(Size::Sm));
         let name = match &count_text {
             Some(count) => format!("{label} {count}"),
             None => label.to_owned(),
@@ -260,14 +286,16 @@ impl RailUi<'_> {
                 painter.galley(lead_center - letters.size() / 2.0, letters, theme.text());
             }
             if self.collapsed {
-                if let Some(count) = &count_text {
-                    let badge = Badge::new(count.as_str()).size(Size::Sm);
+                if let Some(badge) = badge {
                     let size = badge.desired_size(self.ui);
                     let badge_rect = Rect::from_min_size(
                         pos2(rect.max.x - 2.0 - size.x, rect.min.y), // inset-inline-end: 2px
                         size,
                     );
-                    badge.paint(self.ui, badge_rect);
+                    // `.ui-badge[data-placement='overlay'] { transform: translate(40%, -40%) }`:
+                    // off the icon's corner, which stays readable.
+                    let out = vec2(0.4 * size.x, -0.4 * size.y);
+                    self.badges.push((badge_rect.translate(out), badge));
                 }
             } else {
                 let mut x = rect.min.x + 8.0;
@@ -288,8 +316,7 @@ impl RailUi<'_> {
                     glyph.paint(painter, indicator, theme.muted());
                     right -= 14.0 + 8.0;
                 }
-                if let Some(count) = &count_text {
-                    let badge = Badge::new(count.as_str()).size(Size::Sm);
+                if let Some(badge) = &badge {
                     let size = badge.desired_size(self.ui);
                     let badge_rect = Rect::from_min_size(
                         pos2(right - size.x, rect.center().y - size.y / 2.0),
@@ -479,8 +506,12 @@ impl<'a> NavigationRail<'a> {
                                         order: Vec::new(),
                                         response: NavigationRailResponse::default(),
                                         expand_rail: false,
+                                        badges: Vec::new(),
                                     };
                                     body(&mut rail_ui);
+                                    // The body's padding, where a badge hangs over its entry.
+                                    let clip = body_rect.expand2(vec2(8.0, 4.0));
+                                    rail_ui.paint_badges(clip.intersect(rect));
                                     order = rail_ui.order;
                                     response = rail_ui.response;
                                     expand_rail = rail_ui.expand_rail;

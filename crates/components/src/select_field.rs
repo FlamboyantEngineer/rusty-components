@@ -13,7 +13,7 @@ use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::common::{access::Describe as _, setters};
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
@@ -892,9 +892,8 @@ impl Run {
                 .and_then(|chosen| options.iter().position(|option| option.id == *chosen))
                 .unwrap_or(count.saturating_sub(1));
             let label = |at: usize| options.get(at).map(|option| option.label.as_str());
-            let fold = TypeaheadFold::Lowercase;
             let typeahead = &mut self.memory.typeahead;
-            let next = typeahead.step(ui, TYPEAHEAD_PAUSE, fold, from, count, label);
+            let next = typeahead.step(ui, TYPEAHEAD_PAUSE, from, count, label);
             if let Some(next) = next.and_then(|at| options.get(at)) {
                 self.activate = Some(RowKey::Option(next.id.clone()));
             }

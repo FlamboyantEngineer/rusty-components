@@ -38,7 +38,7 @@ key.
   picker searching the options' names for people, segmented True and False, and nothing for
   empty and not empty. Each edit writes the condition at once. With `now`, the clock, the date
   fields' calendars open on today's month and offer today (RC-DATE-TIME-FIELD-2.2).
-- **2.3** "Add filter" (a ghost menu button) lists the fields in order; choosing one appends a new
+- **2.3** "Add filter" (a ghost menu button in the accent ink) lists the fields in order; choosing one appends a new
   condition on it and opens its editor.
 - **2.4** Each chip's remove button ("Remove filter <text>") removes its condition, and "Clear all"
   (shown while there is a condition) removes every one; both move focus to the add button.

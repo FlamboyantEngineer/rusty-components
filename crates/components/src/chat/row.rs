@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use egui::Ui;
 
-use super::model::{awaits_reader, has_written_text, read_message_text, to_excerpt};
+use super::model::{awaits_reader, has_written_text, message_excerpt, read_message_text};
 use super::{Chat, ChatResponse, State, ThinkingUntil};
 use crate::{
     Avatar, ChatAuthor, ChatDelivery, ChatMessage, ChatMessageActions, ChatMessageData, ChatOrigin,
@@ -102,7 +102,7 @@ pub(super) fn draw(
         message.status == ChatStatus::Error || message.delivery == Some(ChatDelivery::Failed);
     let retries = chat.can_retry.as_ref().is_none_or(|check| check(message));
     view = view.retry(chat.commands.retry && failed && retries);
-    if let Some(quote) = quote_of(chat, message) {
+    if let Some(quote) = quote_of(ui.ctx(), chat, message) {
         view = view.quote(quote);
     }
 
@@ -439,7 +439,11 @@ fn framed<'m>(
 }
 
 /// The message a message replies to, quoted.
-fn quote_of(chat: &Chat<'_>, message: &ChatMessageData) -> Option<ChatQuoteData> {
+fn quote_of(
+    ctx: &egui::Context,
+    chat: &Chat<'_>,
+    message: &ChatMessageData,
+) -> Option<ChatQuoteData> {
     let id = message.reply_to.as_deref()?;
     let quoted = chat.messages.iter().find(|m| m.id == id)?;
     let author = quoted
@@ -448,7 +452,7 @@ fn quote_of(chat: &Chat<'_>, message: &ChatMessageData) -> Option<ChatQuoteData>
         .map(|id| chat.name_of(id))
         .unwrap_or_default();
     Some(
-        ChatQuoteData::new(author, to_excerpt(&read_message_text(quoted)))
+        ChatQuoteData::new(author, message_excerpt(ctx, quoted, chat.text_format))
             .message_id(quoted.id.clone()),
     )
 }

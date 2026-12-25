@@ -21,7 +21,7 @@ use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{access::accesskit_node, setters};
 use crate::common::{focus_visible, paint_focus_inset};
-use crate::fit::{Typeahead, TypeaheadFold};
+use crate::fit::{Seat, Typeahead};
 use crate::relative_time::Clock;
 use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
 use crate::{
@@ -70,6 +70,8 @@ struct State {
     active: Option<String>,
     /// A row to focus this frame.
     focus: Option<String>,
+    /// Where the focus stood, to hand it on (RC-FOCUS-1.5).
+    seat: Seat,
     /// Focus moved by keys, so its ring shows.
     keyboard: bool,
     typeahead: Typeahead,
@@ -339,6 +341,13 @@ impl ChatList<'_> {
             rows.iter().map(|c| c.id.as_str()).collect()
         };
 
+        if let Some(heir) = state.seat.heir(&list, &keys, |key| key, |_| true)
+            && let Some(key) = keys.get(heir)
+        {
+            state.focus = Some((*key).to_owned());
+        }
+        // The row that holds the focus, or whose menu does.
+        let mut held: Option<(&str, Id)> = None;
         // Keys on the focused row (RC-CHAT-LIST-5, RC-CHAT-LIST-3.2).
         let focused = list.memory(egui::Memory::focused);
         let focused_index = keys.iter().position(|key| Some(row_id(key)) == focused);
@@ -379,8 +388,7 @@ impl ChatList<'_> {
                     || crate::common::press::take(input, Modifiers::NONE, Key::Space)
             });
             let title = |at: usize| rows.get(at).map(|row| row.title.as_str());
-            let fold = TypeaheadFold::Lowercase;
-            let found = (state.typeahead).step(&list, pause, fold, index, keys.len(), title);
+            let found = (state.typeahead).step(&list, pause, index, keys.len(), title);
             if choose && let Some(key) = keys.get(index) {
                 out.selected = Some((*key).to_owned());
             }
@@ -569,6 +577,9 @@ impl ChatList<'_> {
                                 )
                                 .is_some();
                             }
+                            if menu_open || response.has_focus() {
+                                held = Some((key, response.id));
+                            }
                             // `[data-hovered], [data-pressed], [data-menu-open]`: the hover fill;
                             // selected: between hover and pressed.
                             let fill = if is_selected {
@@ -652,6 +663,7 @@ impl ChatList<'_> {
             }
         }
         state.load_focused = load_focused;
+        state.seat.note(&keys, |key| key, held);
 
         if let Some(key) = &out.selected
             && !self.controlled

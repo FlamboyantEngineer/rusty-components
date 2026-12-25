@@ -26,7 +26,7 @@ use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
     date::{PLANNING_DAYS, SpanPart as Edge, drag_span},
-    fit::hold_arrows,
+    fit::{Seat, hold_arrows},
     focus_visible, strings,
 };
 
@@ -241,6 +241,8 @@ struct Memory {
     collapsed: BTreeSet<String>,
     drag: Option<Drag>,
     offset: Vec2,
+    /// Where the focus stood, to hand it on (RC-FOCUS-1.5).
+    seat: Seat,
 }
 
 /// One visible row: its depth from 1, whether it is a group, and its place.
@@ -634,16 +636,11 @@ impl<'a> Timeline<'a> {
                     [Tier::Major, Tier::Minor].map(|tier| cells_in(tier, from, view.width()));
                 let major_starts: BTreeSet<i64> =
                     major_cells.iter().map(|cell| cell.start.days()).collect();
-                for cell in &minor_cells {
-                    let x = origin.x + cell.x + 0.5;
+                let grid = minor_cells.iter().map(|cell| {
                     let strong = major_starts.contains(&cell.start.days()) || cell.start < first;
-                    let color = if strong { border } else { soft };
-                    painter.vline(x, canvas.y_range(), Stroke::new(1.0, color));
-                }
-                for index in 0..shown.len() {
-                    let bottom = origin.y + (index + 1) as f32 * row_height - 0.5;
-                    painter.hline(canvas.x_range(), bottom, Stroke::new(1.0, soft));
-                }
+                    (origin.x + cell.x + 0.5, if strong { border } else { soft })
+                });
+                paint_grid(&painter, canvas, grid, (shown.len(), row_height), soft);
                 // Where each drawn item sits, with drafts applied.
                 let mut placed: HashMap<&str, (Rect, (Date, Date))> = HashMap::new();
                 for item in self.items {
@@ -662,6 +659,15 @@ impl<'a> Timeline<'a> {
                     let rect = item_rect(item, days, first, self.scale, origin.x, top, row_height);
                     placed.insert(item.id.as_str(), (rect, days));
                 }
+                let drawn = |index| {
+                    let item: Option<&TimelineItem> = self.items.get(index);
+                    item.is_some_and(|item| placed.contains_key(item.id.as_str()))
+                };
+                let heir = memory.seat.heir(ui, self.items, |item| &item.id, drawn);
+                let heir = heir
+                    .and_then(|index| self.items.get(index))
+                    .map(|item| item.id.as_str());
+                let mut held: Option<(&str, egui::Id)> = None;
                 // Connectors behind the items (RC-TIMELINE-1.7).
                 let conflicts = paint_connectors(
                     &painter,
@@ -689,6 +695,13 @@ impl<'a> Timeline<'a> {
                     let response = crate::common::drag::primary(crate::common::press::once(
                         ui.interact(rect, item_id, sense),
                     ));
+                    if heir == Some(item.id.as_str()) {
+                        response.request_focus();
+                        ui.ctx().request_repaint();
+                    }
+                    if response.has_focus() {
+                        held = Some((&item.id, item_id));
+                    }
                     let selected = self
                         .selection
                         .as_ref()
@@ -828,6 +841,7 @@ impl<'a> Timeline<'a> {
                         let _ = response.on_hover_cursor(cursor);
                     }
                 }
+                memory.seat.note(self.items, |item| &item.id, held);
                 // Today, over the rows (RC-TIMELINE-1.8).
                 if let Some(today) = self.today
                     && today >= first
@@ -1211,6 +1225,23 @@ fn paint_item(
                 theme.text(),
             );
         }
+    }
+}
+
+/// The chart's gridlines: a vertical one at each place in its color, and one under each row.
+fn paint_grid(
+    painter: &egui::Painter,
+    canvas: Rect,
+    columns: impl Iterator<Item = (f32, Color32)>,
+    (rows, row_height): (usize, f32),
+    color: Color32,
+) {
+    for (x, color) in columns {
+        painter.vline(x, canvas.y_range(), Stroke::new(1.0, color));
+    }
+    for row in 1..=rows {
+        let bottom = canvas.top() + row as f32 * row_height - 0.5;
+        painter.hline(canvas.x_range(), bottom, Stroke::new(1.0, color));
     }
 }
 

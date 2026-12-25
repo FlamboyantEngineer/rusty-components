@@ -495,3 +495,30 @@ fn rc_media_viewer_3_2_no_preview() {
         }
     }
 }
+
+// RC-DIALOG-1.2, RC-MEDIA-VIEWER-1.2: the count and the controls of the header stand on one line.
+#[test]
+fn the_header_controls_stand_on_one_line() {
+    let mut harness = harness(items());
+    harness.run();
+    let button = |name: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, name)
+            .rect()
+            .center()
+            .y
+    };
+    let close = button("Close");
+    let count = crate::drawing::painted_text(&harness, "1 of 4").rect;
+    for (what, middle) in [
+        ("count", count.center().y),
+        ("Zoom in", button("Zoom in")),
+        ("Rotate clockwise", button("Rotate clockwise")),
+        ("Download", button("Download wide.png")),
+    ] {
+        assert!(
+            (middle - close).abs() <= 1.0,
+            "{what} at {middle}, Close at {close}"
+        );
+    }
+}

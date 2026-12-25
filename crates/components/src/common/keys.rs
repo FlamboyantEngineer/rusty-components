@@ -29,11 +29,12 @@ pub(crate) fn take_exact(input: &mut egui::InputState, modifiers: Modifiers, key
     taken
 }
 
-/// Takes Control+Enter or Command+Enter from the input.
+/// Takes Control+Enter or Command+Enter from the input, and gives whether it went down this pass:
+/// held, the chord submits once and its repeats do nothing.
 #[cfg(feature = "conversation")]
 pub(crate) fn consume_submit(input: &mut egui::InputState) -> bool {
-    input.consume_key(Modifiers::COMMAND, Key::Enter)
-        || input.consume_key(Modifiers::CTRL, Key::Enter)
+    let command = super::press::take(input, Modifiers::COMMAND, Key::Enter);
+    super::press::take(input, Modifiers::CTRL, Key::Enter) || command
 }
 
 /// The keys that submit, as the platform writes them: `Ctrl+Enter`, with `⌘` on a Mac.

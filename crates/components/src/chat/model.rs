@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 
 use crate::{
-    AttachmentData, AttachmentStatus, ChatAuthor, ChatMessageData, ChatPart, ComposerMessage,
-    MessageToken, PresenceStatus,
+    AttachmentData, AttachmentStatus, ChatAuthor, ChatMessageData, ChatPart, ChatTextFormat,
+    ComposerMessage, MessageToken, PresenceStatus,
 };
 
 /// Who takes part: a person or an assistant (`ChatParticipant.kind`).
@@ -236,13 +236,71 @@ pub(crate) fn read_message_text(message: &ChatMessageData) -> Cow<'_, str> {
 const EXCERPT_LENGTH: usize = 140;
 
 /// One line of `text`, cut with an ellipsis past 140 characters (`toExcerpt`), between letters.
-pub(crate) fn to_excerpt(text: &str) -> String {
+fn to_excerpt(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= EXCERPT_LENGTH {
         return line;
     }
     let cut = crate::common::whole_prefix(&line, EXCERPT_LENGTH - 1);
     format!("{}\u{2026}", cut.trim_end())
+}
+
+/// What a quote of the message says (RC-CHAT-2.3): an excerpt of its words, Markdown without its
+/// marks (`format` is that of a part without one) and plain text and code as written, else the
+/// names of its files. Its Markdown is read again only when the message changes.
+pub(crate) fn message_excerpt(
+    ctx: &egui::Context,
+    message: &ChatMessageData,
+    format: ChatTextFormat,
+) -> String {
+    let said: Vec<_> = message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            ChatPart::Text(text) => Some((text.format.unwrap_or(format), text.text.as_str())),
+            ChatPart::Code(code) => Some((ChatTextFormat::Plain, code.code.as_str())),
+            ChatPart::Files(_)
+            | ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
+        })
+        .collect();
+    let id = egui::Id::unique(("chat-excerpt", &message.id));
+    let excerpt = crate::common::memory::memo(ctx, id, &said, || excerpt_of(&said));
+    if !excerpt.is_empty() {
+        return excerpt;
+    }
+    let files: Vec<_> = message
+        .parts
+        .iter()
+        .filter_map(|part| {
+            if let ChatPart::Files(part) = part {
+                Some(part.attachments.iter().map(|file| file.name.as_str()))
+            } else {
+                None
+            }
+        })
+        .flatten()
+        .collect();
+    to_excerpt(&files.join(", "))
+}
+
+/// An excerpt of what a message `said`, each part in its format.
+fn excerpt_of(said: &[(ChatTextFormat, &str)]) -> String {
+    let words: Vec<_> = said
+        .iter()
+        .map(|(format, text)| match format {
+            ChatTextFormat::Markdown => Cow::Owned(crate::markdown::document_plain_text(
+                &crate::parse_markdown(text),
+            )),
+            ChatTextFormat::Plain => Cow::Borrowed(*text),
+        })
+        .collect();
+    to_excerpt(&words.join(" "))
 }
 
 /// Whether the message has written text: a text part holding more than spaces.

@@ -985,3 +985,17 @@ fn relative_time_shows_that_it_tells_more() {
         "the only tab stop, Tab comes round to it"
     );
 }
+
+// RC-DESCRIPTION-LIST-1.2: two lists in one place keep a row of the same label each.
+#[test]
+fn two_description_lists_keep_their_rows() {
+    let mut harness = Harness::new_ui(|ui| {
+        for owner in ["Ada", "Grace"] {
+            ui.add(DescriptionList::new([DescriptionRow::new("Owner", owner)]));
+        }
+    });
+    harness.run();
+    for row in ["Owner Ada", "Owner Grace"] {
+        harness.get_by_role_and_label(Role::ListItem, row);
+    }
+}

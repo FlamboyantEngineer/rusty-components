@@ -1,7 +1,7 @@
 //! Card grid: cards as a navigable, selectable collection (`specs/CARD.md`, RC-CARD-5).
 
 use crate::common::{memory, setters};
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
+use crate::fit::{Seat, TYPEAHEAD_PAUSE, Typeahead};
 use std::collections::BTreeSet;
 
 use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, pos2, vec2};
@@ -64,6 +64,8 @@ struct GridMemory {
     pending_focus: Option<String>,
     /// A card had focus last frame.
     focused: bool,
+    /// Where the focus stood, to hand it on (RC-FOCUS-1.5).
+    seat: Seat,
     typeahead: Typeahead,
 }
 
@@ -170,6 +172,14 @@ impl CardGrid {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: GridMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let usable = |key: &str| !self.disabled_keys.iter().any(|disabled| disabled == key);
+        let usable_at = |index: usize| items.get(index).is_some_and(|item| usable(&item.key));
+        if let Some(heir) = memory.seat.heir(ui, items, |item| &item.key, usable_at)
+            && let Some(item) = items.get(heir)
+        {
+            memory.stop = Some(item.key.clone());
+            memory.pending_focus = Some(item.key.clone());
+            ui.ctx().request_repaint();
+        }
         if memory
             .stop
             .as_ref()
@@ -305,27 +315,22 @@ impl CardGrid {
         let response = ui.allocate_rect(used, Sense::hover());
         members.join(&response);
         memory.focused = focused.is_some();
+        let held = focused.and_then(|index| items.get(index));
+        let held = held.map(|item| (item.key.as_str(), id.with(("item", &item.key))));
+        memory.seat.note(items, |item| &item.key, held);
         // Arrow keys in two dimensions, Home and End, typeahead (RC-CARD-5.1).
         if let Some(from) = focused {
             let count = items.len();
-            let usable_at = |i: usize| items.get(i).is_some_and(|item| usable(&item.key));
             let target = grid_target(ui, from, columns, count, usable_at);
             // Typeahead wins over a step pressed in the same pass.
             let target = memory
                 .typeahead
-                .step(
-                    ui,
-                    TYPEAHEAD_PAUSE,
-                    TypeaheadFold::Lowercase,
-                    from,
-                    count,
-                    |i| {
-                        items
-                            .get(i)
-                            .filter(|item| usable(&item.key))
-                            .map(|item| &*item.text_value)
-                    },
-                )
+                .step(ui, TYPEAHEAD_PAUSE, from, count, |i| {
+                    items
+                        .get(i)
+                        .filter(|item| usable(&item.key))
+                        .map(|item| &*item.text_value)
+                })
                 .or(target);
             if let Some(item) = target.and_then(|target| items.get(target)) {
                 let key = item.key.clone();

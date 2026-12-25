@@ -114,7 +114,13 @@ impl<'a> Tour<'a> {
         let mut response = TourResponse::default();
         let focus = Focus::new(self.id);
         let count = self.steps.len();
-        let at = (*step).min(count.saturating_sub(1));
+        let mut at = (*step).min(count.saturating_sub(1));
+        if !*open && focus.seen(ctx).is_some() {
+            // The host closed it: it starts over next time (RC-TOUR-2.4).
+            Focus::new(self.id.with(("step", at))).close(ctx);
+            *step = 0;
+            at = 0;
+        }
         let Some(current) = self.steps.get(at).filter(|_| *open) else {
             focus.close(ctx);
             return response;

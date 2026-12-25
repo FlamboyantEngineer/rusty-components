@@ -508,6 +508,7 @@ pub fn segmented(ui: &mut Ui, state: &mut BasicState) {
             SegmentedChoice::new(&mut state.density, [(0, "Compact"), (1, "Comfortable")]),
         );
     });
+    crate::option_labs::segmented(ui);
 }
 
 /// The tabs of the reorder and close sample.
@@ -617,6 +618,7 @@ pub fn tabs(ui: &mut Ui, state: &mut BasicState) {
             ui.add_space(4.0);
         }
     });
+    crate::option_labs::tabs(ui);
 }
 
 pub fn tooltips(ui: &mut Ui) {

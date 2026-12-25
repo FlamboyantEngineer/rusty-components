@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use super::access::tell_text;
 use super::engine::{
     self, BlockId, Changed, EditorLook, Engine, Keys, PaintOptions, RichTextError,
 };
@@ -410,7 +411,14 @@ fn show_engine(
                 },
             );
         });
-        changed = changed.or(handle_input(ui, engine, editable, input.menu_keys, time));
+        changed = changed.or(handle_input(
+            ui,
+            id,
+            engine,
+            editable,
+            input.menu_keys,
+            time,
+        ));
     }
     // Alt+F10 moves focus into the selection toolbar (RC-RICH-TEXT-EDITOR-7.2).
     let toolbar_focus =
@@ -475,6 +483,7 @@ fn show_engine(
     }
 
     describe(ui, engine, options, &response);
+    tell_text(ui, id, engine, (top, bottom), doc_origin);
     let selection = engine
         .selection_rect()
         .map(|selected| selected.translate(doc_origin.to_vec2()).intersect(rect))
@@ -553,6 +562,7 @@ fn task_boxes(
 )]
 fn handle_input(
     ui: &Ui,
+    id: Id,
     engine: &mut Engine,
     editable: bool,
     menu_keys: bool,
@@ -647,6 +657,13 @@ fn handle_input(
                 changed
             }
             Event::Paste(text) if editable => engine.paste(fonts, time, text),
+            // Dictation and the like put their text where the selection is.
+            Event::AccessKitActionRequest(accesskit::ActionRequest {
+                action: accesskit::Action::ReplaceSelectedText,
+                target_node,
+                data: Some(accesskit::ActionData::Value(text)),
+                ..
+            }) if editable && *target_node == id.accesskit_id() => engine.paste(fonts, time, text),
             _ => Changed::default(),
         });
         changed = changed.or(step);
@@ -704,6 +721,8 @@ fn describe(ui: &Ui, engine: &Engine, options: &SurfaceOptions<'_>, response: &R
         }
         if options.read_only {
             node.set_read_only();
+        } else if enabled {
+            node.add_action(accesskit::Action::ReplaceSelectedText);
         }
         if options.disabled {
             node.set_disabled();

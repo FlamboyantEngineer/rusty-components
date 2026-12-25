@@ -74,6 +74,27 @@ impl FeedbackAction {
     }
 }
 
+/// The builder of the `Ui` that is or holds a live region known by `salt`. Its id does not count
+/// the widgets before it: a region of another id is a new one, which screen readers announce again.
+/// Regions of one salt in one place are told apart by their turn in the pass.
+fn region(ui: &Ui, salt: impl std::hash::Hash + std::fmt::Debug) -> UiBuilder {
+    let id = ui.scope_id().with(("live-region", salt));
+    let pass = ui.ctx().cumulative_pass_nr();
+    let turn = match memory::load::<(u64, usize)>(ui.ctx(), id) {
+        Some((seen, turn)) if seen == pass => turn + 1,
+        _ => 0,
+    };
+    memory::store(ui.ctx(), id, (pass, turn));
+    UiBuilder::new().scope_id(id.with(turn))
+}
+
+/// Draws words of the region around them, which says them whole: they are not told a second time.
+fn quiet(ui: &Ui, words: &Response) {
+    crate::common::access::accesskit_node(ui.ctx(), words.id, &mut |node| {
+        node.set_live(Live::Off);
+    });
+}
+
 /// What [`InlineError::show`] and [`Banner::show`] report.
 #[derive(Clone, Debug)]
 pub struct FeedbackResponse {
@@ -92,6 +113,7 @@ pub struct FeedbackResponse {
 #[must_use = "show it with `inline_error.show(ui)`"]
 #[derive(Clone, Debug)]
 pub struct InlineError {
+    id_salt: Option<IdSalt>,
     message: String,
     tone: Tone,
     pending: bool,
@@ -103,6 +125,7 @@ impl InlineError {
     /// A danger message reading `message`.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
+            id_salt: None,
             message: message.into(),
             tone: Tone::Danger,
             pending: false,
@@ -118,6 +141,13 @@ impl InlineError {
         /// A check still running: a spinner in place of the glyph, muted, a polite status
         /// (RC-INLINE-ERROR-2.2).
         pending(pending: bool) = pending;
+    }
+
+    /// Tells it from other errors of the same words in one place, such as those of two files, which
+    /// else go by their order (RC-INLINE-ERROR-1.8).
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id_salt = Some(IdSalt::new(id_salt));
+        self
     }
 
     /// Draws a Retry link; [`FeedbackResponse::retry`] reports it.
@@ -155,7 +185,8 @@ impl InlineError {
         let indent = glyph + 6.0;
         let mut retry = false;
         let mut action = None;
-        let inner = ui.scope_builder(UiBuilder::new(), |ui| {
+        let region = region(ui, (self.id_salt, &self.message));
+        let inner = ui.scope_builder(region, |ui| {
             let origin = ui.cursor().min;
             Frame::new()
                 .inner_margin(Margin {
@@ -393,7 +424,7 @@ impl Banner {
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
-        let builder = UiBuilder::new().accessibility_label(label);
+        let builder = region(ui, self.id_salt).accessibility_label(label);
         ui.scope_builder(builder, |ui| {
             live_region(ui, ui.unique_id(), role, live);
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -416,24 +447,27 @@ impl Banner {
                     let gap = if self.title.is_empty() { 0.0 } else { 4.0 };
                     job.append(&self.description, gap, format(regular));
                 }
-                ui.label(job);
+                let words = ui.label(job);
+                quiet(ui, &words);
                 return;
             }
             if !self.title.is_empty() {
-                ui.label(
+                let words = ui.label(
                     RichText::new(&self.title)
                         .font(strong)
                         .color(theme.text())
                         .line_height(line_height),
                 );
+                quiet(ui, &words);
             }
             if !self.description.is_empty() {
-                ui.label(
+                let words = ui.label(
                     RichText::new(&self.description)
                         .font(regular)
                         .color(theme.text())
                         .line_height(line_height),
                 );
+                quiet(ui, &words);
             }
         });
     }
@@ -609,7 +643,8 @@ impl SaveStatus {
         let inner = row_scope(ui, UiBuilder::new(), (height, Align::Center), |ui| {
             // gap: 8px between the message and Retry; 4px inside the message.
             ui.spacing_mut().item_spacing.x = 8.0;
-            row_scope(ui, UiBuilder::new(), (height, Align::Center), |ui| {
+            let region = region(ui, id);
+            row_scope(ui, region, (height, Align::Center), |ui| {
                 live_region(ui, ui.unique_id(), AkRole::Status, Live::Polite);
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if !shown {
@@ -764,20 +799,21 @@ impl EmptyState {
         } else {
             format!("{} {}", self.title, self.description)
         };
-        let mut builder = UiBuilder::new().layout(Layout::top_down(cross));
-        if self.variant == EmptyVariant::Loading {
+        let loading = self.variant == EmptyVariant::Loading;
+        let mut builder = region(ui, &self.title).layout(Layout::top_down(cross));
+        if loading {
             builder = builder.accessibility_label(label);
         }
         let response = Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.scope_builder(builder, |ui| {
-                if self.variant == EmptyVariant::Loading {
+                if loading {
                     live_region(ui, ui.unique_id(), AkRole::Status, Live::Polite);
                 }
                 // gap: 4px.
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let icon = if self.small { 20.0 } else { 32.0 };
-                if self.variant == EmptyVariant::Loading {
+                if loading {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(icon), egui::Sense::hover());
                     Spinner::new()
                         .size(icon)
@@ -793,13 +829,16 @@ impl EmptyState {
                 }
                 if !self.title.is_empty() {
                     // `.ui-empty-state { font-style: italic }` slants the title too.
-                    ui.add(
+                    let title = ui.add(
                         Heading::new(self.title.as_str(), level)
                             .font(theme.font(tokens.font_size, Weight::Strong))
                             .color(theme.text())
                             .italics(true)
                             .line_height(theme.line_height(tokens.font_size)),
                     );
+                    if loading {
+                        quiet(ui, &title);
+                    }
                 }
                 if !self.description.is_empty() {
                     let text = RichText::new(&self.description)
@@ -812,10 +851,13 @@ impl EmptyState {
                     } else {
                         egui::Label::new(text).halign(Align::Center)
                     };
-                    ui.add(label);
+                    let words = ui.add(label);
+                    if loading {
+                        quiet(ui, &words);
+                    }
                 }
-                // margin-top: 8px (sm 4px); gap: 8px.
-                ui.add_space(if self.small { 0.0 } else { 4.0 });
+                // margin-top: 8px (sm 4px), beside the flex gap of 4px.
+                ui.add_space(if self.small { 4.0 } else { 8.0 });
                 // Centred actions start where last frame's width centres them.
                 let id = ui.unique_id().with("actions-width");
                 let last: f32 = memory::load(ui.ctx(), id).unwrap_or(0.0);

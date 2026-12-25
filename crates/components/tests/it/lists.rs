@@ -1331,3 +1331,19 @@ fn escape_keeps_the_last_row_of_a_list_that_needs_one() {
     harness.press(Key::Escape).run();
     assert_eq!(chosen(&harness), ["1"]);
 }
+
+// RC-LIST-ROW-2.4: the title of a row in the usual size is the page's text, not a control's.
+#[test]
+fn a_row_title_takes_the_page_text_size() {
+    let mut harness = Harness::new_ui(|ui| {
+        List::new("files").show(ui, |list| {
+            list.row(ListRow::new("report", "Report.pdf").meta("Updated yesterday"));
+        });
+    });
+    harness.run();
+    let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
+    let title = crate::drawing::painted_text(&harness, "Report.pdf");
+    assert_eq!(title.format.font_id.size, tokens.font_size);
+    let meta = crate::drawing::painted_text(&harness, "Updated yesterday");
+    assert_eq!(meta.format.font_id.size, tokens.font_size_sm);
+}

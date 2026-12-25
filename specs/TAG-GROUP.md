@@ -19,7 +19,8 @@ arrows.
 - **1.3** `removable(true)` ends each enabled tag with a 16 pixel round remove button (a 12 pixel
   close glyph), named "Remove" and the tag's text, which is no Tab stop. Delete or Backspace on the
   focused tag removes it, or every selected tag when it is selected; `removed` reports the keys and
-  focus moves to the next enabled tag (else the previous). A tag with keyboard focus in a removable
+  focus moves to the next enabled tag (else the previous), as when the application removes the
+  focused tag. A tag with keyboard focus in a removable
   group is described by `strings::REMOVE_TAG_DESCRIPTION`.
 - **1.4** With a `selection_mode`, a press (or Enter and Space) selects a tag: single replaces the
   selection, multiple toggles. A selected tag is filled with the accent tint over the canvas, a selectable

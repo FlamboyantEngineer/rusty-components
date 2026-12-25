@@ -7,7 +7,7 @@ use crate::common::keys::take_exact;
 use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{memory, setters};
-use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
+use crate::fit::{Step, Typeahead, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -1476,7 +1476,6 @@ impl<'a> Tree<'a> {
             .step(
                 ui,
                 crate::fit::TYPEAHEAD_PAUSE,
-                TypeaheadFold::Lowercase,
                 place,
                 rows.len(),
                 |index| {

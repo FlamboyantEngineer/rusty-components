@@ -1258,3 +1258,28 @@ fn tab_walks_through_a_long_list() {
         Some("Remove file 40.pdf")
     );
 }
+
+// RC-FILE-UPLOAD-1.2, RC-FILE-UPLOAD-2.3: the description ends with the count limit; more than
+// three refusals are counted by reason, and an offer whose files all pass removes the message.
+#[test]
+fn many_refusals_are_counted_until_a_clean_offer() {
+    let mut harness = upload(UploadState {
+        chooser: ["a", "b", "c", "d"]
+            .map(|name| OfferedFile::new(format!("{name}.txt"), "text/plain", 100))
+            .to_vec(),
+        max_files: Some(5),
+        ..UploadState::default()
+    });
+    let button = harness.get_by_role_and_label(Role::Button, "Upload files");
+    assert_eq!(
+        button.accesskit_node().description().as_deref(),
+        Some("PDF or images · Up to 1,000 B · Up to 5 files")
+    );
+    harness.click(Role::Button, "Upload files").run();
+    let alert = harness.get_by_role(Role::Alert);
+    let text = alert.accesskit_node().label().unwrap_or_default();
+    assert!(text.contains('4') && !text.contains("a.txt"), "{text}");
+    harness.state_mut().chooser = vec![OfferedFile::new("e.pdf", "application/pdf", 100)];
+    harness.click(Role::Button, "Upload files").run();
+    assert!(harness.query_by_role(Role::Alert).is_none());
+}

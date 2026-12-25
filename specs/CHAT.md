@@ -93,6 +93,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   `set_message_reaction`. A rating, an open menu and the copied mark belong to the message of
   this chat and conversation, even where another holds the same message id.
 - **2.3** Reply shows a banner above the input: "Replying to", the quote and Cancel reply.
+  A quote gives the message's words, Markdown without its marks and plain text and code as written,
+  else the names of its files.
   Sending reports `sent` with `reply_to`; the reply ends once the host accepts the send (not
   `Pending`, not `Failed`). Cancel reply, or Escape in the composer, ends it; so does the
   message leaving or being deleted. Reply moves focus to the composer, also from a menu that

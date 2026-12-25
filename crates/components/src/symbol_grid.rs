@@ -14,7 +14,7 @@ use rusty_theme::{Theme, Weight};
 use crate::common::access::accesskit_node;
 use crate::common::{memory, paint_focus_inset};
 use crate::fit::one_line_job;
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::{SearchField, SearchFieldResponse};
 
 /// The message's room around its text: `padding: 16px` in both reference partials.
@@ -121,14 +121,9 @@ pub(crate) fn key_target(
     let names: Vec<Option<String>> = (0..count).map(name).collect();
     // From the current cell on, wrapping, so the same letter steps through the names.
     typeahead
-        .step(
-            ui,
-            TYPEAHEAD_PAUSE,
-            TypeaheadFold::Lowercase,
-            at,
-            count,
-            |index| names.get(index)?.as_deref(),
-        )
+        .step(ui, TYPEAHEAD_PAUSE, at, count, |index| {
+            names.get(index)?.as_deref()
+        })
         .filter(|&index| index != at)
 }
 

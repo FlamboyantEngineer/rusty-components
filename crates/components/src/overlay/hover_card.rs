@@ -21,8 +21,11 @@ enum Phase {
     Opening(f64),
     Open,
     Closing(f64),
-    /// Closed by Escape: stays closed until the pointer and focus leave the trigger.
-    Dismissed,
+    /// Closed by Escape or by another card: stays closed until the pointer and focus leave the
+    /// trigger, or it is held anew, having been let go since if it was `held`.
+    Dismissed {
+        held: bool,
+    },
 }
 
 /// The cards' shared state: the open one, and until when a neighbour opens without the delay.
@@ -57,7 +60,7 @@ pub struct HoverCard {
     delay: u64,
     close_delay: u64,
     placement: Placement,
-    offset: f32,
+    offset: Option<f32>,
     arrow: bool,
     enabled: bool,
     held: bool,
@@ -72,7 +75,7 @@ impl HoverCard {
             delay: HOVER_CARD_DELAY,
             close_delay: HOVER_CARD_CLOSE_DELAY,
             placement: Placement::BOTTOM,
-            offset: super::popover::POPOVER_OFFSET,
+            offset: None,
             arrow: false,
             enabled: true,
             held: false,
@@ -91,16 +94,13 @@ impl HoverCard {
         close_delay(delay: u64) = delay;
         /// The side and alignment against the trigger (RC-HOVER-CARD-2.2).
         placement(placement: Placement) = placement;
-        /// The distance from the trigger.
-        offset(offset: f32) = offset;
+        /// Draws an arrow pointing at the trigger.
+        show_arrow(arrow: bool) => arrow = arrow;
     }
 
-    /// Draws an arrow pointing at the trigger.
-    pub fn show_arrow(mut self, arrow: bool) -> Self {
-        self.arrow = arrow;
-        if arrow {
-            self.offset = super::popover::POPOVER_ARROW_OFFSET;
-        }
+    /// The distance from the trigger.
+    pub fn offset(mut self, offset: f32) -> Self {
+        self.offset = Some(offset).filter(|offset| offset.is_finite());
         self
     }
 
@@ -127,6 +127,51 @@ impl HoverCard {
             changed: shown.changed,
             placement: shown.placement,
             inner: shown.inner.and(inner),
+        }
+    }
+
+    /// The phase that follows `phase` at `now`: `interested` while anything keeps the card open,
+    /// `neighbour` while another card is open.
+    fn next_phase(
+        &self,
+        phase: Phase,
+        on_trigger: bool,
+        interested: bool,
+        neighbour: bool,
+        now: f64,
+        warm_until: f64,
+    ) -> Phase {
+        let delay = self.delay as f64 / 1000.0;
+        let close_delay = self.close_delay as f64 / 1000.0;
+        match phase {
+            _ if !self.enabled => Phase::Closed,
+            Phase::Dismissed { held: true } if self.held => phase,
+            Phase::Closed
+            | Phase::Opening(_)
+            | Phase::Closing(_)
+            | Phase::Dismissed { held: false }
+                if self.held =>
+            {
+                Phase::Open
+            }
+            Phase::Dismissed { .. } if on_trigger => Phase::Dismissed { held: false },
+            Phase::Dismissed { .. } => Phase::Closed,
+            // Another card is open, or one closed moments ago: this one shows at once
+            // (RC-HOVER-CARD-1.2).
+            Phase::Opening(_) if on_trigger && neighbour => Phase::Open,
+            Phase::Closed if on_trigger => {
+                if now < warm_until || neighbour {
+                    Phase::Open
+                } else {
+                    Phase::Opening(now)
+                }
+            }
+            Phase::Opening(_) if !on_trigger => Phase::Closed,
+            Phase::Opening(at) if now - at >= delay => Phase::Open,
+            Phase::Open if !interested => Phase::Closing(now),
+            Phase::Closing(_) if interested => Phase::Open,
+            Phase::Closing(at) if now - at >= close_delay => Phase::Closed,
+            other @ (Phase::Closed | Phase::Opening(_) | Phase::Open | Phase::Closing(_)) => other,
         }
     }
 
@@ -166,36 +211,21 @@ impl HoverCard {
         let close_delay = self.close_delay as f64 / 1000.0;
         // Another card opened since: this one gives way, as one card is open at a time.
         if was_open && shared.current.is_some_and(|current| current != id) {
-            phase = Phase::Closed;
+            phase = Phase::Dismissed { held: self.held };
         }
-        phase = match phase {
-            _ if !self.enabled => Phase::Closed,
-            Phase::Closed | Phase::Opening(_) | Phase::Closing(_) if self.held => Phase::Open,
-            Phase::Dismissed if on_trigger => Phase::Dismissed,
-            Phase::Dismissed => Phase::Closed,
-            // Another card is open, or one closed moments ago: this one shows at once
-            // (RC-HOVER-CARD-1.2).
-            Phase::Opening(_) if on_trigger && shared.current.is_some_and(|other| other != id) => {
-                Phase::Open
-            }
-            Phase::Closed if on_trigger => {
-                if now < shared.warm_until || shared.current.is_some_and(|other| other != id) {
-                    Phase::Open
-                } else {
-                    Phase::Opening(now)
-                }
-            }
-            Phase::Opening(_) if !on_trigger => Phase::Closed,
-            Phase::Opening(at) if now - at >= delay => Phase::Open,
-            Phase::Open if !interested => Phase::Closing(now),
-            Phase::Closing(_) if interested => Phase::Open,
-            Phase::Closing(at) if now - at >= close_delay => Phase::Closed,
-            other @ (Phase::Closed | Phase::Opening(_) | Phase::Open | Phase::Closing(_)) => other,
-        };
+        let neighbour = shared.current.is_some_and(|other| other != id);
+        phase = self.next_phase(
+            phase,
+            on_trigger,
+            interested,
+            neighbour,
+            now,
+            shared.warm_until,
+        );
         match phase {
             Phase::Opening(at) => ctx.request_repaint_after(secs(at + delay - now)),
             Phase::Closing(at) => ctx.request_repaint_after(secs(at + close_delay - now)),
-            Phase::Closed | Phase::Open | Phase::Dismissed => {}
+            Phase::Closed | Phase::Open | Phase::Dismissed { .. } => {}
         }
         let mut open = matches!(phase, Phase::Open | Phase::Closing(_));
         if open {
@@ -216,7 +246,11 @@ impl HoverCard {
                     trigger.rect,
                 )),
                 placement: self.placement,
-                offset: self.offset,
+                offset: self.offset.unwrap_or(if self.arrow {
+                    super::popover::POPOVER_ARROW_OFFSET
+                } else {
+                    super::popover::POPOVER_OFFSET
+                }),
                 cross_offset: 0.0,
                 flip: true,
                 arrow: self.arrow,
@@ -233,7 +267,7 @@ impl HoverCard {
             inner = Some(());
             placement = side;
             if take_escape(&ctx, id.with("card")) {
-                phase = Phase::Dismissed;
+                phase = Phase::Dismissed { held: self.held };
                 open = false;
                 // Escape from inside the card returns focus to the trigger.
                 if focus_in_card {

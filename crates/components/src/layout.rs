@@ -305,6 +305,7 @@ impl Grid {
             column,
             gap,
             next: 0,
+            drawn: 0,
             row_top: origin.y,
             row_bottom: origin.y,
         };
@@ -324,6 +325,8 @@ pub struct GridUi<'a> {
     column: f32,
     gap: f32,
     next: usize,
+    /// How many cells were drawn.
+    drawn: usize,
     row_top: f32,
     row_bottom: f32,
 }
@@ -351,6 +354,8 @@ impl GridUi<'_> {
         let max_rect = Rect::from_min_size(pos2(x, self.row_top), vec2(width, f32::INFINITY));
         let mut child = self.ui.new_child(
             UiBuilder::new()
+                // Two cells may hold controls of one name.
+                .id_salt(("grid-cell", self.drawn))
                 .max_rect(max_rect)
                 .layout(Layout::top_down(Align::Min).with_cross_justify(true)),
         );
@@ -358,6 +363,7 @@ impl GridUi<'_> {
         let inner = content(&mut child);
         self.row_bottom = self.row_bottom.max(child.min_rect().max.y);
         self.next += span;
+        self.drawn += 1;
         if self.next >= self.count {
             self.next = 0;
             self.row_top = self.row_bottom + self.gap;

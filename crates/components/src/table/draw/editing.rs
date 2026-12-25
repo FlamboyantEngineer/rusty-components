@@ -7,7 +7,7 @@ use egui::{Align, Key, Layout, Rect, Ui, UiBuilder, vec2};
 use rusty_theme::Size;
 
 use super::{Part, Run, Spot};
-use crate::common::layer::painter_over;
+use crate::common::{layer::painter_over, take_escape_key};
 use crate::{
     Input,
     table::{
@@ -176,7 +176,7 @@ impl<T> Run<'_, '_, T> {
         });
         let mut end = editor.end.into_inner();
         // An Escape the editor's own control took (consumed) is the control's (RC-TABLE-11.3).
-        if end.is_none() && editing.had_focus && ui.input(|input| input.key_pressed(Key::Escape)) {
+        if end.is_none() && editing.had_focus && take_escape_key(ui) {
             end = Some(EditEnd::Cancel);
         }
         let restore = focused.is_none() || focus_inside || editing.had_focus;
@@ -203,7 +203,7 @@ impl<T> Run<'_, '_, T> {
         rect: Rect,
     ) {
         // egui drops focus on Escape before the pass: the editor that held it cancels.
-        if editing.had_focus && ui.input(|input| input.key_pressed(Key::Escape)) {
+        if editing.had_focus && take_escape_key(ui) {
             self.close_editor(spot, true);
             return;
         }

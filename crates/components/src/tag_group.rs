@@ -18,7 +18,7 @@ use crate::common::{access::Describe as _, setters};
 use crate::{
     Glyph, SelectionMode, Tone,
     common::focus_visible,
-    fit::{Arrows, Step, one_line, step_pressed},
+    fit::{Arrows, Seat, Step, one_line, step_pressed},
     strings,
 };
 
@@ -392,6 +392,12 @@ impl TagsLayout<'_, '_> {
         let count = self.tags.len();
         let memory_id = self.id.with("stop");
         let remembered: Option<String> = memory::load(ui.ctx(), memory_id);
+        let seat_id = self.id.with("seat");
+        let mut seat: Seat = memory::load(ui.ctx(), seat_id).unwrap_or_default();
+        if let Some(heir) = seat.heir(ui, self.tags, Tag::key, |index| self.usable(index)) {
+            ui.memory_mut(|memory| memory.request_focus(self.tag_id(heir)));
+            ui.ctx().request_repaint();
+        }
         let focused = (0..count).find(|index| ui.memory(|m| m.has_focus(self.tag_id(*index))));
         let stop = focused
             .or_else(|| {
@@ -513,6 +519,10 @@ impl TagsLayout<'_, '_> {
             }
             members.join_id(ui.ctx(), tag_id);
         }
+        let held =
+            focused.and_then(|index| Some((self.tags.get(index)?.key(), self.tag_id(index))));
+        seat.note(self.tags, Tag::key, held);
+        memory::store(ui.ctx(), seat_id, seat);
         if let Some(indices) = remove_at {
             out.removed = indices
                 .iter()

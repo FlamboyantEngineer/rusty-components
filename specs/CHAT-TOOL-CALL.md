@@ -21,7 +21,8 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
 - **1.1** Parts: a card (border, radius, surface, at most 560 px wide; the warning color for its
   border while it asks for approval) holding the trigger, then while expanded the body, then the
   approval. The trigger (6 by 10 px of padding, a hover fill) holds the disclosure chevron, the
-  16 px status glyph 6 px after it and, 8 px on, the summary: the label in medium weight, the
+  16 px status glyph 6 px after it and, 8 px on, the summary: the label strong, muted (in the text
+  color while it runs or once it failed) and in the page's text size, 8 px on the
   target, the status and the duration in small muted medium text, and the badge, wrapping as one
   paragraph. The trigger is a button named by the label, the target, the status, the long duration
   and the badge, reporting `expanded`.
@@ -84,7 +85,8 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   trimmed reason, or none when blank, and moves focus to Deny; Cancel closes the form without
   denying and moves focus to Deny. The form closes when the approval stops waiting.
 - **4.3** Keys: while the approval waits and focus is in the card, Ctrl+Enter or Command+Enter approves,
-  or sends the denial while the form is open, and Escape moves focus to Deny, or cancels the form.
+  or sends the denial while the form is open, and Escape moves focus to Deny, or cancels the form;
+  on Deny itself Escape goes on to what is around the card. A held key decides once.
   The card takes these keys before the focused control. Approve shows and publishes the platform's own (`Ctrl+Enter`,
   with `⌘` on a Mac) and Deny
   `Escape` as keyboard shortcuts.

@@ -190,10 +190,18 @@ pub(crate) fn code_line(
 pub(crate) fn paint_filler(ui: &Ui, theme: &Theme, cell: Rect) {
     let tokens = theme.tokens;
     let color = theme.tint(theme.border(), tokens.tint_border);
-    let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+    // Only the lines that cross the part in view: a cell may be far taller, or endless.
+    let seen = cell.intersect(ui.clip_rect());
+    if !seen.is_positive() {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(seen);
     let stroke = Stroke::new(1.0, color);
-    let mut x = cell.left() - cell.height();
-    while x < cell.right() {
+    let start = cell.left() - cell.height();
+    let first = seen.left() - (cell.bottom() - seen.top());
+    let mut x = start + ((first - start) / 5.0).floor().max(0.0) * 5.0;
+    let end = seen.right() - (cell.bottom() - seen.bottom());
+    while x < end {
         painter.line_segment(
             [pos2(x, cell.bottom()), pos2(x + cell.height(), cell.top())],
             stroke,

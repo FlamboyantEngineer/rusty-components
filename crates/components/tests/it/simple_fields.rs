@@ -1494,3 +1494,19 @@ fn an_inline_text_field_keeps_its_padding() {
         "{text} in {field}"
     );
 }
+
+// RC-BOOLEAN-FIELD-1.1: in segments or a dropdown, No is an answer to a required question.
+#[test]
+fn no_answers_a_required_field_that_offers_both() {
+    for variant in [BooleanVariant::Segmented, BooleanVariant::Dropdown] {
+        let mut harness = boolean_harness(Some(false), move |field| {
+            field.variant(variant).required(true)
+        });
+        harness.run();
+        assert_eq!(
+            harness.state().status,
+            ValidationStatus::Valid,
+            "{variant:?}"
+        );
+    }
+}

@@ -48,6 +48,9 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   `children`.
 - **1.6** Only the part of the document in view is laid out and drawn: blocks out of view keep
   estimated heights until they scroll in.
+- **1.7** Assistive technology is told the lines in view as text runs, with the place of each
+  character, and where the caret or the selection stands among them; a placeholder is no text. Text
+  it enters, as a dictation program does, takes the selection's place in an editable document.
 
 ## RC-RICH-TEXT-EDITOR-2 Schema
 

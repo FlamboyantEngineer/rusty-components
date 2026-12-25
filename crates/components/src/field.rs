@@ -441,7 +441,7 @@ impl Field {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             match self.layout {
                 LabelLayout::LabelControl => {
-                    self.paint_label(ui, &theme, id);
+                    self.paint_label(ui, &theme, id, 0.0);
                     // `.ui-field__label { margin-bottom: 4px }`; shadcn's 8.
                     ui.add_space(match theme.flavor {
                         Flavor::Reference => 4.0,
@@ -505,7 +505,7 @@ impl Field {
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         ui.set_min_size(vec2(label_width, height));
-                        self.paint_label(ui, theme, context.id);
+                        self.paint_label(ui, theme, context.id, height);
                     },
                 );
             };
@@ -553,11 +553,13 @@ impl Field {
             + star
     }
 
-    /// The label, with the required asterisk in the danger color (`margin-inline-start: 2px`).
-    fn paint_label(&self, ui: &mut Ui, theme: &Theme, id: Id) {
-        // The label's line is as tall as its text: egui's interact height (a control's) would
-        // push it down and away from the control (`.ui-field__label` has no min-height).
-        let interact = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 0.0);
+    /// The label, with the required asterisk in the danger color (`margin-inline-start: 2px`), in
+    /// the middle of a `row` as tall as the control beside it, or as its text for a `row` of 0.
+    fn paint_label(&self, ui: &mut Ui, theme: &Theme, id: Id, row: f32) {
+        // Above its control the label's line is as tall as its text: egui's interact height (a
+        // control's) would push it down and away from the control (`.ui-field__label` has no
+        // min-height).
+        let interact = std::mem::replace(&mut ui.spacing_mut().interact_size.y, row);
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = interact;
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
@@ -850,9 +852,10 @@ pub(crate) fn frame_parts(
             StrokeKind::Inside,
         ));
     };
-    if theme.flavor == Flavor::Shadcn && invalid && !state.disabled {
+    if theme.flavor == Flavor::Shadcn && invalid && !state.focused && !state.disabled {
         // `box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent)`, 40%
-        // in the dark.
+        // in the dark. With the focus its ring takes this one's place, or the field would look the
+        // same with and without the keyboard (RC-FIELD-2.1).
         let amount = if theme.dark { 0.4 } else { 0.2 };
         ring(&mut rings, 3.0, 3.0, danger.gamma_multiply(amount));
     } else if state.focused && !state.disabled {

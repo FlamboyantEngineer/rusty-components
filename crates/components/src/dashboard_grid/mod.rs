@@ -19,6 +19,7 @@ use crate::common::access::Describe as _;
 use crate::{
     Glyph, MenuEntry,
     common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, rect_outline, setters},
+    fit::Seat,
     layout::size_or,
     overlay::announcer::{Announcer, Politeness},
     strings,
@@ -165,6 +166,9 @@ struct Memory {
     space_cell: Option<(u32, u32)>,
     /// The handle the tile menu's Move or Resize focuses once the menu has closed.
     refocus: Option<(String, DashboardTileAction)>,
+    /// The tile whose handle has the focus, to hand it on (RC-FOCUS-1.5), and which handle.
+    seat: Seat,
+    seat_handle: Option<DashboardTileAction>,
 }
 
 /// Tiles on a grid of whole columns and rows (`DashboardGrid`, RC-DASHBOARD-GRID-1).
@@ -312,6 +316,13 @@ impl<'a> DashboardGrid<'a> {
             order.push(item);
         }
 
+        if let Some(heir) = memory.seat.heir(ui, &order, |item| &item.id, |_| editable)
+            && let Some(item) = order.get(heir)
+            && let Some(kind) = memory.seat_handle
+        {
+            memory.refocus = Some((item.id.clone(), kind));
+        }
+
         let mut rows = shown.iter().map(DashboardItem::bottom).max().unwrap_or(0);
         if rows == 0 && self.editing && !self.space_menu.is_empty() {
             // Room for the menu that fills an empty grid: as tall as a tile without a place.
@@ -355,6 +366,11 @@ impl<'a> DashboardGrid<'a> {
         }
 
         members.join(&response);
+
+        let held = out.held.take();
+        memory.seat_handle = held.as_ref().map(|(_, kind, _)| *kind);
+        let held = held.as_ref().map(|(tile, _, id)| (tile.as_str(), *id));
+        memory.seat.note(&order, |item| &item.id, held);
 
         // The empty space menu (RC-DASHBOARD-GRID-5.2).
         let mut space_action = None;
@@ -411,6 +427,8 @@ struct Outcome {
     removed: Option<String>,
     tile_action: Option<DashboardTileMenuAction>,
     repaint: bool,
+    /// The tile whose handle has the focus, which handle, and its widget.
+    held: Option<(String, DashboardTileAction, Id)>,
 }
 
 /// One pass over the tiles.
@@ -579,6 +597,9 @@ impl Run<'_> {
         {
             response.request_focus();
             self.out.repaint = true;
+        }
+        if response.has_focus() {
+            self.out.held = Some((item.id.clone(), kind, response.id));
         }
         response
     }

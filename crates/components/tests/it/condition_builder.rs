@@ -458,3 +458,30 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
     harness.run();
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
 }
+
+// RC-CONDITION-BUILDER-1.2: "Add group" is offered below the depth limit only, and an empty group
+// says that it has no rules.
+#[test]
+fn add_group_stops_at_the_depth_limit() {
+    for (depth, offered) in [(1, 0), (2, 1), (3, 2)] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_ui_state(
+                move |ui, tree: &mut ConditionGroup| {
+                    let _ = ConditionBuilder::new("conditions", &fields(), tree)
+                        .max_depth(depth)
+                        .show(ui);
+                },
+                tree(),
+            );
+        harness.run();
+        let count = harness
+            .query_all_by_role_and_label(Role::Button, "Add group")
+            .count();
+        assert_eq!(count, offered, "a limit of {depth}");
+        assert!(!harness.shows_label("No rules yet."));
+        *harness.state_mut() = ConditionGroup::new("empty");
+        harness.run();
+        assert!(harness.shows_label("No rules yet."));
+    }
+}

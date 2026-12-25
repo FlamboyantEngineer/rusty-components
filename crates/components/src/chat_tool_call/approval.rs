@@ -2,7 +2,7 @@
 //! allow while it waits, the decision once made (RC-CHAT-TOOL-CALL-4).
 
 use egui::{
-    Frame, Id, Key, Margin, Modifiers, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit::Role,
+    Frame, Id, Key, Margin, Modifiers, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit::Role, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -30,11 +30,16 @@ pub(super) struct Keys {
 
 impl Keys {
     /// Takes Ctrl+Enter (or Cmd+Enter) and Escape from the input when the card handles them, so
-    /// the focused control does not see them (RC-CHAT-TOOL-CALL-4.3).
-    pub(super) fn read(ui: &Ui, approve: bool, deny: bool, form: bool) -> Self {
+    /// the focused control does not see them (RC-CHAT-TOOL-CALL-4.3). Escape on the Deny button of
+    /// the card `id` stays for what is around the card.
+    pub(super) fn read(ui: &Ui, id: Id, approve: bool, deny: bool, form: bool) -> Self {
         let submit = (approve || form) && ui.input_mut(crate::common::keys::consume_submit);
-        let escape =
-            (deny || form) && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        let on_deny = || {
+            memory::load::<Id>(ui.ctx(), id.with("deny"))
+                .is_some_and(|button| crate::common::keys::has_or_had_focus(ui.ctx(), button))
+        };
+        let escape = (form || deny && !on_deny())
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         Self { submit, escape }
     }
 }
@@ -76,7 +81,6 @@ pub(super) fn show(
         rect: Rect::NOTHING,
     };
     // Keys first: they act on last frame's state.
-    let deny_focused = ui.memory(|memory| memory.has_focus(deny_id));
     if pending {
         if keys.submit {
             match kept.reason.take() {
@@ -91,9 +95,8 @@ pub(super) fn show(
         }
         if keys.escape {
             // Escape cancels an open form, else moves focus to Deny.
-            if kept.reason.take().is_some() || !deny_focused {
-                kept.focus_deny = true;
-            }
+            kept.reason = None;
+            kept.focus_deny = true;
         }
     }
     let frame = Frame::new().inner_margin(Margin::symmetric(10, 8));
@@ -135,7 +138,9 @@ pub(super) fn show(
                     field.request_focus();
                     kept.focus_reason = false;
                 }
-                if field.has_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+                if field.has_focus()
+                    && ui.input(|input| crate::common::press::down(input, Key::Enter))
+                {
                     send = true;
                 }
                 if ui
@@ -167,8 +172,11 @@ pub(super) fn show(
             }
         } else if buttons {
             // One id whatever stands above, so a button keeps its focus once the prompt goes.
+            // One row's height: a row centred across it would take all the room below.
+            let room = vec2(ui.available_width(), Size::Sm.control_height(tokens));
             let row = egui::UiBuilder::new()
                 .scope_id(id.with("approval-buttons"))
+                .max_rect(Rect::from_min_size(ui.cursor().min, room))
                 .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true));
             ui.scope_builder(row, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;

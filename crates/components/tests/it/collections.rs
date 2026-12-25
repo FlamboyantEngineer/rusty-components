@@ -1544,3 +1544,37 @@ fn step_markers_are_twenty_pixels_across() {
         assert_eq!(radius + stroke.width, 10.0, "{stroke:?}");
     }
 }
+
+// RC-MESSAGE-1.2: a footer that wrapped goes back to the message's end edge once it is short again.
+#[test]
+fn a_footer_that_wrapped_goes_back_to_the_end() {
+    use rusty_components::{Button, Message, MessageAlign};
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(216.0, 300.0))
+        .build_ui_state(
+            |ui, count: &mut usize| {
+                let count = *count;
+                let _ = Message::new("Message from Ada")
+                    .align(MessageAlign::End)
+                    .footer(move |ui| {
+                        for at in 0..count {
+                            let button = Button::new(format!("Copy {at}"));
+                            ui.add_sized(egui::vec2(115.0, 28.0), button);
+                        }
+                    })
+                    .show(ui, |ui| {
+                        ui.label("Hello");
+                    });
+            },
+            1_usize,
+        );
+    harness.run_steps(4);
+    let at_end = harness.rect_of(Role::Button, "Copy 0");
+    assert!(at_end.left() > 80.0, "{at_end:?}");
+    harness.state_mut().clone_from(&3);
+    harness.run_steps(4);
+    assert!(harness.rect_of(Role::Button, "Copy 0").left() < 20.0);
+    harness.state_mut().clone_from(&1);
+    harness.run_steps(6);
+    assert_eq!(harness.rect_of(Role::Button, "Copy 0"), at_end);
+}

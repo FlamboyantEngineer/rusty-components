@@ -2053,3 +2053,145 @@ fn a_loading_card_without_a_measure_shows_no_percentage() {
         assert_eq!(bar.accesskit_node().numeric_value(), None, "{value}");
     }
 }
+
+// RC-TOAST-1.7: the oldest is the one whose last message is oldest: an update brings a new one, so
+// the outcome of a long task stays while older notices go.
+#[test]
+fn an_updated_toast_is_a_new_message() {
+    let queue = ToastQueue::new();
+    let add = |text: &str| queue.add(ToastContent::new(text), ToastOptions::default());
+    let task = queue.add(
+        ToastContent::new("Exporting").pending(true),
+        ToastOptions::default(),
+    );
+    let notes: Vec<_> = (0..20).map(|n| add(&format!("Note {n}"))).collect();
+    queue.update(task, ToastContent::new("Exported"), None);
+    assert_eq!(queue.take_closed(), notes[..1], "twenty stay at an update");
+    add("One more");
+    assert_eq!(queue.take_closed(), notes[1..2]);
+    let open = queue.toasts();
+    assert_eq!(open.len(), 20);
+    assert_eq!(open.last().map(|(key, _)| *key), Some(task), "in its place");
+}
+
+// RC-OVERLAY-3.2: Tab cycles through the controls of a dialog; the dialog itself, which held focus
+// while it opened, is no stop.
+#[test]
+fn tab_stops_at_the_controls_of_a_dialog_only() {
+    let mut harness = harness(true, |ui, open| {
+        let _ = Dialog::new("d")
+            .title("Title")
+            .primary_action(DialogAction::new("Save"))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.add(Button::new("Body"));
+            });
+    });
+    let mut stops = Vec::new();
+    for _ in 0..5 {
+        stops.push(focused_label(&harness).unwrap_or_default());
+        press(&mut harness, Key::Tab);
+    }
+    assert_eq!(stops, ["Body", "Cancel", "Save", "Body", "Cancel"]);
+}
+
+// RC-OVERLAY-3.2: a dialog without controls, or that starts on itself, keeps the keyboard.
+#[test]
+fn a_dialog_without_controls_keeps_the_keyboard() {
+    let mut harness = harness(true, |ui, open| {
+        ui.add(Button::new("Page"));
+        let _ = Dialog::new("d")
+            .title("Title")
+            .cancel_action(None)
+            .initial_focus(DialogFocus::Dialog)
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Nothing to press");
+            });
+    });
+    for _ in 0..3 {
+        assert_eq!(focused_label(&harness).as_deref(), Some("Title"));
+        press(&mut harness, Key::Tab);
+    }
+    press(&mut harness, Key::Escape);
+    assert!(!*harness.state(), "Escape still closes it");
+}
+
+// RC-HOVER-CARD-1.4: Tab goes from a name whose card is open to the next control of the page.
+#[test]
+fn tab_passes_an_open_hover_card_by() {
+    let mut harness = harness((), |ui, ()| {
+        let trigger = ui.add(Button::new("Ada"));
+        let _ = rusty_components::HoverCard::new("c")
+            .delay(0)
+            .label("Ada Lovelace")
+            .show(&trigger, |ui| ui.label("About Ada"));
+        ui.add(Button::new("Next"));
+    });
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "About Ada"), "the card is open");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ada"));
+    press(&mut harness, Key::Tab);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Next"));
+}
+
+/// Two names with a card each, side by side.
+fn two_cards() -> Harness<'static, ()> {
+    harness((), |ui, ()| {
+        // Side by side, the first name's card under it stays clear of the second.
+        ui.horizontal(|ui| {
+            for name in ["Ana", "Ben"] {
+                let trigger = ui.add(Button::new(name));
+                let _ = rusty_components::HoverCard::new("c")
+                    .delay(0)
+                    .show(&trigger, |ui| ui.label(format!("About {name}")));
+                ui.add_space(100.0);
+            }
+        });
+    })
+}
+
+// RC-HOVER-CARD-1.2: with the keyboard on one name and the pointer on another, one card is open.
+#[test]
+fn a_second_card_closes_the_first() {
+    let mut harness = two_cards();
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "About Ana"));
+    let ben = harness.rect_of(Role::Button, "Ben").center();
+    harness.event(egui::Event::PointerMoved(ben));
+    for _ in 0..20 {
+        harness.step();
+    }
+    assert!(shown(&harness, "About Ben"));
+    assert!(!shown(&harness, "About Ana"), "the first gave way");
+}
+
+// RC-HOVER-CARD-2.2: an offset counts whether it is set before or after the arrow.
+#[test]
+fn a_hover_card_keeps_its_offset_with_an_arrow() {
+    let top = |build: fn(rusty_components::HoverCard) -> rusty_components::HoverCard| {
+        let mut harness = harness((), move |ui, ()| {
+            let trigger = ui.add(Button::new("Ada"));
+            let _ = build(rusty_components::HoverCard::new("c").held(true))
+                .show(&trigger, |ui| ui.label("About Ada"));
+        });
+        harness.run_steps(3);
+        crate::drawing::painted_text(&harness, "About Ada")
+            .rect
+            .top()
+    };
+    let before = top(|card| card.offset(24.0).show_arrow(true));
+    let after = top(|card| card.show_arrow(true).offset(24.0));
+    assert_eq!(before, after);
+    assert_eq!(top(|card| card.offset(f32::NAN)), top(|card| card));
+}
+
+// RC-TOAST-1.4: `clear` takes every toast out at once and reports none.
+#[test]
+fn clearing_the_toasts_reports_none() {
+    let queue = ToastQueue::new();
+    for text in ["One", "Two"] {
+        queue.add(ToastContent::new(text), ToastOptions::default());
+    }
+    queue.clear();
+    assert_eq!(queue.toasts().len(), 0);
+    assert_eq!(queue.take_closed(), Vec::new());
+}

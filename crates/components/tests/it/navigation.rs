@@ -1801,3 +1801,150 @@ fn the_words_of_a_line_stand_level() {
         );
     }
 }
+
+// RC-REACTION-BAR-1.9: two bars in one place are two bars, each with its own chips.
+#[test]
+fn two_reaction_bars_answer_their_own_presses() {
+    let mut harness = Harness::new_ui_state(
+        |ui, toggled: &mut Vec<usize>| {
+            for bar in 0..2 {
+                let list = [Reaction::new("👍").count(2)];
+                if ReactionBar::new(&list).show(ui).toggled.is_some() {
+                    toggled.push(bar);
+                }
+            }
+        },
+        Vec::new(),
+    );
+    harness.run_steps(2);
+    for bar in 0..2 {
+        let chips: Vec<_> = harness.get_all_by_label_contains("👍").collect();
+        assert_eq!(chips.len(), 2, "a chip in each bar");
+        chips[bar].click();
+        drop(chips);
+        harness.run_steps(2);
+    }
+    assert_eq!(*harness.state(), [0, 1]);
+}
+
+// RC-NAVIGATION-RAIL-2.3: the count of a collapsed rail hangs off the icon's corner, over the next
+// entry's fill, and leaves the icon readable.
+#[test]
+fn a_collapsed_count_leaves_the_icon_readable() {
+    use rusty_components::{NavigationRail, RailItem};
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 400.0))
+        .build_ui(|ui| {
+            let _ = NavigationRail::new("rail", "Main", &mut true).show(ui, |rail| {
+                let mail = RailItem::new("Mail").icon(rusty_components::Glyph::Bell);
+                let _ = rail.item(RailItem::new("Home").icon(rusty_components::Glyph::Bell));
+                let _ = rail.item(mail.count(120));
+                let _ = rail.item(RailItem::new("Plans").icon(rusty_components::Glyph::Bell));
+            });
+        });
+    harness.run();
+    let entry = harness.rect_of(Role::Link, "Mail 99+");
+    let icon = egui::Rect::from_center_size(entry.center(), egui::vec2(18.0, 18.0));
+    let text = crate::drawing::painted_text(&harness, "99+");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert_eq!(text.color, theme.muted(), "a count badge");
+    let badge = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .rfind(|shape| shape.rect.contains_rect(text.rect))
+        .expect("the badge's ground")
+        .rect;
+    let covered = badge.intersect(icon);
+    let covered = covered.width().max(0.0) * covered.height().max(0.0);
+    assert!(covered < icon.area() / 4.0, "{badge:?} over {icon:?}");
+}
+
+// RC-REACTION-BAR-1.1, RC-REACTION-BAR-1.4: a chip lies on the surface color and the add button is
+// muted.
+#[test]
+fn reactions_lie_on_the_surface() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ReactionBar::new(&reactions()).show(ui);
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let chip = harness.rect_of_label("🎉 1, reacted by Ana Lima");
+    let frame = crate::drawing::frame_over(&harness.output().shapes, chip);
+    assert_eq!(frame.map(|(fill, _)| fill), Some(theme.surface()));
+    let add = harness.rect_of_label("Add reaction");
+    let muted = crate::drawing::points_in(&harness.output().shapes, theme.muted());
+    assert!(muted.iter().any(|at| add.contains(*at)));
+}
+
+// RC-REACTION-BAR-1.7: each emoji of the summary lies on a disc that overlaps the one before.
+#[test]
+fn the_summarys_last_emoji_is_whole() {
+    let mut harness = Harness::new_ui(|ui| {
+        let list = [
+            Reaction::new("👍").count(2),
+            Reaction::new("🎉").count(2),
+            Reaction::new("👀").count(2),
+        ];
+        let _ = ReactionBar::new(&list)
+            .presentation(ReactionPresentation::Summary)
+            .show(ui);
+    });
+    harness.run();
+    let discs: Vec<f32> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(disc) = &clipped.shape {
+                Some(disc.center.x)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(discs.len(), 3);
+    assert!(discs.is_sorted(), "the last is painted on top: {discs:?}");
+}
+
+// RC-ACTION-ROW-1.5, RC-ACTION-ROW-1.6: a pending action refuses presses, and a pending or
+// disabled one with a menu does not open it.
+#[test]
+fn a_pending_action_refuses_its_press_and_its_menu() {
+    let mut harness = Harness::new_ui_state(
+        |ui, pressed: &mut Pressed| {
+            let items = || vec![MenuEntry::item("up", "Move up").into()];
+            let actions = [
+                RowAction::new("save", "Save").pending(true),
+                RowAction::new("move", "Move").items(items()).pending(true),
+                RowAction::new("sort", "Sort").items(items()).enabled(false),
+            ];
+            let response = ActionRow::new("row").show(ui, &actions);
+            pressed.pressed.extend(response.pressed);
+        },
+        Pressed::default(),
+    );
+    harness.run_steps(3);
+    for name in ["Save", "Move", "Sort"] {
+        harness.click_label(name).run_steps(4);
+        assert!(!harness.shows_label("Move up"), "{name}");
+    }
+    assert_eq!(harness.state().pressed, Vec::<String>::new());
+}
+
+// RC-BREADCRUMB-1.7: the menu of hidden crumbs reports the one chosen.
+#[test]
+fn a_hidden_crumb_is_reported_from_the_menu() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 80.0))
+        .build_ui_state(
+            |ui, chosen: &mut Vec<String>| {
+                let trail = Breadcrumb::new(trail()).overflow(BreadcrumbOverflow::Menu);
+                chosen.extend(trail.show(ui).action);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    harness.get_by_label_contains("more item").click();
+    harness.run();
+    harness.click_label("Garden").run();
+    assert_eq!(*harness.state(), ["garden"]);
+}

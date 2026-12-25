@@ -3,7 +3,7 @@
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{memory, setters};
-use crate::fit::{Typeahead, TypeaheadFold, page_target};
+use crate::fit::{Typeahead, page_target};
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap},
@@ -25,7 +25,7 @@ use crate::{
         drop_spot::{drop_at, next_spot, spot_allowed},
         focus_is_free, focus_visible, paint_focus_inset,
         selection::{Range, Select, Selecting, between, clear},
-        touch,
+        take_escape_key, touch,
     },
     fit::{
         Arrows, Step, hold_arrows, hold_row_keys, nearest_remaining_by, one_line,
@@ -1083,7 +1083,7 @@ impl ListView {
             return;
         }
         pass.memory.key_drag = None;
-        if ui.input(|input| input.key_pressed(Key::Escape)) && focus_is_free(ui, handle) {
+        if focus_is_free(ui, handle) && take_escape_key(ui) {
             ui.memory_mut(|memory| memory.request_focus(handle));
         }
     }
@@ -1206,7 +1206,6 @@ impl ListView {
                 found = pass.memory.typeahead.step(
                     ui,
                     crate::fit::TYPEAHEAD_PAUSE,
-                    TypeaheadFold::Lowercase,
                     from,
                     keys.len(),
                     |index| {

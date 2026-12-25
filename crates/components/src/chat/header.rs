@@ -75,7 +75,7 @@ impl<'a> ChatHeader<'a> {
         let shown = |line: bool, height: f32| if line { height } else { 0.0 };
         let text_height =
             shown(self.title.is_some(), title_height) + shown(self.status.is_some(), status_height);
-        let control = Size::Md.control_height(tokens);
+        let control = Size::Sm.control_height(tokens);
         // An avatar of size sm is 24 px.
         let avatar = 24.0;
         let height = pad_top + text_height.max(control).max(avatar) + pad_bottom;
@@ -140,7 +140,8 @@ impl<'a> ChatHeader<'a> {
                 pos2(actions_left, inner.min.y),
                 pos2(inner.max.x + remembered, inner.max.y),
             );
-            trail.show(ui, rect, ui.spacing().item_spacing.x, actions);
+            // `.ui-chat-header__actions { gap: 4px }`.
+            trail.show(ui, rect, 4.0, actions);
         }
         response
     }
@@ -176,6 +177,7 @@ impl HeaderButtons {
                 ui.add(
                     crate::Button::icon(glyph, label)
                         .variant(crate::Variant::Ghost)
+                        .size(Size::Sm)
                         .selected(selected),
                 )
             })

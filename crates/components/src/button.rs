@@ -107,6 +107,7 @@ pub struct Button {
     tooltip: Option<String>,
     position: GroupPosition,
     glyph_color: Option<Color32>,
+    content_color: Option<Color32>,
     current: bool,
     min_width: f32,
     name: Option<String>,
@@ -136,6 +137,7 @@ impl Button {
             tooltip: None,
             position: GroupPosition::Alone,
             glyph_color: None,
+            content_color: None,
             current: false,
             min_width: 0.0,
             name: None,
@@ -158,6 +160,12 @@ impl Button {
     /// Draws the glyphs in `color` instead of the text color, as a copy button's check does.
     pub(crate) fn glyph_color(mut self, color: Option<Color32>) -> Self {
         self.glyph_color = color;
+        self
+    }
+
+    /// Writes the label and the glyphs in `color` instead of the variant's color, while enabled.
+    pub(crate) fn content_color(mut self, color: Color32) -> Self {
+        self.content_color = Some(color);
         self
     }
 
@@ -436,6 +444,7 @@ impl Widget for Button {
             let hovered = response.hovered() && enabled && !this.pending;
             let pressed = response.is_pointer_button_down_on() && enabled && !this.pending;
             let (fill, border, text) = this.colors(&theme, hovered, pressed);
+            let text = this.content_color.filter(|_| enabled).unwrap_or(text);
             // `.ui-button { transition: background-color, border-color var(--ref-duration-fast) }`
             // (RC-BUTTON-1.10).
             let fast = theme.tokens.duration_fast;

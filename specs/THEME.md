@@ -21,6 +21,7 @@
 - **2.2** egui's own widgets draw with the tokens: panels on the canvas, windows and popups
   raised with the border and the token shadow, widgets on the surface, text in the text color,
   hyperlinks in accent ink, warnings and errors in their tones, disabled at the disabled opacity.
+  Scrolling parts keep their edges: egui's fade there is off unless a caller turns it on.
 - **2.3** Every single-line control of one `Size` takes that size's control height
   (`--ref-control-height-*`), and its type and icon sizes follow the scale ui-components uses.
 - **2.4** `Theme::mix` is CSS `color-mix(in srgb, …)`, alpha included, for the tints the

@@ -304,7 +304,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             accesskit_node(ui.ctx(), bar.id, &mut |node| node.set_label(name.as_str()));
         }
         if let Some(error) = &file.error {
-            InlineError::new(error.clone()).show(ui);
+            InlineError::new(error.clone()).id_salt(&file.id).show(ui);
         }
     });
     let rect = shown.response.rect;

@@ -220,8 +220,9 @@ impl<'a> Drawer<'a> {
                         memory::store(ui.ctx(), drag_id, (drag + delta).max(0.0));
                     }
                     if swipe.drag_stopped() {
-                        // Released past a third of itself toward its edge: it leaves (RC-DRAWER-2.3).
-                        swiped = drag > travel / 3.0;
+                        // Released past a third of itself toward its edge: it leaves
+                        // (RC-DRAWER-2.3). Escape gives the swipe up (RC-FOCUS-3.2).
+                        swiped = crate::common::drag_dropped(&swipe) && drag > travel / 3.0;
                         if !swiped {
                             memory::store(ui.ctx(), drag_id, 0.0_f32);
                         }

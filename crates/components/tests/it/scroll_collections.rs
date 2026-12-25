@@ -1238,3 +1238,37 @@ fn content_added_at_the_end_is_no_end_reached() {
     harness.run_steps(20);
     assert_eq!(harness.state().1, 1);
 }
+
+// RC-CAROUSEL-1.1: the tallest slide sets the height, whichever shows.
+#[test]
+fn the_tallest_slide_sets_a_carousels_height() {
+    let mut harness = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _ = Carousel::new("heights", "Pictures", 2)
+                .index(index)
+                .show(ui, |ui, slide| {
+                    ui.allocate_space(egui::vec2(80.0, if slide == 0 { 40.0 } else { 160.0 }));
+                });
+            ui.label("Below");
+        },
+        0_usize,
+    );
+    harness.run();
+    let low = harness.rect_of_label("Below").top();
+    assert!(low >= 160.0, "{low}");
+    harness.click(Role::Button, "Next slide").run();
+    assert_eq!(harness.rect_of_label("Below").top(), low);
+}
+
+// RC-OUTLINE-5.1: typed letters find an entry whatever its accents, its first letter's too.
+#[test]
+fn typing_in_an_outline_ignores_accents() {
+    let headings = ["Alps", "Évora", "Trip"].map(|name| OutlineHeading::new(name, name, 1));
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = Outline::new("places", &headings).show(ui);
+    });
+    harness.run();
+    harness.focus(Role::Link, "Alps").run();
+    harness.type_in(Role::Link, "Alps", "e").run();
+    assert!(harness.has_focus(Role::Link, "Évora"));
+}

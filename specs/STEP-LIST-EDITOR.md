@@ -63,6 +63,8 @@ saved. The owner keeps the steps as plain data (`Vec<EditorStep>`).
 - **4.1** The editor is a group named by `label` ("Steps" by default); each step's fields form a
   group named "Step N". The handle, the fields and the menu button of every step are in the Tab
   sequence in reading order, and the arrow keys in a field belong to it.
+- **4.2** When the application removes the step holding the focus, the focus moves as after a
+  deletion from that step's menu. Focus that the reader moved elsewhere stays.
 
 ## Not ported
 

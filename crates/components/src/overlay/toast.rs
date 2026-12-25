@@ -116,8 +116,10 @@ struct Entry {
     started: bool,
     /// When it started leaving, for its exit.
     closing: Option<f64>,
-    /// Whether it leaves without being reported as closed (replaced or cleared).
+    /// Whether it leaves without being reported as closed (replaced).
     silent: bool,
+    /// The place of its last message among the queue's: an update brings a new one.
+    message: u64,
 }
 
 impl Entry {
@@ -133,6 +135,8 @@ impl Entry {
 #[derive(Debug)]
 struct State {
     next: u64,
+    /// How many messages came: one with each toast and each update.
+    messages: u64,
     entries: Vec<Entry>,
     max_visible: usize,
     default_timeout: u64,
@@ -141,16 +145,27 @@ struct State {
 }
 
 impl State {
-    /// Takes out the oldest passing toasts beyond [`MAX_PASSING`] and reports them closed, so what
-    /// happened while the window rested does not play back for minutes (RC-TOAST-1.7).
+    /// The place of a message that comes now.
+    fn message(&mut self) -> u64 {
+        self.messages += 1;
+        self.messages
+    }
+
+    /// Takes out the passing toasts beyond [`MAX_PASSING`] whose last message is oldest and reports
+    /// them closed, so what happened while the window rested does not play back for minutes
+    /// (RC-TOAST-1.7).
     fn drop_oldest(&mut self) {
-        let passing = self.entries.iter().filter(|entry| entry.passes()).count();
-        let mut beyond = passing.saturating_sub(MAX_PASSING);
+        let passing = self.entries.iter().filter(|entry| entry.passes());
+        let mut messages: Vec<u64> = passing.map(|entry| entry.message).collect();
+        messages.sort_unstable();
+        let beyond = messages.len().saturating_sub(MAX_PASSING);
+        let Some(&newest) = messages.iter().take(beyond).next_back() else {
+            return;
+        };
         let closed = &mut self.closed;
         self.entries.retain(|entry| {
-            let drop = beyond > 0 && entry.passes();
+            let drop = entry.passes() && entry.message <= newest;
             if drop {
-                beyond -= 1;
                 closed.push(entry.key);
             }
             !drop
@@ -178,6 +193,7 @@ impl ToastQueue {
         Self {
             state: Arc::new(Mutex::new(State {
                 next: 0,
+                messages: 0,
                 entries: Vec::new(),
                 max_visible: 5,
                 default_timeout: 5000,
@@ -221,6 +237,7 @@ impl ToastQueue {
             }
         }
         let remaining = lifetime(&content, options.timeout, state.default_timeout);
+        let message = state.message();
         state.entries.push(Entry {
             key,
             id: options.id,
@@ -229,6 +246,7 @@ impl ToastQueue {
             started: false,
             closing: None,
             silent: false,
+            message,
         });
         state.drop_oldest();
         key
@@ -239,6 +257,7 @@ impl ToastQueue {
     pub fn update(&self, key: ToastKey, content: ToastContent, timeout: Option<u64>) {
         let mut state = self.lock();
         let default = state.default_timeout;
+        let message = state.message();
         if let Some(entry) = state
             .entries
             .iter_mut()
@@ -250,7 +269,9 @@ impl ToastQueue {
                 entry.started = false;
             }
             entry.content = content;
+            entry.message = message;
         }
+        state.drop_oldest();
     }
 
     /// Closes one toast: it plays its exit and is reported closed (RC-TOAST-1.4).

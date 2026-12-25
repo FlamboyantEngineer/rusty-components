@@ -73,8 +73,8 @@
 
 ## RC-DIALOG-21 Confirmation
 
-- **21.1** `ConfirmDialog` asks for a decision: a small alert dialog named by its title, its
-  message below, with Cancel and a confirm action. Pressing either reports the outcome; Cancel
+- **21.1** `ConfirmDialog` asks for a decision: a small alert dialog named by its title and
+  described by its message below, with Cancel and a confirm action. Pressing either reports the outcome; Cancel
   closes it, and the host closes it after confirming, once its work is done (or keeps it open
   with an error).
 - **21.2** Danger makes the confirm action destructive; other tones keep it primary and draw the

@@ -87,6 +87,7 @@ impl Search {
             ui.add(
                 Button::icon(Glyph::MagnifyingGlass, strings::CHAT_SEARCH)
                     .variant(Variant::Ghost)
+                    .size(rusty_theme::Size::Sm)
                     .selected(self.open),
             )
         });

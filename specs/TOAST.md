@@ -8,17 +8,18 @@
   set; none for a pending toast or with a timeout of 0). Its lifetime starts on the first pass that
   shows it, however long the window rested before; a waiting toast's starts when its turn comes.
   Timers pause while the region is hovered or holds focus.
-- **1.3** Adding a toast with the id of one still open replaces it: the old toast leaves at once,
-  without an exit or a closed report, and the new one comes first.
-- **1.4** `close` closes one toast and `clear` all of them: each plays its exit over the fast
-  duration and is then reported by `take_closed`.
+- **1.3** Adding a toast with the id of one still open replaces it: the old toast plays its exit
+  without a closed report, and the new one comes first.
+- **1.4** `close` closes one toast: it plays its exit over the fast duration and is then reported
+  by `take_closed`. `clear` takes all of them out at once, without an exit or a report.
 - **1.5** `update` changes a toast's content where it is; a new timeout counts from
   the next pass that shows it.
 - **1.6** A new toast fades in from 12 px below over `--ref-duration`, easing out
   (`ref-toast-enter`); a closing toast fades out over its exit ([MOTION](MOTION.md)).
 - **1.7** A queue keeps at most 20 toasts that would pass by themselves (with a timeout, without an
-  action, not pending): adding another takes the oldest out at once and reports it by
-  `take_closed`.
+  action, not pending): one more takes the oldest out at once and reports it by `take_closed`. A
+  toast is as old as its last message: an update brings a new one, so a long task's outcome is
+  the newest, in its place.
 
 ## RC-TOAST-2 Region
 

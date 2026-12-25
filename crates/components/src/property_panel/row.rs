@@ -617,7 +617,9 @@ impl PropertyStripCell {
                 // `.ui-property-strip-cell { gap: 4px }`.
                 ui.spacing_mut().item_spacing.x = 4.0;
                 paint_letter(ui, &self.letter, &self.label);
-                control(ui)
+                // Two cells may hold controls of one name.
+                ui.push_id(("property-strip-cell", &self.label), control)
+                    .inner
             },
         );
         let width = inner.response.rect.width();

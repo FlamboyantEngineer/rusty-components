@@ -804,3 +804,20 @@ fn rc_markdown_2_9_headings_list_as_an_outline() {
     };
     assert_eq!(markdown_plain_text(children), "Set up");
 }
+
+// RC-MARKDOWN-2.19: the cells of a table read at the size of the text around it.
+#[test]
+fn a_table_reads_at_the_size_of_the_text() {
+    let harness = document("Before.\n\n| Fruit | Crates |\n| --- | --- |\n| Apple | 12 |\n");
+    let sizes: Vec<f32> = ["Before.", "Fruit", "Apple", "12"]
+        .into_iter()
+        .map(|text| {
+            crate::drawing::painted_text(&harness, text)
+                .format
+                .font_id
+                .size
+        })
+        .collect();
+    let size = rusty_theme::Theme::of_ctx(&harness.ctx).tokens.font_size;
+    assert_eq!(sizes, [size; 4]);
+}

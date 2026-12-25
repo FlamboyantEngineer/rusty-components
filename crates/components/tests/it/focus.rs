@@ -1,5 +1,7 @@
 //! What takes focus shows, in every scrolling place (specs/FOCUS.md).
 
+use std::collections::BTreeSet;
+
 use egui::{Key, Modifiers, Rect, Role, vec2};
 use egui_kittest::{
     Harness,
@@ -1171,4 +1173,191 @@ fn a_group_leaves_a_key_with_alt_to_the_page() {
     assert_alt_is_left_to_the_page("a list", 1, Key::PageDown, move |ui| {
         let _ = ListView::new("list").show(ui, &rows, &mut open, |_, _| {});
     });
+}
+
+/// The names of a group's five items, without the one the application removed.
+struct Five {
+    gone: Option<&'static str>,
+    draw: fn(&mut egui::Ui, &[&'static str]),
+}
+
+fn five(draw: fn(&mut egui::Ui, &[&'static str])) -> Harness<'static, Five> {
+    Harness::builder()
+        .with_size(vec2(700.0, 700.0))
+        .build_ui_state(
+            |ui, five: &mut Five| {
+                let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+                let left: Vec<_> = names
+                    .into_iter()
+                    .filter(|name| five.gone != Some(name))
+                    .collect();
+                ui.add(Button::new("Before"));
+                ui.allocate_ui(vec2(600.0, 500.0), |ui| (five.draw)(ui, &left));
+                ui.add(Button::new("After"));
+            },
+            Five { gone: None, draw },
+        )
+}
+
+/// A collection's name, its items' role, their names' prefix and what draws the items given.
+type Collection = (
+    &'static str,
+    Role,
+    &'static str,
+    fn(&mut egui::Ui, &[&'static str]),
+);
+
+/// The collections that hand focus on, each with the role and the prefix of its items' names.
+fn collections() -> [Collection; 5] {
+    [
+        ("CardGrid", Role::Row, "", |ui, names| {
+            let items: Vec<_> = names
+                .iter()
+                .map(|name| rusty_components::CardGridItem::new(*name, *name))
+                .collect();
+            let _ = rusty_components::CardGrid::new("cards").show(
+                ui,
+                &items,
+                &mut BTreeSet::new(),
+                |ui, item, _| {
+                    ui.label(format!("About {}", item.key()));
+                },
+            );
+        }),
+        ("ChatList", Role::Row, "", |ui, names| {
+            let chats: Vec<_> = names
+                .iter()
+                .map(|name| rusty_components::ChatConversation::new(*name, *name))
+                .collect();
+            let _ = rusty_components::ChatList::new("chats", &chats).show(ui);
+        }),
+        ("TagGroup", Role::Row, "", |ui, names| {
+            let tags: Vec<_> = names
+                .iter()
+                .map(|name| rusty_components::Tag::new(*name, *name))
+                .collect();
+            let _ = rusty_components::TagGroup::new("Labels").show(ui, &tags, &mut BTreeSet::new());
+        }),
+        ("Timeline", Role::Button, "", |ui, names| {
+            let rows = [rusty_components::TimelineRow::new("row", "Row")];
+            let items: Vec<_> = names
+                .iter()
+                .zip(1..)
+                .map(|(name, at)| {
+                    let day = rusty_components::Date::from_days(20_000 + at * 2);
+                    rusty_components::TimelineItem::bar(*name, "row", *name, day, day)
+                })
+                .collect();
+            let _ = rusty_components::Timeline::new("Plan", &rows, &items).show(ui);
+        }),
+        ("DashboardGrid", Role::Button, "Resize ", |ui, names| {
+            let mut layout: Vec<_> = names
+                .iter()
+                .zip(0..)
+                .map(|(name, at)| rusty_components::DashboardItem::new(*name, 0, at, 2, 1))
+                .collect();
+            let _ = rusty_components::DashboardGrid::new("Overview", &mut layout)
+                .columns(4)
+                .row_height(60.0)
+                .editing(true)
+                .show(ui, |ui, item| {
+                    ui.label(format!("About {}", item.id));
+                });
+        }),
+    ]
+}
+
+/// Focuses an item, by a press where assistive technology's focus reaches the tab stop only.
+fn assert_takes_focus<S>(harness: &mut Harness<'_, S>, role: Role, label: &str) {
+    harness.focus(role, label).run_steps(3);
+    if !harness.has_focus(role, label) {
+        harness.click(role, label).run_steps(3);
+    }
+    assert!(harness.has_focus(role, label), "{label} has the focus");
+}
+
+// RC-FOCUS-1.5, RC-CARD-5.1, RC-CHAT-LIST-5.2, RC-TAG-GROUP-1.3, RC-TIMELINE-2.4,
+// RC-DASHBOARD-GRID-2.2: the item after the focused one takes its focus when the application
+// removes that, or the one before it at the end.
+#[test]
+fn an_item_the_application_removes_hands_its_focus_on() {
+    for (widget, role, prefix, draw) in collections() {
+        for (removed, next) in [("Charlie", "Delta"), ("Echo", "Delta")] {
+            let mut harness = five(draw);
+            harness.run_steps(3);
+            assert_takes_focus(&mut harness, role, &format!("{prefix}{removed}"));
+            harness.state_mut().gone = Some(removed);
+            harness.run_steps(4);
+            let label = focused(&harness).map(|(label, _)| label);
+            assert_eq!(
+                label.as_deref(),
+                Some(format!("{prefix}{next}").as_str()),
+                "{widget} without {removed}"
+            );
+        }
+    }
+}
+
+// RC-FOCUS-1.5: focus that went elsewhere stays there, also in the pass that removes the item, and
+// an item that comes back does not take it.
+#[test]
+fn a_removed_item_leaves_the_focus_of_others_alone() {
+    for (widget, role, prefix, draw) in collections() {
+        let mut harness = five(draw);
+        harness.run_steps(3);
+        assert_takes_focus(&mut harness, role, &format!("{prefix}Charlie"));
+        let after = harness.get_by_role_and_label(Role::Button, "After");
+        after.focus();
+        harness.state_mut().gone = Some("Charlie");
+        harness.run_steps(4);
+        harness.state_mut().gone = None;
+        harness.run_steps(4);
+        let label = focused(&harness).map(|(label, _)| label);
+        assert_eq!(label.as_deref(), Some("After"), "{widget}");
+    }
+}
+
+// RC-CHAT-LIST-5.2: Delete in a row's menu leaves the keyboard on the row that took its place.
+#[test]
+fn a_chat_deleted_in_its_menu_hands_its_focus_on() {
+    use rusty_components::{ChatConversation, ChatList, MenuItem};
+    let mut harness = Harness::builder()
+        .with_size(vec2(360.0, 500.0))
+        .build_ui_state(
+            |ui, names: &mut Vec<&'static str>| {
+                let chats: Vec<_> = names
+                    .iter()
+                    .map(|name| ChatConversation::new(*name, *name))
+                    .collect();
+                let mut deleted = None;
+                ui.allocate_ui(vec2(300.0, 300.0), |ui| {
+                    let _ = ChatList::new("chats", &chats)
+                        .context_menu(|menu, chat| {
+                            if menu.add(MenuItem::new("Delete")).clicked() {
+                                deleted = Some(chat.id.clone());
+                            }
+                        })
+                        .show(ui);
+                });
+                names.retain(|name| deleted.as_deref() != Some(name));
+                ui.add(Button::new("After"));
+            },
+            vec!["Alpha", "Bravo", "Charlie"],
+        );
+    harness.run_steps(3);
+    assert_takes_focus(&mut harness, Role::Row, "Bravo");
+    harness.input_mut().events.push(egui::Event::Key {
+        key: Key::F10,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    });
+    harness.run_steps(6);
+    harness.click(Role::MenuItem, "Delete").run_steps(8);
+    assert_eq!(*harness.state(), ["Alpha", "Charlie"]);
+    assert_eq!(
+        focused(&harness).map(|found| found.0).as_deref(),
+        Some("Charlie")
+    );
 }
