@@ -837,6 +837,40 @@ fn a_text_has_one_node_with_a_role() {
     assert!(harness.shows(Role::Paragraph, "Before tray after"));
 }
 
+// RC-MARKDOWN-2.4, 2.20: a code span copies as it is written, in a rounded box on the surface
+// that no line break leaves behind.
+#[test]
+fn a_code_span_copies_without_its_padding() {
+    let mut harness = document("Run `cargo test` now.");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let shape = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape {
+            Some(shape.clone())
+        } else {
+            None
+        }
+    });
+    let shape = shape.unwrap_or_else(|| panic!("no text"));
+    let code = shape
+        .galley
+        .job
+        .sections
+        .iter()
+        .find(|section| section.format.background == theme.surface())
+        .unwrap_or_else(|| panic!("no code"));
+    assert!(code.format.background_margin.left > 0);
+    assert_eq!(
+        code.format.background_corner_radius,
+        rusty_theme::radius(theme.tokens.radius)
+    );
+    let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+    let (from, to) = (rect.left_center(), rect.right_center());
+    drag(&mut harness, from, to, 4);
+    harness.event(egui::Event::Copy);
+    harness.step();
+    assert_eq!(copied_texts(&harness), ["Run cargo test now."]);
+}
+
 // RC-MARKDOWN-2.14, 2.19: a cell shows an image as a link to it, in its line of text.
 #[test]
 fn a_cell_shows_an_image_as_its_link() {

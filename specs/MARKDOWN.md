@@ -70,7 +70,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   status bar.
 - **2.4** Code blocks draw monospace at `0.9em` on the surface with a border, scrolling
   sideways; while the code is wider than its box, the box joins the tab order and the arrows, Home
-  and End scroll it. Inline code draws monospace on the surface.
+  and End scroll it. Inline code draws monospace in a
+  rounded box on the surface, whose padding is no part of its text.
 - **2.5** Tables draw through Prose Table, aligned as the divider row says, scrolling sideways
   when wider than the document; the frame of such a table joins the tab order, named by the
   table's headings, and scrolls by key as code does.

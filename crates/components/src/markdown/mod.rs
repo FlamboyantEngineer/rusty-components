@@ -1324,10 +1324,15 @@ fn layout_inlines(
                 }
             }
             MarkdownInline::InlineCode(code) => {
-                // `.ui-markdown__code { padding: 0.1em 0.35em }`, as thin spaces either side.
                 let code = restore_pill_text(code.as_str(), &context.pills);
-                let padded = format!("\u{2009}{code}\u{2009}");
-                run.append(&padded, format(style, true));
+                let mut boxed = format(style, true);
+                // `.ui-markdown__code { padding: 0.1em 0.35em; border-radius: var(--ref-radius) }`:
+                // room beside the code, no part of its text.
+                let pad = |ems: f32| (ems * boxed.font_id.size).round() as i8;
+                boxed.background_margin = egui::Margin::symmetric(pad(0.35), pad(0.1));
+                boxed.background_corner_radius = rusty_theme::radius(theme.tokens.radius);
+                boxed.expand_bg = 0.0;
+                run.append(&code, boxed);
             }
             MarkdownInline::LineBreak => {
                 run.append("\n", format(style, false));
