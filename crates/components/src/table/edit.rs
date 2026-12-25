@@ -111,12 +111,12 @@ pub(super) fn editor_text(value: &CellValue) -> String {
 const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// Typed text read as a cell's value: a number when the cell held a number and the text is plain
-/// decimal text (a sign, digits and a fraction) no larger than the largest safe integer, else the
-/// text, so no digit is lost (RC-TABLE-11.2).
+/// decimal text (a sign, digits and a fraction, with any space around it) no larger than the
+/// largest safe integer, else the text, so no digit is lost (RC-TABLE-11.2).
 pub fn read_cell_text(held: &CellValue, text: &str) -> CellValue {
     if matches!(held, CellValue::Number(_))
-        && is_plain_decimal(text)
-        && let Ok(number) = text.parse::<f64>()
+        && is_plain_decimal(text.trim())
+        && let Ok(number) = text.trim().parse::<f64>()
         && number.abs() <= MAX_SAFE
     {
         return CellValue::Number(number);
@@ -144,6 +144,7 @@ mod tests {
         let number = CellValue::Number(3.0);
         assert_eq!(read_cell_text(&number, "-12.5"), CellValue::Number(-12.5));
         assert_eq!(read_cell_text(&number, ".5"), CellValue::Number(0.5));
+        assert_eq!(read_cell_text(&number, " 5 "), CellValue::Number(5.0));
         for text in ["0x10", "1e3", "12a", "", ".", "9007199254740993"] {
             assert_eq!(
                 read_cell_text(&number, text),

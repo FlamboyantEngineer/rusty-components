@@ -77,16 +77,10 @@ fn plain_number(text: &str) -> Option<f64> {
     text.parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
-/// A real day in years 1 to 9999.
-fn real_day(text: &str) -> Option<Date> {
-    let date = Date::parse(text)?;
-    (date.ymd().0 >= 1).then_some(date)
-}
-
 /// The day a record's text falls on: an instant's day in `zone`, else the written day.
 fn record_day(text: &str, zone: &jiff::tz::TimeZone) -> Option<Date> {
     let text = text.trim();
-    let day = real_day(text.get(..10)?)?;
+    let day = Date::real(text.get(..10)?)?;
     if text.len() == 10 {
         return Some(day);
     }
@@ -169,10 +163,10 @@ impl ScalarTest {
                 Bounds::Within(bounds.min.map(decimal), bounds.max.map(decimal)),
             ),
             (ValueKind::Date, FilterValue::Date(day)) => {
-                Self::Date(real_day(day).map(|day| Bounds::Compare(operator, day)))
+                Self::Date(Date::real(day).map(|day| Bounds::Compare(operator, day)))
             }
             (ValueKind::DateRange, FilterValue::DateRange(range)) => {
-                let ends = real_day(&range.start).zip(real_day(&range.end));
+                let ends = Date::real(&range.start).zip(Date::real(&range.end));
                 Self::Date(ends.map(|(start, end)| Bounds::Within(Some(start), Some(end))))
             }
             (ValueKind::Text, FilterValue::Text(text)) => Self::Text {

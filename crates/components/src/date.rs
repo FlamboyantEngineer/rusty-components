@@ -83,6 +83,12 @@ impl Date {
         Self::new(year.parse().ok()?, month.parse().ok()?, day.parse().ok()?)
     }
 
+    /// Reads a `YYYY-MM-DD` day in years 1 to 9999.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn real(text: &str) -> Option<Self> {
+        Self::parse(text).filter(|day| day.ymd().0 >= 1)
+    }
+
     /// The day `days` days after 1970-01-01, held to the days of the years an `i32` counts.
     pub fn from_days(days: i64) -> Self {
         Self {

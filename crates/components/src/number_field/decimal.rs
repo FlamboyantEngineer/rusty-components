@@ -94,6 +94,12 @@ impl Decimal {
         self.units < 0
     }
 
+    /// The nearest `f64`, as reading its text gives.
+    #[cfg(any(feature = "charts", feature = "data-views"))]
+    pub(crate) fn to_f64(self) -> f64 {
+        self.to_string().parse().unwrap_or(f64::NAN)
+    }
+
     /// Without trailing fraction zeros.
     fn normalized(mut self) -> Self {
         while self.scale > 0 && self.units % 10 == 0 {
