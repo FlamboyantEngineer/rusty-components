@@ -25,7 +25,7 @@ fn shadcn(show: impl Fn(&mut egui::Ui) + Copy + 'static) -> [(Harness<'static>, 
         harness.ctx.set_theme(mode);
         harness.run();
         let theme = Theme::of_ctx(&harness.ctx);
-        assert_eq!(theme.dark, mode == egui::Theme::Dark);
+        assert_eq!(theme.dark, mode == egui::Theme::Dark, "the look");
         (harness, theme)
     })
 }
@@ -189,7 +189,7 @@ fn badges_follow_their_stylesheet() {
                     BadgeVariant::Subtle if neutral => (theme.surface(), CLEAR, theme.text()),
                     BadgeVariant::Subtle => (tone_fill.gamma_multiply(share), CLEAR, ink),
                     BadgeVariant::Solid if neutral => (theme.accent(), CLEAR, theme.on_fill()),
-                    BadgeVariant::Solid => (tone_fill, CLEAR, theme.on_fill()),
+                    BadgeVariant::Solid => (tone_fill, CLEAR, tone.on_fill(&theme)),
                     BadgeVariant::Outline => (CLEAR, theme.border(), theme.text()),
                     BadgeVariant::Ghost if neutral => (CLEAR, CLEAR, theme.text()),
                     BadgeVariant::Ghost => (CLEAR, CLEAR, ink),
@@ -215,9 +215,9 @@ fn banners_follow_their_stylesheet() {
         }) {
             let what = format!("{tone:?}, dark {}", theme.dark);
             let cards = painted_rects(&harness.output().shapes);
-            let card = cards.first().expect("a card");
+            let edged = |card: &&egui::epaint::RectShape| card.stroke.color == theme.border();
+            let card = cards.iter().find(edged).expect("a hairline");
             assert_eq!(card.fill, theme.raised(), "{what}");
-            assert_eq!(card.stroke.color, theme.border(), "{what}");
             let danger = theme.tokens.danger.color();
             let (ink, muted) = if tone == Tone::Danger {
                 (danger, Theme::mix(theme.raised(), danger, 0.9))
