@@ -1417,15 +1417,18 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
         let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
-            ScrollArea::both()
+            let area = ScrollArea::both()
                 .id_salt(self.id.with("scroll"))
                 .max_height(max_height)
-                .auto_shrink([false, true])
-                .show_viewport_revealing(ui, |ui, viewport| {
+                .auto_shrink([false, true]);
+            crate::common::sized_in_page(ui, area, max_height).show_viewport_revealing(
+                ui,
+                |ui, viewport| {
                     let origin = ui.max_rect().min;
                     ui.set_min_size(content);
                     self.draw(ui, origin, viewport, cell);
-                });
+                },
+            );
         });
         let response = inner.response;
         members.join(&response);

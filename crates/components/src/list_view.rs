@@ -531,9 +531,11 @@ impl ListView {
             row_rects: Vec::new(),
             drop_line: None,
         };
-        let mut area = ScrollArea::vertical()
+        let area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
             .auto_shrink([false, true]);
+        let most = self.max_height.unwrap_or(f32::INFINITY);
+        let mut area = crate::common::sized_in_page(ui, area, most);
         if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
         } else if virtualized && !ui.available_height().is_finite() {

@@ -1,7 +1,7 @@
 //! Behaviour of scroll regions, outlines, navigation rails and carousels, driven through their
 //! accessibility tree.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Color32, Key, Role};
 use egui_kittest::{
@@ -9,9 +9,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Carousel, CurrentReason, NavigationRail, NumberOptions, NumberStyle, Outline, OutlineHeading,
-    OverviewMarker, RailItem, ScrollAxis, ScrollRegion, ScrollbarMode, ScrollbarVisibility,
-    carousel_step, format_outline_number, overview_segments, rail_count_text, scroll_spy,
+    Carousel, CurrentReason, ListView, ListViewEntry, ListViewItem, NavigationRail, NumberOptions,
+    NumberStyle, Outline, OutlineHeading, OverviewMarker, RailItem, ScrollAxis, ScrollRegion,
+    ScrollbarMode, ScrollbarVisibility, Tree, TreeNode, TreeState, carousel_step,
+    format_outline_number, overview_segments, rail_count_text, scroll_spy,
 };
 
 use super::drawing::fills_in;
@@ -1102,4 +1103,98 @@ fn an_outline_draws_the_entries_in_view() {
     assert!(height > 200.0 * 20.0, "{height}");
     assert!(all > 400, "a reader meets every entry: {all}");
     assert!(few < all / 4, "{few} of {all} widgets");
+}
+
+/// How high `show` draws after `space` px of a page 700 px high that scrolls, and in a box of
+/// `height` there.
+fn height_on_a_page(space: f32, height: Option<f32>, show: fn(&mut egui::Ui)) -> f32 {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, drawn: &mut f32| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(space);
+                    let shown = egui::Frame::new().inner_margin(8.0).show(ui, |ui| {
+                        if let Some(height) = height {
+                            ui.allocate_ui(egui::vec2(400.0, height), show);
+                        } else {
+                            show(ui);
+                        }
+                    });
+                    *drawn = shown.response.rect.height();
+                });
+            },
+            0.0,
+        );
+    harness.run_steps(4);
+    *harness.state()
+}
+
+fn page_rows() -> Vec<String> {
+    (0..10).map(|row| format!("Row {row}")).collect()
+}
+
+fn check_height_on_a_page(what: &str, show: fn(&mut egui::Ui)) {
+    let top = height_on_a_page(0.0, None, show);
+    assert!(top > 200.0, "{what}: ten rows are {top} px high");
+    for space in [500.0, 1200.0] {
+        let drawn = height_on_a_page(space, None, show);
+        assert_eq!(drawn, top, "{what} after {space} px");
+    }
+    let boxed = height_on_a_page(1200.0, Some(150.0), show);
+    assert!(boxed <= 170.0, "{what} in a box 150 px high: {boxed}");
+}
+
+// RC-LIST-ROW-3.6, RC-TREE-4.5: a list and a tree on a page that scrolls take their own height
+// wherever they start; a box with a height of its own still bounds them.
+#[test]
+fn a_list_and_a_tree_keep_their_height_down_a_page() {
+    check_height_on_a_page("list", |ui| {
+        let entries: Vec<ListViewEntry> = page_rows()
+            .into_iter()
+            .map(|name| ListViewItem::new(name.clone(), name).into())
+            .collect();
+        ListView::new("list").show(ui, &entries, &mut BTreeSet::new(), |_, _| {});
+    });
+    check_height_on_a_page("tree", |ui| {
+        let nodes: Vec<TreeNode> = page_rows()
+            .into_iter()
+            .map(|name| TreeNode::new(name.clone(), name))
+            .collect();
+        Tree::new("tree", "Rows").show(ui, &nodes, &mut TreeState::default(), |_, _| {});
+    });
+}
+
+// RC-LIST-ROW-3.6: past what shows of the page a list scrolls inside.
+#[test]
+fn a_long_list_down_a_page_takes_what_shows() {
+    let drawn = height_on_a_page(1200.0, None, |ui| {
+        let entries: Vec<ListViewEntry> = (0..400)
+            .map(|row| ListViewItem::new(format!("{row}"), format!("Row {row}")).into())
+            .collect();
+        ListView::new("list").show(ui, &entries, &mut BTreeSet::new(), |_, _| {});
+    });
+    assert!((600.0..=716.0).contains(&drawn), "{drawn}");
+}
+
+// RC-TABLE-7.2, RC-RELATION-MATRIX-1.1: so do a table and a matrix.
+#[cfg(feature = "data-views")]
+#[test]
+fn a_table_and_a_matrix_keep_their_height_down_a_page() {
+    use rusty_components::{MatrixItem, RelationMatrix, Table, TableColumn, TableState};
+
+    check_height_on_a_page("table", |ui| {
+        let columns = [TableColumn::new("name", "Name", |row: &String| {
+            row.as_str().into()
+        })];
+        Table::new("Rows", &page_rows(), &columns, Clone::clone)
+            .show(ui, &mut TableState::default());
+    });
+    check_height_on_a_page("matrix", |ui| {
+        let rows: Vec<MatrixItem> = page_rows()
+            .into_iter()
+            .map(|name| MatrixItem::new(name.clone(), name))
+            .collect();
+        RelationMatrix::new("Coverage", &rows, &rows, &[]).show(ui);
+    });
 }

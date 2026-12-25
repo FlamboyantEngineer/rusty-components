@@ -443,15 +443,18 @@ impl<'a> RelationMatrix<'a> {
             .corner_radius(rusty_theme::radius(theme.tokens.radius));
         let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
-            ScrollArea::both()
+            let area = ScrollArea::both()
                 .id_salt(id.with("scroll"))
                 .max_height(MAX_HEIGHT)
-                .auto_shrink([true, true])
-                .show_viewport_revealing(ui, |ui, viewport| {
+                .auto_shrink([true, true]);
+            crate::common::sized_in_page(ui, area, MAX_HEIGHT).show_viewport_revealing(
+                ui,
+                |ui, viewport| {
                     let origin = ui.max_rect().min;
                     ui.set_min_size(content);
                     run.draw(ui, origin, viewport);
-                });
+                },
+            );
         });
         let response = inner.response;
         members.join(&response);

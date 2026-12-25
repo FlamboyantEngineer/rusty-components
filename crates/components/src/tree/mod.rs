@@ -737,12 +737,12 @@ impl<'a> Tree<'a> {
             }
         };
         // Bounded by its own height or its container's, the tree scrolls (RC-TREE-4.5).
-        let mut area = ScrollArea::vertical()
+        let max_height = self.max_height.unwrap_or(f32::INFINITY);
+        let area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
+            .max_height(max_height)
             .auto_shrink([false, true]);
-        if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
-            area = area.max_height(height);
-        }
+        let area = crate::common::sized_in_page(ui, area, max_height);
         let members = crate::common::access::Members::of(ui);
         let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).

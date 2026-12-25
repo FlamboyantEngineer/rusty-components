@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Rect, Response,
-    RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
+    RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
 };
 use rusty_theme::Theme;
 
@@ -223,7 +223,8 @@ pub(crate) fn focus_is_free(ui: &Ui, lost: egui::Id) -> bool {
         && ui.memory(|memory| memory.focused().is_none_or(|focused| focused == lost))
 }
 
-/// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap (RC-FOCUS-1.2).
+/// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap in the page's color, or a
+/// control filled with the accent would only look larger (RC-FOCUS-1.2).
 pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, theme: &Theme) {
     let grow = |amount: f32| {
         let add = amount.round() as u8;
@@ -236,12 +237,14 @@ pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, the
     };
     match theme.flavor {
         rusty_theme::Flavor::Reference => {
-            painter.rect_stroke(
-                rect.expand(2.0),
-                grow(2.0),
-                Stroke::new(2.0, theme.focus()),
-                StrokeKind::Inside,
-            );
+            for (reach, color) in [(2.0, theme.canvas()), (4.0, theme.focus())] {
+                painter.rect_stroke(
+                    rect.expand(reach),
+                    grow(reach),
+                    Stroke::new(2.0, color),
+                    StrokeKind::Inside,
+                );
+            }
         }
         rusty_theme::Flavor::Shadcn => {
             painter.rect_stroke(
@@ -288,6 +291,27 @@ pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin)
         .corner_radius(corner)
         .shadow(rusty_theme::shadow(theme))
         .inner_margin(padding)
+}
+
+/// `area`, the vertical scroll area of a collection that is at most `most` high, sized inside a page
+/// that scrolls: there no box bounds it, so it takes its own height up to what shows of the page,
+/// wherever on the page it starts. egui gives it what is left of the page's first screen, and 64 px
+/// further down. In a box with a height of its own it stays within that one.
+pub(crate) fn sized_in_page(ui: &Ui, area: ScrollArea, most: f32) -> ScrollArea {
+    let mut inner = ui.stack();
+    // Each `Ui` ends where the one around it does, within the frames between them, or at its own
+    // top once that lies past the end.
+    while inner.kind() != Some(egui::UiKind::ScrollArea) {
+        let Some(outer) = inner.parent.as_ref().filter(|_| !inner.is_area_ui()) else {
+            return area;
+        };
+        let end = outer.max_rect.bottom() - inner.frame().total_margin().bottom;
+        if (inner.max_rect.bottom() - end.max(inner.max_rect.top())).abs() > 1.0 {
+            return area;
+        }
+        inner = outer;
+    }
+    area.min_scrolled_height(ui.clip_rect().height().min(most))
 }
 
 /// The height of a line in an egui text edit: the font's row and the style's extra line spacing
