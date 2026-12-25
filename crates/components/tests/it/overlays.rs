@@ -2085,3 +2085,18 @@ fn a_skipped_tour_is_remembered() {
     assert!(!harness.state().0);
     assert!(Tour::completed(&harness.ctx, "skipped"));
 }
+
+// RC-HOVER-CARD-1.1: the pointer may move into the card, which stays while it is there.
+#[test]
+fn a_hover_card_stays_under_the_pointer() {
+    let mut harness = hover_cards(true);
+    rest_on(&harness, "Ana Lopez");
+    harness.run_steps(14);
+    let card = harness.rect_of_label("About Ana Lopez");
+    harness.event(Event::PointerMoved(card.center()));
+    harness.run_steps(20);
+    harness.get_by_label("About Ana Lopez");
+    harness.event(Event::PointerMoved(Pos2::new(890.0, 690.0)));
+    harness.run_steps(8);
+    assert!(!harness.shows_label("About Ana Lopez"));
+}
