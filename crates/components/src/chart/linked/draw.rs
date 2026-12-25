@@ -925,20 +925,9 @@ pub(super) fn paint_lane(
         let place = |x: f64, value: f64| Some(pos2(axis.map(x)?, y.map(value)?));
         if linked.shows(&channel.id, Layer::Band) {
             let fill = color.gamma_multiply(if overlay { 0.12 } else { 0.15 });
-            let limits: Vec<Option<(Pos2, Pos2)>> = window
-                .iter()
-                .map(|s| {
-                    let (lower, upper) = s.limits?;
-                    Some((place(s.x, lower)?, place(s.x, upper)?))
-                })
-                .collect();
-            painter.add(path::strip(thin_edges(&limits, columns), fill));
-            let band: Vec<Option<(Pos2, Pos2)>> = channel
-                .band_window(axis.domain)
-                .iter()
-                .map(|(x, lower, upper)| Some((place(*x, *lower)?, place(*x, *upper)?)))
-                .collect();
-            painter.add(path::strip(thin_edges(&band, columns), fill));
+            for edges in envelopes(channel, window, axis.domain, place) {
+                painter.add(path::strip(thin_edges(&edges, columns), fill));
+            }
         }
         if linked.shows(&channel.id, Layer::Baseline)
             && let Some(level) = channel.baseline.and_then(|level| y.map(level))
@@ -1084,6 +1073,33 @@ fn thin_dense(line: &[Pos2], columns: f32) -> Vec<Pos2> {
 /// A line's points with each pixel column's first, lowest, highest and last only.
 fn thin(line: &[Pos2]) -> Vec<Pos2> {
     path::decimate(line, |point| point.x.floor(), |point| f64::from(point.y))
+}
+
+/// The edges of the envelopes `channel` has over `window`, its samples in view: their limits, then
+/// its acceptance band. A channel without one lists nothing for it.
+fn envelopes(
+    channel: &LinkedChannel,
+    window: &[Sample],
+    domain: (f64, f64),
+    place: impl Fn(f64, f64) -> Option<Pos2>,
+) -> Vec<Vec<Option<(Pos2, Pos2)>>> {
+    let edge = |x, lower, upper| Some((place(x, lower)?, place(x, upper)?));
+    let mut envelopes = Vec::new();
+    if channel.has_limits {
+        let limits = window.iter().map(|s| {
+            let (lower, upper) = s.limits?;
+            edge(s.x, lower, upper)
+        });
+        envelopes.push(limits.collect());
+    }
+    if !channel.band.is_empty() {
+        let band = channel.band_window(domain).iter();
+        envelopes.push(
+            band.map(|(x, lower, upper)| edge(*x, *lower, *upper))
+                .collect(),
+        );
+    }
+    envelopes
 }
 
 /// An envelope's `(lower, upper)` edges, thinned per pixel column when dense on a plot `columns`
@@ -1617,6 +1633,22 @@ mod tests {
                 "{dash:?} is not {whole:?}"
             );
         }
+    }
+
+    // RC-CHART-15.1: a channel without limits or a band lists none of its samples for them.
+    #[test]
+    fn a_channel_without_limits_lists_no_edges() {
+        let samples: Vec<Sample> = (0..100).map(|i| sample(f64::from(i), 1.0)).collect();
+        let edges = |channel: &LinkedChannel| {
+            let place = |x: f64, y: f64| Some(pos2(x as f32, y as f32));
+            let envelopes = envelopes(channel, &samples, (0.0, 99.0), place);
+            envelopes.iter().map(Vec::len).collect::<Vec<_>>()
+        };
+        let plain = LinkedChannel::new("a", "Alpha", [(0.0, 1.0), (99.0, 1.0)]);
+        assert!(edges(&plain).is_empty());
+        assert_eq!(edges(&plain.band([(0.0, 0.0, 2.0), (99.0, 0.0, 2.0)])), [2]);
+        let limited = LinkedChannel::with_limits("a", "Alpha", [(0.0, 1.0, 0.0, 2.0)]);
+        assert_eq!(edges(&limited), [100]);
     }
 
     // RC-CHART-15.1: sparse envelopes keep every edge and break where a limit is missing; a dense
