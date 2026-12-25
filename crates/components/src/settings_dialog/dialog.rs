@@ -84,7 +84,7 @@ impl<V> SettingsDialogState<V> {
 
     /// The refusal the last Save met, which its section's page shows.
     pub fn refusal(&self) -> Option<&SettingsError> {
-        self.view.refusal.as_ref()
+        self.view.refusal.as_ref().map(|refusal| &refusal.error)
     }
 }
 
@@ -252,9 +252,7 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
                 }
                 // The dialog stays with its draft, on the page of what was refused.
                 Err(refusal) => {
-                    state.view.open(self.sections, &refusal.section);
-                    state.view.query.clear();
-                    state.view.refusal = Some(refusal.clone());
+                    state.view.refuse(ctx, self.sections, refusal.clone());
                     result.refused = Some(refusal);
                 }
             }

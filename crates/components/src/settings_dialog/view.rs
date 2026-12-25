@@ -9,6 +9,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use super::dialog::SettingsError;
 use super::model::{
     SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
     prune_sections, search_settings, section_path,
@@ -46,6 +47,17 @@ enum FocusRing {
     Hidden,
 }
 
+impl FocusRing {
+    /// For focus that moves on this pass's input: hidden after a click.
+    fn after_input(ctx: &egui::Context) -> Self {
+        if ctx.input(|input| input.pointer.any_click()) {
+            Self::Hidden
+        } else {
+            Self::Shown
+        }
+    }
+}
+
 /// What a settings view keeps between frames: the owner holds it, so it can open a section,
 /// set the query or persist the tree's expansion.
 #[derive(Clone, Debug, Default)]
@@ -65,14 +77,47 @@ pub struct SettingsViewState {
     /// The page whose branches were opened last.
     revealed: Option<String>,
     focus_current: bool,
-    /// A refused Save's section and message, shown on its page (RC-SETTINGS-DIALOG-4.3).
-    pub(super) refusal: Option<super::dialog::SettingsError>,
+    /// A refused Save, shown on a page (RC-SETTINGS-DIALOG-4.3).
+    pub(super) refusal: Option<Refusal>,
     focus_search: bool,
     /// The page's heading takes the focus next, with its ring or without.
     focus_title: Option<FocusRing>,
 }
 
+/// A refused Save: what the host said, and the page that shows it.
+#[derive(Clone, Debug)]
+pub(super) struct Refusal {
+    pub(super) error: SettingsError,
+    page: Option<String>,
+}
+
 impl SettingsViewState {
+    /// The section whose page shows: the current one's, or the first with a page.
+    fn page<'s>(&self, sections: &'s [SettingsSection]) -> Option<&'s SettingsSection> {
+        self.current
+            .as_deref()
+            .and_then(|current| section_path(sections, current).last().copied())
+            .and_then(SettingsSection::page_section)
+            .or_else(|| first_page_section(sections))
+    }
+
+    /// Shows a refused Save under the heading of the page its section opens, or of the one that
+    /// shows when no section has that id, and gives that heading the focus
+    /// (RC-SETTINGS-DIALOG-4.3).
+    pub(super) fn refuse(
+        &mut self,
+        ctx: &egui::Context,
+        sections: &[SettingsSection],
+        error: SettingsError,
+    ) {
+        self.open(sections, &error.section);
+        self.pane = SettingsPane::Page;
+        self.query.clear();
+        self.focus_title = Some(FocusRing::after_input(ctx));
+        let page = self.page(sections).map(|page| page.id.clone());
+        self.refusal = Some(Refusal { error, page });
+    }
+
     /// Opens the page of section `id`, or of its first descendant with a page, expanding the
     /// branches above it; a narrow view shows the page (RC-SETTINGS-DIALOG-1.2).
     pub fn open(&mut self, sections: &[SettingsSection], id: &str) {
@@ -387,12 +432,7 @@ impl<'a> SettingsView<'a> {
             .clone()
             .unwrap_or_else(|| strings::SETTINGS.to_owned());
         let before = state.current.clone();
-        let page = state
-            .current
-            .as_deref()
-            .and_then(|current| section_path(self.sections, current).last().copied())
-            .and_then(SettingsSection::page_section)
-            .or_else(|| first_page_section(self.sections));
+        let page = state.page(self.sections);
         state.expand_new(self.sections, page.map(|page| page.id.as_str()));
         let searching = !state.query.trim().is_empty();
         let search = search_settings(self.sections, &state.query);
@@ -544,9 +584,9 @@ impl<'a> SettingsView<'a> {
                             if let Some(refusal) = state
                                 .refusal
                                 .as_ref()
-                                .filter(|refusal| refusal.section == page.id)
+                                .filter(|refusal| refusal.page.as_ref() == Some(&page.id))
                             {
-                                let _ = crate::InlineError::new(refusal.message.as_str()).show(ui);
+                                let _ = crate::InlineError::new(&refusal.error.message).show(ui);
                                 ui.add_space(8.0);
                             }
                             match page_fn.filter(|_| page.custom_page) {
@@ -568,13 +608,8 @@ impl<'a> SettingsView<'a> {
             }
             state.open(self.sections, &key);
             // The page takes the place of the tree and of its focused row (RC-SETTINGS-DIALOG-5.1).
-            state.focus_title = (!wide && state.pane == SettingsPane::Page).then(|| {
-                if ui.input(|input| input.pointer.any_click()) {
-                    FocusRing::Hidden
-                } else {
-                    FocusRing::Shown
-                }
-            });
+            state.focus_title = (!wide && state.pane == SettingsPane::Page)
+                .then(|| FocusRing::after_input(ui.ctx()));
         }
         let response = ui.allocate_rect(rect, Sense::hover());
         SettingsViewResponse {

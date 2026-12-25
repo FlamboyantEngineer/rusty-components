@@ -496,3 +496,63 @@ fn a_refused_save_stays_on_the_named_section() {
     assert!(harness.state().values.bluetooth);
     assert!(!harness.state().state.open);
 }
+
+/// A save mode dialog of a long page, a branch and a custom page that switches Reduce motion,
+/// whose Save is always refused for section `refused`.
+fn refusing(refused: &'static str) -> Harness<'static, CheckedLab> {
+    let settings: Vec<_> = (0..30)
+        .map(|n| SettingsItem::new(format!("s{n}"), format!("Setting {n}")))
+        .chain([SettingsItem::new("wifi", "Wi-Fi")])
+        .collect();
+    let mut lab = CheckedLab {
+        sections: vec![
+            SettingsSection::new("general", "General").settings(settings),
+            SettingsSection::new("device", "Device").children(vec![
+                SettingsSection::new("display", "Display").custom_page(true),
+            ]),
+        ],
+        ..CheckedLab::default()
+    };
+    lab.state.open = true;
+    let mut harness = Harness::builder()
+        .with_size(vec2(1000.0, 700.0))
+        .build_ui_state(
+            move |ui, lab: &mut CheckedLab| {
+                let response = SettingsDialog::new("refusing", &lab.sections)
+                    .apply_mode(SettingsApplyMode::Save)
+                    .validate(|_| Err(SettingsError::new(refused, "Pick another value.")))
+                    .show_with_pages(ui.ctx(), &mut lab.state, &mut lab.values, control, |page| {
+                        let mut motion = page.values().motion;
+                        page.ui().add(Switch::new(&mut motion, "Fewer animations"));
+                        page.values().motion = motion;
+                    });
+                lab.refusals.extend(response.refused);
+            },
+            lab,
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Switch, "Wi-Fi")
+        .scroll_to_me();
+    harness.run();
+    harness.click(Role::Switch, "Wi-Fi").run();
+    harness.click(Role::Button, "Save").run();
+    assert_eq!(harness.state().refusals.len(), 1, "one refusal");
+    harness
+}
+
+// RC-SETTINGS-DIALOG-4.3: a refusal shows wherever its section leads: on the page a branch
+// opens, and on the current page when no section has its id.
+#[test]
+fn a_refusal_shows_for_a_branch_and_an_unknown_section() {
+    for (refused, heading) in [("device", "Display"), ("nowhere", "General")] {
+        let harness = refusing(refused);
+        assert!(harness.shows(Role::Heading, heading), "{refused}");
+        assert!(
+            harness.shows(Role::Alert, "Pick another value."),
+            "{refused}"
+        );
+        let kept = harness.state().state.refusal();
+        assert_eq!(kept.map(|error| error.section.as_str()), Some(refused));
+    }
+}
