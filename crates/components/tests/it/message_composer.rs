@@ -13,6 +13,8 @@ use rusty_components::{
     MessageToken, Submission, TokenKind,
 };
 
+use rusty_theme::Theme;
+
 use super::support::Drive as _;
 
 #[derive(Default)]
@@ -1175,7 +1177,7 @@ fn rc_message_composer_3_1_the_banner() {
             ui.label("Replying to Ana");
         })
     });
-    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let theme = Theme::of_ctx(&harness.ctx);
     let banner = crate::drawing::painted_text(&harness, "Replying to Ana");
     let input = harness.rect_of(Role::MultilineTextInput, "Message");
     assert!(
@@ -1184,16 +1186,21 @@ fn rc_message_composer_3_1_the_banner() {
     );
     assert_eq!(banner.color, theme.muted());
     assert!((banner.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
-    let tint = theme.tint(theme.accent(), theme.tokens.tint_subtle);
+    let tint = Theme::mix(theme.surface(), theme.accent(), theme.tokens.tint_subtle);
     let tinted = harness
         .output()
         .shapes
         .iter()
-        .any(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => rect.fill == tint && rect.rect.contains_rect(banner.rect),
-            _ => false,
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => (rect.fill == tint).then_some(rect.rect),
+            _ => None,
         });
-    assert!(tinted, "on the accent's tint");
+    let tinted = tinted.expect("the banner is tinted with the accent on the surface");
+    assert!(tinted.contains_rect(banner.rect));
+    assert!(
+        (tinted.height() - banner.rect.height() - 8.0).abs() < 0.5,
+        "one line and 4 px above and below: {tinted:?}"
+    );
 }
 
 fn composer_sections() -> Vec<ComposerMenuSection> {
@@ -1402,7 +1409,7 @@ fn a_message_is_typed_in_the_size_it_is_read_in() {
             .show(ui);
     });
     harness.run();
-    let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+    let tokens = Theme::of_ctx(&harness.ctx).tokens;
     let typed = crate::drawing::painted_text(&harness, "Oak");
     assert_eq!(typed.format.font_id.size, tokens.font_size);
     let send = harness.rect_of(Role::Button, "Send");

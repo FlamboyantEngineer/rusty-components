@@ -1844,10 +1844,14 @@ fn banner_row(ui: &mut Ui, theme: &Theme, banner: Slot<'_>) {
         // `padding: 4px 6px`.
         .inner_margin(Margin::symmetric(6, 4))
         .corner_radius(rusty_theme::radius(tokens.radius_sm))
-        .fill(theme.tint(theme.accent(), tokens.tint_subtle))
+        .fill(Theme::mix(
+            theme.surface(),
+            theme.accent(),
+            tokens.tint_subtle,
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            crate::common::line_row(ui, 0.0, |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                 ui.style_mut().override_font_id =
                     Some(theme.font(tokens.font_size_sm, Weight::Regular));
