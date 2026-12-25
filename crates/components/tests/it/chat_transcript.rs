@@ -1771,3 +1771,79 @@ fn an_approval_in_a_message_uses_escape_first() {
     harness.press(Key::Escape).run_steps(4);
     assert!(harness.get_by_role(Role::Article).is_focused());
 }
+
+/// The bubble of the short message and the rects of its reactions, in order.
+fn reacted(harness: &Harness<'_, usize>) -> (egui::Rect, Vec<egui::Rect>) {
+    let bubble = harness.rect_of_label("Hi").expand2(vec2(15.0, 9.0));
+    let row = harness.query_all_by_role(Role::Button);
+    (bubble, row.map(|button| button.rect()).collect())
+}
+
+fn reacting(origin: ChatOrigin, count: usize) -> Harness<'static, usize> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(620.0, 300.0))
+        .build_ui_state(
+            move |ui, count: &mut usize| {
+                let shown = *count;
+                let message = ChatMessage::new("m").origin(origin).reactions(move |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.horizontal_wrapped(|ui| {
+                        for name in ["Heart", "Thumb", "Star", "Leaf"].iter().take(shown) {
+                            ui.add(egui::Button::new(*name));
+                        }
+                    });
+                });
+                let _ = message.show_text(ui, "Hi");
+            },
+            count,
+        );
+    harness.run_steps(6);
+    harness
+}
+
+// RC-CHAT-TRANSCRIPT-2.12: a reaction added later stands where it would have stood from the
+// start, on the same line.
+#[test]
+fn a_reaction_added_later_stays_on_the_line() {
+    for origin in [ChatOrigin::Received, ChatOrigin::Sent] {
+        let mut later = reacting(origin, 2);
+        *later.state_mut() = 4;
+        later.run_steps(6);
+        let (_, grown) = reacted(&later);
+        let (_, first) = reacted(&reacting(origin, 4));
+        assert_eq!(grown.len(), 4);
+        for (grown, first) in grown.iter().zip(&first) {
+            assert!(
+                (grown.min - first.min).length() < 1.0,
+                "{grown:?} {first:?}"
+            );
+        }
+        assert!((grown[0].top() - grown[3].top()).abs() < 1.0, "{grown:?}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-2.12: the reactions end where the message's bubble does; a row wider than a
+// received bubble starts where the bubble starts.
+#[test]
+fn reactions_stand_at_their_own_bubble() {
+    let (bubble, row) = reacted(&reacting(ChatOrigin::Received, 4));
+    assert!(
+        (row[0].left() - bubble.left()).abs() < 2.0,
+        "{bubble:?} {row:?}"
+    );
+    let mut wide = Harness::builder()
+        .with_size(vec2(620.0, 300.0))
+        .build_ui(|ui| {
+            let message = ChatMessage::new("m").reactions(|ui| {
+                ui.add(egui::Button::new("Heart"));
+            });
+            let _ = message.show_text(ui, "The two in the afternoon one works for me");
+        });
+    wide.run_steps(6);
+    let bubble = bubble_of(&wide);
+    let chip = wide.rect_of(Role::Button, "Heart");
+    assert!(
+        (chip.right() - bubble.right()).abs() < 1.5,
+        "{bubble:?} {chip:?}"
+    );
+}
