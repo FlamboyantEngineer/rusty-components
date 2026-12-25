@@ -695,8 +695,8 @@ fn swipe<S>(harness: &mut Harness<'_, S>, from: Pos2, distance: f32) {
 
 // --- Announcer ----------------------------------------------------------------------------------
 
-// RC-ANNOUNCER-1.1, RC-ANNOUNCER-1.2, RC-ANNOUNCER-1.3: messages land in the region of their
-// politeness, again when repeated.
+// RC-ANNOUNCER-1.1, RC-ANNOUNCER-1.2, RC-ANNOUNCER-1.3: each message is a status or an alert, again
+// when repeated; without messages there is neither.
 #[test]
 fn announcer_adds_its_messages_and_nothing_else() {
     let mut harness = harness(0_u32, |ui, presses| {
@@ -2076,6 +2076,7 @@ fn escape_gives_up_a_toasts_swipe() {
         assert_eq!(*harness.state(), dismissed, "escape: {escape}");
     }
 }
+
 // RC-DISCLOSURE-1.1, RC-DISCLOSURE-3.1: the page's spacing stays out of a disclosure and between
 // the rows of an accordion, and inside a panel it is the page's.
 #[test]
@@ -2121,6 +2122,7 @@ fn the_page_spacing_stays_out_of_a_disclosure() {
     assert_eq!(heights(8.0), heights(0.0));
     assert_eq!(heights(20.0), heights(0.0));
 }
+
 // RC-FOCUS-3.2, RC-DRAWER-2.3: Escape during a swipe puts the drawer back, whether Escape closes it
 // or not.
 #[test]
@@ -2161,6 +2163,7 @@ fn escape_gives_up_a_drawers_swipe() {
         assert!(*harness.state(), "its release does nothing");
     }
 }
+
 // RC-TOUR-2.4: a tour the host closes starts over when it opens again.
 #[test]
 fn a_tour_the_host_closed_starts_over() {
@@ -2185,4 +2188,24 @@ fn a_tour_the_host_closed_starts_over() {
     harness.state_mut().0 = true;
     harness.run_steps(4);
     assert_eq!(*harness.state(), (true, 1));
+}
+
+// RC-LOADING-1.1: the title's row and the row of the step are as tall as their text.
+#[test]
+fn a_loading_cards_rows_are_as_tall_as_their_text() {
+    let height = |step: bool| {
+        let mut harness = harness((), move |ui, ()| {
+            let card = LoadingCard::new().label("Importing").progress(0.42);
+            ui.add(if step { card.step(2, 3) } else { card });
+        });
+        harness.run_steps(2);
+        raised_frame(&harness).map_or(0.0, |frame| frame.height())
+    };
+    let (plain, stepped) = (height(false), height(true));
+    // Padding and border 34, a title of 21, a gap of 8 and the bar.
+    assert!((64.0..=70.0).contains(&plain), "{plain}");
+    assert!(
+        (22.0..=28.0).contains(&(stepped - plain)),
+        "{stepped} {plain}"
+    );
 }
