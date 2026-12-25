@@ -25,7 +25,7 @@ use crate::{
     },
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    fit::{TYPEAHEAD_PAUSE, Typeahead},
     list_view::AUTO_VIRTUALIZE_ROWS,
     overlay::{height_left, left_popup},
     picker::{LevelLook, PickerOption, RowLook, field_popup, option_row, status_row},
@@ -879,19 +879,16 @@ impl<'a> CascaderField<'a> {
                 && let Some(active) = memory.active.get(parent)
             {
                 *moves = Some(Move::Focus(parent, active.clone()));
-            } else if let Some(at) = memory.typeahead.step(
-                ui,
-                TYPEAHEAD_PAUSE,
-                TypeaheadFold::Lowercase,
-                index,
-                options.len(),
-                |at| {
-                    options
-                        .get(at)
-                        .filter(|option| !option.disabled)
-                        .map(|option| option.label.as_str())
-                },
-            ) && at != index
+            } else if let Some(at) =
+                memory
+                    .typeahead
+                    .step(ui, TYPEAHEAD_PAUSE, index, options.len(), |at| {
+                        options
+                            .get(at)
+                            .filter(|option| !option.disabled)
+                            .map(|option| option.label.as_str())
+                    })
+                && at != index
                 && let Some(target) = options.get(at)
             {
                 *moves = Some(Move::Focus(level, target.id.clone()));

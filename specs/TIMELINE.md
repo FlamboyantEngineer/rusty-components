@@ -73,7 +73,8 @@ right-to-left axes.
   nothing. Alt, Control and Command leave the arrows alone.
 - **2.3** Without `editable`, and for a `read_only` item, nothing moves or resizes and no handles
   draw. `can_change(item, kind)` decides moves and (on bars) resizes.
-- **2.4** A press on an item gives it focus, so its keys work at once. With a `selection` mode,
+- **2.4** A press on an item gives it focus, so its keys work at once. An item that leaves the
+  chart hands its focus to the nearest one left (RC-FOCUS-1.5). With a `selection` mode,
   pressing an item (a click, Enter or Space) toggles it: `Single`
   replaces the selection or empties it, `Multiple` adds or removes the item. A selected item
   deepens its own tone (a bar to `tint_strong` with its done part to `tint_solid`, so progress

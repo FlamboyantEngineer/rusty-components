@@ -18,7 +18,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, Glyph, Tone, Variant,
     common::{focus_visible, galley, overlay_frame, paint_focus_inset, rove},
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    fit::{TYPEAHEAD_PAUSE, Typeahead},
     overlay::keeper,
     overlay::{focus_moved_out, out_of_sight},
 };
@@ -662,7 +662,6 @@ impl Level {
         typeahead.step(
             ui,
             TYPEAHEAD_PAUSE,
-            TypeaheadFold::Lowercase,
             at.or(hovered).unwrap_or(count - 1),
             count,
             |index| rows.get(index).map(|row| row.label.as_str()),

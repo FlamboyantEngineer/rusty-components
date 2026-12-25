@@ -2,7 +2,7 @@
 
 use crate::common::{flag, set_flag};
 use crate::common::{memory, setters};
-use crate::fit::{Arrows, Typeahead, TypeaheadFold, step_pressed, step_target};
+use crate::fit::{Arrows, Typeahead, step_pressed, step_target};
 use std::collections::HashMap;
 
 use egui::{
@@ -662,17 +662,10 @@ impl<'a> Outline<'a> {
     ) -> Option<usize> {
         state
             .typeahead
-            .step(
-                ui,
-                TYPEAHEAD_SECONDS,
-                TypeaheadFold::MatchText,
-                place,
-                visible.len(),
-                |index| {
-                    let node = nodes.get(*visible.get(index)?)?;
-                    Some(node.heading.label.as_str())
-                },
-            )
+            .step(ui, TYPEAHEAD_SECONDS, place, visible.len(), |index| {
+                let node = nodes.get(*visible.get(index)?)?;
+                Some(node.heading.label.as_str())
+            })
             .and_then(|index| visible.get(index).copied())
     }
 }

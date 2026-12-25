@@ -1103,3 +1103,15 @@ fn an_outline_draws_the_entries_in_view() {
     assert!(all > 400, "a reader meets every entry: {all}");
     assert!(few < all / 4, "{few} of {all} widgets");
 }
+// RC-OUTLINE-5.1: typed letters find an entry whatever its accents, its first letter's too.
+#[test]
+fn typing_in_an_outline_ignores_accents() {
+    let headings = ["Alps", "Évora", "Trip"].map(|name| OutlineHeading::new(name, name, 1));
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = Outline::new("places", &headings).show(ui);
+    });
+    harness.run();
+    harness.focus(Role::Link, "Alps").run();
+    harness.type_in(Role::Link, "Alps", "e").run();
+    assert!(harness.has_focus(Role::Link, "Évora"));
+}

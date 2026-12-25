@@ -3,7 +3,7 @@
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{memory, setters};
-use crate::fit::{Typeahead, TypeaheadFold, page_target};
+use crate::fit::{Typeahead, page_target};
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap},
@@ -1195,7 +1195,6 @@ impl ListView {
                 found = pass.memory.typeahead.step(
                     ui,
                     crate::fit::TYPEAHEAD_PAUSE,
-                    TypeaheadFold::Lowercase,
                     from,
                     keys.len(),
                     |index| {

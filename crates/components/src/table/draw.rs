@@ -44,7 +44,7 @@ use crate::{
         selection::{Range, Select, Selecting, between, clear, toggles},
         take_escape_key, touch,
     },
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_row_keys, one_line},
+    fit::{TYPEAHEAD_PAUSE, Typeahead, hold_row_keys, one_line},
     strings,
 };
 
@@ -3588,14 +3588,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 named.and_then(|column| column.text_of(node.row))
             })
             .collect();
-        let found = self.memory.typeahead.step(
-            ui,
-            TYPEAHEAD_PAUSE,
-            TypeaheadFold::Lowercase,
-            at.row - 1,
-            rows,
-            |index| names.get(index).and_then(Option::as_deref),
-        );
+        let found = self
+            .memory
+            .typeahead
+            .step(ui, TYPEAHEAD_PAUSE, at.row - 1, rows, |index| {
+                names.get(index).and_then(Option::as_deref)
+            });
         if let Some(index) = found
             && index + 1 != at.row
         {

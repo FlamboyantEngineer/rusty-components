@@ -20,7 +20,8 @@
 - **1.5** A widget that takes away the control the reader pressed (a restore or reset button, a
   removed file's button, Retry, a dock's launcher) hands its focus to the control the action was
   about, else to the nearest one left, since egui starts Tab over at the top of the window when
-  nothing has focus.
+  nothing has focus. The item of a collection that the application removes hands its focus to the
+  one that took its place, else to the nearest before it, unless the reader moved on meanwhile.
 - **1.6** A toolbar and a menubar are one Tab stop: Tab enters at the control that had focus last,
   else at the first (from behind, the last), and leaves for the control after the bar, Shift+Tab for
   the one before; Left and Right move between the controls in Tab order, with the ring of 1.1. A
