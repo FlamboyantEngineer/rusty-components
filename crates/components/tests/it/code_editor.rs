@@ -1268,3 +1268,27 @@ fn a_hover_source_is_asked_once_for_each_character() {
     }
     assert_eq!(asked(), 4, "an edit asks again");
 }
+
+// RC-CODE-EDITOR-4.3, 6.3: the open list takes its plain keys only: with Shift they stay the
+// editor's, so Enter breaks the line, Tab takes a level off and the arrows select.
+#[test]
+fn shifted_keys_pass_the_open_list() {
+    for (key, text) in [
+        (Key::ArrowUp, "x\n  to"),
+        (Key::Tab, "x\nto"),
+        (Key::Enter, "x\n  to\n  "),
+    ] {
+        let words = vocabulary();
+        let mut harness = harness("x\n  ", move |editor| {
+            editor.indent_with_tab(true).completions(words)
+        });
+        focus(&mut harness, Role::MultilineTextInput);
+        type_letters(&mut harness, "to");
+        harness.run_steps(8);
+        assert!(harness.shows(Role::ListBox, "Suggestions"));
+        harness.press_with(Modifiers::SHIFT, key).run_steps(8);
+        assert_eq!(harness.state().text, text, "{key:?}");
+        let selects = (harness.state().selection.as_ref()).is_some_and(|range| !range.is_empty());
+        assert_eq!(selects, key == Key::ArrowUp, "{key:?}");
+    }
+}

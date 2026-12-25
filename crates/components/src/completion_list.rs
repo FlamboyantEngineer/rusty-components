@@ -178,14 +178,14 @@ pub(crate) struct ListKeys {
 
 #[cfg(any(feature = "code", feature = "rich-text"))]
 impl ListKeys {
-    /// Takes the open list's keys out of this frame's input; keys an input method owns are left
-    /// alone.
+    /// Takes the open list's keys out of this frame's input; keys an input method owns and keys
+    /// pressed with a modifier are left alone.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "egui's keys: only the named ones act here, and egui adds more"
     )]
     pub(crate) fn take(ui: &Ui) -> Self {
-        use egui::{Event, Key, Modifiers};
+        use egui::{Event, Key};
         let mut keys = Self::default();
         ui.input_mut(|input| {
             let composing = input
@@ -195,39 +195,34 @@ impl ListKeys {
             if composing {
                 return;
             }
-            for event in &input.events {
-                if let Event::Key {
+            input.events.retain(|event| {
+                let Event::Key {
                     key,
                     pressed: true,
                     modifiers,
                     ..
                 } = event
-                    && modifiers.is_none()
-                {
-                    match key {
-                        Key::ArrowDown => keys.step += 1,
-                        Key::ArrowUp => keys.step -= 1,
-                        Key::Enter | Key::Tab => {
-                            keys.choose = true;
-                            #[cfg(feature = "conversation")]
-                            {
-                                keys.enter = *key == Key::Enter;
-                            }
-                        }
-                        Key::Escape => keys.dismiss = true,
-                        _ => {}
-                    }
+                else {
+                    return true;
+                };
+                if !modifiers.is_none() {
+                    return true;
                 }
-            }
-            for key in [
-                Key::ArrowDown,
-                Key::ArrowUp,
-                Key::Enter,
-                Key::Tab,
-                Key::Escape,
-            ] {
-                while input.consume_key(Modifiers::NONE, key) {}
-            }
+                match key {
+                    Key::ArrowDown => keys.step += 1,
+                    Key::ArrowUp => keys.step -= 1,
+                    Key::Enter | Key::Tab => {
+                        keys.choose = true;
+                        #[cfg(feature = "conversation")]
+                        {
+                            keys.enter = *key == Key::Enter;
+                        }
+                    }
+                    Key::Escape => keys.dismiss = true,
+                    _ => return true,
+                }
+                false
+            });
         });
         keys
     }
