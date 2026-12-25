@@ -1297,3 +1297,46 @@ fn the_keys_move_along_the_launchers() {
     assert!(state.expanded);
     assert_eq!(state.selected.as_deref(), Some("comments"));
 }
+
+// RC-SPLIT-1.1: the grip takes the accent color, and the handle the inset ring, while the keyboard
+// has it focused, and the accent while it is dragged.
+#[test]
+fn a_focused_or_dragged_handle_shows_it() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut f32| {
+            let _ = ui.add(
+                ResizeHandle::new(value, Orientation::Horizontal)
+                    .length(100.0)
+                    .label("Resize the list"),
+            );
+        },
+        40.0,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let handle = harness.rect_of(Role::Splitter, "Resize the list");
+    let grips = |harness: &Harness<'_, f32>| {
+        let mut grips = fills_in(harness, theme.accent());
+        grips.retain(|grip| (grip.size() - vec2(2.0, 40.0)).length() < 0.01);
+        grips.len()
+    };
+    let rings = |harness: &Harness<'_, f32>| {
+        let mut rings = super::drawing::rings_in(&harness.output().shapes, theme.focus());
+        rings.retain(|(ring, _)| handle.expand(0.5).contains_rect(*ring));
+        rings.len()
+    };
+    assert_eq!((grips(&harness), rings(&harness)), (0, 0));
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Splitter, "Resize the list"));
+    assert_eq!((grips(&harness), rings(&harness)), (1, 1));
+
+    // Dragged with the pointer away from the handle, which moves nothing here.
+    harness.hover_at(handle.center());
+    harness.drag_at(handle.center());
+    harness.run();
+    harness.hover_at(handle.center() + vec2(60.0, 0.0));
+    harness.run();
+    assert_eq!(grips(&harness), 1, "while dragged");
+    harness.drop_at(handle.center() + vec2(60.0, 0.0));
+    harness.run();
+}
