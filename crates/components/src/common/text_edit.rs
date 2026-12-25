@@ -84,9 +84,11 @@ impl<'f> BareText<'f> {
 
     /// Shows `text` as lines, `rows` of them at least.
     pub(crate) fn show_lines(&self, ui: &mut Ui, text: &mut String, rows: usize) -> TextEditOutput {
-        self.show_edit(ui, text, |text| {
+        let output = self.show_edit(ui, text, |text| {
             TextEdit::multiline(text).desired_rows(rows)
-        })
+        });
+        super::keys::note_lines(&output.response.response);
+        output
     }
 
     fn show_edit(

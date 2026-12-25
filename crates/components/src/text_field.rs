@@ -377,6 +377,9 @@ fn text_box_upright(
             read,
         )
     };
+    if options.multiline {
+        crate::common::keys::note_lines(&response);
+    }
     if let Some(end) = end {
         let mut child = ui.new_child(
             UiBuilder::new()

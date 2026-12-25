@@ -431,6 +431,9 @@ impl<'a> CodeEditor<'a> {
         }
 
         let text_focused = response.has_focus();
+        if self.multiline {
+            crate::common::keys::note_lines(&response);
+        }
         let selection = output
             .cursor_range
             .map(|range| byte_range(self.value, &range));

@@ -1135,6 +1135,7 @@ impl<'a> MessageComposer<'a> {
                     }
                     let mut output = edit.show(ui);
                     before.settle(&mut output.response.response, text);
+                    crate::common::keys::note_lines(&output.response.response);
                     if !pills.is_empty() {
                         let shown = output.galley.job.text.as_str();
                         let shapes = pill_shapes(

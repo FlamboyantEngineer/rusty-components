@@ -2213,3 +2213,84 @@ fn a_loading_hint_stands_beside_its_step() {
         "{hint:?} beside {step:?}"
     );
 }
+
+// RC-DIALOG-6.1: in a text of several lines Control+Enter belongs to the text, read-only too, so
+// the dialog stays as it is; from a text of one line it runs the primary action.
+#[test]
+fn control_enter_in_a_text_of_several_lines_runs_no_action() {
+    type Draw = fn(&mut egui::Ui, &mut String);
+    let editors: [(&str, Role, bool, Draw); 5] = [
+        ("input", Role::TextInput, true, |ui, text| {
+            ui.add(Input::new(text).label("Note"));
+        }),
+        ("textarea", Role::MultilineTextInput, false, |ui, text| {
+            ui.add(rusty_components::Textarea::new(text).label("Note"));
+        }),
+        ("read-only", Role::MultilineTextInput, false, |ui, text| {
+            ui.add(
+                rusty_components::Textarea::new(text)
+                    .label("Note")
+                    .read_only(true),
+            );
+        }),
+        ("field", Role::MultilineTextInput, false, |ui, text| {
+            let _ = rusty_components::TextField::new("Note", text)
+                .multiline(true)
+                .show(ui);
+        }),
+        ("group", Role::MultilineTextInput, false, |ui, text| {
+            ui.add(rusty_components::InputGroup::textarea(text).label("Note"));
+        }),
+    ];
+    for (name, role, runs, draw) in editors {
+        let mut harness = harness((String::new(), 0_u32), move |ui, (text, actions)| {
+            let shown = Dialog::new("d")
+                .title("Edit")
+                .primary_action(DialogAction::new("Save"))
+                .show(ui.ctx(), &mut true, |ui, _| draw(ui, text));
+            *actions += u32::from(shown.action.is_some());
+        });
+        harness.run_steps(PASSES);
+        harness.click(role, "Note").run_steps(PASSES);
+        harness
+            .press_with(egui::Modifiers::COMMAND, Key::Enter)
+            .run_steps(PASSES);
+        assert_eq!(harness.state().1, u32::from(runs), "{name}");
+    }
+}
+
+// RC-DIALOG-6.1: the editors that draw their own text keep the chord as well.
+#[cfg(feature = "full")]
+#[test]
+fn control_enter_in_an_editor_runs_no_action() {
+    for rich in [false, true] {
+        let start = (
+            String::new(),
+            rusty_components::RichTextDocument::default(),
+            0_u32,
+        );
+        let mut harness = harness(start, move |ui, (text, document, actions)| {
+            let shown = Dialog::new("d")
+                .title("Edit")
+                .primary_action(DialogAction::new("Save"))
+                .show(ui.ctx(), &mut true, |ui, _| {
+                    if rich {
+                        let _ = rusty_components::RichTextEditor::new("Note", document).show(ui);
+                    } else {
+                        let _ = rusty_components::CodeEditor::new(text)
+                            .label("Note")
+                            .show(ui);
+                    }
+                });
+            *actions += u32::from(shown.action.is_some());
+        });
+        harness.run_steps(PASSES);
+        harness
+            .click(Role::MultilineTextInput, "Note")
+            .run_steps(PASSES);
+        harness
+            .press_with(egui::Modifiers::COMMAND, Key::Enter)
+            .run_steps(PASSES);
+        assert_eq!(harness.state().2, 0, "rich: {rich}");
+    }
+}
