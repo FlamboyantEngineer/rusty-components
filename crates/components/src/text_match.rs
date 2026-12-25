@@ -75,27 +75,31 @@ fn push_folded_char(c: char, out: &mut String) {
 
 /// `text` with case, accents and the width and kana of its letters folded away and nothing else, as
 /// React Aria's collator compares at the base sensitivity; a match's fold also takes separators for
-/// spaces. A letter with a stroke, which does not decompose, reads as its base letter too.
+/// spaces. A letter with a stroke and a ligature, which do not decompose, read as
+/// their base letters too.
 pub(crate) fn fold_base(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
-    text.nfkd()
-        .filter(|c| !is_combining_mark(*c))
-        .nfc()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'ς' => 'σ',
-            'ı' => 'i',
-            'ł' => 'l',
-            'ø' => 'o',
-            'đ' => 'd',
-            'ħ' => 'h',
+    let letters = text.nfkd().filter(|c| !is_combining_mark(*c)).nfc();
+    let mut folded = String::with_capacity(text.len());
+    for c in letters.flat_map(char::to_lowercase) {
+        match c {
+            'ς' => folded.push('σ'),
+            'ı' => folded.push('i'),
+            'ł' => folded.push('l'),
+            'ø' => folded.push('o'),
+            'đ' | 'ð' => folded.push('d'),
+            'ħ' => folded.push('h'),
+            'ß' => folded.push_str("ss"),
+            'æ' => folded.push_str("ae"),
+            'œ' => folded.push_str("oe"),
             // Katakana stands 0x60 after hiragana.
-            'ァ'..='ヶ' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
-            _ => c,
-        })
-        .collect()
+            'ァ'..='ヶ' => folded.push(char::from_u32(u32::from(c) - 0x60).unwrap_or(c)),
+            _ => folded.push(c),
+        }
+    }
+    folded
 }
 
 /// The text's letters split into clusters (a letter and the marks that continue it), each with
@@ -568,6 +572,12 @@ mod tests {
             ("José", "jose"),
             ("ΟΔΟΣ", "οδος"),
             ("Ħal", "hal"),
+            ("Straße", "strasse"),
+            ("STRAẞE", "strasse"),
+            ("Ærø", "aero"),
+            ("Ǽ", "ae"),
+            ("Œuvre", "oeuvre"),
+            ("Seyðisfjörður", "seydisfjordur"),
         ] {
             assert_eq!(fold_base(text), fold_base(base), "{text}");
         }
