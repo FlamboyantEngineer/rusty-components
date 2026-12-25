@@ -131,7 +131,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   `pending` (Stop reports `stopped`), `rows` and `accepts_files` (`attach`); with a
   `conversation` its draft persists under `chat-draft:<conversation>`. It is one rounded box
   (`.ui-chat__composer`): `radius_xl` corners and 8px padding, its "+", attach, send and Cancel
-  buttons fully round, the "+" and attach buttons outlined.
+  buttons fully round, the "+" and attach buttons outlined. Like every composer it keeps its
+  border while its text box has focus (RC-MESSAGE-COMPOSER-1.1); while editing it keeps the accent.
 - **4.2** Up in the empty composer recalls `history` in an assistant chat and edits the reader's
   last message between people (RC-CHAT-2.4). Without `history`, an assistant chat recalls the
   reader's own messages that are not deleted, oldest first, as `chat_prompts` lists them (the

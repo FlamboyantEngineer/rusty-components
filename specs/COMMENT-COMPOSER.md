@@ -20,7 +20,8 @@ classes and caller attributes.
   `label` ("Add a comment" by default) with `placeholder` (the label by default), then a row of
   buttons at the end edge (`gap: 6px`): a ghost Cancel when it applies (1.4) and a primary submit
   button reading `submit_label` ("Comment" by default), which publishes the `Ctrl+Enter` shortcut
-  and is disabled while the draft is blank. The parts stand 6 px apart.
+  and is disabled while the draft is blank. The parts stand 6 px apart. The text box keeps its
+  border while it has focus, with no focus color or ring, as every composer (UIC-LABS-3.8).
 - **1.2** Submitting: the button, or Ctrl+Enter or Command+Enter in the text box on every
   platform (the button names the platform's own), reports the
   whole draft once in `submitted`, whitespace included. Enter alone breaks the line; a blank

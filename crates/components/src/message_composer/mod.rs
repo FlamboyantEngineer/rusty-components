@@ -720,7 +720,7 @@ impl<'a> MessageComposer<'a> {
         };
         ui.allocate_rect(root, Sense::hover());
         memory.root = root;
-        self.paint_frame(ui, &pass, (frame_slot, root), (text_focused, drop_target));
+        self.paint_frame(ui, &pass, (frame_slot, root), drop_target);
 
         let attach = control_insertions(ui, &pass, &mut message, &events, self.max_length);
         let sent = self.send(ui, &pass, &mut memory, &message, (keys.chord, events.send));
@@ -1491,13 +1491,14 @@ impl<'a> MessageComposer<'a> {
     }
 
     /// The frame: the field's, accented while editing, dashed while files hover. In a chat the
-    /// composer is one rounded box (`border-radius: var(--ref-radius-xl)`).
+    /// composer is one rounded box (`border-radius: var(--ref-radius-xl)`). It keeps its border
+    /// while its text box has focus: the caret shows where typing goes.
     fn paint_frame(
         &self,
         ui: &Ui,
         pass: &Pass,
         (slot, root): (egui::layers::ShapeIdx, Rect),
-        (text_focused, drop_target): (bool, bool),
+        drop_target: bool,
     ) {
         let theme = Theme::of(ui);
         let corner = rusty_theme::radius(if self.chat {
@@ -1510,7 +1511,6 @@ impl<'a> MessageComposer<'a> {
             corner,
             &theme,
             FrameState {
-                focused: text_focused,
                 status: ValidationStatus::Valid,
                 disabled: !pass.enabled,
                 ..FrameState::default()
@@ -1529,7 +1529,7 @@ impl<'a> MessageComposer<'a> {
                 4.0,
                 3.0,
             ));
-        } else if pass.editing && !text_focused {
+        } else if pass.editing {
             shapes.push(Shape::rect_stroke(
                 root,
                 corner,
