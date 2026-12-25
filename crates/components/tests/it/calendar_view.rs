@@ -822,3 +822,80 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
     );
     assert_eq!(changes, [landed.when]);
 }
+
+/// The painted order of the first shape that `found` picks.
+fn painted_at<S>(harness: &Harness<'_, S>, found: impl Fn(&egui::Shape) -> bool) -> Option<usize> {
+    let shapes = &harness.output().shapes;
+    shapes.iter().position(|clipped| found(&clipped.shape))
+}
+
+// RC-CALENDAR-VIEW-2.3: an event over several days lies on the lines between them, in one piece.
+#[test]
+fn day_lines_lie_under_the_events_that_cross_them() {
+    for view in [CalendarViewKind::Month, CalendarViewKind::Week] {
+        let mut harness = calendar(book(view));
+        harness.run();
+        let bar = harness
+            .get_all_by_role(Role::Button)
+            .find(|node| {
+                node.accesskit_node()
+                    .label()
+                    .is_some_and(|label| label.contains("Sprint"))
+            })
+            .map(|node| node.rect())
+            .expect("the bar");
+        let fill = painted_at(&harness, |shape| {
+            matches!(shape, egui::Shape::Rect(rect)
+                if rect.rect.contains(bar.center()) && rect.rect.height() < bar.height() + 2.0)
+        })
+        .expect("the bar's fill");
+        let crossing = |shape: &egui::Shape| {
+            matches!(shape, egui::Shape::LineSegment { points: [a, b], .. }
+                if a.x == b.x
+                    && a.x > bar.left() + 1.0
+                    && a.x < bar.right() - 1.0
+                    && egui::Rangef::new(a.y, b.y).contains(bar.center().y))
+        };
+        let shapes = &harness.output().shapes;
+        let last = shapes.iter().rposition(|clipped| crossing(&clipped.shape));
+        assert!(last.expect("a day line") < fill, "{view:?}");
+    }
+}
+
+// RC-CALENDAR-VIEW-2.5: a short event shows no part of a line that does not fit.
+#[test]
+fn a_half_hour_event_cuts_no_letters() {
+    let mut harness = calendar(book(CalendarViewKind::Week));
+    harness.run();
+    let event = harness
+        .get_all_by_role(Role::Button)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.contains("Standup"))
+        })
+        .map(|node| node.rect())
+        .expect("the event");
+    let lines = harness.output().shapes.iter().filter_map(|clipped| {
+        let egui::Shape::Text(text) = &clipped.shape else {
+            return None;
+        };
+        event
+            .contains(text.pos)
+            .then_some((text, clipped.clip_rect))
+    });
+    let mut drawn = 0;
+    for (text, clip) in lines {
+        drawn += 1;
+        assert!(clip.bottom() <= event.bottom() - 1.0, "{clip:?} {event:?}");
+        for row in &text.galley.rows {
+            let top = text.pos.y + row.pos.y;
+            assert!(
+                drawn == 1 || top + row.height() <= event.bottom(),
+                "{:?} hangs out",
+                text.galley.text()
+            );
+        }
+    }
+    assert!(drawn > 0);
+}

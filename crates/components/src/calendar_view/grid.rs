@@ -214,6 +214,11 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         }
         for ((column, day), cell) in days.iter().enumerate().zip(&cells) {
             let rect = cell.rect;
+            if column > 0 {
+                // Under the events, which cross from day to day in one piece.
+                let line = Stroke::new(1.0, border);
+                ui.painter().vline(rect.min.x + 0.5, rect.y_range(), line);
+            }
             let outside = day.month_start(0) != month;
             paint_number(
                 ui,
@@ -270,14 +275,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             let drawn = Drawn::bar(&segment, days, rect, TimeText::Start, false);
             event::paint_preview(ui, run, &drawn);
         }
-        for (column, response) in cells.iter().enumerate() {
-            if column > 0 {
-                ui.painter().vline(
-                    response.rect.min.x + 0.5,
-                    response.rect.y_range(),
-                    Stroke::new(1.0, border),
-                );
-            }
+        for response in &cells {
             if focus_visible(response) {
                 paint_focus_inset(ui.painter(), response.rect, CornerRadius::ZERO, &theme);
             }
@@ -451,6 +449,14 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             );
         }
     }
+    // The grid's lines lie under the events, which cross them in one piece.
+    let line = Stroke::new(1.0, border);
+    let painter = ui.painter();
+    painter.hline(frame.x_range(), header.max.y - 0.5, line);
+    painter.hline(frame.x_range(), timed_top - 0.5, line);
+    for column in 0..days.len() {
+        painter.vline(column_left(column) + 0.5, frame.y_range(), line);
+    }
     let bars_top = pos2(frame.min.x + GUTTER, all_day_top + 2.0 + note_height);
     for segment in &segments {
         let rect = bar_rect(bars_top, column_width, segment);
@@ -508,19 +514,6 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         }
     }
     let painter = ui.painter();
-    painter.hline(
-        frame.x_range(),
-        header.max.y - 0.5,
-        Stroke::new(1.0, border),
-    );
-    painter.hline(frame.x_range(), timed_top - 0.5, Stroke::new(1.0, border));
-    for column in 0..days.len() {
-        painter.vline(
-            column_left(column) + 0.5,
-            frame.y_range(),
-            Stroke::new(1.0, border),
-        );
-    }
     for response in &cells {
         if focus_visible(response) {
             paint_focus_inset(painter, response.rect, CornerRadius::ZERO, &theme);
