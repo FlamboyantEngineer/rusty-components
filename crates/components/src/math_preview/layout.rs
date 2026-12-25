@@ -130,6 +130,17 @@ impl MathBox {
     }
 
     /// Paints the box with its baseline's left end at `origin`.
+    /// How far the drawn letters reach past the width: an italic letter leans to the right of its
+    /// advance.
+    pub fn overhang(&self) -> f32 {
+        let end = |item: &Item| match item {
+            Item::Text { at, galley } => at.x + galley.mesh_bounds.max.x,
+            Item::Fill { .. } | Item::Line { .. } => 0.0,
+        };
+        let drawn = self.items.iter().map(end).fold(0.0, f32::max);
+        (drawn - self.width).max(0.0)
+    }
+
     pub fn paint(&self, painter: &Painter, origin: Pos2) {
         for item in &self.items {
             match item {
@@ -485,6 +496,12 @@ impl Layout<'_, '_> {
         if c.is_ascii() {
             return (c, None, false);
         }
+        // The parser adds the place of the bold digammas to the letter instead of the distance.
+        let c = match c {
+            '\u{1dba6}' => '\u{1d7ca}',
+            '\u{1dba7}' => '\u{1d7cb}',
+            c => c,
+        };
         if (ornate(c) || bold_greek(c)) && self.has_letter(c, em) {
             return (c, Some(Variant::Upright), true);
         }

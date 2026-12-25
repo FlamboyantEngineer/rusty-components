@@ -549,6 +549,7 @@ fn styled_letters_draw_from_the_math_letters() {
         (r"\mathbbit", "Ddeij", 5),
         (r"\mathbf", greek, 43),
         (r"\boldsymbol", greek, 43),
+        (r"\mathbf", "\u{3dc}\\digamma", 2),
         ("", variants, 13),
     ] {
         let source = if command.is_empty() {
