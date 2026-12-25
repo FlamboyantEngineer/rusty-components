@@ -541,7 +541,7 @@ fn activity_line(ui: &Ui, label: &str, active: bool) -> TraceLine {
 
 /// A duration in milliseconds as whole seconds, rounded.
 fn whole_seconds(duration_ms: Option<u64>) -> Option<u64> {
-    duration_ms.map(|ms| (ms + 500) / 1000)
+    duration_ms.map(|ms| ms.saturating_add(500) / 1000)
 }
 
 pub(crate) use announce::{show_announcements, throttled_announce};

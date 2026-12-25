@@ -378,7 +378,8 @@ impl<'a> CodeEditor<'a> {
         };
         let surface = Rect::from_min_size(pos2(top_left.x, y), vec2(width, surface_height));
         let gutter_width = if self.line_numbers && self.multiline {
-            metrics.gutter_width(self.first_line_number + self.value.matches('\n').count())
+            let breaks = self.value.matches('\n').count();
+            metrics.gutter_width(self.first_line_number.saturating_add(breaks))
         } else {
             0.0
         };

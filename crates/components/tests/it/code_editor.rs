@@ -1292,3 +1292,15 @@ fn shifted_keys_pass_the_open_list() {
         assert_eq!(selects, key == Key::ArrowUp, "{key:?}");
     }
 }
+
+// RC-CODE-EDITOR-2.1: the numbers stop at the largest one.
+#[test]
+fn a_line_number_stops_at_the_largest() {
+    let mut harness = harness("a\nb", |editor| {
+        editor.line_numbers(true).first_line_number(usize::MAX)
+    });
+    harness.run();
+    let largest = usize::MAX.to_string();
+    let shown = super::drawing::painted_texts(&harness);
+    assert_eq!(shown.iter().filter(|text| text.text == largest).count(), 2);
+}

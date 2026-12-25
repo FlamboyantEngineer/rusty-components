@@ -1671,3 +1671,14 @@ fn escape_under_the_log_stays_out_of_it() {
         .any(|message| message.is_focused());
     assert!(!in_log, "the focus went into the log");
 }
+
+// RC-CHAT-TRANSCRIPT-3.1: a clock out of every range names the day by its date.
+#[test]
+fn a_clock_without_a_day_names_the_date() {
+    for now in [f64::NEG_INFINITY, f64::INFINITY] {
+        for offset in [-3_600, 3_600] {
+            let label = rusty_components::chat_day_label("2026-12-18", now, offset).expect("a day");
+            assert!(label.contains("2026"), "{label}");
+        }
+    }
+}

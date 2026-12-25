@@ -424,7 +424,9 @@ impl<'a> CodeBlock<'a> {
         let font = theme.mono(tokens_theme.font_size_md * scale);
         let line_height = font.size * 1.45;
         let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        let last_number = self.first_line_number + lines.len().saturating_sub(1);
+        let last_number = self
+            .first_line_number
+            .saturating_add(lines.len().saturating_sub(1));
         let digits = last_number.to_string().len();
         // `--ref-code-block-gutter: digits * 1ch + 20px`, numbers `padding-inline: 8px 12px`.
         let gutter = if self.line_numbers {
@@ -511,7 +513,7 @@ impl<'a> CodeBlock<'a> {
             let galley = lay_out(line, tokens);
             code_painter.galley(pos2(view.left() - offset, y), galley, theme.text());
             if self.line_numbers {
-                let number = (self.first_line_number + index).to_string();
+                let number = self.first_line_number.saturating_add(index).to_string();
                 let number = painter.layout_no_wrap(number, font.clone(), theme.muted());
                 painter.galley(
                     pos2(area.left() + gutter - 12.0 - number.size().x, y),

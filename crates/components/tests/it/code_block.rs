@@ -552,3 +552,21 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
     harness.run();
     assert!(takes_focus(&mut harness));
 }
+
+// RC-CODE-BLOCK-1.4: the largest first line number neither overflows nor wraps.
+#[test]
+fn a_line_number_stops_at_the_largest() {
+    let mut harness = harness(
+        |code| {
+            CodeBlock::new(code)
+                .line_numbers(true)
+                .first_line_number(usize::MAX)
+        },
+        "a\nb",
+    );
+    harness.run();
+    assert!(harness.shows(Role::Button, "Copy code"));
+    let largest = usize::MAX.to_string();
+    let shown = super::drawing::painted_texts(&harness);
+    assert_eq!(shown.iter().filter(|text| text.text == largest).count(), 2);
+}
