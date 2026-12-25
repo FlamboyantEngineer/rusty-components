@@ -32,16 +32,19 @@ impl Keys {
     /// Takes Ctrl+Enter (or Cmd+Enter) and Escape from the input when the card handles them, so
     /// the focused control does not see them (RC-CHAT-TOOL-CALL-4.3). Escape on the Deny button of
     /// the card `id` stays for what is around the card.
-    pub(super) fn read(ui: &Ui, id: Id, approve: bool, deny: bool, form: bool) -> Self {
+    pub(super) fn read(ui: &Ui, id: Id, (approve, deny): (bool, bool), form: bool) -> Self {
         let submit = (approve || form) && ui.input_mut(crate::common::keys::consume_submit);
-        let on_deny = || {
-            memory::load::<Id>(ui.ctx(), id.with("deny"))
-                .is_some_and(|button| crate::common::keys::has_or_had_focus(ui.ctx(), button))
-        };
-        let escape = (form || deny && !on_deny())
+        let on_deny = memory::load::<Id>(ui.ctx(), deny_id(id))
+            .is_some_and(|button| crate::common::keys::has_or_had_focus(ui.ctx(), button));
+        let escape = (form || (deny && !on_deny))
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         Self { submit, escape }
     }
+}
+
+/// Where the call `id` keeps the id of its Deny button.
+fn deny_id(id: Id) -> Id {
+    id.with("deny")
 }
 
 /// What the approval did this frame.
@@ -72,7 +75,7 @@ pub(super) fn show(
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let pending = data.approval_pending();
-    let deny_id = id.with("deny");
+    let deny_id = deny_id(id);
     let reason_id = id.with("reason");
     let mut shown = Shown {
         approved: false,

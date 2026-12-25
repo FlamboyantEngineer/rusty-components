@@ -516,7 +516,7 @@ impl<'a> MessageComposer<'a> {
         /// own, first in the row, when the host places none (RC-MESSAGE-COMPOSER-5.6).
         menu_sections(sections: Vec<ComposerMenuSection>) = sections;
         /// The composer's width; the space left by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Whether the device has a touch screen, where a bare Enter breaks the line
         /// (RC-MESSAGE-COMPOSER-1.7); by default on Android and iOS.
         touch(touch: bool) = Some(touch);
@@ -943,6 +943,9 @@ impl<'a> MessageComposer<'a> {
         let mut taken = Vec::new();
         let mut choice_at = None;
         let shortcuts = &self.shortcuts;
+        if memory.active.is_some() && !memory.composing {
+            crate::completion::leave_back(ui, control_id);
+        }
         ui.input(|input| {
             for (index, event) in input.events.iter().enumerate() {
                 if choice_at.is_some() {

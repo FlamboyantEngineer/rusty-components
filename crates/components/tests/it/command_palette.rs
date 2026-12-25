@@ -536,3 +536,16 @@ fn a_page_that_goes_away_leaves_nothing_behind() {
     harness.press(Key::Escape).run();
     assert!(!harness.state().open);
 }
+
+// RC-COMMAND-PALETTE-2.4: a command found without counting accents is marked as well.
+#[test]
+fn labels_mark_words_that_differ_by_an_accent() {
+    let mut harness = harness();
+    open_from_notes(&mut harness);
+    harness.event(egui::Event::Text("öpen".to_owned()));
+    harness.run();
+    assert_eq!(names_of(&harness, Role::MenuItem), ["Open file"]);
+    let marks = marked(&harness, "Open file");
+    let texts: Vec<&str> = marks.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(texts, ["Open"]);
+}

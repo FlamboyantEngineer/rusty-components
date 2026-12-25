@@ -282,7 +282,12 @@ mod section;
 mod segmented_bar;
 mod select_field;
 mod settings_dialog;
-#[cfg(any(feature = "code", feature = "compare", feature = "math"))]
+#[cfg(any(
+    feature = "code",
+    feature = "compare",
+    feature = "conversation",
+    feature = "math"
+))]
 mod sideways_scroll;
 #[cfg(feature = "canvas")]
 mod signature_pad;

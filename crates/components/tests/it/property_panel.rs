@@ -765,3 +765,53 @@ fn controls_of_one_name_in_two_cells_stay_apart() {
         harness.get_by_role_and_label(Role::Button, &format!("Like {name}"));
     }
 }
+
+// RC-PROPERTY-PANEL-6.1: two strips of one place may hold cells of one name; each keeps the width
+// of its own, so the page comes to rest.
+#[test]
+fn strips_with_cells_of_one_name_come_to_rest() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui(|ui| {
+            for value in ["1", "1000000"] {
+                PropertyStrip::new().show(ui, |ui| {
+                    PropertyStripCell::new("W", "Width").show(ui, |ui| ui.button(value));
+                });
+            }
+        });
+    harness.run_steps(12);
+    let output = &harness.output().viewport_output;
+    let rest = output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(rest > std::time::Duration::from_secs(1), "{rest:?}");
+}
+
+// RC-PROPERTY-PANEL-1.1: the search box takes the rest of the header's line after the content,
+// or a line of its own when less than 192 pixels are left; the panel stays in its place.
+#[test]
+fn header_content_and_the_search_box_share_the_line() {
+    for (width, one_line) in [(250.0, false), (400.0, true), (800.0, true)] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, 300.0))
+            .build_ui(|ui| {
+                let room = ui.available_width();
+                let shown = PropertyPanel::new("tools")
+                    .label("Tools")
+                    .searchable(true)
+                    .header(|ui| {
+                        ui.label("Garden tools");
+                    })
+                    .show(ui, |_| {});
+                let used = shown.response.rect.width();
+                assert!(used <= room + 0.5, "{used} in {room}");
+            });
+        harness.run();
+        let text = harness.rect_of_label("Garden tools");
+        let search = harness.rect_of(Role::SearchInput, "Filter Tools");
+        assert_eq!(
+            text.y_range().intersects(search.y_range()),
+            one_line,
+            "{width}"
+        );
+        assert!(search.right() <= width, "{search:?}");
+    }
+}

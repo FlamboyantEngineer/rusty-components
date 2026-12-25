@@ -71,13 +71,9 @@ impl<'a> Textarea<'a> {
         self
     }
 
-    /// The width; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
     setters! {
+        /// The width; the space available by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Draws the border in the danger color and marks the textarea invalid.
         invalid(invalid: bool) = invalid;
         /// Keeps the text selectable and copyable but refuses edits.

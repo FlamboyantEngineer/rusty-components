@@ -851,9 +851,14 @@ fn panel_header(
                     header(ui);
                 }
                 if let Some((name, placeholder, salt)) = search {
-                    // `.ui-property-panel__search { flex: 1 1 12rem }`.
+                    // `.ui-property-panel__search { flex: 1 1 12rem }`: the rest of the line, or a
+                    // line of its own when less than its basis is left.
+                    let left = |ui: &Ui| ui.available_size_before_wrap().x;
+                    if left(ui) < 192.0 && ui.cursor().min.x > ui.max_rect().min.x + 0.5 {
+                        ui.end_row();
+                    }
                     let mut field = SearchField::new(name, query)
-                        .width(ui.available_width().max(192.0))
+                        .width(left(ui).max(192.0))
                         .id_salt(salt);
                     if let Some(placeholder) = placeholder {
                         field = field.placeholder(placeholder);

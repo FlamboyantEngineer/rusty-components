@@ -1729,3 +1729,232 @@ fn a_clock_without_a_day_names_the_date() {
         }
     }
 }
+
+/// The bubble of the one message `harness` shows.
+fn bubble_of(harness: &Harness<'_>) -> egui::Rect {
+    let bubble = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            (rect.stroke.width > 0.0 && rect.rect.height() > 20.0).then_some(rect.rect)
+        } else {
+            None
+        }
+    });
+    bubble.unwrap_or_else(|| panic!("no bubble"))
+}
+
+// RC-BUBBLE-1.1: a message written in Markdown is as wide as its text, as a plain one is, and
+// stands at its side; a long one wraps at the limit.
+#[test]
+fn a_markdown_bubble_fits_its_text() {
+    let shown = |origin: ChatOrigin, text: &'static str, markdown: bool| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(700.0, 400.0))
+            .build_ui(move |ui| {
+                let message = ChatMessage::new("m").origin(origin);
+                let _ = if markdown {
+                    message.show(ui, |ui| {
+                        rusty_components::Markdown::new("text", text).show(ui);
+                    })
+                } else {
+                    message.show_text(ui, text)
+                };
+            });
+        harness.run_steps(6);
+        bubble_of(&harness)
+    };
+    for origin in [ChatOrigin::Received, ChatOrigin::Sent] {
+        let (plain, marked) = (
+            shown(origin, "Hi there", false),
+            shown(origin, "Hi there", true),
+        );
+        assert!(
+            (plain.left() - marked.left()).abs() < 1.0,
+            "{plain:?} {marked:?}"
+        );
+        assert!(
+            (plain.right() - marked.right()).abs() < 1.0,
+            "{plain:?} {marked:?}"
+        );
+        let quoted = shown(origin, "- one\n- two\n\n> three\n", true);
+        assert!(quoted.width() < 120.0, "{quoted:?}");
+        let long = "Water the beds in the morning before the sun is over the wall, and again in the evening once it has gone behind the shed.";
+        let (plain, marked) = (shown(origin, long, false), shown(origin, long, true));
+        assert!(
+            (plain.width() - marked.width()).abs() < 2.0,
+            "{plain:?} {marked:?}"
+        );
+        assert!(marked.height() > 50.0, "{marked:?}");
+    }
+}
+
+/// What the message of [`holding`] holds.
+#[derive(Default)]
+struct Held {
+    text: String,
+    picked: Option<String>,
+    escapes: usize,
+}
+
+/// A transcript whose one message holds a text field, a list to pick from and an approval.
+fn holding() -> Harness<'static, Held> {
+    use rusty_components::{
+        ChatToolCall, SelectField, TextField, ToolApproval, ToolCallData, ToolCallStatus,
+    };
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, held: &mut Held| {
+                let message = TranscriptMessage::new(ChatOrigin::Received, "hello");
+                let entries = [TranscriptEntry::message("m1", message)];
+                let shown =
+                    ChatTranscript::new("chat", &entries)
+                        .height(560.0)
+                        .show(ui, |ui, row| {
+                            let _ = ChatMessage::new("m1").row(row).show(ui, |ui| {
+                                let _ = TextField::new("Name", &mut held.text).show(ui);
+                                let _ = SelectField::single("Tree", &mut held.picked)
+                                    .options(super::support::fruits())
+                                    .show(ui);
+                                let call = ToolCallData {
+                                    status: ToolCallStatus::ApprovalRequested,
+                                    approval: Some(ToolApproval::default()),
+                                    ..ToolCallData::new("c1", "read_file")
+                                };
+                                let room =
+                                    egui::Rect::from_min_size(ui.cursor().min, vec2(450.0, 160.0));
+                                let room = egui::UiBuilder::new().max_rect(room);
+                                ui.scope_builder(room, |ui| {
+                                    ChatToolCall::new(&call)
+                                        .approvable(true)
+                                        .deniable(true)
+                                        .show(ui)
+                                });
+                            });
+                        });
+                held.escapes += usize::from(shown.escaped);
+            },
+            Held {
+                text: "old".to_owned(),
+                ..Held::default()
+            },
+        );
+    harness.run_steps(6);
+    harness
+}
+
+// RC-CHAT-TRANSCRIPT-3.3, RC-TEXT-FIELD-2.2: Escape in a field drops its draft and in an open list
+// closes it, as outside a transcript; the next Escape goes to the message.
+#[test]
+fn a_control_in_a_message_uses_escape_first() {
+    let mut harness = holding();
+    harness.focus(Role::TextInput, "Name").run_steps(3);
+    harness.event(egui::Event::Text("new".to_owned()));
+    harness.run_steps(3);
+    assert_ne!(harness.state().text, "old");
+    harness.press(Key::Escape).run_steps(4);
+    assert_eq!(harness.state().text, "old");
+
+    let mut harness = holding();
+    harness.focus(Role::ComboBox, "Tree").run_steps(3);
+    harness.press(Key::Enter).run_steps(6);
+    assert!(harness.shows(Role::ListBoxOption, "Apple"));
+    harness.press(Key::Escape).run_steps(6);
+    assert!(!harness.shows(Role::ListBoxOption, "Apple"));
+    assert!(harness.has_focus(Role::ComboBox, "Tree"));
+    harness.press(Key::Escape).run_steps(4);
+    assert!(harness.get_by_role(Role::Article).is_focused());
+    assert_eq!(harness.state().escapes, 0);
+}
+
+// RC-CHAT-TOOL-CALL-4.3, RC-CHAT-TRANSCRIPT-3.3: in a conversation Escape moves from an approval's
+// controls to Deny, cancels its form, and from Deny goes to the message.
+#[test]
+fn an_approval_in_a_message_uses_escape_first() {
+    let mut harness = holding();
+    harness.focus(Role::Button, "Approve").run_steps(3);
+    harness.press(Key::Escape).run_steps(4);
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    harness.click(Role::Button, "Deny").run_steps(4);
+    assert!(harness.shows(Role::Button, "Send"));
+    harness.press(Key::Escape).run_steps(4);
+    assert!(!harness.shows(Role::Button, "Send"));
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    harness.press(Key::Escape).run_steps(4);
+    assert!(harness.get_by_role(Role::Article).is_focused());
+}
+
+/// The bubble of the short message and the rects of its reactions, in order.
+fn reacted(harness: &Harness<'_, usize>) -> (egui::Rect, Vec<egui::Rect>) {
+    let bubble = harness.rect_of_label("Hi").expand2(vec2(15.0, 9.0));
+    let row = harness.query_all_by_role(Role::Button);
+    (bubble, row.map(|button| button.rect()).collect())
+}
+
+fn reacting(origin: ChatOrigin, count: usize) -> Harness<'static, usize> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(620.0, 300.0))
+        .build_ui_state(
+            move |ui, count: &mut usize| {
+                let shown = *count;
+                let message = ChatMessage::new("m").origin(origin).reactions(move |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.horizontal_wrapped(|ui| {
+                        for name in ["Heart", "Thumb", "Star", "Leaf"].iter().take(shown) {
+                            ui.add(egui::Button::new(*name));
+                        }
+                    });
+                });
+                let _ = message.show_text(ui, "Hi");
+            },
+            count,
+        );
+    harness.run_steps(6);
+    harness
+}
+
+// RC-CHAT-TRANSCRIPT-2.12: a reaction added later stands where it would have stood from the
+// start, on the same line.
+#[test]
+fn a_reaction_added_later_stays_on_the_line() {
+    for origin in [ChatOrigin::Received, ChatOrigin::Sent] {
+        let mut later = reacting(origin, 2);
+        *later.state_mut() = 4;
+        later.run_steps(6);
+        let (_, grown) = reacted(&later);
+        let (_, first) = reacted(&reacting(origin, 4));
+        assert_eq!(grown.len(), 4);
+        for (grown, first) in grown.iter().zip(&first) {
+            assert!(
+                (grown.min - first.min).length() < 1.0,
+                "{grown:?} {first:?}"
+            );
+        }
+        assert!((grown[0].top() - grown[3].top()).abs() < 1.0, "{grown:?}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-2.12: the reactions end where the message's bubble does; a row wider than a
+// received bubble starts where the bubble starts.
+#[test]
+fn reactions_stand_at_their_own_bubble() {
+    let (bubble, row) = reacted(&reacting(ChatOrigin::Received, 4));
+    assert!(
+        (row[0].left() - bubble.left()).abs() < 2.0,
+        "{bubble:?} {row:?}"
+    );
+    let mut wide = Harness::builder()
+        .with_size(vec2(620.0, 300.0))
+        .build_ui(|ui| {
+            let message = ChatMessage::new("m").reactions(|ui| {
+                ui.add(egui::Button::new("Heart"));
+            });
+            let _ = message.show_text(ui, "The two in the afternoon one works for me");
+        });
+    wide.run_steps(6);
+    let bubble = bubble_of(&wide);
+    let chip = wide.rect_of(Role::Button, "Heart");
+    assert!(
+        (chip.right() - bubble.right()).abs() < 1.5,
+        "{bubble:?} {chip:?}"
+    );
+}

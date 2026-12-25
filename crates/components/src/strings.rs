@@ -1272,6 +1272,12 @@ pub fn tile_actions(tile: &str) -> String {
     format!("{tile} actions")
 }
 
+/// `contextMenu`: names a context menu that has no name of its own.
+pub const CONTEXT_MENU: &str = "Context menu";
+
+/// `rowActions`: names the context menu of a tree's row.
+pub const ROW_MENU: &str = "Row actions";
+
 /// `gridSpaceActions`: names the menu of a dashboard grid's empty space.
 pub const GRID_SPACE_ACTIONS: &str = "Empty space actions";
 
@@ -2009,8 +2015,6 @@ pub const COPIED: &str = "Copied";
 pub const GOOD_RESPONSE: &str = "Good response";
 /// `badResponse`: rates a reply as bad (thumbs down).
 pub const BAD_RESPONSE: &str = "Bad response";
-/// `messageFeedback`: names the ratings in a message's context menu.
-pub const MESSAGE_FEEDBACK: &str = "Feedback";
 /// `feedbackReasons`: names the reasons a reader can pick in the feedback details.
 pub const FEEDBACK_REASONS: &str = "Reasons";
 /// `feedbackComment`: labels the optional comment in the feedback details.

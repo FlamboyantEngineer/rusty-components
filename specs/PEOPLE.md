@@ -2,8 +2,9 @@
 
 ## RC-AVATAR-1 Content and color
 
-- **1.1** An avatar shows a picture when `image` is set and loads, else initials, else (for
-  `AvatarKind::Group`) the users glyph on the surface with a border.
+- **1.1** An avatar shows a picture when `image` is set and loads, else initials. An
+  `AvatarKind::Group` always shows the users glyph on the surface with a border, whatever its
+  `image` and `initials`.
 - **1.2** Initials come from the first and last words of the name, else its first two
   characters, upper-cased; `initials` replaces them. A character is what a reader sees as one (a
   grapheme cluster): a flag or a letter with its accent stays whole.
@@ -32,7 +33,8 @@
 
 - **1.1** Avatars overlap by 6 (`Xs`/`Sm`), 10 (`Md`) or 12 (`Lg`) px, each ringed 2 px in the
   canvas color, later ones on top; `strip` spaces them 4 px apart without rings.
-- **1.2** Past `max_visible` (default 4) a circle shows "+N" for the people left out.
+- **1.2** Everyone shows unless `max_visible` is set: past it a circle shows "+N" for the people left
+  out.
 
 ## RC-AVATAR-GROUP-2 Naming
 

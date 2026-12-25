@@ -253,12 +253,7 @@ fn a_select_opens_on_its_current_option() {
     });
     harness.get_by_role(Role::ComboBox).click();
     harness.run_steps(PASSES);
-    assert!(in_view(
-        &harness,
-        Role::MenuItemCheckBox,
-        "Option 50",
-        400.0
-    ));
+    assert!(in_view(&harness, Role::ListBoxOption, "Option 50", 400.0));
 }
 
 // RC-MENU-3.3: a disabled submenu row opens nothing.
@@ -370,7 +365,7 @@ fn a_select_is_driven_by_keys() {
     press(&mut harness, Key::ArrowDown);
     let focus = |harness: &Harness<'_, &'static str>| {
         harness
-            .query_by(|node| node.is_focused() && node.role() == Role::MenuItemCheckBox)
+            .query_by(|node| node.is_focused() && node.role() == Role::ListBoxOption)
             .and_then(|node| node.accesskit_node().label())
     };
     assert_eq!(focus(&harness).as_deref(), Some("Pear"));
@@ -706,6 +701,7 @@ fn keys_open_a_context_menu() {
         focus(&mut harness, "Target");
         harness.press_with(modifiers, key).run_steps(PASSES);
         assert_eq!(focused_label(&harness).as_deref(), Some("Cut"), "{key:?}");
+        assert!(harness.shows(Role::Menu, "Context menu"));
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Cut"));
         assert_eq!(focused_label(&harness).as_deref(), Some("Target"));
@@ -729,17 +725,21 @@ fn triggers_say_what_they_open() {
         });
         let _ = ui.add(Select::new(value, [(0, "Compact"), (1, "Roomy")]).label("Density"));
     });
-    for label in ["Pick", "File", "Density"] {
+    for (role, label) in [
+        (Role::Button, "Pick"),
+        (Role::MenuItem, "File"),
+        (Role::ComboBox, "Density"),
+    ] {
         for expanded in [false, true] {
-            let trigger = harness.get_by_label(label);
+            let trigger = harness.get_by_role_and_label(role, label);
             let node = trigger.accesskit_node();
             assert_eq!(node.data().is_expanded(), Some(expanded), "{label}");
             assert!(node.data().has_popup().is_some(), "{label}");
             assert_eq!(node.toggled(), None, "{label}");
-            click(&mut harness, label);
+            harness.click(role, label).run_steps(PASSES);
         }
     }
-    let select = harness.get_by_label("Density");
+    let select = harness.get_by_role_and_label(Role::ComboBox, "Density");
     assert_eq!(
         select.accesskit_node().value().as_deref(),
         Some("Compact"),
@@ -1071,8 +1071,8 @@ fn rc_menu_5_1_hovering_another_title_switches_menus() {
         });
     });
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let file = harness.rect_of(Role::Button, "File");
-    let edit = harness.rect_of(Role::Button, "Edit");
+    let file = harness.rect_of(Role::MenuItem, "File");
+    let edit = harness.rect_of(Role::MenuItem, "Edit");
     assert!(
         (file.center().y - edit.center().y).abs() < 0.5 && edit.left() > file.right(),
         "a row"
@@ -1100,4 +1100,29 @@ fn rc_menu_5_1_hovering_another_title_switches_menus() {
         shown(&harness, "Undo") && !shown(&harness, "New"),
         "the hovered title's menu opens"
     );
+}
+
+// RC-SELECT-1.2, RC-MENU-5.1: a select's list is a list box of options, named like the select, and
+// a bar of menus is a menu bar.
+#[test]
+fn a_select_is_a_list_and_a_bar_a_menu_bar() {
+    let mut harness = harness("pear", |ui, fruit: &mut &'static str| {
+        Menubar::new().show(ui, |bar| {
+            bar.menu("File", |menu| {
+                let _ = menu.item("New");
+            });
+        });
+        let select = Select::new(fruit, [("apple", "Apple"), ("pear", "Pear")]);
+        let _ = ui.add(select.label("Fruit"));
+    });
+    assert_eq!(harness.query_all_by_role(Role::MenuBar).count(), 1);
+    assert!(harness.shows(Role::MenuItem, "File"));
+    harness.click(Role::ComboBox, "Fruit").run_steps(PASSES);
+    assert!(harness.shows(Role::ListBox, "Fruit"));
+    let selected = ["Apple", "Pear"].map(|label| {
+        let option = harness.get_by_role_and_label(Role::ListBoxOption, label);
+        option.accesskit_node().is_selected()
+    });
+    assert_eq!(selected, [Some(false), Some(true)]);
+    assert_eq!(harness.query_all_by_role(Role::Menu).count(), 0);
 }

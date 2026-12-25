@@ -98,8 +98,10 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   actions.
 - **2.11** `quote` shows a `ChatQuote` before the content; with a `message_id` it is a button
   reported in `quote_pressed`.
-- **2.12** `reactions` draw at the end under the content; `readers` last, at the end of a sent
-  message. The first frame that shows them has them in their place.
+- **2.12** `reactions` draw under the content, ending where the message's bubble does; a row wider
+  than a received message's bubble starts where the bubble starts, and wraps only at the message's
+  whole width. `readers` draw last, at the end of a sent message. The first frame that shows them
+  has them in their place.
 - **2.13** `show_avatar`, `show_author_name`, `time_placement` (header, footer shown on hover and
   focus, tooltip, none), `collapse_footer_time`, `streaming_caret` (a muted `▍`, painted without a font, after a streaming
   received message's text), `variant` (`Plain`: no bubble; a plain received message takes the
@@ -120,7 +122,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   to the first and last, and the focused message is brought into view: just far enough, or its
   top (with a part right before it) to the top for Home or when it is taller than the view.
 - **3.3** Enter moves focus to the message's first control; Escape in a control inside a message
-  returns focus to the message.
+  that has no use for it (an open list, an edited field, an approval take it first) returns focus
+  to the message.
 - **3.4** Escape on a focused message reports `escaped`, for a chat to focus its composer.
 - **3.5** Page Up and Page Down scroll by the view's height less 40 px; once 150 ms pass with
   focus still on that message, focus moves to the first message whose top is in view, or the one

@@ -135,13 +135,9 @@ impl<'a> RichTextEditor<'a> {
         enabled(enabled: bool) = enabled;
         /// Marks the field invalid, as a host's own check does.
         invalid(invalid: bool) = invalid;
-    }
-
-    /// The field's width; 640 pixels by default (`.ui-field.ui-rich-text-editor { width: 640px }`),
-    /// never wider than the space it is given.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
+        /// The field's width; 640 pixels by default (`.ui-field.ui-rich-text-editor { width: 640px }`),
+        /// never wider than the space it is given.
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Bounds the document's height: past it the document scrolls inside the field

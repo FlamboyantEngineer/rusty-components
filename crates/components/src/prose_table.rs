@@ -179,7 +179,7 @@ pub(crate) struct CellAt {
 /// (a Markdown table's formatting, links and chips).
 pub(crate) trait TableCells {
     /// Changes whenever what a cell shows does: the measures are kept while it stays the same.
-    fn key(&self) -> u64;
+    fn key(&self, ui: &Ui) -> u64;
     /// The cell's text, as assistive technology reads it.
     fn plain(&self, at: CellAt) -> String;
     /// The cell's text laid out in the table's type, `strong` in a heading, wrapping at `wrap`.
@@ -200,7 +200,7 @@ struct PlainCells<'t> {
 }
 
 impl TableCells for PlainCells<'_> {
-    fn key(&self) -> u64 {
+    fn key(&self, _ui: &Ui) -> u64 {
         let cells = |row: &ProseRow| egui::util::hash(&row.cells);
         let body: Vec<u64> = self.table.rows.iter().map(cells).collect();
         let foot: Vec<u64> = self.table.footer.iter().map(cells).collect();
@@ -380,7 +380,7 @@ impl ProseTable {
                 .iter()
                 .map(|column| (&column.label, column.row_header))
                 .collect::<Vec<_>>(),
-            (cells.key(), self.rows.len(), self.footer.len()),
+            (cells.key(ui), self.rows.len(), self.footer.len()),
             (&regular, &strong),
             [width, line_height, ui.ctx().pixels_per_point()].map(f32::to_bits),
             Arc::as_ptr(&probe).addr(),

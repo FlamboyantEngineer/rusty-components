@@ -562,3 +562,32 @@ fn rc_comment_composer_2_4_kinds_of_mentions() {
     harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().0, "@group[Ana crew](1) ");
 }
+
+// RC-COMMENT-COMPOSER-2.2: Shift+Tab leaves an open list for the control before the text box, and
+// picks nothing.
+#[test]
+fn shift_tab_goes_back_from_an_open_list() {
+    let mut harness = Harness::new_ui_state(
+        |ui, draft: &mut String| {
+            ui.add(Button::new("Before"));
+            let mut search = people;
+            let response = CommentComposer::new("reply")
+                .label("Reply")
+                .mentions(&mut search)
+                .show(ui);
+            draft.clone_from(&response.draft);
+        },
+        String::new(),
+    );
+    harness.run();
+    harness
+        .focus(Role::MultilineTextInput, "Reply")
+        .run_steps(3);
+    harness.event(egui::Event::Text("@".to_owned()));
+    harness.run_steps(4);
+    assert!(harness.query_all_by_role(Role::ListBoxOption).count() > 0);
+    harness.press_with(Modifiers::SHIFT, Key::Tab).run_steps(6);
+    assert!(harness.has_focus(Role::Button, "Before"));
+    assert_eq!(harness.state(), "@");
+    assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 0);
+}

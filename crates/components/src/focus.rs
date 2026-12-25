@@ -35,7 +35,6 @@ pub(crate) fn watch_area(ui: &Ui, area: Rect, key: Id) {
 
 /// The control inside `area` that holds the focus, for a widget that hands it on by its own rules.
 /// Call it after they drew.
-#[cfg(feature = "data-views")]
 pub(crate) fn focused_in(ui: &Ui, area: Rect) -> Option<Id> {
     held_in(ui, area).map(|held| held.id)
 }

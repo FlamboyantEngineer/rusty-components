@@ -28,16 +28,17 @@ chords, and right-to-left mirroring.
   `limit`, read as `3 cards`, `3 cards, limit 5` or `6 cards, over the limit of 5`. A header over
   its limit has a warning border, a warning wash and a warning count.
 - **1.3** With `lanes`, each lane is a group named by its title: a header (at most 400 px wide, a
-  bottom border) with a collapse toggle, its icon, its title and its count across columns, then
+  bottom border) with a collapse toggle, its icon, its title and, at the end, its count across
+  columns, then
   its cells, each grid named `{column}, {lane}`. `lane_of` places each card; cards whose lane or
   column is not on the board are left out.
 - **1.4** Each column and lane header holds an expand toggle named `Collapse {title}` or `Expand
   {title}`; columns in `default_collapsed_columns` and lanes in `default_collapsed_lanes` start
   collapsed. A collapsed column is 44 px wide: its header shows only its toggle (drawn with the
-  column's icon when it has one, its tooltip the title and count), and its cells keep their cards,
-  drawn narrow with the handle above the content, still focusable, pressed and moved, without an
-  add button or empty state. A collapsed lane hides its cells. `collapsed_changed` reports a
-  change.
+  column's icon when it has one, its tooltip and accessible description the title and count), and
+  its cells keep their cards, drawn narrow with the handle above the content, still focusable,
+  pressed and moved, without an add button or empty state. A collapsed lane hides its cells. The
+  toggle keeps the focus as its column collapses and opens. `collapsed_changed` reports a change.
 - **1.5** An open cell without cards shows a small empty state reading `empty_text`, `No cards` by
   default; it still takes dropped cards.
 - **1.6** With `add_card`, every open cell ends with a ghost `Add card` button that reports the
@@ -71,7 +72,7 @@ chords, and right-to-left mirroring.
   `after` the target when it comes from the start side and `before` otherwise. The dragged header
   fades and the target shows a 3 px accent bar on the side the column lands.
 - **3.2** Alt+Left and Alt+Right on a column's handle move the column one place, keeping focus on
-  its handle; at either end they do nothing.
+  its handle, or on the toggle of a collapsed column; at either end they do nothing.
 
 ## RC-BOARD-4 Accessibility
 

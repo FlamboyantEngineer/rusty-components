@@ -19,7 +19,7 @@ use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, select_chars};
 use crate::common::{access::Describe as _, setters};
 use crate::{
-    Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
+    Glyph, MatchOptions, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::{focus_visible, press::pressed_on},
     field::{FrameState, ValidationStatus, control_frame_shapes},
     overlay::out_of_sight,
@@ -249,7 +249,7 @@ impl<'a> Combobox<'a> {
         /// The size of the field and its list's rows.
         size(size: Size) = size;
         /// The width; 240 pixels by default (`.ui-combobox { width: 240px }`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// `false` disables it.
         enabled(enabled: bool) = enabled;
         /// Shows the value without letting it change.
@@ -800,8 +800,14 @@ impl Combobox<'_> {
             top_left,
             vec2(width, (entry_height + pad_block * 2.0).max(height)),
         );
-        let query_marks =
-            (self.highlight_matches && !query.is_empty()).then(|| TextMatchQuery::new(&query));
+        let query_marks = (self.highlight_matches && !query.is_empty()).then(|| {
+            // As the filter compares: without accents.
+            let options = MatchOptions {
+                ignore_accents: true,
+                ..MatchOptions::default()
+            };
+            TextMatchQuery::with_options(&query, options)
+        });
         let mut picked_from_list = None;
         if popup_open {
             let listed = list::List {

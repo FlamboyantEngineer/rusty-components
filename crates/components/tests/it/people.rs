@@ -74,6 +74,14 @@ fn avatar_group_counts_the_hidden_people() {
     );
     harness.get_by_role_and_label(Role::Image, "2 more people: Alan Turing, Edsger Dijkstra");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 3);
+    // Without a maximum everyone shows.
+    let mut everyone = Harness::new_ui(|ui| {
+        let people = (1..=7).map(|at| Avatar::new(format!("Person {at}")));
+        ui.add(AvatarGroup::new(people));
+    });
+    everyone.run();
+    assert_eq!(everyone.query_all_by_role(Role::Image).count(), 7);
+    assert!(everyone.query_by_label_contains("more people").is_none());
 }
 
 // RC-USER-IDENTITY-1.5, RC-USER-IDENTITY-1.7: the name identifies the person, the avatar is
@@ -609,7 +617,7 @@ fn avatar_variants_and_group() {
     assert_eq!(outlined.strokes.len(), 1);
     assert_eq!(outlined.fills.len(), 0);
     let mut harness = Harness::new_ui(|ui| {
-        ui.add(Avatar::new("Team").kind(AvatarKind::Group));
+        ui.add(Avatar::new("Team").initials("TM").kind(AvatarKind::Group));
     });
     harness.run();
     assert_eq!(drawn(&harness).text, Vec::<(String, egui::Color32)>::new());
@@ -997,5 +1005,33 @@ fn two_description_lists_keep_their_rows() {
     harness.run();
     for row in ["Owner Ada", "Owner Grace"] {
         harness.get_by_role_and_label(Role::ListItem, row);
+    }
+}
+
+/// How far below the middle of the texts `first` to `last` the picture showing `initials` stands.
+fn picture_offset(harness: &Harness<'_>, initials: &str, first: &str, last: &str) -> f32 {
+    let painted = |text| crate::drawing::assert_painted(harness, text);
+    let texts = painted(first).union(painted(last));
+    painted(initials).center().y - texts.center().y
+}
+
+// RC-USER-IDENTITY-1.1, RC-COMMENT-THREAD-1.1: the avatar stands at the middle of the text
+// beside it, one line or two, taller or shorter than the avatar.
+#[test]
+fn an_avatar_stands_at_the_middle_of_its_text() {
+    for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+        for described in [false, true] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let mut identity = UserIdentity::new(Avatar::new("Ada Lovelace")).size(size);
+                if described {
+                    identity = identity.description("Analyst");
+                }
+                ui.add(identity);
+            });
+            harness.run();
+            let last = if described { "Analyst" } else { "Ada Lovelace" };
+            let offset = picture_offset(&harness, "AL", "Ada Lovelace", last);
+            assert!(offset.abs() < 1.6, "{size:?} {described}: {offset}");
+        }
     }
 }

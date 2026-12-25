@@ -11,7 +11,7 @@ use rusty_components::{
     list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, copied_texts, drag, primary};
 
 fn text(value: &str) -> MarkdownInline {
     MarkdownInline::Text(value.to_owned())
@@ -335,7 +335,7 @@ fn rc_markdown_2_17_draws_long_documents_by_view() {
         .map(|n| format!("- part {n}\n"))
         .collect::<Vec<_>>()
         .concat();
-    for (source, role) in [(headings, Role::Heading), (items, Role::Paragraph)] {
+    for (source, role) in [(headings, Role::Heading), (items, Role::Label)] {
         let mut harness = scrolled(source);
         harness.run();
         let drawn = harness.query_all_by_role(role).count();
@@ -820,4 +820,169 @@ fn a_table_reads_at_the_size_of_the_text() {
         .collect();
     let size = rusty_theme::Theme::of_ctx(&harness.ctx).tokens.font_size;
     assert_eq!(sizes, [size; 4]);
+}
+
+/// Every node of the tree, in order.
+fn nodes<'h, S>(harness: &'h Harness<'_, S>) -> Vec<egui_kittest::Node<'h>> {
+    let mut found = vec![harness.root()];
+    let mut at = 0;
+    while let Some(node) = found.get(at).copied() {
+        found.extend(node.children());
+        at += 1;
+    }
+    found
+}
+
+const EVERY_BLOCK: &str = "# Garden club\n\nWelcome to the **club**.\n\n- Beans\n\n| Crop |\n| --- |\n| Peas |\n\nBefore ![tray](https://example.com/tray.png) after\n";
+
+// RC-MARKDOWN-3.1: a text is told once, by a node that says what it is, and a paragraph of
+// nothing but text reads letter by letter.
+#[test]
+fn a_text_has_one_node_with_a_role() {
+    let harness = document(EVERY_BLOCK);
+    for node in nodes(&harness) {
+        let access = node.accesskit_node();
+        assert!(
+            access.role() != Role::Unknown || access.is_hidden(),
+            "{:?} says nothing",
+            access.id()
+        );
+    }
+    let paragraph = harness.get_by_role_and_label(Role::Label, "Welcome to the club.");
+    assert!(paragraph.accesskit_node().supports_text_ranges());
+    // A paragraph broken by a picture keeps its whole text on one node.
+    assert!(harness.shows(Role::Paragraph, "Before tray after"));
+}
+
+// RC-MARKDOWN-2.4, 2.20: a code span copies as it is written, in a rounded box on the surface
+// that no line break leaves behind.
+#[test]
+fn a_code_span_copies_without_its_padding() {
+    let mut harness = document("Run `cargo test` now.");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let shape = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape {
+            Some(shape.clone())
+        } else {
+            None
+        }
+    });
+    let shape = shape.unwrap_or_else(|| panic!("no text"));
+    let code = shape
+        .galley
+        .job
+        .sections
+        .iter()
+        .find(|section| section.format.background == theme.surface())
+        .unwrap_or_else(|| panic!("no code"));
+    assert!(code.format.background_margin.left > 0);
+    assert_eq!(
+        code.format.background_corner_radius,
+        rusty_theme::radius(theme.tokens.radius)
+    );
+    let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+    let (from, to) = (rect.left_center(), rect.right_center());
+    drag(&mut harness, from, to, 4);
+    harness.event(egui::Event::Copy);
+    harness.step();
+    assert_eq!(copied_texts(&harness), ["Run cargo test now."]);
+}
+
+// RC-MARKDOWN-2.14, 2.19: a cell shows an image as a link to it, in its line of text.
+#[test]
+fn a_cell_shows_an_image_as_its_link() {
+    let harness = document(
+        "| a | b |\n|---|---|\n| before ![pic](https://example.com/a.png) after | z |\n| ![bed](https://example.com/b.png) | y |\n",
+    );
+    let texts: Vec<String> = painted_text(&harness).into_iter().map(|t| t.0).collect();
+    assert!(
+        texts.iter().any(|text| text == "before pic after"),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|text| text == "bed"), "{texts:?}");
+    assert!(harness.shows(Role::Link, "pic"));
+    assert!(harness.shows(Role::Link, "bed"));
+}
+
+/// Tabs to the one scroller of `source` in a narrow window and scrolls it by the keys.
+fn check_scrolls_by_key(source: &'static str, painted: &str) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 300.0))
+        .build_ui(move |ui| {
+            let _ = Markdown::new("doc", source).show(ui);
+        });
+    harness.run();
+    let left = |harness: &Harness<'_>| {
+        painted_text(harness)
+            .into_iter()
+            .find(|(text, ..)| text.contains(painted))
+            .map(|(_, rect, ..)| rect.left())
+    };
+    let start = left(&harness).unwrap_or_default();
+    harness.press(Key::Tab).run();
+    let focused = harness.ctx.memory(egui::Memory::focused);
+    assert!(focused.is_some(), "nothing takes the focus");
+    harness.press(Key::ArrowRight).run();
+    let moved = left(&harness).unwrap_or_default();
+    assert!((start - moved - 40.0).abs() < 1.0, "{start} {moved}");
+    harness.press(Key::Home).run();
+    assert!(
+        (left(&harness).unwrap_or_default() - start).abs() < 1.0,
+        "Home"
+    );
+    harness.press(Key::End).run();
+    // Out of view by then, unless it goes on to the end.
+    let end = left(&harness).unwrap_or(f32::NEG_INFINITY);
+    assert!(end < moved, "{end} after {moved} of {painted}");
+    assert_eq!(
+        harness.ctx.memory(egui::Memory::focused),
+        focused,
+        "the focus stays"
+    );
+}
+
+// RC-MARKDOWN-2.4, 2.5: code and a table wider than the document join the tab order and scroll
+// with the arrows, Home and End; one that fits is no Tab stop.
+#[test]
+fn wide_code_and_tables_scroll_by_key() {
+    check_scrolls_by_key(
+        "```\nwater the tomatoes and the beans and the peas and the cucumbers every single morning\n```\n",
+        "water",
+    );
+    check_scrolls_by_key(
+        "| Watering-the-tomatoes | Watering-the-cucumbers | Watering-the-strawberries |\n|---|---|---|\n| a | b | c |\n",
+        "tomatoes",
+    );
+    let mut fits = document("```\nshort\n```\n\n| a |\n|---|\n| b |\n");
+    fits.press(Key::Tab).run();
+    assert_eq!(fits.ctx.memory(egui::Memory::focused), None);
+}
+
+// RC-MARKDOWN-2.1: the bullets of a list are drawn in the text's own color, 0.35 em across, a
+// ring in a list inside a list and a square below that; its numbers have the text's color.
+#[test]
+fn list_markers_have_the_texts_color() {
+    let harness = document("- one\n  - two\n    - three\n\n1. four\n");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let radius = 0.175 * theme.tokens.font_size;
+    let (mut disc, mut ring, mut square) = (0, 0, 0);
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Circle(circle) = &clipped.shape {
+            assert!((circle.radius - radius).abs() < 1.0, "{circle:?}");
+            disc += usize::from(circle.fill == theme.text());
+            ring += usize::from(circle.stroke.color == theme.text() && circle.stroke.width > 0.0);
+        }
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            square += usize::from(rect.fill == theme.text() && rect.rect.width() < 8.0);
+        }
+    }
+    assert_eq!((disc, ring, square), (1, 1, 1));
+    let number = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape {
+            (shape.galley.text() == "1.").then_some(shape.fallback_color)
+        } else {
+            None
+        }
+    });
+    assert_eq!(number, Some(theme.text()));
 }

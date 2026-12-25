@@ -344,3 +344,14 @@ fn long_sides_draw_only_the_rows_in_view() {
     let all = many(150, |list| list.virtualized(Some(false)));
     assert_eq!(rows(&all), 150, "virtualized(false) draws every row");
 }
+
+// RC-TRANSFER-LIST-1.1: a row with a label alone is 32 px tall, less than a list view's own 40.
+#[test]
+fn rows_are_as_dense_as_the_reference() {
+    let harness = harness(&[], |list| list);
+    let height = harness
+        .get_by_role_and_label(Role::Row, "Apple")
+        .rect()
+        .height();
+    assert!((height - 32.0).abs() < 0.5, "{height}");
+}

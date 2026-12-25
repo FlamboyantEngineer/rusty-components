@@ -379,6 +379,7 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
         .focus(Role::Button, "Review, 10:00 – 11:00 AM")
         .run();
     harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    assert!(harness.shows(Role::Menu, "Review actions"));
     harness.click_label("Edit").run();
     assert_eq!(
         harness.state().menu,

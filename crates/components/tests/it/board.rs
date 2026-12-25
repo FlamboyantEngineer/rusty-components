@@ -3,7 +3,10 @@
 //! owner does.
 
 use egui::{Event, Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
     apply_board_move, apply_column_move,
@@ -841,4 +844,62 @@ fn a_columns_count_reads_its_limit() {
             "{text}"
         );
     }
+}
+
+// RC-BOARD-1.4, RC-FOCUS-1.5: a column's toggle keeps the focus as the column collapses and
+// opens, by either key.
+#[test]
+fn a_column_toggle_keeps_the_focus() {
+    for key in [Key::Enter, Key::Space] {
+        let mut harness = board(desk());
+        harness.run();
+        harness.focus(Role::Button, "Collapse To do").run();
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, "Expand To do"), "{key:?}");
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, "Collapse To do"), "{key:?}");
+        assert_eq!(harness.state().collapses, 2);
+    }
+}
+
+// RC-BOARD-3.2, 1.4: a collapsed column moves by key again and again, and tells its title and
+// count.
+#[test]
+fn a_collapsed_column_moves_by_key_and_tells_its_count() {
+    let mut harness = board(desk());
+    harness.run();
+    harness.click(Role::Button, "Collapse Doing").run();
+    let toggle = harness.get_by_role_and_label(Role::Button, "Expand Doing");
+    let told = toggle.accesskit_node().description().unwrap_or_default();
+    assert!(
+        told.starts_with("Doing, 2 ") && told.contains('1'),
+        "{told}"
+    );
+    harness.focus(Role::Button, "Expand Doing").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
+    assert!(harness.has_focus(Role::Button, "Expand Doing"));
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
+    assert!(harness.has_focus(Role::Button, "Expand Doing"));
+    assert_eq!(harness.state().column_moves.len(), 3);
+}
+
+// RC-BOARD-1.3: a lane's count stands at the end of its header, whatever its title.
+#[test]
+fn lane_counts_stand_at_the_end_of_the_line() {
+    let mut desk = desk();
+    desk.lanes = true;
+    desk.cards.push(card("dates", "done", "work"));
+    let mut harness = board(desk);
+    harness.run();
+    let counts: Vec<egui::Rect> = harness
+        .query_all_by_role_and_label(Role::Label, "3 cards")
+        .map(|node| node.rect())
+        .collect();
+    let toggle = harness.rect_of(Role::Button, "Collapse Home");
+    assert_eq!(counts.len(), 3, "a column and the two lanes: {counts:?}");
+    let ends = counts
+        .iter()
+        .filter(|rect| (rect.right() - toggle.left() - 400.0).abs() < 4.0);
+    assert_eq!(ends.count(), 2, "{counts:?} {toggle:?}");
 }

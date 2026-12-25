@@ -320,6 +320,24 @@ pub(crate) fn terms_matcher<S: AsRef<str>>(
     }
 }
 
+/// Marks in `held` the terms that a text holds, folding the terms once: for texts in pieces, whose
+/// terms may stand in different ones.
+pub(crate) fn term_marker<S: AsRef<str>>(
+    terms: &[S],
+    options: MatchOptions,
+) -> impl Fn(&str, &mut [bool]) {
+    let terms = folded_terms(terms, options);
+    move |text, held| {
+        if held.iter().all(|held| *held) {
+            return;
+        }
+        let folded = Folded::new(text, options);
+        for ((_, term), held) in terms.iter().zip(held) {
+            *held |= !term.is_empty() && next_hit(&folded, text, term, 0, options).is_some();
+        }
+    }
+}
+
 /// A query that [`TextMatch`] labels mark: its terms and how they match. Publish it to a region
 /// with [`with_text_match`], or give it to one label with [`TextMatch::query`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

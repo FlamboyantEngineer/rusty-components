@@ -234,6 +234,7 @@ egui's included; features share crates, and `full` comes to 169.
 | `monochrome-emoji` | egui's emoji fonts, for the monochrome emoji drawing |  | 1 | 0.74 MB |
 | `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, image | 13 | 4.9 MB once emoji are drawn |
 | `system-emoji` | emoji drawn with the system's color emoji font | fontdb, swash | 9 |  |
+| `picture-loader` | `install_picture_loader`, which decodes the PNG, JPEG, GIF, BMP and WebP pictures of images, avatars and comments; without it the host installs a loader of its own | image | 19 |  |
 | `charts` | the charts, sparklines, heatmap and linked line charts |  | 0 |  |
 | `data-views` | table, pivot table, timeline, calendar, board, dashboard grid, filter bar, condition builder, facet and transfer lists, relation matrix and columns, time zone field | jiff | 2 |  |
 | `canvas` | diagram canvas, state machine views, annotation layer, image hotspots, signature pad |  | 0 |  |

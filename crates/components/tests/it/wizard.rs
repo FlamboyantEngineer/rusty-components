@@ -659,3 +659,51 @@ fn vertical_steps_stand_beside_the_panel() {
         "{steps:?} above {panel:?}"
     );
 }
+
+// RC-WIZARD-3.1: when the host shows another step, or takes the shown one out, the new heading
+// takes the focus the old step held.
+#[test]
+fn a_step_the_host_shows_takes_the_focus_of_the_old_one() {
+    let mut harness = wizard(WizardHost::default());
+    harness.focus(Role::TextInput, "Name").run();
+    harness.state_mut().current = "extras".to_owned();
+    harness.run();
+    assert!(heading_focused(&harness, "Extras"));
+    harness.focus(Role::Button, "Skip").run();
+    harness.state_mut().steps.remove(1);
+    harness.run();
+    assert!(heading_focused(&harness, "Account"));
+}
+
+// RC-WIZARD-1.3: without steps, such as while they load, the wizard offers only Cancel.
+#[test]
+fn a_wizard_without_steps_offers_cancel() {
+    let mut harness = wizard(WizardHost {
+        steps: Vec::new(),
+        ..WizardHost::default()
+    });
+    harness.run();
+    assert!(!has_button(&harness, "Next"));
+    press(&mut harness, "Cancel");
+    assert_eq!(harness.state().cancelled, 1);
+}
+
+// RC-WIZARD-2.3: a failure is over once the next attempt starts.
+#[test]
+fn a_new_attempt_clears_the_failure() {
+    let mut harness = wizard(WizardHost {
+        name: "Ada".to_owned(),
+        check: WizardCheck::Fail("That name is taken.".to_owned()),
+        ..WizardHost::default()
+    });
+    harness.run();
+    press(&mut harness, "Next");
+    let taken = |harness: &Harness<'_, WizardHost>| {
+        ["That name is taken.", "Account Has errors"]
+            .map(|text| harness.query_by_label_contains(text).is_some())
+    };
+    assert_eq!(taken(&harness), [true, true]);
+    harness.state_mut().check = WizardCheck::Pending;
+    harness.click(Role::Button, "Next").run_steps(3);
+    assert_eq!(taken(&harness), [false, false]);
+}

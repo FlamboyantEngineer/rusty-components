@@ -14,8 +14,9 @@ press or Enter moves a row, and the chosen side can be reordered. Each side is a
   side has a header with its title (`available_label`, "Available"; `chosen_label`, "Chosen") in
   the strong md font and its count, sm and muted, on the title's baseline; a sm search field named
   and placeholdered "Filter <title>"; and a list view named by the title, framed by the border
-  with the radius on the canvas fill, 220 px tall. Each row shows an item's `label`, its
-  `description` as meta text and its `glyph`.
+  with the radius on the canvas fill, 220 px tall. Each row, at least 32 px tall unless
+  `row_height` says otherwise, shows an item's `label`, its `description` as meta text and its
+  `glyph`.
 - **1.2** The value is the chosen ids. The available side lists the items not chosen, in the
   order of the items; the chosen side lists the chosen items in the value's order. An id matching
   no item shows nowhere; an id the value repeats shows once, at its first place, and the next

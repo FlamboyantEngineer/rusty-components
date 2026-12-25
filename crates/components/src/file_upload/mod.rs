@@ -296,7 +296,7 @@ impl<'a> FileUpload<'a> {
         /// Marks the upload invalid with this message (`isInvalid` and `errorMessage`).
         error(message: impl Into<String>) = Some(message.into());
         /// The upload's width; 360 pixels by default (`.ui-file-upload { width: 360px }`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Names the upload's kept state; its label by default.

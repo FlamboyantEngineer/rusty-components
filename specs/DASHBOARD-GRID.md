@@ -13,8 +13,7 @@ down. A narrow grid reflows its tiles onto fewer columns. The layout rules are p
 
 Not ported: `persistKey` (the layout is plain data an owner stores; with the `persistence`
 feature `DashboardItem` is serde-ready), right-to-left mirroring, pointer cancellation (egui has no
-`pointercancel`), second-pointer gestures, menu names on the context menus (egui popups carry no
-name), and `onItemsChange` as a separate callback (`removed` reports the tile instead, and the
+`pointercancel`), second-pointer gestures, and `onItemsChange` as a separate callback (`removed` reports the tile instead, and the
 tile menu's Remove is always offered while editable).
 
 ## RC-DASHBOARD-GRID-1 Grid
@@ -77,11 +76,12 @@ tile menu's Remove is always offered while editable).
 ## RC-DASHBOARD-GRID-5 Context menus
 
 - **5.1** With `tile_menu`, a secondary click on a tile or Shift+F10 (or the Menu key) with focus
-  inside it opens its menu: the built-in `Move`, `Resize` and `Remove` (`Move Visitors`), shown
+  inside it opens its menu, named `Visitors actions`: the built-in `Move`, `Resize` and `Remove` (`Move Visitors`), shown
   only while editable, with icons from `tile_menu_icons`, and the owner's entries, in the given
   order. Move and Resize focus the tile's handle; Remove commits the layout without the tile,
   reports it in `removed` and announces `Visitors removed`. Every chosen entry is reported in
   `tile_action` with the tile's layout item. Controls inside a tile keep their own menus.
-- **5.2** With `space_menu`, a secondary click on the grid outside every tile opens those entries,
+- **5.2** With `space_menu`, a secondary click on the grid outside every tile opens those entries in
+  a menu named `Empty space actions`,
   and the chosen one is reported in `space_action` with the cell the menu opened on (`x` and `y`
   from 0, the column kept inside the shown columns).

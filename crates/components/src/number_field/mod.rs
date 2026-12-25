@@ -228,12 +228,8 @@ impl<'a> NumberField<'a> {
         label_layout(layout: LabelLayout) => layout = layout;
         /// How much room the field keeps for its message.
         density(density: Density) = density;
-    }
-
-    /// The field's width; 280 by default, as ui-components' `.ui-field`.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
+        /// The field's width; 280 by default, as ui-components' `.ui-field`.
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Draws the field.

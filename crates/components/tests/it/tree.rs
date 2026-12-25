@@ -256,6 +256,7 @@ fn row_menu_reports_the_entry() {
         .get_by_role_and_label(Role::TreeItem, "Roots")
         .click_secondary();
     harness.run();
+    assert!(harness.shows(Role::Menu, "Row actions"));
     harness.click(Role::MenuItem, "Rename Roots").run();
     assert_eq!(
         harness.state().menu,
@@ -1229,4 +1230,50 @@ fn a_shrinking_range_leaves_no_descendants_selected() {
         harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
         assert_eq!(selected(&harness), expected);
     }
+}
+
+/// Where the painted text `text` starts.
+fn text_left<S>(harness: &Harness<'_, S>, text: &str) -> Option<f32> {
+    harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape
+            && shape.galley.text() == text
+        {
+            Some(shape.pos.x)
+        } else {
+            None
+        }
+    })
+}
+
+// RC-TREE-1.2, 4.2: a row's icon is 16 px, 4 px before its label, and the notice of an empty tree
+// is a muted description, not a title.
+#[test]
+fn row_icons_and_the_empty_notice_look_like_the_reference() {
+    let mut harness = Harness::new_ui_state(
+        |ui, _: &mut Lab| {
+            let nodes = [
+                TreeNode::new("plain", "Plain"),
+                TreeNode::new("leaf", "Leaf").icon(rusty_components::Glyph::Star),
+            ];
+            let mut state = TreeState::default();
+            let _ = Tree::new("icons", "Icons").show(ui, &nodes, &mut state, |_, _| {});
+            let _ = Tree::new("empty", "Empty").empty_text("No folders").show(
+                ui,
+                &[],
+                &mut state,
+                |_, _| {},
+            );
+        },
+        Lab::default(),
+    );
+    harness.run();
+    let muted = rusty_theme::Theme::of_ctx(&harness.ctx).muted();
+    let left = |text| text_left(&harness, text);
+    assert_eq!(
+        left("Leaf")
+            .zip(left("Plain"))
+            .map(|(leaf, plain)| leaf - plain),
+        Some(20.0)
+    );
+    assert_eq!(label_color(&harness, "No folders"), Some(muted));
 }

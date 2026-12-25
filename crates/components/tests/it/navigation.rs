@@ -12,7 +12,7 @@ use rusty_components::{
     ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
-use super::support::{Drive as _, focused_label, wheel_event};
+use super::support::{Drive as _, focused_label, press_at, wheel_event};
 
 fn trail() -> Vec<Crumb> {
     vec![
@@ -2017,4 +2017,50 @@ fn an_item_that_fills_its_room_can_be_measured() {
         );
     harness.run();
     assert_eq!(*harness.state(), [1], "the endless item is left out");
+}
+
+// RC-NAVIGATION-MENU-2.4: a menu opened from the panel is inside it also where it reaches past the
+// panel's edge: resting on a row there keeps the panel and a press picks the row.
+#[test]
+fn a_menu_opened_from_the_panel_is_inside_it() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 500.0))
+        .build_ui_state(
+            |ui, picked: &mut Vec<&'static str>| {
+                NavigationMenu::new("Main").show(ui, |nav| {
+                    nav.item("guides", "Guides", |panel| {
+                        panel.link(NavigationLink::new("Planting"));
+                        let _ = rusty_components::DropdownMenu::new("Choose").show(
+                            panel.ui(),
+                            |menu| {
+                                for name in ["One", "Two", "Three", "Four", "Five", "Six"] {
+                                    if menu.item(name).clicked() {
+                                        picked.push(name);
+                                    }
+                                }
+                            },
+                        );
+                    });
+                });
+            },
+            Vec::new(),
+        );
+    harness.run();
+    let trigger = harness.rect_of_label("Guides").center();
+    harness.hover_at(trigger);
+    harness.run_steps(20);
+    let choose = harness.rect_of_label("Choose");
+    press_at(&mut harness, choose.center(), true);
+    press_at(&mut harness, choose.center(), false);
+    harness.run_steps(6);
+    let row = harness.rect_of(Role::MenuItem, "Five").center();
+    assert!(row.y > choose.bottom() + 24.0, "the row is past the panel");
+    harness.hover_at(row);
+    harness.run_steps(120);
+    assert!(harness.shows_label("Planting"));
+    press_at(&mut harness, row, true);
+    press_at(&mut harness, row, false);
+    harness.run_steps(6);
+    assert_eq!(harness.state(), &["Five"]);
+    assert!(harness.shows_label("Planting"));
 }

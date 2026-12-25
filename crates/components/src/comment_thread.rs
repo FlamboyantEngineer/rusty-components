@@ -565,7 +565,7 @@ impl<'a> CommentThread<'a> {
         /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
         markup_images(images: crate::MarkupImagePolicy) = images;
         /// The width; the space available up to 440 by default (`max-width: 440px`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// The host's controls in the header, after the resolve button (`headerActions`).
         header_actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
         /// Draws a comment's body in place of its text; return `false` to draw the text after all.
@@ -1160,9 +1160,13 @@ impl<'a> CommentThread<'a> {
         ui.push_id(id, |ui| {
             ui.horizontal(|ui| {
                 // `UserIdentity size="sm"`: 8 px between avatar and text.
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                ui.add(author.avatar(Size::Sm));
-                ui.vertical(|ui| {
+                let side = crate::people::avatar_side(Size::Sm);
+                let line = |size, weight| crate::people::row_height(ui, &theme.font(size, weight));
+                let mut expected = line(tokens.font_size_md, Weight::Strong);
+                if time.is_some() || edited {
+                    expected += line(tokens.font_size_sm, Weight::Regular);
+                }
+                let text = |ui: &mut Ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     // The time's row is as tall as its text, not as a control.
                     ui.spacing_mut().interact_size.y = 0.0;
@@ -1199,6 +1203,9 @@ impl<'a> CommentThread<'a> {
                             }
                         });
                     }
+                };
+                crate::people::beside_picture(ui, (side, 8.0, expected), text, |ui| {
+                    ui.add(author.avatar(Size::Sm))
                 });
             })
             .response

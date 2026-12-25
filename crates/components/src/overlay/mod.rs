@@ -17,7 +17,7 @@ pub(crate) mod unsaved;
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
-use crate::common::press::pressed_on;
+use crate::common::press::{pressed_at, pressed_on};
 use egui::{
     Align2, Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
     Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
@@ -1058,8 +1058,17 @@ pub(crate) fn focus_moved_out(ctx: &Context, layers: &[Id], own: &[Id], by_tab: 
         && focused.is_some_and(|focused| !own.contains(&focused))
 }
 
+/// Whether a press this pass landed on neither `layer` nor a layer over it, such as a list opened
+/// inside.
+pub(crate) fn pressed_beyond(ctx: &Context, layer: LayerId) -> bool {
+    pressed_at(ctx).is_some_and(|pos| {
+        ctx.layer_id_at(pos)
+            .is_none_or(|at| at != layer && !over(ctx, at, layer))
+    })
+}
+
 /// Whether `upper` lies above `lower` on the screen.
-fn over(ctx: &Context, upper: LayerId, lower: LayerId) -> bool {
+pub(crate) fn over(ctx: &Context, upper: LayerId, lower: LayerId) -> bool {
     let order: Vec<LayerId> = ctx.memory(|memory| memory.layer_ids().collect());
     let place = |layer| order.iter().position(|id| *id == layer);
     place(upper) > place(lower)

@@ -93,6 +93,8 @@ struct WizardMemory {
     attempt: Option<Attempt>,
     /// The step whose heading takes focus once shown.
     focus: Option<String>,
+    /// Where the step's form was last frame: what holds the focus there goes with the step.
+    form: Option<egui::Rect>,
 }
 
 /// What [`Wizard::show`] reports.
@@ -251,6 +253,7 @@ impl<'a> Wizard<'a> {
             memory = WizardMemory {
                 current: memory.current,
                 shown: memory.shown,
+                form: memory.form,
                 workflow,
                 ..WizardMemory::default()
             };
@@ -276,6 +279,11 @@ impl<'a> Wizard<'a> {
             }
             memory.failure = None;
             memory.finished = None;
+            // The new heading takes the focus that goes with the old step, whoever shows the new
+            // one (RC-WIZARD-3.1).
+            if crate::focus::inside(ui, memory.form) {
+                memory.focus.clone_from(&shown);
+            }
             memory.shown.clone_from(&shown);
         }
         let index = shown
@@ -375,7 +383,11 @@ impl<'a> Wizard<'a> {
                 };
                 let mut draw_form = |ui: &mut Ui| {
                     let Some(step) = steps.get(index) else {
-                        cancelled = footer(ui, &theme, Footer::default()).cancel;
+                        let only_cancel = Footer {
+                            cancel: self.cancel,
+                            ..Footer::default()
+                        };
+                        cancelled = footer(ui, &theme, only_cancel).cancel;
                         return;
                     };
                     let run: u64 = memory::load(ui.ctx(), id.with("run")).unwrap_or_default();
@@ -435,6 +447,7 @@ impl<'a> Wizard<'a> {
                         skip |= pressed.skip;
                     });
                     submitted = form.submitted;
+                    memory.form = Some(form.response.rect);
                 };
                 if self.vertical {
                     vertical_layout(ui, &theme, id, draw_steps, draw_form);
@@ -539,6 +552,8 @@ impl<'a> Wizard<'a> {
         };
         match outcome {
             WizardCheck::Pending => {
+                // The last attempt's failure is over (RC-WIZARD-2.3).
+                memory.failure = None;
                 memory.attempt = Some(Attempt {
                     step: step.id.clone(),
                     finishing,

@@ -723,22 +723,19 @@ impl<'a> ChatMessage<'a> {
             if !self.deleted
                 && let Some(reactions) = self.reactions.take()
             {
-                // `justify-content: flex-end`; a pixel of slack keeps the chips on one line.
-                // Measured at full width first.
-                let room = body_ui.available_rect_before_wrap().width();
-                let shift = (memory.reactions_width + 1.0).min(room);
-                let shift = (memory.reactions_width > 0.0).then_some(shift);
+                // `justify-content: flex-end` in a body as wide as its bubble.
+                let end = if sent { body_right } else { bubble_rect.max.x };
                 let place = EndRow {
-                    shift,
-                    reason: Some("new reactions take their place"),
+                    end: Some(end),
+                    reason: "new reactions take their place",
                 };
                 place.show(&mut body_ui, &mut memory.reactions_width, reactions);
             }
             if let Some(readers) = self.readers.take() {
                 // At the end of a sent message, else at its start.
                 let place = EndRow {
-                    shift: sent.then_some(memory.readers_width),
-                    reason: sent.then_some("new readers take their place"),
+                    end: sent.then_some(body_right),
+                    reason: "new readers take their place",
                 };
                 place.show(&mut body_ui, &mut memory.readers_width, readers);
             }
@@ -1168,30 +1165,29 @@ fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
         .is_none_or(|clicked| !clicked.sense.is_focusable())
 }
 
-/// A row under a message placed by last frame's width and drawn left to right, so its parts and
-/// their focus keep their order.
+/// A row under a message that ends at `end`, placed by last frame's width and drawn left to right,
+/// so its parts and their focus keep their order.
 struct EndRow {
-    /// How far before the end the row starts; none at the start of the room.
-    shift: Option<f32>,
-    /// Why the first measure asks for another pass; none when the place does not depend on it.
-    reason: Option<&'static str>,
+    /// Where the row ends, unless it is wider than the room before; none at the start of the room.
+    end: Option<f32>,
+    /// Why a new width asks for another pass.
+    reason: &'static str,
 }
 
 impl EndRow {
-    /// Draws the row and keeps its `width`.
+    /// Draws the row and keeps its `width`. It has the message's whole room wherever it starts, so
+    /// it wraps only where the room ends, also when it grows.
     fn show(self, ui: &mut Ui, width: &mut f32, draw: Slot<'_>) {
         let full = ui.available_rect_before_wrap();
-        let x = self.shift.map_or(full.min.x, |shift| full.max.x - shift);
-        let rect = Rect::from_min_size(pos2(x, full.min.y), vec2(full.max.x - x, 20.0));
+        let x = self.end.map_or(full.min.x, |end| end - *width);
+        let place = pos2(x.max(full.min.x), full.min.y);
         let builder = UiBuilder::new()
-            .max_rect(rect)
+            .max_rect(Rect::from_min_size(place, vec2(full.width(), 20.0)))
             .layout(Layout::left_to_right(Align::Center));
         let drawn = ui.scope_builder(builder, draw).response.rect;
         if (drawn.width() - *width).abs() > 0.5 {
-            if let Some(reason) = self.reason
-                && *width <= 0.0
-            {
-                ui.ctx().request_discard(reason);
+            if self.end.is_some() {
+                ui.ctx().request_discard(self.reason);
             }
             *width = drawn.width();
             ui.ctx().request_repaint();

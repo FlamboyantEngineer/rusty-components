@@ -300,7 +300,7 @@ fn select_picks_an_option() {
     let _ = harness.get_by_role_and_label(Role::ComboBox, "Apple");
     harness.get_by_role(Role::ComboBox).click();
     harness.run();
-    harness.click(Role::MenuItemCheckBox, "Pear").run();
+    harness.click(Role::ListBoxOption, "Pear").run();
     assert_eq!(*harness.state(), "pear");
 }
 
@@ -319,14 +319,14 @@ fn long_select_scrolls_to_its_last_option() {
         );
     harness.get_by_role(Role::ComboBox).click();
     harness.run();
-    let last = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Option 39");
+    let last = harness.get_by_role_and_label(Role::ListBoxOption, "Option 39");
     assert!(
         last.rect().bottom() > 300.0,
         "the last option starts out of view"
     );
     last.scroll_to_me();
     harness.run();
-    let last = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Option 39");
+    let last = harness.get_by_role_and_label(Role::ListBoxOption, "Option 39");
     assert!(
         last.rect().bottom() <= 300.0,
         "scrolling brings it into view"

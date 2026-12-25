@@ -289,7 +289,7 @@ impl<'a> ChatToolCall<'a> {
         let focus_in_card = kept.focus_inside || crate::focus::inside(ui, kept.rect);
         let mut keys = approval::Keys::default();
         if pending && focus_in_card {
-            keys = approval::Keys::read(ui, id, self.approve, self.deny, kept.reason.is_some());
+            keys = approval::Keys::read(ui, id, (self.approve, self.deny), kept.reason.is_some());
         }
         if !pending {
             kept.reason = None;
@@ -428,7 +428,7 @@ fn accessible_name(data: &ToolCallData, label: &str) -> String {
 /// The status glyph's look: a glyph or the spinner, in a color.
 enum StatusMark {
     Glyph(Glyph),
-    Letter(char),
+    Letter(String),
     Spinner,
     Animated(AnimatedGlyph),
     /// The first frame of an animated glyph: a succeeded call's kind glyph (RC-GLYPH-3.5).
@@ -448,11 +448,8 @@ fn status_mark(data: &ToolCallData, glyph: Option<Glyph>, animates: bool) -> Sta
             (Some(glyph), _) => StatusMark::Glyph(glyph),
             (None, ChatToolKind::Other) => {
                 let from = data.source.as_deref().unwrap_or(&data.name);
-                from.chars()
-                    .find(|ch| ch.is_alphanumeric())
-                    .map_or(StatusMark::Still(AnimatedGlyph::Wrench), |ch| {
-                        StatusMark::Letter(ch.to_uppercase().next().unwrap_or(ch))
-                    })
+                crate::people::leading_letter(from)
+                    .map_or(StatusMark::Still(AnimatedGlyph::Wrench), StatusMark::Letter)
             }
             (None, kind) => StatusMark::Still(kind.animated_glyph()),
         },
@@ -487,7 +484,7 @@ fn paint_mark(ui: &Ui, mark: &StatusMark, rect: Rect, color: Color32) {
             ui.painter().text(
                 boxed.center(),
                 Align2::CENTER_CENTER,
-                letter.to_string(),
+                letter,
                 theme.font(13.0 * unit, Weight::Strong),
                 color,
             );
@@ -784,7 +781,7 @@ mod glyph_tests {
         );
         assert!(matches!(
             status_mark(&succeeded(ChatToolKind::Other), None, true),
-            StatusMark::Letter('T')
+            StatusMark::Letter(letter) if letter == "T"
         ));
         let nameless = ToolCallData {
             kind: ChatToolKind::Other,

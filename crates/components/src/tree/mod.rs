@@ -956,7 +956,12 @@ impl<'a> Tree<'a> {
             WidgetInfo::labeled(Role::TreeItem, !node.disabled, name)
         });
         let level = visit.level;
-        let is_new = node.new;
+        let described: Vec<&str> = node
+            .new
+            .then_some("New")
+            .into_iter()
+            .chain(node.meta.as_deref().filter(|meta| !meta.is_empty()))
+            .collect();
         let link = node.link;
         crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
             crate::common::access::set_level(builder, level);
@@ -978,8 +983,8 @@ impl<'a> Tree<'a> {
                     egui::accesskit::AriaCurrent::True
                 });
             }
-            if is_new {
-                builder.set_description("New");
+            if !described.is_empty() {
+                builder.set_description(described.join(", "));
             }
         });
         // Paint the row's surface.
@@ -1041,7 +1046,7 @@ impl<'a> Tree<'a> {
         if let Some(icon) = node.icon
             && custom.is_none()
         {
-            let side = tokens.icon_size_sm;
+            let side = tokens.icon_size_lg;
             icon.paint(
                 &painter,
                 Rect::from_min_size(pos2(x, center - side / 2.0), vec2(side, side)),
@@ -1205,7 +1210,10 @@ impl<'a> Tree<'a> {
         }
         // Read first: the menu takes the key that closes it.
         let escape = ui.input(|input| input.key_pressed(Key::Escape));
-        let content = |menu: &mut crate::Menu<'_>| show_entries(menu, &entries);
+        let content = |menu: &mut crate::Menu<'_>| {
+            crate::menu::name_menu(menu, strings::ROW_MENU);
+            show_entries(menu, &entries)
+        };
         let chosen = if keyed {
             keyed_context_menu(row, open_keys, content)
         } else {

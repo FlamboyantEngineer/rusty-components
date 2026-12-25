@@ -1424,3 +1424,31 @@ fn a_message_is_typed_in_the_size_it_is_read_in() {
         "{add} beside {send}"
     );
 }
+
+// RC-MESSAGE-COMPOSER-4.4: Shift+Tab leaves an open list for the control before the text box, and
+// picks nothing.
+#[test]
+fn shift_tab_goes_back_from_open_suggestions() {
+    let mut harness = Harness::new_ui_state(
+        |ui, draft: &mut ComposerMessage| {
+            ui.add(rusty_components::Button::new("Before"));
+            let people = [ComposerSuggestion::new("u1", "Ana Lopez")];
+            let _ = MessageComposer::new("composer")
+                .value(draft)
+                .mentions(&people)
+                .show(ui);
+        },
+        ComposerMessage::default(),
+    );
+    harness.run();
+    harness
+        .focus(Role::MultilineTextInput, "Message")
+        .run_steps(3);
+    harness.event(egui::Event::Text("@".to_owned()));
+    harness.run_steps(4);
+    assert!(harness.shows(Role::ListBox, "Suggestions"));
+    harness.press_with(Modifiers::SHIFT, Key::Tab).run_steps(6);
+    assert!(harness.has_focus(Role::Button, "Before"));
+    assert_eq!(harness.state().text, "@");
+    assert!(!harness.shows(Role::ListBox, "Suggestions"));
+}

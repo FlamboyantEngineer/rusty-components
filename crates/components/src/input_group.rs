@@ -120,13 +120,9 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// The group's width; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
     setters! {
+        /// The group's width; the space available by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Draws the frame in the danger color and marks the control invalid.
         invalid(invalid: bool) = invalid;
         /// Keeps the text selectable but refuses edits.

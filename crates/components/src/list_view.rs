@@ -327,6 +327,8 @@ pub struct ListView {
     loads_more: bool,
     max_height: Option<f32>,
     focus_row: Option<String>,
+    /// The least height of a row and the room above and below its content.
+    row_measure: (f32, f32),
 }
 
 /// The meta line of a row and what assistive technology reads for it, asked for as the row is drawn.
@@ -375,7 +377,17 @@ impl ListView {
             loads_more: false,
             max_height: None,
             focus_row: None,
+            // .ui-list-view-item { min-height: 40px; padding: 4px 8px }
+            row_measure: (40.0, 4.0),
         }
+    }
+
+    /// Rows at least `min_height` tall with `pad_y` above and below their content, for a widget
+    /// whose list is denser than the list view's own.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn row_measure(mut self, min_height: f32, pad_y: f32) -> Self {
+        self.row_measure = (min_height, pad_y);
+        self
     }
 
     setters! {
@@ -758,7 +770,8 @@ impl ListView {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                EmptyState::new("Loading")
+                EmptyState::new("")
+                    .description("Loading")
                     .variant(EmptyVariant::Loading)
                     .size(Size::Sm)
                     .show(ui, |_| ());
@@ -858,7 +871,8 @@ impl ListView {
         let color = text_color(theme, disabled);
         let content = pass.content(item);
         let layout = content.layout(ui, (text_right - x).max(0.0), color);
-        let height = fixed.unwrap_or((layout.size.y + 8.0).max(40.0));
+        let (min_height, pad_y) = self.row_measure;
+        let height = fixed.unwrap_or((layout.size.y + 2.0 * pad_y).max(min_height));
         let rect = Rect::from_min_size(pos2(left, top), vec2(width, height));
         let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
         let sense = row_sense(ui, disabled, is_stop, drag_by_row);

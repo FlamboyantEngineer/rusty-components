@@ -447,3 +447,24 @@ fn a_card_follows_its_status_until_it_is_pressed() {
         "the reader's choice"
     );
 }
+
+// RC-CHAT-TOOL-CALL-1.7: the letter is a whole one: with its accent, and as it is where its
+// capital is two letters.
+#[test]
+fn a_letter_mark_shows_a_whole_letter() {
+    for (source, letter) in [
+        ("e\u{301}cole", "E\u{301}"),
+        ("\u{df}eta", "\u{df}"),
+        ("--notes", "N"),
+    ] {
+        let call = ToolCallData {
+            status: ToolCallStatus::Succeeded,
+            source: Some(source.to_owned()),
+            ..ToolCallData::new("1", "lookup")
+        };
+        let harness = Harness::new_ui(move |ui| {
+            let _ = ChatToolCall::new(&call).show(ui);
+        });
+        crate::drawing::assert_painted(&harness, letter);
+    }
+}

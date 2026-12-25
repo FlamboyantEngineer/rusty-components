@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::accesskit_node;
 use crate::common::part::slice_part;
 use crate::common::{Tone, galley};
 use crate::common::{memory, setters};
@@ -224,7 +225,7 @@ impl SegmentedBar {
         /// Fills the segments in order, once, the first time the bar is seen (RC-SEGMENTED-BAR-4).
         animated(animated: bool) = animated;
         /// The bar's width; the available width by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Formats counts and the total, such as with a unit.
         format(format: impl Fn(f64) -> String + 'static) = Some(Box::new(format));
     }
@@ -401,13 +402,10 @@ impl SegmentedBar {
             .label
             .as_deref()
             .map(|text| galley(ui, text, theme.font(label_size, Weight::Regular)));
-        let total = self.show_total.then(|| {
-            galley(
-                ui,
-                format!("{} total", counts(whole)),
-                theme.font(small, Weight::Regular),
-            )
-        });
+        let total_text = self.show_total.then(|| format!("{} total", counts(whole)));
+        let total = total_text
+            .as_deref()
+            .map(|text| galley(ui, text, theme.font(small, Weight::Regular)));
         let entries = self.legend(ui, &theme, &shares, counts);
         let mut builder = UiBuilder::new().accessibility_role(Role::Group);
         if let Some(label) = &self.label {
@@ -421,6 +419,11 @@ impl SegmentedBar {
         let show_legend = self.show_legend;
         let width = self.width;
         crate::common::access::scope(ui, builder, |ui| {
+            if let Some(total) = total_text {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                    node.set_description(total.as_str());
+                });
+            }
             let available = width.unwrap_or_else(|| ui.available_width()).max(80.0);
             let painter = ui.painter().clone();
             let origin = ui.cursor().min;

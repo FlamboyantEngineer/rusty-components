@@ -133,7 +133,7 @@ fn stray_dollars_leave_the_markdown_around_them() {
     assert_eq!(list.query_all_by_role(Role::ListItem).count(), 2);
     let heading = harness("# Price $a\nText b$ here", MARKDOWN);
     heading.get_by_role_and_label(Role::Heading, "Price $a");
-    heading.get_by_role_and_label(Role::Paragraph, "Text b$ here");
+    heading.get_by_role_and_label(Role::Label, "Text b$ here");
     let currencies = harness("It is US$5 or **CA$** here, in **US$**", MARKDOWN);
     assert!(currencies.query_by_role(Role::Math).is_none());
     assert!(reads(&currencies, "It is US$5 or CA$ here, in US$"));

@@ -389,6 +389,7 @@ impl<'a> DashboardGrid<'a> {
                 ));
             }
             let chosen = crate::context_menu(&response, |menu| {
+                crate::menu::name_menu(menu, strings::GRID_SPACE_ACTIONS);
                 crate::menu_entries::show_entries(menu, &self.space_menu)
             })
             .flatten();
@@ -828,6 +829,7 @@ impl Run<'_> {
                 .is_some_and(|response| rect.contains(response.rect.center()))
         });
         let chosen = crate::menu::context_menu_keyed(group, focus_inside, |menu| {
+            crate::menu::name_menu(menu, &strings::tile_actions(&tile.label));
             let entries = self.tile_entries(tile);
             crate::menu_entries::show_entries(menu, &entries)
         })

@@ -531,3 +531,22 @@ fn pictures<S>(harness: &Harness<'_, S>) -> usize {
         .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.brush.is_some()))
         .count()
 }
+
+// RC-COMMENT-COMPOSER-3.4: an image's name stands at the middle of its thumbnail.
+#[test]
+fn an_images_name_stands_at_the_middle_of_its_thumbnail() {
+    let mut harness = harness(Host {
+        insert: vec![CommentImageData::new("stored:40x30", "Oven")],
+        ..Host::default()
+    });
+    harness.run_steps(4);
+    let name = crate::drawing::assert_painted(&harness, "Oven");
+    let thumb = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .map(|shape| shape.rect)
+        .filter(|rect| rect.size() == egui::Vec2::splat(32.0))
+        .find(|rect| rect.y_range().contains(name.center().y));
+    let thumb = thumb.expect("a thumbnail beside the name");
+    let offset = name.center().y - thumb.center().y;
+    assert!(offset.abs() < 1.0, "{offset}");
+}

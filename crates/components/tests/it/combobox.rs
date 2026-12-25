@@ -783,9 +783,9 @@ fn rc_combobox_1_2_size_and_width() {
 // RC-COMBOBOX-4.3: `highlight_matches` marks the typed terms in the labels.
 #[test]
 fn rc_combobox_4_3_typed_terms_are_marked() {
-    let marks = |highlight: bool| {
+    let marks = |highlight: bool, typed: &str| {
         let mut harness = single(move |combobox| combobox.highlight_matches(highlight));
-        type_into(&mut harness, "ap");
+        type_into(&mut harness, typed);
         harness
             .output()
             .shapes
@@ -815,8 +815,10 @@ fn rc_combobox_4_3_typed_terms_are_marked() {
             })
             .collect::<Vec<String>>()
     };
-    assert_eq!(marks(true), ["Ap"]);
-    assert_eq!(marks(false), Vec::<String>::new());
+    assert_eq!(marks(true, "ap"), ["Ap"]);
+    assert_eq!(marks(false, "ap"), Vec::<String>::new());
+    // Accents count no more than in the filter that kept the option.
+    assert_eq!(marks(true, "äp"), ["Ap"]);
 }
 
 // RC-COMBOBOX-5.5: `list_header` draws controls above the list, above a rule.

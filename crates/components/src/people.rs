@@ -32,6 +32,21 @@ pub fn initials(name: &str) -> String {
     taken.to_uppercase()
 }
 
+/// The first letter or digit of `name` with its accents and signs, as ui-components'
+/// `getLeadingLetter`: its capital, or itself where the capital is two letters ("ß").
+#[cfg(feature = "conversation")]
+pub(crate) fn leading_letter(name: &str) -> Option<String> {
+    let letter = name
+        .graphemes(true)
+        .find(|letter| letter.starts_with(char::is_alphanumeric))?;
+    let capital = letter.to_uppercase();
+    Some(if capital.graphemes(true).nth(1).is_none() {
+        capital
+    } else {
+        letter.to_owned()
+    })
+}
+
 /// A stable color slot for `key` from 0 to `count - 1`: the key's trimmed unsigned 32-bit rolling
 /// hash (`hash * 31 + UTF-16 code unit`) modulo `count`, the same as ui-components'
 /// `getColorIndex`; 0 for a count of 0 (RC-AVATAR-1.3).
@@ -557,6 +572,42 @@ impl UserIdentity {
     }
 }
 
+/// The height of a line drawn in `font`.
+pub(crate) fn row_height(ui: &Ui, font: &egui::FontId) -> f32 {
+    ui.fonts_mut(|fonts| fonts.row_height(font))
+}
+
+/// In a row, a square picture `side` wide and the block of text `gap` after it, their middles on
+/// one line (`align-items: center`). `expected` is the height the text comes to, which places a
+/// text shorter than the picture; `picture` draws in its square once the text has its height.
+pub(crate) fn beside_picture<R>(
+    ui: &mut Ui,
+    (side, gap, expected): (f32, f32, f32),
+    text: impl FnOnce(&mut Ui),
+    picture: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    ui.spacing_mut().item_spacing.x = gap;
+    let (place, _) = ui.allocate_exact_size(vec2(side, side.max(expected)), Sense::hover());
+    let top = place.center().y - expected / 2.0;
+    let room = Rect::from_min_max(
+        pos2(place.right() + gap, top),
+        pos2(ui.max_rect().right().max(place.right() + gap), top),
+    );
+    let down = egui::Layout::top_down(egui::Align::Min);
+    let mut block = ui.new_child(UiBuilder::new().max_rect(room).layout(down));
+    text(&mut block);
+    let used = block.min_rect();
+    ui.advance_cursor_after_rect(used);
+    let middle = if used.height() > place.height() {
+        used.center().y
+    } else {
+        place.center().y
+    };
+    let square = Rect::from_center_size(pos2(place.center().x, middle), Vec2::splat(side));
+    let centred = egui::Layout::left_to_right(egui::Align::Center);
+    picture(&mut ui.new_child(UiBuilder::new().max_rect(square).layout(centred)))
+}
+
 impl Widget for UserIdentity {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
@@ -574,15 +625,14 @@ impl Widget for UserIdentity {
         let name = self.avatar.name.trim().to_owned();
         let status = self.status;
         let size = self.size;
-        let mut lines = theme.line_height(name_size);
-        if !self.description.trim().is_empty() {
-            lines += theme.line_height(description_size);
+        let described = !self.description.trim().is_empty();
+        let mut expected = row_height(ui, &theme.font(name_size, Weight::Strong));
+        if described {
+            expected += row_height(ui, &theme.font(description_size, Weight::Regular));
         }
-        let row = (avatar_side(size).max(lines), egui::Align::Center);
+        let row = (avatar_side(size).max(expected), egui::Align::Center);
         row_scope(ui, UiBuilder::new(), row, |ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            let avatar = ui.add(self.avatar.size(size).decorative(true));
-            ui.vertical(|ui| {
+            let text = |ui: &mut Ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add(
                     crate::Label::new(name)
@@ -590,7 +640,7 @@ impl Widget for UserIdentity {
                         .weight(Weight::Strong)
                         .truncate(true),
                 );
-                if !self.description.trim().is_empty() {
+                if described {
                     ui.add(
                         crate::Label::new(self.description.trim())
                             .font_size(description_size)
@@ -598,6 +648,9 @@ impl Widget for UserIdentity {
                             .truncate(true),
                     );
                 }
+            };
+            let avatar = beside_picture(ui, (avatar_side(size), gap, expected), text, |ui| {
+                ui.add(self.avatar.size(size).decorative(true))
             });
             if let Some(status) = status {
                 let dot = status_side(size);

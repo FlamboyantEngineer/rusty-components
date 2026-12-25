@@ -384,8 +384,9 @@ impl<'a> ChatTranscript<'a> {
         let (rows, history) = self.estimates(&memory);
         if !self.inert {
             let focus = (message_keys.as_slice(), focused_row);
-            self.keyboard(ui, &mut memory, focus, &rows.tops, &mut out);
+            self.keyboard(ui, &mut memory, focus, &rows.tops);
         }
+        let last_focused = memory.last_focused;
         self.follow_focus_key(&mut memory, ui, (focused, focused_row));
         self.restore_lost_focus(&mut memory, ui, focused);
 
@@ -656,6 +657,12 @@ impl<'a> ChatTranscript<'a> {
         // The first message in view, to keep the reader's place (RC-CHAT-TRANSCRIPT-4.2).
         let keys = self.entries.iter().map(|entry| Some(entry.key.as_ref()));
         (memory.feed).keep_place(keys.zip(measured.iter().copied()), next, next + PADDING);
+
+        if !self.inert
+            && let Some(last) = last_focused
+        {
+            self.escape(ui, &mut memory, last, &mut out);
+        }
 
         // Focus a row asked for.
         self.focus_pending(&mut memory, &ctx, &drawn, (next, scrolled_to, limit));
@@ -1148,7 +1155,35 @@ impl<'a> ChatTranscript<'a> {
         })
     }
 
-    /// Up, Down, Home, End, Enter, Escape and the page keys on a focused message
+    /// Escape, once the rows drew: from a control of a message that had no use for it to the
+    /// message, and on a message to the host (RC-CHAT-TRANSCRIPT-3.3, 3.4). `last` had the focus
+    /// last frame: egui drops focus on Escape before the pass.
+    fn escape(&self, ui: &Ui, memory: &mut Memory, last: Id, out: &mut TranscriptResponse) {
+        let pressed = ui.input(|input| {
+            // One that ends an input method's composition is the text's.
+            let composing = |event: &egui::Event| matches!(event, egui::Event::Ime(_));
+            input.key_pressed(Key::Escape) && !input.events.iter().any(composing)
+        });
+        // A control that used the key without taking it, such as a field that closed its list, has
+        // the focus back by now.
+        let used = ui.memory(egui::Memory::focused).is_some();
+        if !pressed || used {
+            return;
+        }
+        let mut messages = self.entries.iter().filter(|e| e.message_ref().is_some());
+        if messages.any(|entry| self.row_id(&entry.key) == last) {
+            out.escaped = true;
+        } else if let Some(index) = self.row_holding(ui.ctx(), last) {
+            memory.pending_focus = self.key_owned(index);
+            memory.focus_top = false;
+            ui.ctx().request_repaint();
+        } else {
+            return;
+        }
+        ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+    }
+
+    /// Up, Down, Home, End, Enter and the page keys on a focused message
     /// (RC-CHAT-TRANSCRIPT-3.2 to 3.5).
     fn keyboard(
         &self,
@@ -1156,26 +1191,9 @@ impl<'a> ChatTranscript<'a> {
         memory: &mut Memory,
         (messages, focused_row): (&[usize], Option<usize>),
         tops: &[f32],
-        out: &mut TranscriptResponse,
     ) {
         let ctx = ui.ctx();
         let now = ui.input(|i| i.time);
-        // Escape: egui drops focus before the pass, so read it against last frame's focus.
-        if ui.input(|i| i.key_pressed(Key::Escape))
-            && let Some(last) = memory.last_focused
-        {
-            if messages
-                .iter()
-                .any(|&i| self.key_at(i).is_some_and(|key| self.row_id(key) == last))
-            {
-                out.escaped = true;
-                ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-            } else if let Some(index) = self.row_holding(ctx, last) {
-                memory.pending_focus = self.key_owned(index);
-                memory.focus_top = false;
-                ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-            }
-        }
         // A paging request settles once scrolling paused (RC-CHAT-TRANSCRIPT-3.5).
         if let Some(paging) = memory.paging.clone() {
             let still = focused_row

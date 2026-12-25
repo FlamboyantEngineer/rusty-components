@@ -141,7 +141,8 @@ compact row wrapping its controls, IME key code
   query typed after it matches (each word of the query starts a word of the label); people show
   their avatar, commands `/label` and their description. It opens only while the text box has
   focus. While it is open its keys come first: the arrows move the active option, wrapping;
-  Enter or Tab insert it as a pill followed by a space in place of the trigger and query; Escape
+  Enter or Tab insert it as a pill followed by a space in place of the trigger and query;
+  Shift+Tab moves the focus back and picks nothing; Escape
   closes it until the next edit or caret move. Typing that arrives in the same frame after the
   choosing key lands after the pill, the next frame. The text box reports the list as its popup,
   expanded state and active descendant. A command that `runs` (`onRun`) inserts nothing when

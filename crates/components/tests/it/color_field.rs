@@ -380,3 +380,36 @@ fn shift_takes_ten_steps_in_the_area() {
         .run();
     assert_eq!(area(&harness), 1);
 }
+
+// RC-COLOR-FIELD-4.1: a line sets the swatch button apart from the text, and the group is as wide
+// as ui-components'.
+#[test]
+fn a_line_stands_between_the_swatch_and_the_text() {
+    let mut harness = field(Some("#336699"), |field| field.allows_typing(true));
+    harness.run();
+    let button = harness
+        .get_by_role_and_label(Role::Button, "Accent picker")
+        .rect();
+    let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
+    let shapes = &harness.output().shapes;
+    let line = shapes.iter().find_map(|clipped| {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+            && stroke.color == border
+            && points[0].x.to_bits() == points[1].x.to_bits()
+        {
+            Some(points[0].x)
+        } else {
+            None
+        }
+    });
+    let line = line.expect("a line after the swatch");
+    assert!((line - button.right()).abs() < 1.0, "{line} {button}");
+    let input = harness
+        .get_by_role_and_label(Role::TextInput, "Accent")
+        .rect();
+    let text = crate::drawing::assert_painted(&harness, "#336699");
+    assert!((text.left() - button.right() - 8.0).abs() < 1.0, "{text}");
+    // The text ends 9 px before the group does, 126 px after its start.
+    let width = input.right() + 9.0 - button.left();
+    assert!((width - 126.0).abs() < 1.5, "{input} {button}");
+}

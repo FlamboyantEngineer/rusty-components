@@ -127,7 +127,7 @@ fn folds_steps_into_groups() {
         harness.is_expanded(Role::Button, "Read a file, edited a file"),
         Some(false)
     );
-    harness.get_by_role_and_label(Role::Paragraph, "Both files are in order.");
+    harness.get_by_role_and_label(Role::Label, "Both files are in order.");
     assert_eq!(
         harness.is_expanded(Role::Button, "Working\u{2026}"),
         Some(true)
@@ -210,7 +210,7 @@ fn cites_sources_across_parts() {
     harness.get_by_role_and_label(Role::Link, "Source 1: Grain storage");
     harness.get_by_role_and_label(Role::Link, "Source 2: Wheat notes");
     harness.get_by_role_and_label(Role::Button, "Source 3: Field journal");
-    harness.get_by_role_and_label(Role::Paragraph, "Rye keeps [1] and wheat [2, 3]; see [7].");
+    harness.get_by_role_and_label(Role::Label, "Rye keeps [1] and wheat [2, 3]; see [7].");
     assert_eq!(
         harness.is_expanded(Role::Button, "Sources (2)"),
         Some(false)
@@ -280,7 +280,7 @@ fn draws_tokens_in_both_formats() {
         }),
     ]));
     harness.run_steps(3);
-    harness.get_by_role_and_label(Role::Paragraph, "Ask @Ana Ruiz about it");
+    harness.get_by_role_and_label(Role::Label, "Ask @Ana Ruiz about it");
     harness.get_by_label("Ask @Ben Ito\nabout it");
 }
 
@@ -404,8 +404,8 @@ fn labels_an_inspection_group() {
     harness.run_steps(3);
     let trigger = harness.get_by_role_and_label(Role::Button, "Inspected");
     assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(false));
-    harness.get_by_role_and_label(Role::Paragraph, "Let me look.");
-    harness.get_by_role_and_label(Role::Paragraph, "Found it.");
+    harness.get_by_role_and_label(Role::Label, "Let me look.");
+    harness.get_by_role_and_label(Role::Label, "Found it.");
 }
 
 // RC-CHAT-PARTS-5.4: a mixed group the host leaves alone keeps "Working…" and its summary.
@@ -476,9 +476,9 @@ fn text_cannot_spell_a_token() {
         })]));
         harness.run_steps(3);
         let text = harness
-            .get_by_role(Role::Paragraph)
+            .get_by_role(Role::Label)
             .accesskit_node()
-            .label()
+            .value()
             .unwrap_or_default();
         assert_eq!(text.matches("@Ana Ruiz").count(), 1, "{spelled}: {text}");
     }
@@ -905,7 +905,7 @@ fn renderers_and_custom_parts() {
     let mut plain = parts_with(parts(), false);
     plain.run_steps(3);
     assert!(!plain.shows_label("Custom poll"));
-    plain.get_by_role_and_label(Role::Paragraph, "Here it is.");
+    plain.get_by_role_and_label(Role::Label, "Here it is.");
     // The call folds into a group; opened, its card draws the renderer's body.
     let group = plain
         .query_all_by_role(Role::Button)

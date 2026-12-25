@@ -281,13 +281,9 @@ impl<'a> CodeField<'a> {
         density(density: Density) = density;
     }
 
-    /// The field's width; the room available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
     setters! {
+        /// The field's width; the room available by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Spaces a level, for Enter and for formatting (2 by default, at most 10 when formatting).
         indent(indent: usize) = indent;
         /// `false` drops the gutter.

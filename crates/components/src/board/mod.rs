@@ -257,6 +257,9 @@ struct Memory {
     held: Option<(String, usize, usize, usize)>,
     /// A column handle to focus this pass.
     focus_column: Option<String>,
+    /// The column whose toggle takes focus: it stands at another place, as another control, once
+    /// the column collapsed or opened.
+    focus_toggle: Option<String>,
     /// Where cells, cards (while a button is down) and headers were drawn last pass.
     cells: Vec<(Rect, usize, usize)>,
     cards: Vec<(Rect, String, usize, usize)>,
@@ -605,7 +608,10 @@ impl<T> Board<'_, T> {
                         if open && cell.is_empty() {
                             let text = self.empty_text.as_deref().unwrap_or(strings::NO_CARDS);
                             cell_ui.vertical_centered(|ui| {
-                                EmptyState::new(text).size(Size::Sm).show(ui, |_| {});
+                                EmptyState::new("")
+                                    .description(text)
+                                    .size(Size::Sm)
+                                    .show(ui, |_| {});
                             });
                         }
                         if open && self.add_card {
@@ -884,10 +890,21 @@ impl<T> Board<'_, T> {
                     })
                     .inner
                 })
-                .inner
-                .on_hover_text(format!("{}, {count_name}", column.title));
+                .inner;
+            let described = format!("{}, {count_name}", column.title);
+            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_description(described.as_str());
+            });
+            let response = crate::tooltip(response, described);
+            let wants = Some(column.id.as_str());
+            if memory.focus_column.as_deref() == wants || memory.focus_toggle.as_deref() == wants {
+                response.request_focus();
+                memory.focus_column = None;
+                memory.focus_toggle = None;
+            }
             if response.clicked() || response.changed() {
                 memory.collapsed_columns.remove(&column.id);
+                memory.focus_toggle = response.has_focus().then(|| column.id.clone());
                 out.collapsed_changed = true;
             }
             column_keys(
@@ -929,8 +946,13 @@ impl<T> Board<'_, T> {
                 column_keys(ui, &handle, self.columns, index, true, out, memory);
             }
             let toggle = child.add(ExpandToggle::new(&mut expanded).label(toggle_label));
+            if memory.focus_toggle.as_deref() == Some(column.id.as_str()) {
+                toggle.request_focus();
+                memory.focus_toggle = None;
+            }
             if toggle.clicked() || toggle.changed() {
                 memory.collapsed_columns.insert(column.id.clone());
+                memory.focus_toggle = toggle.has_focus().then(|| column.id.clone());
                 out.collapsed_changed = true;
             }
             if let Some(icon) = column.icon {
@@ -948,7 +970,7 @@ impl<T> Board<'_, T> {
                     crate::common::rich(
                         theme,
                         &column.title,
-                        theme.font(tokens.font_size_md, Weight::Strong),
+                        theme.font(tokens.font_size, Weight::Strong),
                     )
                     .color(theme.text()),
                 )
@@ -1004,19 +1026,20 @@ impl<T> Board<'_, T> {
             let (icon_rect, _) = child.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             icon.paint(child.painter(), icon_rect, theme.muted());
         }
-        crate::common::text_cut(
-            &mut child,
-            &lane.title,
-            theme.font(tokens.font_size_md, Weight::Strong),
-            theme.text(),
-        );
-        count_pill(
-            &mut child,
-            theme,
-            &strings::grouped(count),
-            &strings::card_count(count, None),
-            false,
-        );
+        // `.ui-board__lane-title { flex: 1 }`: the count stands at the end of the line.
+        child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let name = strings::card_count(count, None);
+            count_pill(ui, theme, &strings::grouped(count), &name, false);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                crate::common::text_cut(
+                    ui,
+                    &lane.title,
+                    theme.font(tokens.font_size, Weight::Strong),
+                    theme.text(),
+                )
+            });
+        });
         ui.painter().hline(
             rect.x_range(),
             rect.max.y - 0.5,
