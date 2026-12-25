@@ -497,7 +497,15 @@ pub(crate) fn option_row(
         if tree.branch.is_some() {
             let button = Rect::from_min_size(pos2(x, first_line - 10.0), Vec2::splat(20.0));
             // Pressing the expand button never chooses, so it is no tab stop of its own.
-            expand = Some(ui.interact(button, id.with("expand"), Sense::CLICK));
+            let mut button = ui.interact(button, id.with("expand"), Sense::CLICK);
+            if crate::common::access::asked_open(ui.ctx(), id)
+                .is_some_and(|open| Some(open) != tree.branch)
+            {
+                button
+                    .flags
+                    .insert(egui::response::Flags::FAKE_PRIMARY_CLICKED);
+            }
+            expand = Some(button);
         }
         x += 20.0 + 4.0;
     }

@@ -12,12 +12,14 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ActionRow, Board, BoardColumn, BooleanField, BooleanVariant, CardGrid, CardGridItem, Choice,
-    ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, DockPane, DockPanel, EmojiPicker,
-    GridSizePicker, ListView, ListViewEntry, ListViewItem, NavigationLink, NavigationMenu,
-    Orientation, Pane, PeoplePicker, PickerOption, PinInput, RatingField, ResizeHandle, RowAction,
-    SegmentedChoice, SelectionMode, SplitView, Step, Steps, SwatchItem, Table, TableColumn,
-    TableSlot, TableState, Tabs, Tag, TagGroup, TagsInput, Tree, TreeNode, TreeState, ZoomControl,
+    ActionRow, Board, BoardColumn, BooleanField, BooleanVariant, Button, CardGrid, CardGridItem,
+    Choice, ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, CommentComposer, DateTimeField,
+    Disclosure, DockPane, DockPanel, DropdownMenu, EmojiPicker, GridSizePicker, GroupBy, ListView,
+    ListViewEntry, ListViewItem, MentionCandidate, MentionSearch, NavigationLink, NavigationMenu,
+    Orientation, Outline, OutlineHeading, Pane, PeoplePicker, PickerOption, PinInput, RatingField,
+    ResizeHandle, RowAction, SegmentedChoice, SelectField, SelectionMode, SplitView, Step, Steps,
+    SwatchItem, Table, TableColumn, TableSlot, TableState, Tabs, Tag, TagGroup, TagsInput, Tree,
+    TreeNode, TreeState, ZoomControl,
 };
 
 use super::support::Drive as _;
@@ -488,7 +490,7 @@ fn choices_are_inside_their_group() {
                 .item(SwatchItem::new("#ff0000"))
                 .show(ui);
         },
-        (Role::ListBoxOption, "Red"),
+        (Role::ListBoxOption, "vibrant red"),
         &[(Role::ListBox, "Color swatches")],
     );
 }
@@ -628,4 +630,129 @@ fn parts_are_inside_their_group() {
         (Role::Tab, "Symbols"),
         &[(Role::TabList, "Emoji categories")],
     );
+}
+
+/// Asks the control to open, or to close where it is open, and back, as a screen reader on
+/// Windows does; nothing else changes hands.
+#[track_caller]
+fn assert_opens<S>(harness: &mut Harness<'_, S>, role: Role, label: &str) {
+    for _ in 0..2 {
+        let open = harness.is_expanded(role, label);
+        let action = if open == Some(true) {
+            Action::Collapse
+        } else {
+            Action::Expand
+        };
+        ask(harness, role, label, action, None);
+        assert_eq!(
+            harness.is_expanded(role, label),
+            open.map(|open| !open),
+            "{label} was {open:?} before {action:?}"
+        );
+    }
+}
+
+// RC-FOCUS-2.4: Windows offers Expand and Collapse in place of a click on what says whether it is
+// open: the control opens and closes, and a row is neither chosen nor followed.
+#[test]
+fn what_opens_answers_expand_and_collapse() {
+    let mut controls = page((None, None, String::new()), |ui, (fruit, due, _)| {
+        let _ = DropdownMenu::from_button(Button::new("More")).show(ui, |menu| {
+            let _ = menu.item("Rename");
+        });
+        Disclosure::new("details", "Details").show(ui, |ui| {
+            ui.label("Hidden at first");
+        });
+        let fruits = [
+            PickerOption::new("a", "Apple"),
+            PickerOption::new("p", "Pear"),
+        ];
+        SelectField::single("Basket", &mut None)
+            .options(fruits.clone())
+            .show(ui);
+        Combobox::single("Fruit", fruit)
+            .label("Fruit")
+            .items(fruits.clone())
+            .show(ui);
+        DateTimeField::date("Due", due).show(ui);
+    });
+    assert_opens(&mut controls, Role::Button, "More");
+    assert_opens(&mut controls, Role::Button, "Details");
+    assert_opens(&mut controls, Role::ComboBox, "Fruit");
+    let segment = "Month, Due";
+    assert_opens(&mut controls, Role::SpinButton, segment);
+    assert_eq!(controls.state().0, None);
+    assert_eq!(controls.state().1, None);
+}
+
+#[test]
+fn rows_answer_expand_and_collapse() {
+    let mut tree = page(TreeState::default(), |ui, state| {
+        let nodes = [TreeNode::new("a", "Fruit").children(vec![TreeNode::new("b", "Pears")])];
+        Tree::new("tree", "Food")
+            .selection_mode(SelectionMode::Single)
+            .show(ui, &nodes, state, |_, _| {});
+    });
+    assert_opens(&mut tree, Role::TreeItem, "Fruit");
+    assert!(tree.state().selected.is_empty());
+
+    let mut table = page(TableState::default(), |ui, state| {
+        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+        Table::new("Nested", &["Fruit"], &columns, |row| (*row).to_owned())
+            .child_rows(|row| if *row == "Fruit" { &["Pears"] } else { &[] })
+            .selection_mode(SelectionMode::Single)
+            .show(ui, state);
+    });
+    assert_opens(&mut table, Role::Row, "Fruit");
+    assert!(table.state().selected.is_empty());
+
+    let mut groups = page(TableState::default(), |ui, state| {
+        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+        Table::new("Grouped", &["Pears"], &columns, |row| (*row).to_owned())
+            .group_by(vec![GroupBy::column("name")])
+            .show(ui, state);
+    });
+    assert_opens(&mut groups, Role::Row, "Name: Pears 1 item");
+
+    let mut outline = page(None, |ui, followed| {
+        let headings = [
+            OutlineHeading::new("a", "Fruit", 1),
+            OutlineHeading::new("b", "Pears", 2),
+        ];
+        let shown = Outline::new("outline", &headings).show(ui);
+        *followed = shown.followed.or(followed.take());
+    });
+    assert_opens(&mut outline, Role::Link, "Fruit");
+    assert_eq!(*outline.state(), None);
+
+    let mut choice = page(None, |ui, value| {
+        let nodes = [TreeNode::new("a", "Fruit").children(vec![TreeNode::new("b", "Pears")])];
+        SelectField::single("Food", value)
+            .tree(nodes)
+            .selectable_branches(true)
+            .show(ui);
+    });
+    choice.click(Role::ComboBox, "Food").run();
+    assert_opens(&mut choice, Role::TreeItem, "Fruit");
+    assert_eq!(*choice.state(), None);
+}
+
+#[test]
+fn a_mention_list_answers_collapse() {
+    let mut composer = page((), |ui, ()| {
+        let mut search = |_: &str| MentionSearch::Ready(vec![MentionCandidate::new("1", "Ana")]);
+        CommentComposer::new("reply")
+            .label("Reply")
+            .mentions(&mut search)
+            .show(ui);
+    });
+    let (role, label) = (Role::MultilineTextInput, "Reply");
+    composer.get_by_role_and_label(role, label).focus();
+    composer.run();
+    composer.type_in(role, label, "@").run();
+    assert_eq!(composer.is_expanded(role, label), Some(true));
+    ask(&mut composer, role, label, Action::Collapse, None);
+    assert_eq!(composer.is_expanded(role, label), Some(false));
+    let text = composer.get_by_role_and_label(role, label).value();
+    assert_eq!(text.as_deref(), Some("@"));
 }

@@ -66,6 +66,7 @@ impl<T> Run<'_, '_, T> {
         };
         let is_current = self.current == Some(spot);
         let row_id = self.row_id(&key);
+        self.follow_asked_open(ui, at, row_id);
         let response = ui.interact(
             rect,
             row_id,

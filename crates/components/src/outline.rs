@@ -568,6 +568,13 @@ impl<'a> Outline<'a> {
                 let width = ui.available_width().max(toggle_size);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
                 let sense = crate::common::stop_sense(index == stop);
+                if let Some(open) = crate::common::access::asked_open(ui.ctx(), link_id(heading))
+                    && node.has_children
+                    && open != flag(&expanded, index)
+                {
+                    state.toggled.insert(heading.id.clone(), open);
+                    expanded_change = Some(());
+                }
                 let response =
                     crate::common::press::once(ui.interact(rect, link_id(heading), sense));
                 let number = self

@@ -52,6 +52,11 @@
   browser reads: the rows of a table, a list or a grid and their cells and controls, the items of a
   tree, the options of a list box, the radios of a radio group, the buttons of a toolbar, the cards
   of a board's column. The container tells its place too.
+- **2.4** What says whether it is open or closed answers Expand and Collapse, the only actions that
+  Windows offers on it. A button, a menu, a select or a section opens and closes as by a click; a
+  tree or table row, a group row, an outline entry and a branch of a choice open and close without
+  being chosen or followed; a combobox and a date field open and close their list or calendar, and a
+  text box with suggestions closes them.
 
 ## RC-FOCUS-3 Drags
 

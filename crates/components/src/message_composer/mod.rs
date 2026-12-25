@@ -1161,7 +1161,8 @@ impl<'a> MessageComposer<'a> {
         let ids = &pass.ids;
         crate::completion::hold_dismissal(
             &mut memory.dismissed,
-            completing.keys.dismiss,
+            completing.keys.dismiss
+                || crate::common::access::asked_open(ui.ctx(), ids.control) == Some(false),
             &message.text,
             completing.caret,
         );

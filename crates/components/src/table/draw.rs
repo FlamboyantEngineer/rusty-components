@@ -2141,6 +2141,18 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// Opens or closes the row `at` as assistive technology asks (RC-FOCUS-2.4).
+    fn follow_asked_open(&mut self, ui: &Ui, at: usize, row_id: Id) {
+        if let Some(open) = crate::common::access::asked_open(ui.ctx(), row_id)
+            && let Some(node) = self.node(at)
+            && node.expandable
+            && node.expanded != open
+        {
+            let key = node.key.clone();
+            self.set_expanded(&key, open);
+        }
+    }
+
     fn set_expanded(&mut self, key: &str, expanded: bool) {
         if self.is_group(key) {
             self.set_group_open(key, expanded);
@@ -2317,6 +2329,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
         // The row: focusable when it holds the tab stop with no cell focused.
         let row_id = self.row_id(&key);
+        self.follow_asked_open(ui, at, row_id);
         let row_current = current.is_some_and(|spot| spot.lane.is_none());
         let row_response = crate::common::press::once(ui.interact(
             rect,

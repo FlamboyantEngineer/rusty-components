@@ -567,7 +567,7 @@ impl DateTimeField<'_> {
         );
         ui.allocate_rect(frame_rect, Sense::hover());
         let open = run.memory.open;
-        if let Some(first) = &first_response {
+        if let Some(first) = first_response.as_ref().filter(|_| button.is_some()) {
             accesskit_node(ui.ctx(), first.id, &mut |node| node.set_expanded(open));
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
@@ -1274,7 +1274,9 @@ impl Pass {
             crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
         response.describe(&|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
         run.field_focus |= response.has_focus();
-        run.toggle_open = response.clicked();
+        let asked = crate::common::access::asked_open(ui.ctx(), self.first_id)
+            .is_some_and(|open| self.editable && open != run.memory.open);
+        run.toggle_open = response.clicked() || asked;
         let radius = rusty_theme::radius(theme.tokens.radius_sm);
         if (response.hovered() || run.memory.open) && self.editable {
             ui.painter().rect_filled(rect, radius, theme.hover());

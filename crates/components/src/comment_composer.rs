@@ -363,7 +363,8 @@ impl<'a> CommentComposer<'a> {
                 }
             });
         }
-        let mut dismiss_list = false;
+        let mut dismiss_list = memory.list_shown
+            && crate::common::access::asked_open(ui.ctx(), control_id) == Some(false);
         if escape {
             // The list's Escape comes first, whatever it shows (RC-COMMENT-COMPOSER-2.2).
             if memory.list_shown {

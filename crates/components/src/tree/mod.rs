@@ -927,6 +927,13 @@ impl<'a> Tree<'a> {
         };
         let row = ui.interact(rect, row_id, sense);
         pass.follow_row_focus(ui, &row, node, is_stop, index);
+        if let Some(open) = crate::common::access::asked_open(ui.ctx(), row_id)
+            && node.expandable()
+            && !node.disabled
+            && open != expanded
+        {
+            pass.toggle_expanded(&node.id, open);
+        }
         let selected = pass.state.selected.contains(&node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();

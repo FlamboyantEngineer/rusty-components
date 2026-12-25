@@ -550,8 +550,7 @@ fn draw_marker(
     } else {
         Sense::CLICK
     };
-    let response = ui
-        .interact(rect, id, sense)
+    let response = crate::common::press::once(ui.interact(rect, id, sense))
         .on_hover_cursor(CursorIcon::PointingHand);
     let label = strings::annotation_marker(index + 1, total);
     access::widget_info(&response, &|| {

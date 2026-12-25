@@ -769,7 +769,9 @@ impl Combobox<'_> {
 
         // The buttons.
         let mut keep_focus = false;
-        if toggle.clicked() {
+        let asked = crate::common::access::asked_open(ui.ctx(), input_id)
+            .is_some_and(|open| editable && open != run.memory.open);
+        if toggle.clicked() || asked {
             run.toggle();
             keep_focus = true;
         }

@@ -89,6 +89,25 @@ pub(crate) fn placed_at(ctx: &Context, id: Id, rect: egui::Rect) {
     });
 }
 
+/// Whether assistive technology asks the node `id` to open (`true`) or close, for one whose click
+/// means something else: it chooses the row, follows the link or puts the caret. Takes the
+/// request, so call it before [`press::once`](super::press::once), which answers the request of
+/// any other control with a click (RC-FOCUS-2.4).
+pub(crate) fn asked_open(ctx: &Context, id: Id) -> Option<bool> {
+    let mut asked = None;
+    ctx.input_mut(|input| {
+        input.consume_accesskit_action_requests(id, |request| {
+            let open = request.action == accesskit::Action::Expand;
+            let asks = open || request.action == accesskit::Action::Collapse;
+            if asks {
+                asked = Some(open);
+            }
+            asks
+        });
+    });
+    asked
+}
+
 /// The nodes a `Ui` adds from here on, to put into the node of the container they belong to
 /// (RC-FOCUS-2.3). egui hangs a widget's node under the `Ui` that drew it, so a group, a table or
 /// a list that is a widget of its own would stand empty beside its members.

@@ -283,6 +283,7 @@ impl PersonPart<'_> {
         let sense = crate::common::click_sense(card.is_some());
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(lead + text.size().x, height), sense);
+        let response = crate::common::press::once(response);
         let role = if card.is_some() {
             Role::Button
         } else {
