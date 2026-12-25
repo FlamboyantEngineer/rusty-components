@@ -41,6 +41,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   host's own finds the press in `FieldContext::label_pressed`.
 - **1.11** A field, and every other widget that edits a value of the caller's, marks its `response`
   changed in the frames its own `changed` tells of, as egui's widgets do.
+- **1.12** `size` sets the height of a control's frame (20, 24, 28 or 32 px), and a row of small
+  controls or avatars is no taller than they are.
 
 ## RC-FIELD-2 Control frame
 

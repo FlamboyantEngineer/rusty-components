@@ -1295,14 +1295,15 @@ impl<'a> Tree<'a> {
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
         crate::common::typing::settle_composition(ui.ctx(), edit_id);
         crate::common::typing::before_edit(ui, edit_id, &rename.draft);
-        let output = egui::TextEdit::singleline(&mut rename.draft)
+        let edit = egui::TextEdit::singleline(&mut rename.draft)
             .id(edit_id)
             .interactive(ui.is_enabled())
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))
             .background_color(theme.canvas())
             .desired_width(field_rect.width())
-            .return_key(None)
-            .show(&mut child);
+            .min_size(field_rect.size())
+            .return_key(None);
+        let output = crate::common::text_edit::show_unfloored(&mut child, edit);
         ui.painter().rect_stroke(
             field_rect,
             CornerRadius::from(theme.tokens.radius_sm),

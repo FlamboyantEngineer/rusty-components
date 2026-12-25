@@ -369,11 +369,10 @@ impl<'a> NumberField<'a> {
         adornment(ui, &start, true);
         adornment(ui, &end, false);
 
-        // `.ui-number-field__input { padding: 0 8px }`, the text centred on the frame's line.
-        let row_height = crate::common::edit_line(ui, &font);
+        // `.ui-number-field__input { padding: 0 8px }`, the text centred in the frame.
         let text_rect = Rect::from_center_size(
             input_rect.center(),
-            vec2((input_rect.width() - 16.0).max(0.0), row_height),
+            vec2((input_rect.width() - 16.0).max(0.0), group.height()),
         );
         let before = draft.text.clone();
         // Shown read-only, the text offers assistive technology no edit (RC-NUMBER-FIELD-4.4).
@@ -388,6 +387,8 @@ impl<'a> NumberField<'a> {
             }),
             enabled: editable || self.read_only && ui.is_enabled(),
             locked: self.read_only,
+            min_size: text_rect.size(),
+            align: Some(egui::Align2::LEFT_CENTER),
             frame: Some(group),
             ..BareText::new(control_id, &font, text_rect.width())
         };

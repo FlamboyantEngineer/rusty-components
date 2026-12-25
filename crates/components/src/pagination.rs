@@ -164,7 +164,8 @@ impl<'a> Pagination<'a> {
             ui.scope_builder(builder, |ui| ui.horizontal_wrapped(draw))
                 .response
         } else {
-            row_scope(ui, builder, egui::Align::Center, |ui| draw(ui)).response
+            let height = ui.spacing().interact_size.y;
+            row_scope(ui, builder, (height, egui::Align::Center), |ui| draw(ui)).response
         };
         if let Some(page) = target {
             *self.page = page;

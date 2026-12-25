@@ -629,10 +629,9 @@ impl<'a> ColorField<'a> {
             .as_ref()
             .map_or_else(|| shown.clone(), |(typed, _)| typed.clone());
         let before = text.clone();
-        let line = crate::common::edit_line(ui, &font);
         let text_rect = Rect::from_min_max(
-            pos2(button_rect.right() + 2.0, rect.center().y - line / 2.0),
-            pos2(rect.right() - 9.0, rect.center().y + line / 2.0),
+            pos2(button_rect.right() + 2.0, rect.top()),
+            pos2(rect.right() - 9.0, rect.bottom()),
         );
         let placeholder = self
             .placeholder
@@ -651,7 +650,8 @@ impl<'a> ColorField<'a> {
                 theme.text()
             }),
             placeholder: Some(&placeholder),
-            min_size: vec2(text_rect.width(), line),
+            min_size: text_rect.size(),
+            align: Some(egui::Align2::LEFT_CENTER),
             enabled: editable,
             frame: Some(rect),
             ..BareText::new(control_id, &font, text_rect.width())

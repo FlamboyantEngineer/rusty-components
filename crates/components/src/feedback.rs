@@ -605,10 +605,11 @@ impl SaveStatus {
         };
         let color = base.gamma_multiply(opacity);
         let mut retry = false;
-        let inner = row_scope(ui, UiBuilder::new(), Align::Center, |ui| {
+        let height = theme.tokens.control_height_md;
+        let inner = row_scope(ui, UiBuilder::new(), (height, Align::Center), |ui| {
             // gap: 8px between the message and Retry; 4px inside the message.
             ui.spacing_mut().item_spacing.x = 8.0;
-            row_scope(ui, UiBuilder::new(), Align::Center, |ui| {
+            row_scope(ui, UiBuilder::new(), (height, Align::Center), |ui| {
                 live_region(ui, ui.unique_id(), AkRole::Status, Live::Polite);
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if !shown {
@@ -918,7 +919,8 @@ impl<'a> CopyButton<'a> {
         } else {
             (Glyph::DocumentDuplicate, None, "")
         };
-        let inner = row_scope(ui, UiBuilder::new(), Align::Center, |ui| {
+        let height = self.size.control_height(theme.tokens);
+        let inner = row_scope(ui, UiBuilder::new(), (height, Align::Center), |ui| {
             let response = ui.add(
                 Button::icon(glyph, self.label.as_str())
                     .variant(self.variant)

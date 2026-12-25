@@ -289,19 +289,15 @@ fn text_box_upright(
     let text_width = (row.max.x - pad_end - end_width - text_left).max(0.0);
     // `.ui-text-field[data-multiline] .ui-text-field__input { min-height: 64px; padding: 6px 8px }`.
     let vertical_pad = if options.multiline { 6.0 } else { 0.0 };
-    let line = crate::common::edit_line(ui, &font);
-    // A single line sits centred on the control's height, as the browser centres an input's
-    // line box.
+    // A single line fills the control's height and sits centred in it, as the browser centres an
+    // input's line box.
     let text_rect = if options.multiline {
         Rect::from_min_size(
             pos2(text_left, row.min.y + vertical_pad),
             vec2(text_width, f32::INFINITY),
         )
     } else {
-        Rect::from_min_size(
-            pos2(text_left, row.center().y - line / 2.0),
-            vec2(text_width, line),
-        )
+        Rect::from_min_size(pos2(text_left, row.min.y), vec2(text_width, height))
     };
     let mut child = ui.new_child(
         UiBuilder::new()
@@ -352,13 +348,12 @@ fn text_box_upright(
         scroll
             .show(&mut child, |ui| {
                 if options.read_only {
-                    configure(
-                        &look,
-                        options,
-                        TextEdit::multiline(&mut value.as_str()),
-                        layouter,
+                    let mut fixed = value.as_str();
+                    let edit = TextEdit::multiline(&mut fixed);
+                    crate::common::text_edit::show_unfloored(
+                        ui,
+                        configure(&look, options, edit, layouter),
                     )
-                    .show(ui)
                     .response
                     .response
                 } else {
@@ -372,13 +367,12 @@ fn text_box_upright(
             })
             .inner
     } else if options.read_only {
-        configure(
-            &look,
-            options,
-            TextEdit::singleline(&mut value.as_str()),
-            layouter,
+        let mut fixed = value.as_str();
+        let edit = TextEdit::singleline(&mut fixed);
+        crate::common::text_edit::show_unfloored(
+            &mut child,
+            configure(&look, options, edit, layouter),
         )
-        .show(&mut child)
         .response
         .response
     } else {
@@ -434,7 +428,7 @@ fn text_box_upright(
 /// tokens were read from.
 fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>, read: &str) -> Response {
     let behind = pills.map(|_| ui.painter().add(Shape::Noop));
-    let output = edit.show(ui);
+    let output = crate::common::text_edit::show_unfloored(ui, edit);
     if let (Some(slot), Some(pills)) = (behind, pills) {
         let text = output.galley.job.text.as_str();
         let tokens = crate::token_text::follow_tokens(pills.tokens, read, text);

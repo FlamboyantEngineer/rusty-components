@@ -112,6 +112,7 @@ pub struct Button {
     name: Option<String>,
     turned: Option<bool>,
     round: bool,
+    height: Option<f32>,
 }
 
 impl Button {
@@ -138,6 +139,7 @@ impl Button {
             current: false,
             min_width: 0.0,
             name: None,
+            height: None,
         }
     }
 
@@ -221,6 +223,12 @@ impl Button {
     /// caret while its menu is open, a card's chevron while expanded; RC-BUTTON-1.11).
     pub(crate) fn turned(mut self, turned: bool) -> Self {
         self.turned = Some(turned);
+        self
+    }
+
+    /// As tall as `height` instead of its size's control, as a button in a field's frame is.
+    pub(crate) fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
         self
     }
 
@@ -357,7 +365,7 @@ impl Widget for Button {
         let this = Self { enabled, ..self };
         let size = this.size;
         let is_link = this.variant == Variant::Link;
-        let height = size.control_height(tokens);
+        let height = this.height.unwrap_or(size.control_height(tokens));
         let icon = size.icon_size(tokens);
         let font_size = if this.variant == Variant::Chip {
             Size::Sm.font_size(tokens).min(size.font_size(tokens))
@@ -605,7 +613,12 @@ impl ButtonGroup {
     pub fn show(self, ui: &mut Ui) -> Vec<Response> {
         let attached = self.attached;
         let count = self.buttons.len();
-        ui.horizontal(|ui| {
+        let tokens = Theme::of(ui).tokens;
+        let heights = self.buttons.iter();
+        let height = heights
+            .map(|button| button.size.control_height(tokens))
+            .fold(0.0, f32::max);
+        crate::common::line_row(ui, height, |ui| {
             ui.spacing_mut().item_spacing.x = if attached { -1.0 } else { 8.0 };
             self.buttons
                 .into_iter()

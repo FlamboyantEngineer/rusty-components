@@ -365,7 +365,8 @@ impl Widget for MetaLine {
                 .accessibility_role(Role::Group)
                 .accessibility_label(name.clone());
         }
-        row_scope(ui, builder, Align::Center, |ui| {
+        let height = ui.spacing().interact_size.y;
+        row_scope(ui, builder, (height, Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             for (index, item) in items.into_iter().enumerate() {
                 if index > 0 {

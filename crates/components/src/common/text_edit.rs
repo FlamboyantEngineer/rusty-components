@@ -13,6 +13,15 @@ use rusty_theme::Theme;
 
 use super::{placeholder, reveal_focus_at, typing::before_edit};
 
+/// Shows `edit` as tall as its text, its rows or its `min_size`: egui's style asks for a medium
+/// control's height for every text edit, whatever `min_size` it is given.
+pub(crate) fn show_unfloored(ui: &mut Ui, edit: TextEdit<'_>) -> TextEditOutput {
+    let floor = std::mem::take(&mut ui.spacing_mut().interact_size.y);
+    let output = edit.show(ui);
+    ui.spacing_mut().interact_size.y = floor;
+    output
+}
+
 /// How a frameless text edit looks. It does what every edit needs around egui's: its placeholder
 /// takes the typed text's line, its caret stays inside the text ([`before_edit`]) and taking focus
 /// scrolls its control into view.
@@ -117,7 +126,7 @@ impl<'f> BareText<'f> {
                 .unwrap_or_else(|| Theme::of(ui).muted());
             edit = edit.hint_text(placeholder(ui, text, self.font, color));
         }
-        let mut output = edit.show(ui);
+        let mut output = show_unfloored(ui, edit);
         before.settle(&mut output.response.response, text);
         if let Some(frame) = self.frame {
             reveal_focus_at(&output.response.response, frame);

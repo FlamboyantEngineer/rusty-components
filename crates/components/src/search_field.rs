@@ -327,7 +327,8 @@ impl<'a> SearchField<'a> {
                 Some(text) => Button::new(text.as_str()).size(Size::Xs),
                 None => Button::icon(Glyph::XMark, clear_name.as_str()).size(Size::Xs),
             }
-            .variant(Variant::Ghost);
+            .variant(Variant::Ghost)
+            .height(button_side);
             let clear = ui
                 .push_id(id.with("clear"), |ui| ui.put(clear_rect, button))
                 .inner;

@@ -766,19 +766,16 @@ fn upright_rect(ui: &Ui, size: Option<egui::Vec2>) -> Rect {
     room.translate(egui::vec2(shift(across, free.x), shift(down, free.y)))
 }
 
-/// A left-to-right row as `ui.horizontal` lays it out (as tall as a control, growing with its
+/// A left-to-right row as [`line_row`] lays it out (`height` tall at least, growing with its
 /// content), but built from `builder`, so the row can carry a role, a name or a live region.
 pub(crate) fn row_scope<R>(
     ui: &mut Ui,
     builder: egui::UiBuilder,
-    align: egui::Align,
+    (height, align): (f32, egui::Align),
     content: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<R> {
     upright(ui, |ui| {
-        let rect = Rect::from_min_size(
-            ui.cursor().min,
-            egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
-        );
+        let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), height));
         ui.scope_builder(
             builder
                 .max_rect(rect)
