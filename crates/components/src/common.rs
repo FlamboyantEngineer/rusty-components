@@ -35,6 +35,11 @@ pub(crate) mod sort;
 pub(crate) mod text_edit;
 pub(crate) mod touch;
 pub(crate) mod typing;
+#[cfg(all(
+    target_arch = "wasm32",
+    any(feature = "conversation", feature = "picture-loader")
+))]
+pub(crate) mod web_picture;
 
 use self::access::accesskit_node;
 pub(crate) use self::builder::{set_field, setters};

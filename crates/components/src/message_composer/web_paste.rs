@@ -27,13 +27,10 @@ mod web {
     use std::sync::{Arc, Mutex};
 
     use egui::{ColorImage, Context, Id};
-    use wasm_bindgen::{JsCast, JsValue, closure::Closure};
-    use web_sys::{
-        AddEventListenerOptions, ClipboardEvent, ImageBitmap, OffscreenCanvas,
-        OffscreenCanvasRenderingContext2d,
-    };
+    use wasm_bindgen::{JsCast as _, closure::Closure};
+    use web_sys::{AddEventListenerOptions, ClipboardEvent};
 
-    use crate::common::memory;
+    use crate::common::{memory, web_picture};
 
     /// A paste older than this when a composer looks is left alone: it went somewhere else.
     const FRESH: f64 = 1.0;
@@ -88,14 +85,11 @@ mod web {
         let Some(files) = data.files() else {
             return;
         };
-        let Some(window) = web_sys::window() else {
-            return;
-        };
         // Every picture decodes at once; they arrive together, in the paste's order.
         let decoding: Vec<_> = (0..files.length())
             .filter_map(|index| files.item(index))
             .filter(|file| file.type_().starts_with("image/"))
-            .filter_map(|file| window.create_image_bitmap_with_blob(&file).ok())
+            .filter_map(|file| web_picture::decode(&file).ok())
             .collect();
         if decoding.is_empty() {
             return;
@@ -104,14 +98,12 @@ mod web {
         let queue = Arc::clone(queue);
         wasm_bindgen_futures::spawn_local(async move {
             let mut pictures = Vec::new();
-            for promise in decoding {
-                let Ok(bitmap) = wasm_bindgen_futures::JsFuture::from(promise).await else {
+            for picture in decoding {
+                let Ok(bitmap) = picture.await else {
                     continue;
                 };
-                let Ok(bitmap) = bitmap.dyn_into::<ImageBitmap>() else {
-                    continue;
-                };
-                pictures.extend(read_pixels(&bitmap));
+                let size = [bitmap.width(), bitmap.height()];
+                pictures.extend(web_picture::read_pixels(&bitmap, size));
                 bitmap.close();
             }
             let now = ctx.input(|input| input.time);
@@ -120,19 +112,6 @@ mod web {
             }
             ctx.request_repaint();
         });
-    }
-
-    fn read_pixels(bitmap: &ImageBitmap) -> Result<ColorImage, JsValue> {
-        let (width, height) = (bitmap.width(), bitmap.height());
-        let canvas = OffscreenCanvas::new(width, height)?;
-        let context = canvas
-            .get_context("2d")?
-            .ok_or_else(|| JsValue::from_str("no 2d context"))?
-            .dyn_into::<OffscreenCanvasRenderingContext2d>()?;
-        context.draw_image_with_image_bitmap(bitmap, 0.0, 0.0)?;
-        let image = context.get_image_data(0.0, 0.0, f64::from(width), f64::from(height))?;
-        let size = [width as usize, height as usize];
-        Ok(ColorImage::from_rgba_unmultiplied(size, &image.data()))
     }
 
     pub(in super::super) fn take(ctx: &Context) -> Vec<Arc<ColorImage>> {

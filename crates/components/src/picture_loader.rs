@@ -1,6 +1,6 @@
 //! A picture loader a host installs on its context: PNG, JPEG, GIF, BMP and WebP from the bytes
 //! egui's bytes loaders give (RC-PICTURE-LOADER-1). ui-components has none: a browser decodes
-//! pictures itself.
+//! pictures itself, as it does for this loader in a web page.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -13,7 +13,8 @@ use egui::load::{
 use egui::{ColorImage, Context, ViewportId};
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
 
-/// The most decoded bytes a picture may state; a larger one is refused before it is decoded.
+/// The most decoded bytes a picture may state; a larger one is refused before it is decoded, or in
+/// a web page once the browser decoded it.
 pub const PICTURE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The longest side a texture holds on any renderer: a longer picture is scaled down to it, and by
@@ -85,11 +86,9 @@ pub fn decode_picture(bytes: &[u8]) -> Result<ColorImage, PictureError> {
     decode_within(bytes, PICTURE_MAX_SIDE)
 }
 
-/// [`decode_picture`] scaled down to `max_side`.
-fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError> {
-    let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
-    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
-    let (width, height) = decoder.dimensions();
+/// Refuses a picture without pixels, or whose pixels would take more than [`PICTURE_MAX_BYTES`]
+/// with `decoded` bytes from the decoder.
+fn accept(width: u32, height: u32, decoded: u64) -> Result<(), PictureError> {
     // A GIF may state a screen of nothing; a renderer refuses a texture without pixels.
     if width == 0 || height == 0 {
         return Err(PictureError::Damaged(
@@ -98,9 +97,18 @@ fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError
     }
     // What the decoder writes, or the RGBA copy a texture takes when that is larger.
     let rgba = u64::from(width) * u64::from(height) * 4;
-    if decoder.total_bytes().max(rgba) > PICTURE_MAX_BYTES {
+    if decoded.max(rgba) > PICTURE_MAX_BYTES {
         return Err(PictureError::TooLarge { width, height });
     }
+    Ok(())
+}
+
+/// [`decode_picture`] scaled down to `max_side`.
+fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError> {
+    let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
+    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    accept(width, height, decoder.total_bytes())?;
     let orientation = decoder.orientation()?;
     let mut picture = DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
@@ -110,6 +118,57 @@ fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError
     let pixels = picture.into_rgba8();
     let size = [pixels.width() as usize, pixels.height() as usize];
     Ok(ColorImage::from_rgba_unmultiplied(size, pixels.as_raw()))
+}
+
+/// The pictures of a web page, decoded by the browser (RC-PICTURE-LOADER-1.3).
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use egui::ColorImage;
+    use wasm_bindgen::{JsCast as _, JsValue};
+    use wasm_bindgen_futures::js_sys::{Array, Error, Uint8Array};
+    use web_sys::{Blob, BlobPropertyBag, ImageBitmap};
+
+    use super::{PictureError, accept, format_of};
+    use crate::common::web_picture;
+
+    /// A failure for the browser's reason.
+    fn damaged(reason: &JsValue) -> PictureError {
+        let said = reason
+            .dyn_ref::<Error>()
+            .map(|error| String::from(error.message()))
+            .or_else(|| reason.as_string());
+        PictureError::Damaged(said.unwrap_or_else(|| "the browser gave no reason".to_owned()))
+    }
+
+    /// The picture in `bytes`, scaled down to `max_side`. Its size is known, and one too large
+    /// refused, once the browser decoded it.
+    pub(super) async fn decode(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError> {
+        let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
+        let options = BlobPropertyBag::new();
+        options.set_type(format.to_mime_type());
+        let parts = Array::of1(&Uint8Array::from(bytes));
+        let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &options)
+            .map_err(|reason| damaged(&reason))?;
+        let decoding = web_picture::decode(&blob).map_err(|reason| damaged(&reason))?;
+        let bitmap = decoding.await.map_err(|reason| damaged(&reason))?;
+        let picture = read(&bitmap, max_side);
+        bitmap.close();
+        picture
+    }
+
+    fn read(bitmap: &ImageBitmap, max_side: u32) -> Result<ColorImage, PictureError> {
+        let [width, height] = [bitmap.width(), bitmap.height()];
+        accept(width, height, 0)?;
+        let longest = u64::from(width.max(height));
+        let size = [width, height].map(|side| {
+            if longest <= u64::from(max_side) {
+                return side;
+            }
+            let scaled = u64::from(side) * u64::from(max_side) / longest;
+            u32::try_from(scaled).map_or(max_side, |scaled| scaled.max(1))
+        });
+        web_picture::read_pixels(bitmap, size).map_err(|reason| damaged(&reason))
+    }
 }
 
 /// One address's decoding.
@@ -133,8 +192,8 @@ impl PictureLoader {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Decodes `bytes` for `uri`, on a thread of its own on the desktop, and wakes the
-    /// windows that asked when it is done.
+    /// Decodes `bytes` for `uri`, on a thread of its own on the desktop and in the browser on the
+    /// web, and wakes the windows that asked when it is done.
     fn decode(&self, ctx: &Context, uri: &str, bytes: egui::load::Bytes) {
         let number = self.started.fetch_add(1, Ordering::Relaxed);
         self.entries().insert(
@@ -148,8 +207,8 @@ impl PictureLoader {
         let holds = ctx.input(|input| input.max_texture_side);
         let max_side =
             u32::try_from(holds).map_or(PICTURE_MAX_SIDE, |side| side.clamp(1, PICTURE_MAX_SIDE));
-        let work = move || {
-            let entry = match decode_within(&bytes, max_side) {
+        let finish = move |picture: Result<ColorImage, PictureError>| {
+            let entry = match picture {
                 Ok(picture) => Entry::Ready(Arc::new(picture)),
                 Err(error) => Entry::Failed(error.to_string()),
             };
@@ -173,7 +232,7 @@ impl PictureLoader {
         {
             let spawned = std::thread::Builder::new()
                 .name("rusty-components picture decoding".to_owned())
-                .spawn(work);
+                .spawn(move || finish(decode_within(&bytes, max_side)));
             if let Err(error) = spawned
                 && let Some(slot) = self.entries().get_mut(uri)
             {
@@ -181,7 +240,9 @@ impl PictureLoader {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        work();
+        wasm_bindgen_futures::spawn_local(async move {
+            finish(web::decode(&bytes, max_side).await);
+        });
     }
 }
 

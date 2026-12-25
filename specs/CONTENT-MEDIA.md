@@ -66,10 +66,12 @@ feature (off by default):
   counting the RGBA copy a texture takes) is refused with `PictureError::TooLarge` before its
   pixels are read. One with a side longer than `PICTURE_MAX_SIDE` (16,384) is scaled down to
   fit, keeping its proportions; the loader scales to the smaller of that and what the renderer
-  holds.
+  holds. In a web page the loader learns the size from the browser, so its refusal comes once the
+  browser decoded the picture, before the pixels are read back.
 - **1.3** `install_picture_loader(&Context)` installs an egui image loader, once however often it
   is called. It decodes the bytes any bytes loader serves, on a thread of its own on the desktop
-  and in place in a web page, and wakes every window that asked for the picture when done. An
+  and with the browser's own decoder in a web page (whose reason a damaged picture then gives), and
+  wakes every window that asked for the picture when done. An
   address that ends in `#` and a number is the host's own picture when there is one, else the first
   frame of the animation before it. It hands the pixels to the texture made of them and keeps no
   copy; bytes in another format are left to the other loaders.
