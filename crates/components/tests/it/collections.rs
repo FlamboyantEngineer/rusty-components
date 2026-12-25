@@ -809,24 +809,6 @@ fn painted_lines(harness: &Harness<'_>) -> Vec<(Vec<egui::Pos2>, egui::Stroke)> 
         .collect()
 }
 
-/// The stroked circles painted in the last frame: radius and stroke.
-fn painted_rings(harness: &Harness<'_>) -> Vec<(egui::Pos2, f32, egui::Stroke)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.stroke.width > 0.0
-            {
-                Some((circle.center, circle.radius, circle.stroke))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 // RC-SEGMENTED-BAR-1.3: segments fill with their tone's fill, neutral with the strong border, in
 // spans as wide as their shares; ring arcs stroke with the tone color.
 #[test]
@@ -866,6 +848,7 @@ fn segmented_bar_fills_segments_with_their_tones() {
     assert_eq!(
         arcs,
         [
+            theme.border(),
             Tone::Success.color(&theme),
             Tone::Danger.color(&theme),
             theme.border_strong(),
@@ -909,11 +892,10 @@ fn segmented_bar_sizes_track_ring_and_text() {
         });
         donut.run();
         let scale = ring / 32.0;
-        let base = painted_rings(&donut);
-        assert_eq!(base.len(), 1, "{size:?}: one base ring");
-        let (_, radius, stroke) = base[0];
+        let (track, stroke) = &painted_lines(&donut)[0];
+        let radius = egui::Rect::from_points(track).width() / 2.0;
         assert!(
-            (radius - 13.0 * scale).abs() < 0.01,
+            (radius - 13.0 * scale).abs() < 0.1,
             "{size:?}: radius {radius}"
         );
         assert!(
@@ -936,14 +918,28 @@ fn segmented_rings_sweep_clockwise_from_twelve() {
             ui.add(checks_bar(BarSize::Lg, shape));
         });
         harness.run();
-        let rings = painted_rings(&harness);
-        let (center, base, width) = (rings[0].0, rings[0].1, rings[0].2.width);
+        let mut arcs = painted_lines(&harness);
+        assert_eq!(arcs.len(), 4, "{shape:?}: the track and one arc per share");
+        let (track, line) = arcs.remove(0);
+        let bounds = egui::Rect::from_points(&track);
+        let center = bounds.center();
         assert!(
-            (base - radius).abs() < 0.01 && (width - stroke).abs() < 0.01,
-            "{shape:?}"
+            (bounds.width() / 2.0 - radius).abs() < 0.05 && (line.width - stroke).abs() < 0.01,
+            "{shape:?}: {bounds:?}"
         );
-        let arcs = painted_lines(&harness);
-        assert_eq!(arcs.len(), 3, "{shape:?}: one arc per share");
+        // The track is drawn within its 32 units, where the arcs are.
+        let ctx = &harness.ctx;
+        let shape_of_track = egui::epaint::ClippedShape {
+            clip_rect: egui::Rect::EVERYTHING,
+            shape: egui::Shape::line(track, line),
+            transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
+        };
+        for drawn in ctx.tessellate(vec![shape_of_track], 1.0) {
+            if let egui::epaint::Primitive::Mesh(mesh) = drawn.primitive {
+                let box_of_ring = egui::Rect::from_center_size(center, egui::vec2(34.0, 34.0));
+                assert!(box_of_ring.contains_rect(mesh.calc_bounds()), "{shape:?}");
+            }
+        }
         let first = &arcs[0].0;
         let top = first[0];
         assert!(
