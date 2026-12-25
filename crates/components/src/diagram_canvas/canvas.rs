@@ -8,7 +8,7 @@ use std::{
 
 use egui::{
     Align2, CursorIcon, Id, Key, Modifiers, Painter, Pos2, Rangef, Rect, Role, Sense, Shape,
-    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, emath::GuiRounding as _, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -310,8 +310,9 @@ impl View {
         self.rect.min + self.viewport.to_view(point).to_vec2()
     }
 
+    /// Where `box_` is drawn, on whole steps of egui's layout at every zoom.
     fn screen_rect(&self, box_: Rect) -> Rect {
-        Rect::from_min_max(self.to_screen(box_.min), self.to_screen(box_.max))
+        Rect::from_min_max(self.to_screen(box_.min), self.to_screen(box_.max)).round_ui()
     }
 
     /// A point on screen, in diagram coordinates.

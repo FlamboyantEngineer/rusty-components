@@ -1326,3 +1326,14 @@ fn the_fit_button_is_small() {
     let small = rusty_components::Size::Sm.control_height(theme.tokens);
     assert!((height - small).abs() < 0.1, "{height} instead of {small}");
 }
+
+// RC-DIAGRAM-CANVAS-1: at any zoom a node lies on whole steps of the layout.
+#[test]
+fn a_node_lies_on_the_layouts_grid_at_any_zoom() {
+    use egui::emath::GuiRounding as _;
+    let mut harness = canvas(false);
+    harness.state_mut().viewport.zoom = 83.0;
+    harness.run();
+    let node = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    assert_eq!(node, node.round_ui());
+}
