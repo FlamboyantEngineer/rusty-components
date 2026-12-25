@@ -262,7 +262,7 @@ fn read_only_field_refuses_edits() {
 fn disabled_field_cannot_submit() {
     let mut harness = field_harness("idle", |field| field.enabled(false));
     harness.focus(Role::TextInput, "Host").run();
-    harness.type_in(Role::TextInput, "Host", "x");
+    harness.event(egui::Event::Text("x".to_owned()));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, "idle");
     assert_eq!(harness.state().commits, Vec::<String>::new());
@@ -1443,5 +1443,29 @@ fn every_dense_field_is_as_tall_as_a_text_field() {
                 }
             }
         }
+    }
+}
+
+// RC-FIELD-1.2: the control starts 4 px under its label, 8 px in the shadcn flavor.
+#[test]
+fn a_label_keeps_its_distance_from_the_control() {
+    use rusty_theme::Flavor;
+    for (flavor, gap) in [(Flavor::Reference, 4.0), (Flavor::Shadcn, 8.0)] {
+        let mut harness = Harness::new_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), flavor);
+            let mut value = String::new();
+            let _ = TextField::new("Name", &mut value).show(ui);
+        });
+        harness.run();
+        let label = harness.rect_of(Role::Label, "Name");
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let frames = crate::drawing::painted_rects(&harness.output().shapes);
+        let height = rusty_components::Size::Md.control_height(theme.tokens);
+        let frame = frames
+            .iter()
+            .find(|frame| (frame.rect.height() - height).abs() < 0.5)
+            .map_or(egui::Rect::NOTHING, |frame| frame.rect);
+        let apart = frame.top() - label.bottom();
+        assert!((apart - gap).abs() < 0.5, "{flavor:?}: {apart}");
     }
 }
