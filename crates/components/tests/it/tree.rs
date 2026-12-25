@@ -1230,3 +1230,116 @@ fn a_shrinking_range_leaves_no_descendants_selected() {
         assert_eq!(selected(&harness), expected);
     }
 }
+
+// RC-TREE-3.1, RC-TREE-3.9, RC-TREE-3.10: a menu entry that hides its row, or whose owner removes it, hands
+// the focus to the row that takes its place.
+#[test]
+fn a_menu_entry_that_takes_its_row_away_keeps_the_keyboard() {
+    for keyed in [true, false] {
+        let mut harness = harness(|tree| tree);
+        harness
+            .state_mut()
+            .state
+            .expanded
+            .insert("fruit".to_owned());
+        harness.run();
+        harness.focus(Role::TreeItem, "Pear").run();
+        if keyed {
+            harness.press_with(Modifiers::SHIFT, Key::F10).run();
+        } else {
+            open_row_menu(&mut harness, "Pear");
+        }
+        harness.click(Role::MenuItem, "Collapse all").run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Fruit"));
+        harness.press(Key::ArrowDown).run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Roots"));
+    }
+
+    let mut removing = Harness::new_ui_state(
+        |ui, (nodes, state): &mut (Vec<TreeNode>, TreeState)| {
+            let out = Tree::new("rows", "Rows")
+                .item_menu(|_| vec![("delete".to_owned(), "Delete".to_owned())])
+                .show(ui, nodes, state, |_, _| {});
+            if let Some((row, _)) = out.menu_action {
+                nodes.retain(|node| node.id != row);
+            }
+        },
+        (vec![leaf("a"), leaf("b"), leaf("c")], TreeState::default()),
+    );
+    removing.run();
+    removing.focus(Role::TreeItem, "Node b").run();
+    removing.press_with(Modifiers::SHIFT, Key::F10).run();
+    removing.click(Role::MenuItem, "Delete").run();
+    assert!(!removing.shows(Role::TreeItem, "Node b"));
+    assert_eq!(focused_label(&removing).as_deref(), Some("Node c"));
+}
+
+// RC-TREE-4.5: beside a page, in a row that grows with its content, a tree shows every row.
+#[test]
+fn a_tree_in_a_row_takes_its_full_height() {
+    let nodes: Vec<TreeNode> = (0..20).map(|n| leaf(&n.to_string())).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 800.0))
+        .build_ui_state(
+            move |ui, (state, box_of_tree): &mut (TreeState, egui::Rect)| {
+                ui.horizontal_top(|ui| {
+                    let side = ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
+                        Tree::new("side", "Side").show(ui, &nodes, state, |_, _| {});
+                    });
+                    *box_of_tree = side.response.rect;
+                    ui.label("Page");
+                });
+            },
+            (TreeState::default(), egui::Rect::NOTHING),
+        );
+    harness.run();
+    let last = harness.rect_of(Role::TreeItem, "Node 19");
+    let tree = harness.state().1;
+    assert!(tree.bottom() >= last.bottom(), "{tree:?} {last:?}");
+}
+
+// RC-TREE-7.1: a rename nobody typed follows the owner's name and changes nothing; a draft stays.
+#[test]
+fn an_untouched_rename_follows_the_owner() {
+    let mut harness = grove(vec![leaf("a"), leaf("b")], |tree| tree.renamable(true));
+    let owner_renames = |harness: &mut Harness<'_, Grove>, name: &str| {
+        harness.state_mut().nodes[0] = TreeNode::new("a", name);
+        harness.run_steps(3);
+    };
+    focus(&mut harness, "a");
+    harness.press(Key::F2).run_steps(3);
+    owner_renames(&mut harness, "Pear new");
+    assert_eq!(
+        harness.value_of(Role::TextInput, "Rename").as_deref(),
+        Some("Pear new")
+    );
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().renamed, []);
+    // Still selected whole, so typing replaces the newer name too.
+    harness.press(Key::F2).run_steps(3);
+    owner_renames(&mut harness, "Pear newer");
+    harness.type_in(Role::TextInput, "Rename", "Plum").run();
+    owner_renames(&mut harness, "Pear newest");
+    harness.press(Key::Enter).run();
+    assert_eq!(
+        harness.state().renamed,
+        [("a".to_owned(), "Plum".to_owned())]
+    );
+}
+
+// RC-TREE-7.1: a row disabled while it is renamed keeps its name; the nearest row takes the focus.
+#[test]
+fn a_disabled_row_is_not_renamed() {
+    let mut harness = grove(vec![leaf("a"), leaf("b"), leaf("c")], |tree| {
+        tree.renamable(true)
+    });
+    focus(&mut harness, "b");
+    harness.press(Key::F2).run_steps(3);
+    harness.type_in(Role::TextInput, "Rename", "Zed").run();
+    harness.state_mut().nodes[1].disabled = true;
+    harness.run_steps(3);
+    assert!(!harness.shows(Role::TextInput, "Rename"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node c"));
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().renamed, []);
+}

@@ -1327,3 +1327,35 @@ fn escape_keeps_the_last_row_of_a_list_that_needs_one() {
     harness.press(Key::Escape).run();
     assert_eq!(chosen(&harness), ["1"]);
 }
+
+// RC-LIST-ROW-3.6: beside a page, in a row that grows with its content, a list shows every row.
+#[test]
+fn a_list_in_a_row_takes_its_full_height() {
+    let entries: Vec<ListViewEntry> = (1..=20)
+        .map(|n| ListViewItem::new(format!("{n}"), format!("Row {n}")).into())
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 1200.0))
+        .build_ui_state(
+            move |ui, selection: &mut BTreeSet<String>| {
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
+                        ListView::new("side").show(ui, &entries, selection, |_, _| ());
+                    });
+                    ui.label("Page");
+                });
+            },
+            BTreeSet::new(),
+        );
+    harness.run();
+    let first = harness.rect_of(Role::Row, "Row 1");
+    let last = harness.rect_of(Role::Row, "Row 20");
+    let clip = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| clipped.clip_rect.contains(first.center()))
+        .map(|clipped| clipped.clip_rect.bottom())
+        .fold(f32::INFINITY, f32::min);
+    assert!(clip >= last.bottom() - 0.5, "cut at {clip}: {last:?}");
+}

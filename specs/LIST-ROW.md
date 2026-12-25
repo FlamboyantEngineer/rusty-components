@@ -104,7 +104,8 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
   default; a height not above 0 means 48, one below 4 means 4), headers included. Where its
   container offers no bounded height and `max_height` is unset, such a list takes at most the
-  visible height and scrolls inside; unset, the list virtualizes itself
+  visible height and scrolls inside, and so does every list in a row that grows with its content;
+  unset, the list virtualizes itself
   past 100 rows unless headers stick, and `Some(false)` draws every row. A focus move to a row
   out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows,
   or an empty list, is in view while nothing loads: once for each number of rows, and again after

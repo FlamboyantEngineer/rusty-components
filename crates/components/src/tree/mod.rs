@@ -225,6 +225,8 @@ struct TreeMemory {
 struct Rename {
     id: String,
     draft: String,
+    /// The row's name when the reader last had not typed: a draft that equals it follows the name.
+    from: String,
     focused: bool,
 }
 
@@ -738,6 +740,8 @@ impl<'a> Tree<'a> {
             .auto_shrink([false, true]);
         if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
+        } else {
+            area = crate::scroll_region::grow_in_row(ui, area);
         }
         let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
@@ -1281,6 +1285,12 @@ impl<'a> Tree<'a> {
             Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height() - 6.0));
         let edit_id = row_id.with("rename");
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
+        // An untouched field follows the owner's name, and leaving it renames nothing.
+        let follows = rename.draft == rename.from && node.text() != rename.from;
+        if follows {
+            node.text().clone_into(&mut rename.draft);
+            node.text().clone_into(&mut rename.from);
+        }
         crate::common::typing::settle_composition(ui.ctx(), edit_id);
         crate::common::typing::before_edit(ui, edit_id, &rename.draft);
         let output = egui::TextEdit::singleline(&mut rename.draft)
@@ -1300,9 +1310,11 @@ impl<'a> Tree<'a> {
         crate::common::access::widget_info(&output.response, &|| {
             WidgetInfo::labeled(Role::TextInput, true, "Rename")
         });
-        if !rename.focused {
-            rename.focused = true;
-            ui.memory_mut(|m| m.request_focus(edit_id));
+        if !rename.focused || (follows && output.response.has_focus()) {
+            if !rename.focused {
+                rename.focused = true;
+                ui.memory_mut(|m| m.request_focus(edit_id));
+            }
             // The name opens selected, so typing replaces it (RC-TREE-7.1).
             let mut edit = egui::text_edit::TextEditState::default();
             edit.cursor.set_char_range(Some(CCursorRange::two(
@@ -1410,6 +1422,7 @@ impl<'a> Tree<'a> {
             pass.memory.rename = Some(Rename {
                 id: node.id.clone(),
                 draft: node.text().to_owned(),
+                from: node.text().to_owned(),
                 focused: false,
             });
         } else if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A))
@@ -1568,6 +1581,22 @@ impl TreeMemory {
             .filter_map(|row| visits.get(*row))
             .map(|visit| &visit.node.id)
             .collect();
+        let usable = |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);
+        // A row disabled while it is renamed keeps its name, and takes no focus (RC-TREE-7.1).
+        let refused = self.rename.take_if(|rename| {
+            let row = shown.iter().position(|id| **id == rename.id);
+            row.is_some_and(|row| !usable(row))
+        });
+        if let Some(Rename { id, .. }) = refused
+            && focus_is_free(ui, tree.with(("row", &id)).with("rename"))
+        {
+            let place = |id: &String| shown.iter().position(|shown| *shown == id);
+            let next = nearest_remaining_by(&self.order, &id, shown.len(), place, usable)
+                .and_then(|place| shown.get(place))
+                .map(|id| (*id).clone());
+            self.pending_focus.clone_from(&next);
+            self.stop = next;
+        }
         let lost = self.stop.take_if(|stop| !shown.contains(&&*stop));
         if let Some(lost) = lost {
             let places: HashMap<&str, usize> = shown
@@ -1576,8 +1605,6 @@ impl TreeMemory {
                 .map(|(place, id)| (id.as_str(), place))
                 .collect();
             let place = |id: &String| places.get(id.as_str()).copied();
-            let usable =
-                |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);
             let hidden = visits.iter().find(|visit| visit.node.id == lost);
             let parent = |at: usize| visits.get(at).and_then(|visit| visit.parent);
             let next = hidden
@@ -1590,7 +1617,9 @@ impl TreeMemory {
                 .and_then(|place| shown.get(place))
                 .map(|id| (*id).clone());
             let row_id = tree.with(("row", &lost));
-            let had_focus = (self.focused.as_ref() == Some(&lost) && focus_is_free(ui, row_id))
+            // A menu entry asked for the focus of the row it hid or removed (RC-TREE-3.9).
+            let had_focus = self.pending_focus.as_ref() == Some(&lost)
+                || (self.focused.as_ref() == Some(&lost) && focus_is_free(ui, row_id))
                 || (self.rename.as_ref().is_some_and(|rename| rename.id == lost)
                     && focus_is_free(ui, row_id.with("rename")));
             if had_focus {
