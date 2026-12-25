@@ -96,8 +96,8 @@ impl<'f> BareText<'f> {
         };
         edit = edit
             .id(self.id)
-            .frame(Frame::NONE)
-            .margin(self.margin)
+            // egui takes `margin` only from an edit without a frame of its own.
+            .frame(Frame::NONE.inner_margin(self.margin))
             .font(self.font.clone())
             .desired_width(self.width)
             .min_size(self.min_size)

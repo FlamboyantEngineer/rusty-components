@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    Align, Frame, Id, IdSalt, Key, Layout, Margin, Rect, Response, RichText, Role, Sense, Shape,
-    TextEdit, Ui, UiBuilder, Widget, WidgetInfo, pos2, vec2,
+    Align, Frame, Id, IdSalt, Key, Layout, Rect, Response, RichText, Role, Sense, Shape, TextEdit,
+    Ui, UiBuilder, Widget, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
@@ -487,7 +487,6 @@ fn configure<'t>(
     let edit = edit
         .id(options.control_id)
         .frame(Frame::NONE)
-        .margin(Margin::ZERO)
         .font(font.clone())
         .text_color(text_color)
         .desired_width(width)

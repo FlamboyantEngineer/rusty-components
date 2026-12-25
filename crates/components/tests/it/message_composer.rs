@@ -1349,3 +1349,18 @@ fn compact_row_follows_the_controls() {
     harness.state_mut().long = true;
     assert_eq!(settled(&mut harness), Some(true), "the long caption again");
 }
+
+// RC-MESSAGE-COMPOSER-1.1: the text stands 6 px from the sides of its box and 4 px from the top.
+#[test]
+fn the_text_box_keeps_its_padding() {
+    let mut harness = harness(Host {
+        draft: "Hello".into(),
+        ..host()
+    });
+    harness.run();
+    let field = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .rect();
+    let text = crate::drawing::painted_text(&harness, "Hello").rect;
+    assert_eq!((text.min - field.min).round(), vec2(6.0, 4.0));
+}

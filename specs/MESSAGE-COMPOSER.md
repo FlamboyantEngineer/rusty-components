@@ -30,7 +30,7 @@ compact row wrapping its controls, IME key code
   default) with `placeholder`, controlled by `value` or starting at `default_value`, holding at
   most `max_length` characters (an insertion past them is cut between letters, or left out when
   none fits). It grows from `min_rows` (1) to `max_rows` (8) rows, then
-  scrolls.
+  scrolls. The text stands 6 px from the sides of its box and 4 px from its top and bottom.
 - **1.2** Sending: the send button (a primary icon button with the paper airplane, named "Send")
   and the `send` chords report `submitted` with the text; once the host accepts it, the composer
   empties. `shortcuts` (`ComposerShortcuts`) names the chords of `send` (Enter and Ctrl+Enter by
