@@ -500,3 +500,62 @@ fn separators_rule_the_width_with_a_centred_label() {
         "a vertical rule down the row: {vertical:?}"
     );
 }
+
+/// The borders of the frames `add` draws, without and with an error.
+fn borders(add: impl Fn(&mut egui::Ui, bool) + Copy + 'static) -> [Vec<Color32>; 2] {
+    [false, true].map(|invalid| {
+        let mut harness = Harness::new_ui(move |ui| add(ui, invalid));
+        harness.run();
+        crate::drawing::painted_rects(&harness.output().shapes)
+            .into_iter()
+            .filter(|rect| rect.stroke.width > 0.0 && rect.rect.height() > 20.0)
+            .map(|rect| rect.stroke.color)
+            .collect()
+    })
+}
+
+// RC-BOOLEAN-FIELD-1.5, RC-INPUT-1.1, RC-INLINE-EDIT-1.6: segments, a dropdown, a plain input
+// and an inline editor border themselves in danger while they are invalid, and only then.
+#[test]
+fn invalid_controls_draw_a_danger_border() {
+    use rusty_components::{BooleanField, BooleanVariant, InlineEdit, Input};
+    let mut harness = Harness::new_ui(|_| {});
+    harness.run();
+    let danger = Theme::of_ctx(&harness.ctx).tokens.danger.color();
+    let field = |variant: BooleanVariant| {
+        borders(move |ui, invalid| {
+            let _ = BooleanField::new("Notify", &mut Some(false))
+                .variant(variant)
+                .validate(move |_| {
+                    let issue = invalid.then(|| rusty_components::Issue::error("Choose again."));
+                    issue.into_iter().collect()
+                })
+                .show(ui);
+        })
+    };
+    let input = borders(|ui, invalid| {
+        ui.add(
+            Input::new(&mut "Pear".to_owned())
+                .label("Fruit")
+                .invalid(invalid),
+        );
+    });
+    let edit = borders(|ui, invalid| {
+        let _ = InlineEdit::new("Title", "Pear")
+            .editing(&mut true)
+            .error(invalid.then_some("Not saved."))
+            .show(ui);
+    });
+    for (name, [valid, invalid]) in [
+        ("segments", field(BooleanVariant::Segmented)),
+        ("dropdown", field(BooleanVariant::Dropdown)),
+        ("input", input),
+        ("inline editor", edit),
+    ] {
+        assert!(
+            !valid.is_empty() && !valid.contains(&danger),
+            "{name}: {valid:?}"
+        );
+        assert!(invalid.contains(&danger), "{name}: {invalid:?}");
+    }
+}

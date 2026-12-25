@@ -486,3 +486,52 @@ fn rc_text_diff_5_2_the_final_view() {
             .all(|(_, format, _)| format.color == theme.text() && format.strikethrough.width <= 0.0)
     );
 }
+
+// RC-TEXT-DIFF-1.1, 1.3, 1.4, 2.2: a removed and an added line take their tone's faint tint, an unchanged one
+// none, and the current change the selected color over it; the unified layout shows both numbers of a
+// line, the split one its own side's.
+#[test]
+fn changed_and_current_lines_are_tinted() {
+    let mut harness = harness(host(
+        "one\ntwo\nthree\n",
+        "one\n2nd\nthree\n",
+        TextDiffLayout::Unified,
+    ));
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let tint = |tone: egui::Color32| theme.tint(tone, tokens.tint_subtle);
+    let fills = |harness: &Harness<'_, Host>, name: &str| {
+        let row = harness.rect_of(Role::Row, name);
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        rects
+            .iter()
+            .filter(|rect| (rect.rect.top() - row.top()).abs() < 0.5)
+            .filter(|rect| (rect.rect.height() - row.height()).abs() < 0.5)
+            .map(|rect| rect.fill)
+            .collect::<Vec<_>>()
+    };
+    let (removed, added) = ("Removed, old line 2", "Added, new line 2");
+    assert_eq!(fills(&harness, removed), [tint(tokens.danger.color())]);
+    assert_eq!(fills(&harness, added), [tint(tokens.success.color())]);
+    assert_eq!(fills(&harness, "Unchanged, old line 1, new line 1"), []);
+    harness.click(Role::Button, "Next change").run();
+    assert_eq!(harness.state().current, Some(0));
+    assert_eq!(
+        fills(&harness, removed),
+        [tint(tokens.danger.color()), theme.selected()]
+    );
+
+    let numbers = |harness: &Harness<'_, Host>| {
+        let texts = crate::drawing::painted_texts(harness);
+        texts.iter().filter(|text| text.text == "3").count()
+    };
+    assert_eq!(
+        numbers(&harness),
+        2,
+        "the unchanged line's old and new number"
+    );
+    harness.state_mut().layout = TextDiffLayout::Split;
+    harness.run();
+    assert_eq!(numbers(&harness), 2, "one number on each side");
+}

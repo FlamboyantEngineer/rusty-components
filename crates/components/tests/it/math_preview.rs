@@ -635,3 +635,28 @@ fn ornate_letters_draw_where_the_host_has_them() {
     harness.run_steps(3);
     assert_eq!(letters(&harness), "\u{212d}\u{212c}\u{1d53c}\u{3d5}x");
 }
+
+// RC-MATH-PREVIEW-1.7: `mathbackground` fills the part it stands on, behind its letters.
+#[test]
+fn a_formulas_ground_is_filled() {
+    let mut harness = Harness::new_ui_state(
+        |ui, _: &mut Shown| {
+            let renderer = |_: &str, _: MathDisplay| {
+                MathTypeset::Ready(
+                    "<math><mi>a</mi><mi mathbackground=\"#ff0\">b</mi></math>".to_owned(),
+                )
+            };
+            let _ = MathPreview::new("x").renderer(&renderer).show(ui);
+        },
+        Shown::default(),
+    );
+    install_theme(&mut harness);
+    harness.run_steps(3);
+    let grounds = crate::drawing::fills_in(&harness, egui::Color32::YELLOW);
+    let letter = |name: &str| crate::drawing::painted_text(&harness, name).rect;
+    assert!(
+        matches!(grounds[..], [ground] if ground.contains(letter("b").center())
+            && !ground.contains(letter("a").center())),
+        "{grounds:?}"
+    );
+}

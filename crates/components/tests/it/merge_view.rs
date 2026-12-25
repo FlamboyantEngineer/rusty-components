@@ -517,3 +517,33 @@ fn a_conflict_resolved_out_of_view_takes_its_new_height() {
         "the taller block moves the rest"
     );
 }
+
+// RC-MERGE-VIEW-1.2, 3.2: conflict lines take the warning fill's tint and a clean change the info
+// tone's; the current conflict's lines take the selected color over theirs.
+#[test]
+fn conflict_changed_and_current_lines_are_tinted() {
+    let mut harness = harness();
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let fills = |harness: &Harness<'_, Host>, name: &str| {
+        let rows = harness.query_all_by_role_and_label(Role::Row, name);
+        let row = rows.map(|row| row.rect()).next().expect("a row");
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        rects
+            .iter()
+            .filter(|rect| (rect.rect.min - row.min).length() < 0.5)
+            .filter(|rect| (rect.rect.height() - row.height()).abs() < 0.5)
+            .map(|rect| rect.fill)
+            .collect::<Vec<_>>()
+    };
+    let conflict = theme.tint(tokens.warning_fill.color(), tokens.tint);
+    let changed = theme.tint(tokens.info.color(), tokens.tint_subtle);
+    assert_eq!(fills(&harness, "Conflict, line 2"), [conflict]);
+    assert_eq!(fills(&harness, "Changed, line 4"), [changed]);
+    harness.click_label("Next conflict").run();
+    assert_eq!(
+        fills(&harness, "Conflict, line 2"),
+        [conflict, theme.selected()]
+    );
+}

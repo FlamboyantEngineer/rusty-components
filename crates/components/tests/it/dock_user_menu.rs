@@ -204,3 +204,23 @@ fn the_appearance_modes_are_items_of_the_menu() {
     assert_eq!(mode(&harness, "Dark appearance"), (true, true));
     assert_eq!(mode(&harness, "System appearance"), (false, false));
 }
+
+// RC-DOCK-PANEL-5.3: the chosen appearance mode alone is ringed in the text color.
+#[test]
+fn the_chosen_appearance_mode_is_ringed() {
+    let mut harness = harness("test-user-ring", true, 900.0, 0.0);
+    harness.run();
+    harness.click(Role::Button, "Maria Santos Engineer").run();
+    let text = rusty_components::Theme::of_ctx(&harness.ctx).text();
+    for name in ["Dark appearance", "Light appearance"] {
+        harness.click(Role::MenuItemRadio, name).run();
+        let item = harness.rect_of(Role::MenuItemRadio, name);
+        let mut rings = crate::drawing::rings_in(&harness.output().shapes, text);
+        // The 14 px glyph and 3 px around it.
+        rings.retain(|(ring, _)| (ring.width() - 20.0).abs() < 1.5);
+        assert!(
+            matches!(rings[..], [(ring, _)] if (ring.center() - item.center()).length() < 1.0),
+            "{name} at {item:?}: {rings:?}"
+        );
+    }
+}

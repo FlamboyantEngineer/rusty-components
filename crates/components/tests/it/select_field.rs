@@ -1023,3 +1023,30 @@ fn the_wheel_brings_in_the_options_out_of_view() {
         .count();
     assert!(shown >= 5, "{shown} options in the view");
 }
+
+// RC-COMBOBOX-2.1: the highlighted row alone has the hover fill, and the chosen
+// option's label alone the accent ink.
+#[test]
+fn the_highlighted_and_the_chosen_row_stand_out() {
+    let mut harness = single(|select| select);
+    harness.state_mut().value = Some("banana".to_owned());
+    harness.run();
+    open(&mut harness);
+    harness.press(Key::ArrowDown).run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let look = |name: &str| {
+        let row = harness.rect_of(Role::ListBoxOption, name);
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        let filled = rects.iter().any(|rect| {
+            rect.fill == theme.hover() && (rect.rect.center() - row.center()).length() < 1.0
+        });
+        let texts = crate::drawing::painted_texts(&harness);
+        let label = texts
+            .iter()
+            .find(|text| text.text == name && row.intersects(text.rect));
+        (filled, label.map(|label| label.color))
+    };
+    assert_eq!(look("Apple"), (false, Some(theme.text())));
+    assert_eq!(look("Banana"), (false, Some(theme.accent_ink())), "chosen");
+    assert_eq!(look("Cherry"), (true, Some(theme.text())), "highlighted");
+}
