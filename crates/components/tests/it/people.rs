@@ -1015,3 +1015,24 @@ fn grouped_avatars_overlap_by_their_size() {
         }
     }
 }
+
+// RC-STEPS-1.1: compact steps say "Completed" once all are done, side by side; stacked they show
+// the current step's text beside its marker.
+#[test]
+fn compact_steps_say_where_they_are() {
+    let words = |build: fn(Steps) -> Steps| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _ = build(Steps::new(import_steps()).compact(true)).show(ui);
+        });
+        harness.run();
+        let texts = super::drawing::painted_texts(&harness);
+        texts.into_iter().map(|text| text.text).collect::<Vec<_>>()
+    };
+    let done = words(|steps| steps.complete(true));
+    assert!(done.contains(&"Completed".to_owned()), "{done:?}");
+    let down = words(|steps| steps.current("prepare").vertical(true));
+    for text in ["Prepare", "Match the columns"] {
+        assert!(down.contains(&text.to_owned()), "{down:?}");
+    }
+    assert!(!down.contains(&"Review".to_owned()), "{down:?}");
+}
