@@ -236,7 +236,8 @@ fn the_keyboard_reaches_the_rich_text_restore_button() {
 // edit; the reader's pick is one until the host commits it.
 #[test]
 fn select_and_combobox_fields_take_a_loaded_value_as_committed() {
-    let draws: [(&str, Role, &str, fn(&mut egui::Ui, &mut Option<String>)); 2] = [
+    type Draw = fn(&mut egui::Ui, &mut Option<String>);
+    let draws: [(&str, Role, &str, Draw); 2] = [
         ("select", Role::ComboBox, "Fruit", |ui, value| {
             let _ = SelectField::single("Fruit", value)
                 .options(fruits())

@@ -1237,15 +1237,15 @@ fn nested_bullets_draw_as_shapes() {
     let field = harness.rect_of(Role::MultilineTextInput, "Notes");
     let mut drawn = Vec::new();
     for clipped in &harness.output().shapes {
-        match &clipped.shape {
-            egui::Shape::Circle(circle) if field.contains(circle.center) => {
-                let filled = circle.fill != egui::Color32::TRANSPARENT;
-                drawn.push((circle.center.x, if filled { "disc" } else { "circle" }));
-            }
-            egui::Shape::Rect(square) if square.rect.size() == egui::Vec2::splat(4.5) => {
-                drawn.push((square.rect.center().x, "square"));
-            }
-            _ => {}
+        if let egui::Shape::Circle(circle) = &clipped.shape
+            && field.contains(circle.center)
+        {
+            let filled = circle.fill != egui::Color32::TRANSPARENT;
+            drawn.push((circle.center.x, if filled { "disc" } else { "circle" }));
+        } else if let egui::Shape::Rect(square) = &clipped.shape
+            && square.rect.size() == egui::Vec2::splat(4.5)
+        {
+            drawn.push((square.rect.center().x, "square"));
         }
     }
     drawn.sort_by(|a, b| a.0.total_cmp(&b.0));

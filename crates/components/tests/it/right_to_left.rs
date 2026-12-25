@@ -376,7 +376,7 @@ fn parts(show: Show, layout: Layout) -> Vec<String> {
     let mut harness = Harness::builder()
         .with_size(vec2(1000.0, 700.0))
         .build_ui(move |ui| {
-            ui.with_layout(layout, |ui| show(ui));
+            ui.with_layout(layout, show);
         });
     harness.run_steps(6);
     let mut parts: Vec<(f32, f32, String)> = harness

@@ -254,7 +254,7 @@ impl<'a> ExpressionField<'a> {
                     .label(options.label.clone())
                     .size(options.size)
                     .multiline(false)
-                    .as_control()
+                    .of_control_height()
                     .line_numbers(false)
                     .submits(true)
                     .read_only(options.read_only)

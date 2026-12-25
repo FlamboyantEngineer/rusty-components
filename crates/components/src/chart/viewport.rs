@@ -414,6 +414,17 @@ impl ViewState {
         visible.0 > extent.0 || visible.1 < extent.1
     }
 
+    /// A drag that pans goes on from the `zoomed` view, with the pointer at `x`, when the zoom
+    /// changed the one `before`.
+    fn go_on_from(&mut self, before: (f64, f64), zoomed: (f64, f64), x: f32) {
+        if zoomed != before && matches!(self.drag, Some(Drag::Pan { .. })) {
+            self.drag = Some(Drag::Pan {
+                range: zoomed,
+                from: x,
+            });
+        }
+    }
+
     /// Zooms by `factor` (below 1 zooms in) around `anchor` in the displayed space.
     fn zoom(&mut self, scale: AxisScale, extent: (f64, f64), factor: f64, anchor: f64) {
         let (low, high) = self.visible(scale, extent);
@@ -534,14 +545,7 @@ pub(crate) fn viewport(
             let anchor = shown_at(state, pos.x);
             let before = state.visible(scale, extent);
             state.zoom(scale, extent, 1.0 / f64::from(zoom), anchor);
-            let zoomed = state.visible(scale, extent);
-            // A drag goes on from the zoomed view.
-            if zoomed != before && matches!(state.drag, Some(Drag::Pan { .. })) {
-                state.drag = Some(Drag::Pan {
-                    range: zoomed,
-                    from: pos.x,
-                });
-            }
+            state.go_on_from(before, state.visible(scale, extent), pos.x);
         }
     }
     if response.secondary_clicked()

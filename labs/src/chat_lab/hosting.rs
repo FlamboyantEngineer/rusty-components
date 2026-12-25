@@ -113,7 +113,7 @@ impl HostDemo {
             "2026-04-20T10:30:00",
             answer,
         );
-        reply.created_at = lab_time(time);
+        reply.created_at = lab_time(ui.input(|input| input.time));
         self.messages.push(sent);
         self.messages.push(reply);
         self.files.clear();

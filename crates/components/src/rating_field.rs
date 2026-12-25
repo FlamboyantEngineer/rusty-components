@@ -317,9 +317,9 @@ impl RatingLook {
                     focus_rect = Some(item);
                 }
                 hold_arrows_along(ui, response.id, Arrows::Rising);
-                let step = step_pressed(ui, Arrows::Rising, false)
+                let pressed = step_pressed(ui, Arrows::Rising, false)
                     .filter(|step| matches!(step, Step::Next | Step::Previous));
-                if let Some(step) = step {
+                if let Some(step) = pressed {
                     // At an end an arrow picks the rating it stands on, where that is not picked.
                     let target = step_target(step, index, ratings.len(), |_| true);
                     move_to = target.or((!selected).then_some(index));

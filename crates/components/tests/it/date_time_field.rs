@@ -369,7 +369,7 @@ fn a_focused_segment_takes_an_on_screen_keyboard() {
 
 /// Opens the calendar with the keyboard focus on its day.
 fn open_calendar(harness: &mut Harness<'_, State>) {
-    calendar_button(&harness).click();
+    calendar_button(harness).click();
     harness.run();
     harness.run();
 }

@@ -116,7 +116,7 @@ pub struct CodeEditor<'a> {
     indent_with_tab: bool,
     auto_close_brackets: bool,
     submits: bool,
-    as_control: bool,
+    control_height: bool,
     width: Option<f32>,
     toolbar: Option<Toolbar<'a>>,
     diagnostics: &'a [CodeDiagnostic],
@@ -164,7 +164,7 @@ impl<'a> CodeEditor<'a> {
             indent_with_tab: false,
             auto_close_brackets: false,
             submits: false,
-            as_control: false,
+            control_height: false,
             width: None,
             toolbar: None,
             diagnostics: &[],
@@ -240,9 +240,17 @@ impl<'a> CodeEditor<'a> {
     }
 
     /// One line as high as a control of its size, in the size's type, as in an expression field.
-    pub(crate) fn as_control(mut self) -> Self {
-        self.as_control = true;
+    pub(crate) fn of_control_height(mut self) -> Self {
+        self.control_height = true;
         self
+    }
+
+    fn metrics(&self, theme: &Theme) -> Metrics {
+        if self.control_height {
+            Metrics::of_control(theme, self.size)
+        } else {
+            Metrics::of(theme, self.size)
+        }
     }
 
     /// The width; the available width, at most 420 points, by default.
@@ -314,11 +322,7 @@ impl<'a> CodeEditor<'a> {
             };
             (id, id.with("input"))
         });
-        let metrics = if self.as_control {
-            Metrics::of_control(&theme, self.size)
-        } else {
-            Metrics::of(&theme, self.size)
-        };
+        let metrics = self.metrics(&theme);
         let editable = enabled && !self.read_only;
 
         // RC-CODE-EDITOR-1.1: imported CRLF and CR read as LF; that alone reports no edit.

@@ -247,8 +247,8 @@ impl ImageLoader for PictureLoader {
     }
 
     fn forget(&self, uri: &str) {
-        self.entries()
-            .retain(|kept, _| kept != uri && without_frame(kept) != Some(uri));
+        let is_picture = |kept: &str| [Some(kept), without_frame(kept)].contains(&Some(uri));
+        self.entries().retain(|kept, _| !is_picture(kept));
     }
 
     fn forget_all(&self) {

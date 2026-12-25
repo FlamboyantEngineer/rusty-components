@@ -144,6 +144,16 @@ impl Memory {
             None => self.known.push(option.clone()),
         }
     }
+
+    /// Remembers the options of the current value, `ids` in `all`, and only those.
+    fn keep_chosen(&mut self, ids: &[String], all: &[PickerEntry]) {
+        self.known.retain(|option| ids.contains(&option.id));
+        for id in ids {
+            if let Some(option) = picker_options(all).find(|option| option.id == *id) {
+                self.remember(option);
+            }
+        }
+    }
 }
 
 /// The source of the suggestions.
@@ -600,14 +610,8 @@ impl Combobox<'_> {
         };
         let creates = self.allows_create;
         let creatable = |create_text: &str| creates && creatable(create_text, all);
-        // Remember the options of the current value, and only those.
         let ids = self.value.ids();
-        run.memory.known.retain(|option| ids.contains(&option.id));
-        for id in &ids {
-            if let Some(option) = picker_options(all).find(|option| option.id == *id) {
-                run.memory.remember(option);
-            }
-        }
+        run.memory.keep_chosen(&ids, all);
         let chosen_label = |memory: &Memory, ids: &[String]| -> String {
             match ids.first() {
                 Some(id) if !multiple => name_of(id, all, &self.known_options, &memory.known)

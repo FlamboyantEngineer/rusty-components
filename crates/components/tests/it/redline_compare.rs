@@ -327,20 +327,22 @@ fn tab_reaches_every_decision_of_a_long_comparison() {
         host.new[n].text = format!("Paragraph {n} reworded.");
     }
     host.decide = true;
+    let is_focused = |node: &egui_kittest::Node<'_>| node.accesskit_node().is_focused();
     let mut long = scrolled(host);
     long.focus(Role::Button, "Next change").run();
     let mut seen = Vec::new();
     for _ in 0..8 {
         long.press(Key::Tab).run();
         long.run();
-        let node = long.get_by(|node| node.is_focused());
+        let node = long.query_all_by(|_| true).find(is_focused);
+        let node = node.expect("a button has the focus");
         let rect = node.rect();
         assert!(rect.top() > 0.0 && rect.bottom() <= 408.0, "{rect:?}");
         seen.push(node.accesskit_node().label().unwrap_or_default());
     }
     assert_eq!(seen, ["Accept", "Reject"].repeat(4));
     let focused = |long: &Harness<'_, Host>| {
-        let node = long.query_by(|node| node.is_focused());
+        let node = long.query_all_by(|_| true).find(is_focused);
         node.and_then(|node| node.accesskit_node().label())
     };
     long.hover_at(egui::pos2(100.0, 200.0));

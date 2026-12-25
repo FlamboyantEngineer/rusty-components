@@ -1,6 +1,8 @@
 //! Sizes, zooms and positions no widget can draw (not a number, infinite, zero or negative) leave
 //! the default in place: the widget draws what it draws without them.
 
+use std::collections::BTreeSet;
+
 use egui::Ui;
 use egui_kittest::{
     Harness,
@@ -323,7 +325,7 @@ fn spaces_and_lengths_are_lengths() {
     assert_default("CardGrid::min_item_width", &NO_LENGTH, |ui, value| {
         let cards = [CardGridItem::new("a", "A"), CardGridItem::new("b", "B")];
         let grid = with(CardGrid::new("cards"), value, CardGrid::min_item_width);
-        grid.show(ui, &cards, &mut Default::default(), |ui, _, _| {
+        grid.show(ui, &cards, &mut BTreeSet::default(), |ui, _, _| {
             ui.label("bed");
         });
     });
@@ -356,7 +358,7 @@ fn collections_have_a_greatest_height() {
         .collect();
     assert_default("ListView::max_height", &NO_LENGTH, |ui, value| {
         let list = with(ListView::new("list"), value, ListView::max_height);
-        list.show(ui, &items, &mut Default::default(), |_, _| ());
+        list.show(ui, &items, &mut BTreeSet::default(), |_, _| ());
     });
     let nodes: Vec<TreeNode> = (0..30)
         .map(|n| TreeNode::new(format!("k{n}"), format!("Item {n}")))
@@ -462,7 +464,10 @@ fn a_state_graph_has_a_height() {
 #[test]
 fn comparisons_have_a_greatest_height() {
     use rusty_components::TextDiff;
-    let lines = |word: &str| (0..60).map(|n| format!("{word} {n}\n")).collect::<String>();
+    let lines = |word: &str| {
+        let lines: Vec<String> = (0..60).map(|n| format!("{word} {n}")).collect();
+        lines.join("\n")
+    };
     let (old, new) = (lines("old"), lines("new"));
     assert_default("TextDiff::max_height", &NO_LENGTH, |ui, value| {
         with(TextDiff::new(&old, &new), value, TextDiff::max_height).show(ui);
