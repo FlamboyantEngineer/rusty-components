@@ -42,7 +42,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   precedence over `leading` media, which is decorative. A row is named by its title and meta
   (`Title, meta`); `spoken_meta` replaces the meta in the name, as a count drawn as digits is
   read as words.
-- **2.5** `current` fills the row with the selected color and reports it selected.
+- **2.5** `current` fills the row with the selected color and reports it current.
 - **2.6** A disabled row draws muted, opens no link, ignores presses and leaves the tab
   sequence and arrow navigation.
 - **2.7** Tone `Danger` draws the meta line in the danger color.

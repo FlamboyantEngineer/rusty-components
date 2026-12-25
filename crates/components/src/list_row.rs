@@ -572,12 +572,13 @@ impl ListUi<'_> {
                 Kind::Action => Role::Button,
                 Kind::Link | Kind::Static => Role::ListItem,
             };
-            let mut info = WidgetInfo::labeled(role, enabled, name);
-            if row.current {
-                info.selected = Some(true);
-            }
-            info
+            WidgetInfo::labeled(role, enabled, name)
         });
+        if row.current {
+            crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
+                node.set_aria_current(egui::accesskit::AriaCurrent::True);
+            });
+        }
         if enabled && kind != Kind::Static {
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
