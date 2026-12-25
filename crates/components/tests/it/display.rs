@@ -1239,7 +1239,7 @@ fn a_file_error_is_announced_once() {
     );
     harness.run_steps(3);
     let again = announced(&mut harness, |files| {
-        files.remove(0);
+        *files = files.split_off(1);
     });
     assert_eq!(again, Vec::<String>::new());
 }
