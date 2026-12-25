@@ -2738,7 +2738,7 @@ fn row_controls_and_details_of_one_name_work_in_every_row() {
                         let (label, at) = match slot {
                             TableSlot::Actions => ("Note", *row),
                             TableSlot::Detail => ("Detail", row + 2),
-                            _ => return,
+                            TableSlot::Cell(_) | TableSlot::Editor(_) => return,
                         };
                         if let Some(note) = notes.get_mut(at) {
                             ui.add(rusty_components::Input::new(note).label(label));

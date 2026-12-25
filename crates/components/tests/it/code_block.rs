@@ -559,11 +559,14 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
 fn wrapped_code_breaks_at_spaces() {
     let rows = |harness: &Harness<'_, Host>, start: &str| -> Vec<String> {
         let shapes = &harness.output().shapes;
-        let galley = shapes.iter().find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(text) if text.galley.text().starts_with(start) => {
+        let galley = shapes.iter().find_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text().starts_with(start)
+            {
                 Some(text.galley.clone())
+            } else {
+                None
             }
-            _ => None,
         });
         let galley = galley.map(|galley| galley.rows.iter().map(|row| row.text()).collect());
         galley.unwrap_or_default()

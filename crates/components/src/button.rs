@@ -337,6 +337,39 @@ impl Button {
         (fill, border, text)
     }
 
+    /// What the button senses: `self.enabled` counts the `Ui`'s state too.
+    fn sense(&self) -> Sense {
+        if !self.enabled && !self.focusable_when_disabled {
+            Sense::hover()
+        } else if !self.enabled || self.pending {
+            Sense::focusable_noninteractive()
+        } else if self.tab_stop {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        }
+    }
+
+    /// Tells assistive technology the button's name and state.
+    fn describe(&self, ui: &Ui, response: &Response) {
+        crate::common::access::widget_info(response, &|| {
+            let name = self.name.as_deref().unwrap_or_else(|| self.label.text());
+            let mut info = WidgetInfo::labeled(Role::Button, self.enabled && !self.pending, name);
+            if self.selected {
+                info.selected = Some(true);
+            }
+            info
+        });
+        if self.pending {
+            // `aria-disabled` and a busy spinner (RC-BUTTON-1.5).
+            crate::common::access::accesskit_node(
+                ui.ctx(),
+                response.id,
+                &mut egui::accesskit::Node::set_busy,
+            );
+        }
+    }
+
     /// The fill and border of a selected button (RC-BUTTON-1.7).
     fn select(&self, theme: &Theme, fill: &mut Color32, border: &mut Color32) {
         // As in the stylesheet, selection fills only the variants without a fill of their own.
@@ -452,33 +485,9 @@ impl Widget for Button {
                 height,
             )
         };
-        let sense = if !enabled && !this.focusable_when_disabled {
-            Sense::hover()
-        } else if !enabled || this.pending {
-            Sense::focusable_noninteractive()
-        } else if this.tab_stop {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
-        let (rect, response) = ui.allocate_exact_size(desired, sense);
+        let (rect, response) = ui.allocate_exact_size(desired, this.sense());
         let response = crate::common::press::once(response);
-        crate::common::access::widget_info(&response, &|| {
-            let name = this.name.as_deref().unwrap_or_else(|| this.label.text());
-            let mut info = WidgetInfo::labeled(Role::Button, enabled && !this.pending, name);
-            if this.selected {
-                info.selected = Some(true);
-            }
-            info
-        });
-        if this.pending {
-            // `aria-disabled` and a busy spinner (RC-BUTTON-1.5).
-            crate::common::access::accesskit_node(
-                ui.ctx(),
-                response.id,
-                &mut egui::accesskit::Node::set_busy,
-            );
-        }
+        this.describe(ui, &response);
 
         if ui.is_rect_visible(rect) {
             let hovered = response.hovered() && enabled && !this.pending;

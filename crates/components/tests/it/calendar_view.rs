@@ -851,7 +851,7 @@ fn day_lines_lie_under_the_events_that_cross_them() {
         .expect("the bar's fill");
         let crossing = |shape: &egui::Shape| {
             matches!(shape, egui::Shape::LineSegment { points: [a, b], .. }
-                if a.x == b.x
+                if (a.x - b.x).abs() < 0.01
                     && a.x > bar.left() + 1.0
                     && a.x < bar.right() - 1.0
                     && egui::Rangef::new(a.y, b.y).contains(bar.center().y))

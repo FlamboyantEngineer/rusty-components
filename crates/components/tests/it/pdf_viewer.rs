@@ -273,7 +273,7 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             host.downloads.extend(response.download);
             if host.dialog {
                 egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
-                    let _ = ui.button("Agree");
+                    let _agree = ui.button("Agree");
                 });
             }
         },

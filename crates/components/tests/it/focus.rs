@@ -978,7 +978,7 @@ fn going_back_a_step_keeps_the_place() {
     for vertical in [false, true] {
         let mut harness = Harness::new_ui_state(
             move |ui, current: &mut String| {
-                let _ = ui.button("Before");
+                let _before = ui.button("Before");
                 let names = ["One", "Two", "Three"];
                 let steps = Steps::new(names.map(|name| Step::new(name, name)))
                     .current(current.clone())
@@ -987,7 +987,7 @@ fn going_back_a_step_keeps_the_place() {
                 if let Some(step) = steps.show(ui).action {
                     *current = step;
                 }
-                let _ = ui.button("After");
+                let _after = ui.button("After");
             },
             "Three".to_owned(),
         );

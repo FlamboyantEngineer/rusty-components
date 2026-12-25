@@ -546,12 +546,12 @@ fn a_disabled_primary_button_stays_readable() {
             let (fill, _, ink) = drawn_look(&harness).expect("a frame");
             let ground = theme.canvas().blend(fill);
             let ink = ground.blend(ink);
-            let full = Theme::mix(
+            let mixed = Theme::mix(
                 theme.canvas(),
                 theme.on_fill(),
                 theme.tokens.disabled_opacity,
             );
-            assert!(contrast(ink, full) < 1.02, "{look:?} {variant:?}: {ink:?}");
+            assert!(contrast(ink, mixed) < 1.02, "{look:?} {variant:?}: {ink:?}");
             let least = if look == (Flavor::Reference, egui::Theme::Light) {
                 2.2
             } else {

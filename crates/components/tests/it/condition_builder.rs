@@ -459,7 +459,7 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
 }
 
-// RC-CONDITION-BUILDER-1.2, RC-SEGMENTED-CHOICE-1.1: in the head of a group the all-or-any choice
+// RC-CONDITION-BUILDER-1.2, RC-SEGMENTED-1.3: in the head of a group the all-or-any choice
 // is as wide as its options, and the buttons that add read as something to press.
 #[test]
 fn the_combinator_is_no_wider_than_its_options() {

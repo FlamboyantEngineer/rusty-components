@@ -1651,7 +1651,7 @@ fn escape_under_the_log_stays_out_of_it() {
             // In from the edge, as in a composer: inside the messages' own width.
             ui.horizontal(|ui| {
                 ui.add_space(80.0);
-                let _ = ui.button("Attach files");
+                let _attach = ui.button("Attach files");
             });
         });
     harness.run_steps(6);
