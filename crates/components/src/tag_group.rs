@@ -206,6 +206,7 @@ impl TagGroup {
             editable: false,
             focus_after_remove: None,
         };
+        let members = crate::common::access::Members::of(ui);
         let widths = layout.widths(ui, width);
         let places = flow(top_left, width, &widths, look.height, GAP);
         let outcome = layout.show(ui, &places, selection);
@@ -216,6 +217,7 @@ impl TagGroup {
         let used = Rect::from_min_max(top_left, pos2(top_left.x + width, bottom));
         ui.allocate_rect(used, Sense::hover());
         let response = ui.interact(used, id, Sense::hover());
+        members.join(&response);
         set_group_node(ui, id, &self.label);
         TagGroupResponse {
             response,
@@ -409,6 +411,7 @@ impl TagsLayout<'_, '_> {
             } else {
                 Sense::CLICK
             };
+            let members = crate::common::access::Members::of(ui);
             let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
             let is_selected = selection.contains(&tag.key);
             let shows_remove = self.shows_remove(index);
@@ -467,6 +470,7 @@ impl TagsLayout<'_, '_> {
 
             if editing_this {
                 self.editor(ui, rect, &theme, &mut out);
+                members.join_id(ui.ctx(), tag_id);
                 continue;
             }
             let end = if shows_remove {
@@ -504,6 +508,7 @@ impl TagsLayout<'_, '_> {
                     remove_at = Some(vec![index]);
                 }
             }
+            members.join_id(ui.ctx(), tag_id);
         }
         if let Some(indices) = remove_at {
             out.removed = indices

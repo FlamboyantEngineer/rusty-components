@@ -206,6 +206,7 @@ impl<'a> MultiDateField<'a> {
         // `.ui-multi-date-field__calendar { padding: 8px; border: 1px solid field-border }`.
         let frame_slot = ui.painter().add(Shape::Noop);
         let top_left = ui.cursor().min;
+        let members = crate::common::access::Members::of(ui);
         let inner = ui
             .scope_builder(
                 egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
@@ -239,6 +240,7 @@ impl<'a> MultiDateField<'a> {
         let frame = egui::Rect::from_min_max(top_left, inner.rect.max + vec2(9.0, 9.0));
         ui.allocate_rect(frame, Sense::hover());
         let response = ui.interact(frame, id.with("calendar"), Sense::hover());
+        members.join(&response);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if disabled {

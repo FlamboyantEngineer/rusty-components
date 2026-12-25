@@ -248,6 +248,7 @@ impl GridSizePicker {
             }
         });
 
+        let members = crate::common::access::Members::of(ui);
         let mut selected = None;
         let mut painter = ui.painter().clone();
         if !enabled {
@@ -317,6 +318,7 @@ impl GridSizePicker {
                 }
             }
         }
+        members.join(&response);
         if memory.focus && enabled {
             ui.memory_mut(|m| m.request_focus(cell_id(memory.focused)));
         }

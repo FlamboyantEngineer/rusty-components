@@ -722,7 +722,11 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
+                        let members = crate::common::access::Members::of(ui);
                         self.row(ui, pass, visit, expanded, rect, &theme, actions);
+                        if let Some(visit) = visits.get(visit) {
+                            members.join_id(ui.ctx(), pass.id.with(("row", &visit.node.id)));
+                        }
                     }
                     Line::Loader { visit } => {
                         if let Some(visit) = visits.get(visit) {
@@ -739,6 +743,7 @@ impl<'a> Tree<'a> {
         if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
         }
+        let members = crate::common::access::Members::of(ui);
         let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
         if let Some(focused) = *pass.focused {
@@ -764,6 +769,7 @@ impl<'a> Tree<'a> {
             memory.stop.clone_from(&stop);
         }
         response.response = ui.interact(outer, id, Sense::hover());
+        members.join(&response.response);
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading && !empty;

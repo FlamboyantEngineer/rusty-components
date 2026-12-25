@@ -636,6 +636,7 @@ fn draw_cells(
         node.set_role(accesskit::Role::Group);
     });
 
+    let members = crate::common::access::Members::of(ui);
     let chars: Vec<char> = value.chars().collect();
     let active = active_cell(value, shape.length);
     let focused =
@@ -712,6 +713,7 @@ fn draw_cells(
         ));
     }
 
+    members.join(&group);
     // The rings outside the cells go under every cell, so they outline the group rather than
     // cross the cells beside them; a focused cell is drawn last, over its neighbours.
     // Shadcn joins each group of cells into one box, so its ring goes around the group.

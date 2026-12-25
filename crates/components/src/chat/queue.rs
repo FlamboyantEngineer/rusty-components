@@ -36,6 +36,7 @@ pub(super) fn show(
     // .ui-chat__queue: a box 12px narrower than the composer on each side, on its top edge,
     // top corners rounded; padding 6px 8px 6px 4px; gap 4px.
     let radius = rusty_theme::radius(tokens.radius_xl);
+    let members = crate::common::access::Members::of(ui);
     let response = Frame::new()
         .fill(theme.surface())
         .stroke(egui::Stroke::new(1.0, theme.border()))
@@ -85,6 +86,7 @@ pub(super) fn show(
         true,
         &label,
     );
+    members.join(&response.response);
     action
 }
 

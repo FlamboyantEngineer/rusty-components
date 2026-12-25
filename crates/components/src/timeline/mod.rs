@@ -506,6 +506,7 @@ impl<'a> Timeline<'a> {
         let border = theme.border();
         let soft = Theme::mix(Color32::TRANSPARENT, border, tokens.tint_border);
 
+        let members = crate::common::access::Members::of(ui);
         // The row names, pinned to the start (RC-TIMELINE-1.1, 1.4).
         ui.painter()
             .rect_filled(names, CornerRadius::ZERO, theme.surface());
@@ -856,6 +857,7 @@ impl<'a> Timeline<'a> {
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let label = self.label.clone();
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&response);
         crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
             response,

@@ -527,6 +527,7 @@ impl<'a> StepListEditor<'a> {
         let column_width = column_width(width, self.columns.len());
         let mut edited = false;
         let focus_first = memory.focusing == Some(FocusTarget::Field(step.id.clone()));
+        let members = crate::common::access::Members::of(ui);
         let group =
             ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::left_to_right(Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
@@ -563,6 +564,7 @@ impl<'a> StepListEditor<'a> {
         );
         let label = format!("Step {number}");
         widget_info(&named, &|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&named);
         edited
     }
 

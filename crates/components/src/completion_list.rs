@@ -423,6 +423,7 @@ impl<'a> CompletionList<'a> {
         let mut hovered = None;
         let mut action = None;
         let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
+        let members = crate::common::access::Members::of(ui);
         let scroll = egui::ScrollArea::vertical()
             .id_salt(self.id.with("scroll"))
             .max_height(height_left(ui).min(240.0))
@@ -469,11 +470,12 @@ impl<'a> CompletionList<'a> {
                     });
             });
         let label = self.label.unwrap_or(strings::SUGGESTIONS).to_owned();
+        let listbox = ui.interact(scroll.inner_rect, self.id, Sense::hover());
         accesskit_node(ui.ctx(), self.id, &mut |node| {
             node.set_role(Role::ListBox);
             node.set_label(label.as_str());
         });
-        ui.interact(scroll.inner_rect, self.id, Sense::hover());
+        members.join(&listbox);
         (hovered, action)
     }
 }

@@ -362,6 +362,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
     /// `.ui-form-layout-designer__palette { display: flex; flex-wrap: wrap; gap: 6px }`.
     fn draw_palette(&self, ui: &mut Ui, memory: &Memory, actions: &mut Vec<Action>) {
         let theme = Theme::of(ui);
+        let members = crate::common::access::Members::of(ui);
         let inner = ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             for entry in self.palette {
@@ -386,6 +387,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         widget_info(&inner.response, &|| {
             WidgetInfo::labeled(egui::Role::Group, true, strings::FORM_LAYOUT_PALETTE)
         });
+        members.join(&inner.response);
     }
 
     fn draw_canvas(
@@ -440,6 +442,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         };
         // `.ui-form-layout-designer__canvas { padding: 8px; border: 1px dashed border-strong;
         // min-height: 3em }`.
+        let members = crate::common::access::Members::of(ui);
         let frame = Frame::new().inner_margin(Margin::same(8));
         let response = frame
             .show(ui, |ui| {
@@ -467,6 +470,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         let rect = response.rect;
         let mut shapes = Vec::new();
         let corner = rusty_theme::radius(tokens.radius);
+        members.join_id(ui.ctx(), hit.id);
         dashed_frame(
             &mut shapes,
             rect,
@@ -936,6 +940,7 @@ impl Canvas<'_> {
                 Stroke::new(1.0, theme.border())
             })
             .corner_radius(rusty_theme::radius(tokens.radius));
+        let members = crate::common::access::Members::of(ui);
         let response = ui
             .scope(|ui| {
                 if dragging {
@@ -970,6 +975,7 @@ impl Canvas<'_> {
             .inner;
         let rect = response.rect;
         let painter = ui.painter();
+        members.join_id(ui.ctx(), hit.id);
         if node.locked {
             // `[data-locked] { border-style: dashed }`.
             let mut shapes = Vec::new();

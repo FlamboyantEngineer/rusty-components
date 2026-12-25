@@ -457,6 +457,7 @@ impl<T> Board<'_, T> {
         let mut next_cards = Vec::new();
         let mut held_drawn = false;
         let mut next_headers = Vec::new();
+        let members = crate::common::access::Members::of(ui);
         let start = ui.cursor().min;
         ScrollArea::horizontal()
             .id_salt(id.with("viewport"))
@@ -483,6 +484,7 @@ impl<T> Board<'_, T> {
                 }
                 for (lane_index, lane_cells) in cells.iter().enumerate() {
                     let lane = self.lanes.get(lane_index);
+                    let lane_members = crate::common::access::Members::of(ui);
                     let lane_top = ui.cursor().min.y;
                     let lane_collapsed =
                         lane.is_some_and(|lane| run.memory.collapsed_lanes.contains(&lane.id));
@@ -526,6 +528,7 @@ impl<T> Board<'_, T> {
                             Sense::hover(),
                         );
                         cell_response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
+                        let members = crate::common::access::Members::of(ui);
                         ui.painter().rect_filled(
                             rect,
                             rusty_theme::radius(run.theme.tokens.radius),
@@ -558,6 +561,7 @@ impl<T> Board<'_, T> {
                             ) else {
                                 continue;
                             };
+                            let members = crate::common::access::Members::of(&cell_ui);
                             let rect = self.card(
                                 &mut cell_ui,
                                 &mut run,
@@ -582,6 +586,7 @@ impl<T> Board<'_, T> {
                                     ),
                                 },
                             );
+                            members.join_id(cell_ui.ctx(), id.with(("card", key.as_str())));
                             if tracked {
                                 next_cards.push((rect, key.clone(), lane_index, column_index));
                             }
@@ -612,6 +617,7 @@ impl<T> Board<'_, T> {
                             }
                         }
                         cell_ui.add_space(4.0);
+                        members.join(&cell_response);
                         // By the heights the cards measured this pass, not the ones drawn.
                         tallest = tallest.max(cell_ui.min_rect().height() + run.memory.grown);
                         // Where a dragged card would land (RC-BOARD-2.2).
@@ -652,6 +658,7 @@ impl<T> Board<'_, T> {
                             ui.interact(rect, id.with(("lane", lane_index)), Sense::hover());
                         let title = lane.title.clone();
                         lane_response.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
+                        lane_members.join(&lane_response);
                     }
                 }
                 let drags = [&run.memory.drag, &run.memory.column_drag];
@@ -717,6 +724,7 @@ impl<T> Board<'_, T> {
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&response);
         run.out.response = response;
         crate::common::memory::put_state(ui.ctx(), id, run.memory);
         run.out

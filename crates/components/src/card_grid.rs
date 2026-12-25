@@ -192,6 +192,7 @@ impl CardGrid {
         let mut focused: Option<usize> = None;
         let top = ui.cursor().min;
         let mut y = top.y;
+        let members = crate::common::access::Members::of(ui);
         for (row_index, row) in items.chunks(columns).enumerate() {
             let mut row_height: f32 = 0.0;
             let heights_key = id.with(("row height", row_index));
@@ -209,6 +210,7 @@ impl CardGrid {
                     (true, true) => Sense::click(),
                     (true, false) => Sense::CLICK,
                 };
+                let members = crate::common::access::Members::of(ui);
                 let response = crate::common::press::once(ui.interact(cell, item_id, sense));
                 let selected = selection.contains(&item.key);
                 let text = item.text_value.clone();
@@ -243,6 +245,7 @@ impl CardGrid {
                 );
                 child.set_width(cell_width);
                 content(&mut child, item, slot);
+                members.join_id(ui.ctx(), item_id);
                 let height = child.min_rect().height();
                 row_height = row_height.max(height);
                 let drawn = Rect::from_min_size(pos2(x, y), vec2(cell_width, height));
@@ -301,6 +304,7 @@ impl CardGrid {
         }
         let used = Rect::from_min_max(top, pos2(top.x + width, (y - self.gap).max(top.y)));
         let response = ui.allocate_rect(used, Sense::hover());
+        members.join(&response);
         memory.focused = focused.is_some();
         // Arrow keys in two dimensions, Home and End, typeahead (RC-CARD-5.1).
         if let Some(from) = focused {

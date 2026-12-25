@@ -441,6 +441,7 @@ impl<'a> RelationMatrix<'a> {
             .fill(theme.canvas())
             .stroke(Stroke::new(1.0, theme.border()))
             .corner_radius(rusty_theme::radius(theme.tokens.radius));
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
             ScrollArea::both()
                 .id_salt(id.with("scroll"))
@@ -453,6 +454,7 @@ impl<'a> RelationMatrix<'a> {
                 });
         });
         let response = inner.response;
+        members.join(&response);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(accesskit::Role::Grid);
             node.set_label(self.label.clone());

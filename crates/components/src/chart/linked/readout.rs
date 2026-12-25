@@ -208,6 +208,7 @@ pub(super) fn show(
             access::widget_info(&table, &|| {
                 WidgetInfo::labeled(Role::Table, true, "Cursor readings")
             });
+            let members = access::Members::of(ui);
             let border = Stroke::new(1.0, theme.border());
             let painter = ui.painter().clone();
             painter.rect_filled(
@@ -317,5 +318,6 @@ pub(super) fn show(
                     x += width;
                 }
             }
+            members.join(&table);
         });
 }

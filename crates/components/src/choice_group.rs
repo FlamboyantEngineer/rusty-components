@@ -220,6 +220,7 @@ fn choice_box<R>(
     role: Role,
     each: impl FnOnce(&mut Ui) -> R,
 ) -> (Response, R) {
+    let members = crate::common::access::Members::of(ui);
     let inner = match look.orientation {
         ChoiceOrientation::Vertical => ui.vertical(|ui| {
             ui.spacing_mut().item_spacing = vec2(16.0, 2.0);
@@ -245,6 +246,7 @@ fn choice_box<R>(
         );
     }
     let response = ui.interact(rect, id, Sense::hover());
+    members.join(&response);
     let horizontal = look.orientation == ChoiceOrientation::Horizontal;
     accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(role);

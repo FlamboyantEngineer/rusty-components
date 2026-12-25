@@ -1,5 +1,7 @@
 //! What assistive technology reads of an adjustable control, and moves it with (specs/FOCUS.md).
 
+use std::collections::BTreeSet;
+
 use egui::{
     Role, Ui,
     accesskit::{Action, ActionData, ActionRequest, AriaCurrent},
@@ -10,10 +12,12 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BooleanField, BooleanVariant, CardGrid, CardGridItem, ColorField, Combobox, DockPane,
-    DockPanel, ListView, ListViewEntry, ListViewItem, NavigationLink, NavigationMenu, Orientation,
-    Pane, PeoplePicker, PickerOption, ResizeHandle, SegmentedChoice, SelectionMode, SplitView,
-    Step, Steps, Tabs, ZoomControl,
+    ActionRow, Board, BoardColumn, BooleanField, BooleanVariant, CardGrid, CardGridItem, Choice,
+    ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, DockPane, DockPanel, EmojiPicker,
+    GridSizePicker, ListView, ListViewEntry, ListViewItem, NavigationLink, NavigationMenu,
+    Orientation, Pane, PeoplePicker, PickerOption, PinInput, RatingField, ResizeHandle, RowAction,
+    SegmentedChoice, SelectionMode, SplitView, Step, Steps, SwatchItem, Table, TableColumn,
+    TableSlot, TableState, Tabs, Tag, TagGroup, TagsInput, Tree, TreeNode, TreeState, ZoomControl,
 };
 
 use super::support::Drive as _;
@@ -394,4 +398,234 @@ fn disabled_and_read_only_pickers_say_so() {
         assert_eq!(node.is_disabled(), disabled, "{label}");
         assert_eq!(node.data().is_read_only(), !disabled, "{label}");
     }
+}
+
+/// The nodes around a control, from the nearest out, without the plain containers egui's layouts
+/// add: their role, name and place.
+fn around(harness: &Harness<'_, ()>, role: Role, label: &str) -> Vec<(Role, String, bool)> {
+    let mut chain = Vec::new();
+    let mut at = harness
+        .get_by_role_and_label(role, label)
+        .accesskit_node()
+        .parent();
+    while let Some(node) = at {
+        if !matches!(node.role(), Role::GenericContainer | Role::ScrollView) {
+            let placed = node.raw_bounds().is_some_and(|rect| {
+                [rect.x0, rect.y0, rect.x1, rect.y1]
+                    .iter()
+                    .all(|side| side.is_finite())
+                    && rect.x1 > rect.x0
+                    && rect.y1 > rect.y0
+            });
+            chain.push((node.role(), node.label().unwrap_or_default(), placed));
+        }
+        at = node.parent();
+    }
+    chain
+}
+
+/// The control is inside each of `containers`, from the nearest out, and each has a place.
+#[track_caller]
+fn assert_inside(
+    show: impl Fn(&mut Ui) + 'static,
+    (role, label): (Role, &str),
+    containers: &[(Role, &str)],
+) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 700.0))
+        .build_ui_state(move |ui, (): &mut ()| show(ui), ());
+    harness.run();
+    let chain = around(&harness, role, label);
+    let mut outward = chain.iter();
+    for (role, name) in containers {
+        let found = outward.find(|(found, label, _)| found == role && label == name);
+        assert!(
+            found.is_some_and(|(.., placed)| *placed),
+            "{label} is inside the placed {role:?} {name}: {chain:?}"
+        );
+    }
+}
+
+// RC-FOCUS-2.3: choices, ratings and code cells stand in their group.
+#[test]
+fn choices_are_inside_their_group() {
+    assert_inside(
+        |ui| {
+            ChoiceGroup::new("Plan", &mut Some("a".to_owned()))
+                .choices([
+                    Choice::new("a".to_owned(), "Basic"),
+                    Choice::new("b".to_owned(), "Plus"),
+                ])
+                .show(ui);
+        },
+        (Role::RadioButton, "Plus"),
+        &[(Role::RadioGroup, "Plan")],
+    );
+    assert_inside(
+        |ui| {
+            RatingField::new("Taste", &mut Some(2.0)).show(ui);
+        },
+        (Role::RadioButton, "3 out of 5"),
+        &[(Role::RadioGroup, "Taste")],
+    );
+    assert_inside(
+        |ui| {
+            PinInput::new("Code", &mut String::new(), 6).show(ui);
+        },
+        (Role::TextInput, "Character 2 of 6"),
+        &[(Role::Group, "Code")],
+    );
+    assert_inside(
+        |ui| {
+            GridSizePicker::new().show(ui);
+        },
+        (Role::Cell, "2 rows by 3 columns"),
+        &[(Role::Grid, "Table size")],
+    );
+    assert_inside(
+        |ui| {
+            ColorSwatchPicker::new(&mut None)
+                .item(SwatchItem::new("#ff0000"))
+                .show(ui);
+        },
+        (Role::ListBoxOption, "Red"),
+        &[(Role::ListBox, "Color swatches")],
+    );
+}
+
+// RC-FOCUS-2.3: a table's rows are in the grid, its cells in their row, a cell's controls in it.
+#[test]
+fn rows_and_cells_are_inside_their_table() {
+    let show = |ui: &mut Ui| {
+        let columns = [
+            TableColumn::new("name", "Name", |row: &&str| (*row).into()),
+            TableColumn::new("size", "Size", |row: &&str| {
+                format!("{row} size").as_str().into()
+            })
+            .footer(|_| "Sum".into()),
+        ];
+        Table::new("Fruit", &["Apples", "Pears"], &columns, |row| {
+            (*row).to_owned()
+        })
+        .row_controls(60.0)
+        .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+            if slot == TableSlot::Actions {
+                let _ = ui.button(format!("Open {row}"));
+            }
+        });
+    };
+    let row = [(Role::Row, "Pears"), (Role::Grid, "Fruit")];
+    assert_inside(show, (Role::RowHeader, "Pears"), &row);
+    assert_inside(show, (Role::Cell, "Pears size"), &row);
+    assert_inside(show, (Role::Button, "Open Pears"), &row);
+    assert_inside(show, (Role::ColumnHeader, "Size"), &row[1..]);
+    assert_inside(show, (Role::Cell, "Sum"), &[(Role::Row, "Summary"), row[1]]);
+}
+
+// RC-FOCUS-2.3: the rows and items of a list, a card grid, a tree and a board.
+#[test]
+fn items_are_inside_their_collection() {
+    assert_inside(
+        |ui| {
+            let entries: Vec<ListViewEntry> = ["Apples", "Pears"]
+                .map(|name| ListViewItem::new(name, name).into())
+                .into();
+            ListView::new("list").label("Fruit").show(
+                ui,
+                &entries,
+                &mut BTreeSet::new(),
+                |ui, item| {
+                    let _ = ui.button(format!("Eat {}", item.key()));
+                },
+            );
+        },
+        (Role::Button, "Eat Pears"),
+        &[(Role::Row, "Pears"), (Role::Grid, "Fruit")],
+    );
+    assert_inside(
+        |ui| {
+            let items = [CardGridItem::new("a", "Apples")];
+            CardGrid::new("cards").label("Fruit").show(
+                ui,
+                &items,
+                &mut BTreeSet::new(),
+                |ui, _, _| {
+                    let _ = ui.button("Eat");
+                },
+            );
+        },
+        (Role::Button, "Eat"),
+        &[(Role::Row, "Apples"), (Role::Grid, "Fruit")],
+    );
+    assert_inside(
+        |ui| {
+            let nodes = [TreeNode::new("a", "Apples"), TreeNode::new("b", "Pears")];
+            Tree::new("tree", "Fruit").show(ui, &nodes, &mut TreeState::default(), |ui, node| {
+                let _ = ui.button(format!("Eat {}", node.id));
+            });
+        },
+        (Role::Button, "Eat b"),
+        &[(Role::TreeItem, "Pears"), (Role::Tree, "Fruit")],
+    );
+    assert_inside(
+        |ui| {
+            let columns = [BoardColumn::new("todo", "To do")];
+            Board::new(
+                "Chores",
+                &columns,
+                &["sweep"],
+                |card: &&str| (*card).to_owned(),
+                |_: &&str| "todo".to_owned(),
+            )
+            .show(ui, |ui, card, _| {
+                let _ = ui.button(format!("Do {card}"));
+            });
+        },
+        (Role::Button, "Do sweep"),
+        &[
+            (Role::Row, "sweep"),
+            (Role::Grid, "To do"),
+            (Role::Group, "Chores"),
+        ],
+    );
+}
+
+// RC-FOCUS-2.3: a tag's remove button is in the tag, the tag in its group; the buttons of a
+// toolbar, the marks of a scale and the picker's emoji are in theirs.
+#[test]
+fn parts_are_inside_their_group() {
+    assert_inside(
+        |ui| {
+            let tags = [Tag::new("a", "Apples")];
+            TagGroup::new("Fruit")
+                .removable(true)
+                .show(ui, &tags, &mut BTreeSet::new());
+        },
+        (Role::Button, "Remove Apples"),
+        &[(Role::Row, "Apples"), (Role::Grid, "Fruit")],
+    );
+    assert_inside(
+        |ui| {
+            let mut tags = vec!["Apples".to_owned()];
+            TagsInput::new("Fruit", &mut tags).show(ui);
+        },
+        (Role::Button, "Remove Apples"),
+        &[(Role::Row, "Apples"), (Role::Grid, "Fruit selected values")],
+    );
+    assert_inside(
+        |ui| {
+            ActionRow::new("row")
+                .toolbar("Text")
+                .show(ui, &[RowAction::new("bold", "Bold")]);
+        },
+        (Role::Button, "Bold"),
+        &[(Role::Toolbar, "Text")],
+    );
+    assert_inside(
+        |ui| {
+            EmojiPicker::new("emoji").show(ui);
+        },
+        (Role::Tab, "Symbols"),
+        &[(Role::TabList, "Emoji categories")],
+    );
 }

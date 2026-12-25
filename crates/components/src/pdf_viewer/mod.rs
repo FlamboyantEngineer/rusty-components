@@ -835,6 +835,7 @@ impl<'a> PdfViewer<'a> {
     ) {
         let theme = Theme::of(ui);
         let ready = inner.phase == Phase::Open;
+        let members = crate::common::access::Members::of(ui);
         let toolbar = Frame::new()
             .inner_margin(Margin::symmetric(8, 4))
             .show(ui, |ui| {
@@ -881,6 +882,7 @@ impl<'a> PdfViewer<'a> {
                 strings::controls_for(&self.label),
             )
         });
+        members.join(&toolbar.response);
         let bottom = toolbar.response.rect.bottom();
         let line = Rect::from_x_y_ranges(toolbar.response.rect.x_range(), bottom - 1.0..=bottom);
         ui.painter().rect_filled(line, 0.0, theme.border());

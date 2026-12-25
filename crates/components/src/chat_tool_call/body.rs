@@ -154,6 +154,7 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
                 .corner_radius(rusty_theme::radius(tokens.radius_sm))
                 .fill(theme.canvas())
         };
+        let members = crate::common::access::Members::of(ui);
         let inner = boxed.show(ui, |ui| {
             ScrollRegion::new((id, title))
                 .axis(ScrollAxis::Both)
@@ -177,5 +178,6 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
         });
         let group = inner.response;
         crate::common::access::info_labeled(&group, Role::Group, true, title);
+        members.join(&group);
     });
 }

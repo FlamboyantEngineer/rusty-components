@@ -702,7 +702,11 @@ impl<'a> TagsInput<'a> {
             GAP,
         );
         let mut none = BTreeSet::new();
+        let members = crate::common::access::Members::of(ui);
         let outcome = layout.show(ui, &places, &mut none);
+        let start = Rect::from_min_size(pos2(inner_left, top_left.y + 3.0), egui::Vec2::ZERO);
+        let tags_rect = places.iter().fold(start, |all, place| all.union(*place));
+        members.join(&ui.interact(tags_rect, tags_id, Sense::hover()));
         if let Some(index) = focus_tag {
             if let Some(last) = tags.len().checked_sub(1) {
                 // Reached by a key: the tag shows its focus ring.

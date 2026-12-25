@@ -272,6 +272,7 @@ impl RatingLook {
                 vec2(side, side),
             )
         };
+        let members = crate::common::access::Members::of(ui);
         let mut pick = None;
         let mut preview = None;
         let mut focus_within = false;
@@ -355,6 +356,7 @@ impl RatingLook {
             );
         }
         let response = ui.interact(group_rect, id, Sense::hover());
+        members.join(&response);
         accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::RadioGroup);
         });

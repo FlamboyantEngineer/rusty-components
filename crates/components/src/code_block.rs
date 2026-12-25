@@ -296,6 +296,7 @@ impl<'a> CodeBlock<'a> {
             .fill(theme.surface())
             .stroke(Stroke::new(1.0, border))
             .corner_radius(rusty_theme::radius(radius));
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -396,6 +397,7 @@ impl<'a> CodeBlock<'a> {
         // RC-CODE-BLOCK-1.1: a group named by its title.
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
         group.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
+        members.join(&group);
         CodeBlockResponse {
             response,
             applied,

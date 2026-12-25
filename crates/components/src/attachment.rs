@@ -756,6 +756,7 @@ impl<'a> AttachmentList<'a> {
         let schemes = self.schemes;
         let focused = memory.focused.take();
         let focused = focused.and_then(|focused| ids.iter().position(|id| *id == focused));
+        let members = crate::common::access::Members::of(ui);
         let inner = ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 0.0),
             egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
@@ -832,6 +833,7 @@ impl<'a> AttachmentList<'a> {
             .unwrap_or_else(|| strings::ATTACHMENT_LIST.to_owned());
         let list = ui.interact(inner.response.rect, id.with("list"), Sense::hover());
         list.describe(&|| WidgetInfo::labeled(Role::List, true, &label));
+        members.join(&list);
         memory.ids = ids;
         memory.focused_remove = focused_remove;
         if let Some(pressed) = &out.previewed {

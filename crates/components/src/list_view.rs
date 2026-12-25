@@ -567,6 +567,7 @@ impl ListView {
         let spacing = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
         let start = ui.cursor().min;
+        let members = crate::common::access::Members::of(ui);
         let output = if lines.is_empty() {
             area.show_revealing(ui, |ui| {
                 // The end of no rows is where they would start.
@@ -647,6 +648,7 @@ impl ListView {
             )
         });
         let response = ui.interact(viewport, id.with("list"), Sense::hover());
+        members.join(&response);
         let load_more = self.asks_for_more(&mut pass.memory, load_more, items.len());
         self.finish(ui, &mut pass, &items);
         if let Some((y, left, right)) = pass.drop_line {
@@ -769,7 +771,11 @@ impl ListView {
                 let previous_item = index
                     .checked_sub(1)
                     .is_some_and(|before| matches!(lines.get(before), Some(Line::Item(_))));
-                self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme)
+                let members = crate::common::access::Members::of(ui);
+                let rect =
+                    self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme);
+                members.join_id(ui.ctx(), pass.id.with(("row", &item.key)));
+                rect
             }
         }
     }

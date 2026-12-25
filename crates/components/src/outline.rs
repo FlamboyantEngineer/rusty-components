@@ -364,6 +364,7 @@ impl<'a> Outline<'a> {
         };
         let theme = Theme::of(ui);
         let outer = ui.available_rect_before_wrap();
+        let members = crate::common::access::Members::of(ui);
         let drawn = crate::common::column(ui, outer.width(), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
             if headings.is_empty() {
@@ -384,6 +385,7 @@ impl<'a> Outline<'a> {
         let used = drawn.response.rect;
         let rect = outer.with_min_y(used.min.y).with_max_y(used.max.y);
         let response = ui.interact(rect, id, Sense::hover());
+        members.join(&response);
         let busy = self.loading;
         let label = self.label.clone();
         crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {

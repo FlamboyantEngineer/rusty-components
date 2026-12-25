@@ -99,6 +99,7 @@ pub(super) fn show(
     }
     let frame = Frame::new().inner_margin(Margin::symmetric(10, 8));
     let rule_y = ui.cursor().min.y;
+    let members = crate::common::access::Members::of(ui);
     let inner = frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -249,6 +250,7 @@ pub(super) fn show(
     );
     let group = ui.interact(rect, id.with("approval"), Sense::hover());
     crate::common::access::info_labeled(&group, Role::Group, true, &group_label);
+    members.join(&group);
     // Focus moves to Deny after the form closes, once Deny exists again.
     if kept.focus_deny && kept.reason.is_none() {
         if let Some(button) = memory::load::<Id>(ui.ctx(), deny_id) {

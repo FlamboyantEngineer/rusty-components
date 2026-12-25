@@ -245,6 +245,7 @@ impl PdfViewer<'_> {
             crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset.max(0.0));
         }
+        let members = crate::common::access::Members::of(ui);
         let output = scroll.show_viewport(ui, |ui, viewport| {
             let width = ui.available_width();
             let canvas_width = (width - 2.0 * (LIST_PADDING + THUMB_PADDING)).max(8.0);
@@ -307,6 +308,7 @@ impl PdfViewer<'_> {
             near
         });
         let near = output.inner;
+        members.join(&list);
         inner.sidebar.thumbs.retain(|page, _| near.contains(page));
         inner
             .requested

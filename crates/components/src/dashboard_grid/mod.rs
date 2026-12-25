@@ -326,6 +326,7 @@ impl<'a> DashboardGrid<'a> {
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &self.label));
 
+        let members = crate::common::access::Members::of(ui);
         let mut out = Outcome::default();
         let mut run = Run {
             id,
@@ -352,6 +353,8 @@ impl<'a> DashboardGrid<'a> {
                 .unwrap_or(placed);
             run.tile(ui, placed, committed, &mut content);
         }
+
+        members.join(&response);
 
         // The empty space menu (RC-DASHBOARD-GRID-5.2).
         let mut space_action = None;

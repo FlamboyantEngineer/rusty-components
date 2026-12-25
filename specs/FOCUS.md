@@ -48,6 +48,10 @@
   arrow keys do, with or without keyboard focus.
 - **2.2** A group of controls that takes focus itself (a message, a margin card, an outline entry, a
   compared row, a conversation) tells assistive technology its place once it is laid out.
+- **2.3** The members of a collection or of a named group are inside its node, as in the page a
+  browser reads: the rows of a table, a list or a grid and their cells and controls, the items of a
+  tree, the options of a list box, the radios of a radio group, the buttons of a toolbar, the cards
+  of a board's column. The container tells its place too.
 
 ## RC-FOCUS-3 Drags
 

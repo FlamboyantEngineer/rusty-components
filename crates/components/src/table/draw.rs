@@ -1415,6 +1415,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .corner_radius(rusty_theme::radius(theme.tokens.radius));
         let content = vec2(self.content_width(), self.content_height());
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
             ScrollArea::both()
                 .id_salt(self.id.with("scroll"))
@@ -1427,6 +1428,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 });
         });
         let response = inner.response;
+        members.join(&response);
         if self.memory.row_drag.is_some() {
             auto_scroll_around(ui, response.rect, &mut self.memory.owed);
         }
@@ -1511,7 +1513,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if let Some(notice) = self.notice.clone() {
             let height = self.memory.notice_height.max(self.row_height);
             let rect = Rect::from_min_size(pos2(origin.x, body_top), vec2(width, height));
+            let members = crate::common::access::Members::of(ui);
             self.notice_row(ui, &notice, rect);
+            members.join_id(ui.ctx(), self.notice_id());
             body_end = body_top + height;
         } else {
             let start = viewport.min.y - header;
@@ -1570,7 +1574,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 end
             };
             let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
+            let members = crate::common::access::Members::of(ui);
             self.footer_row(ui, rect);
+            members.join_id(ui.ctx(), self.id.with("footer"));
         }
         // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
         let rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
@@ -2272,17 +2278,31 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
+        let Some((kind, id)) = self
+            .node(at)
+            .map(|node| (node.kind, self.row_id(&node.key)))
+        else {
+            return;
+        };
+        let members = crate::common::access::Members::of(ui);
+        match kind {
+            NodeKind::Detail => self.detail_row(ui, at, rect, cell),
+            NodeKind::Group => self.group_header_row(ui, at, rect),
+            NodeKind::Data => self.data_row(ui, at, rect, cell),
+        }
+        members.join_id(ui.ctx(), id);
+    }
+
+    fn data_row(
+        &mut self,
+        ui: &mut Ui,
+        at: usize,
+        rect: Rect,
+        cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) {
         let Some(node) = self.node(at) else {
             return;
         };
-        if node.kind == NodeKind::Detail {
-            self.detail_row(ui, at, rect, cell);
-            return;
-        }
-        if node.kind == NodeKind::Group {
-            self.group_header_row(ui, at, rect);
-            return;
-        }
         let row: &'a T = node.row;
         let key = node.key.clone();
         let spot_row = at + 1;
@@ -2385,6 +2405,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.start_drag(&key);
             }
             self.cell_node(ui, &response, kind, row, spot_row, lane, selected, disabled);
+            let members = crate::common::access::Members::of(ui);
             if let Some(last) = mark.last_cell
                 && Some(lane) == last_data
             {
@@ -2419,6 +2440,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     cell,
                 );
             }
+            members.join_id(ui.ctx(), id);
             if is_current {
                 self.hold_spot(ui, &response, cell_rect, spot);
             }

@@ -171,6 +171,7 @@ impl InputGroup<'_> {
         let hit_rect =
             remembered.unwrap_or_else(|| Rect::from_min_size(top_left, vec2(width, 0.0)));
         let hit = ui.interact(hit_rect, id.with("hit"), Sense::CLICK);
+        let members = crate::common::access::Members::of(ui);
 
         let mut addons = std::mem::take(&mut self.addons);
         let mut y = top_left.y;
@@ -253,6 +254,7 @@ impl InputGroup<'_> {
         accesskit_node(ui.ctx(), id.with("hit"), &mut |node| {
             node.set_role(accesskit::Role::Group);
         });
+        members.join_id(ui.ctx(), hit.id);
         response
     }
 }

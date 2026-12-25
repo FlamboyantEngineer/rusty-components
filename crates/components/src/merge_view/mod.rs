@@ -168,6 +168,7 @@ impl<'a> MergeView<'a> {
             memory.resolutions = resolutions;
         }
         let mut changed = false;
+        let members = crate::common::access::Members::of(ui);
         let root = egui::Frame::new()
             .fill(theme.canvas())
             .stroke(Stroke::new(1.0, theme.border()))
@@ -184,6 +185,7 @@ impl<'a> MergeView<'a> {
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
         let label = self.label.clone().unwrap_or_default();
         group.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&group);
         let markers = self.markers();
         let result = changed.then(|| {
             merge_result(

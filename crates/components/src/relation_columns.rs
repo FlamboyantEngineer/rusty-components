@@ -457,6 +457,7 @@ fn draw_column(
     let frame = egui::Frame::new()
         .fill(theme.canvas())
         .corner_radius(corner);
+    let members = crate::common::access::Members::of(ui);
     let shown = frame.show(ui, |ui| {
         // Each column stacks its parts, whatever the row it stands in.
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -576,5 +577,6 @@ fn draw_column(
         Sense::hover(),
     );
     widget_info(&group, &|| WidgetInfo::labeled(Role::Group, true, &title));
+    members.join(&group);
     out
 }

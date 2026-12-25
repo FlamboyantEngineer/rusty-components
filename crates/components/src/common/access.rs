@@ -6,7 +6,7 @@
 //! (an interaction, or a screen reader attached), so build names inside it. Library code calls
 //! these, not egui's own.
 
-use egui::{Context, Id, Response, WidgetInfo, accesskit};
+use egui::{Context, Id, Response, Ui, WidgetInfo, accesskit};
 
 /// [`Response::widget_info`] compiled once: `make` runs only when egui needs the information. A
 /// widget describes itself whether or not it is on screen, so this is also where the views around
@@ -87,6 +87,64 @@ pub(crate) fn placed_at(ctx: &Context, id: Id, rect: egui::Rect) {
             y1: rect.max.y.into(),
         });
     });
+}
+
+/// The nodes a `Ui` adds from here on, to put into the node of the container they belong to
+/// (RC-FOCUS-2.3). egui hangs a widget's node under the `Ui` that drew it, so a group, a table or
+/// a list that is a widget of its own would stand empty beside its members.
+///
+/// Take it before the members are drawn and [`join`](Self::join) them to the container after,
+/// whichever of the two was made first. Ids, focus and layout stay as they are.
+#[derive(Clone, Copy)]
+#[must_use = "the members join their container with `join`"]
+pub(crate) struct Members {
+    ui: Id,
+    /// How many nodes the `Ui` held before the members.
+    before: usize,
+}
+
+impl Members {
+    pub(crate) fn of(ui: &Ui) -> Self {
+        let mut before = 0;
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+            before = node.children().len();
+        });
+        Self {
+            ui: ui.unique_id(),
+            before,
+        }
+    }
+
+    /// Moves the nodes added since into the node of `container`, and writes its place.
+    pub(crate) fn join(self, container: &Response) {
+        self.join_id(&container.ctx, container.id);
+        placed_at(&container.ctx, container.id, container.rect);
+    }
+
+    /// [`Self::join`] for the node `id`, whose place is written where it is drawn. Without such a
+    /// node this pass, the members stay where they are.
+    pub(crate) fn join_id(self, ctx: &Context, id: Id) {
+        let mut drawn = false;
+        accesskit_node(ctx, id, &mut |_| drawn = true);
+        if !drawn {
+            return;
+        }
+        let own = id.accesskit_id();
+        let mut joining = Vec::new();
+        accesskit_node(ctx, self.ui, &mut |node| {
+            let mut kept = node.children().to_vec();
+            joining = kept.split_off(self.before.min(kept.len()));
+            kept.extend(joining.extract_if(.., |child| *child == own));
+            if !joining.is_empty() {
+                node.set_children(kept);
+            }
+        });
+        accesskit_node(ctx, id, &mut |node| {
+            for child in std::mem::take(&mut joining) {
+                node.push_child(child);
+            }
+        });
+    }
 }
 
 /// The bounds and the step of a slider or a splitter. Assistive technology reads them with the

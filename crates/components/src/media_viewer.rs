@@ -749,6 +749,7 @@ fn viewport_frame(ui: &mut Ui, view_id: Id, label: &str, height: f32, theme: &Th
 fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<usize> {
     let theme = Theme::of(ui);
     let mut picked = None;
+    let members = access::Members::of(ui);
     let strip = egui::ScrollArea::horizontal()
         .id_salt(id.with("thumbnails"))
         .auto_shrink([false, true])
@@ -768,6 +769,7 @@ fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<
     access::widget_info(&group, &|| {
         WidgetInfo::labeled(Role::Group, true, strings::THUMBNAILS)
     });
+    members.join(&group);
     picked
 }
 
