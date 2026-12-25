@@ -1436,3 +1436,40 @@ fn a_walk_from_a_leaf_keeps_the_focus() {
     assert_eq!(harness.state().1.downstream, ["goal"]);
     assert!(harness.has_focus(Role::Row, "need"));
 }
+
+// RC-FOCUS-1.3: a widget with a scroll area of its own, further down a page, scrolls the page to
+// what takes focus inside it.
+#[cfg(feature = "canvas")]
+#[test]
+fn a_page_scrolls_to_a_state_that_takes_focus() {
+    use rusty_components::{StateMachineSequence, StateMachineState, StateMachineTransition};
+
+    let states = [
+        StateMachineState::new("draft", "Draft"),
+        StateMachineState::new("done", "Done"),
+    ];
+    let transitions = [StateMachineTransition::new("go", "draft", "done").label("go")];
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add(Button::new("before"));
+                ui.add_space(900.0);
+                let _ = StateMachineSequence::new(&states, &transitions)
+                    .label("Flow")
+                    .show(ui);
+                ui.add_space(900.0);
+            });
+        });
+    harness.run();
+    harness.press(Key::Tab).run();
+    for _ in 0..2 {
+        harness.press(Key::Tab).run();
+        let (label, rect) = focused(&harness).expect("something in the sequence has the focus");
+        assert_ne!(label, "before");
+        assert!(
+            rect.top() >= 0.0 && rect.bottom() <= 400.0,
+            "{label} has focus out of view, at {rect:?}"
+        );
+    }
+}

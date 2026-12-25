@@ -9,9 +9,9 @@ use super::{
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::{
-    BooleanField, BooleanVariant, ChipPlacement, DateTimeField, Density, LabelLayout, MatchOptions,
-    NumberField, PeoplePicker, PickerOption, PickerPerson, SelectField, TextField,
-    normalize_match_text, strings,
+    BooleanField, BooleanVariant, ChipPlacement, DateTimeField, Density, LabelLayout, NumberField,
+    PeoplePicker, PickerOption, PickerPerson, SelectField, TextField, strings,
+    text_match::text_filter,
 };
 
 /// How the editor lays out each control: its width and label.
@@ -242,18 +242,15 @@ fn person(option: &super::FilterOption) -> PickerPerson {
 }
 
 /// A multiple people picker of the field's options, searching their names for the typed text
-/// (normalized as text match does); the chosen people are known, so their chips read names.
+/// (every word of it, as the other filters do); the chosen people are known, so their chips read names.
 fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layout: EditorLayout) {
     let query_id = ui.make_persistent_id("people-query");
     let query: String = memory::load(ui.ctx(), query_id).unwrap_or_default();
-    let options = MatchOptions::default();
-    let needle = normalize_match_text(query.trim(), options);
+    let filter = text_filter(&query);
     let results: Vec<PickerPerson> = field
         .options
         .iter()
-        .filter(|option| {
-            needle.is_empty() || normalize_match_text(&option.label, options).contains(&needle)
-        })
+        .filter(|option| filter.as_ref().is_none_or(|keeps| keeps(&option.label)))
         .map(person)
         .collect();
     let known: Vec<PickerPerson> = field

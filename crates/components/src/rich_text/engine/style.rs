@@ -10,6 +10,10 @@ use canvist::layout::{
 use egui::{Color32, Stroke};
 use rusty_theme::Theme as Tokens;
 
+/// The texts of a disc, a circle and a square bullet: all as wide as a disc, which every font has,
+/// and told apart by word joiners, which take no room. [`super::paint`] draws their shapes.
+pub(super) const BULLETS: [&str; 3] = ["•", "•\u{2060}", "•\u{2060}\u{2060}"];
+
 /// The colors and type the document is drawn in, read from the tokens once per frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct EditorLook {
@@ -100,7 +104,7 @@ fn build(look: &EditorLook) -> Theme {
         .markers(MarkerStyle {
             // The browser's list marker gap and disc, circle and square bullets.
             gap: 0.4 * em,
-            bullets: vec![Arc::from("•"), Arc::from("◦"), Arc::from("▪")],
+            bullets: BULLETS.map(Arc::from).to_vec(),
             checkbox: em,
             color: None,
         });

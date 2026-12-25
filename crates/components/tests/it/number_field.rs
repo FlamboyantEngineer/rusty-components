@@ -1,13 +1,14 @@
 //! Behaviour of the number field, driven through its accessibility tree as a user would: by role
 //! and label, typing, keys, paste and the step buttons.
 
-use egui::{Event, Key, Role};
+use egui::{Event, Key, Role, accesskit::Action};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{CommitBehavior, Decimal, NumberField, Rounding, ValidationStatus};
 
+use super::assistive::{ask, reach};
 use super::drawing::painted_rects;
 use super::support::Drive as _;
 
@@ -48,13 +49,15 @@ fn harness<'a>(
 }
 
 fn typed<S>(harness: &mut Harness<'_, S>, label: &str, text: &str) {
-    harness.focus(Role::TextInput, label).run();
+    harness.focus(Role::SpinButton, label).run();
     harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
-    harness.type_in(Role::TextInput, label, text).run();
+    harness.type_in(Role::SpinButton, label, text).run();
 }
 
 fn shown<S>(harness: &Harness<'_, S>, label: &str) -> String {
-    harness.value_of(Role::TextInput, label).unwrap_or_default()
+    harness
+        .value_of(Role::SpinButton, label)
+        .unwrap_or_default()
 }
 
 // RC-NUMBER-FIELD-2.1: typing changes the text only; Enter reads it and commits once.
@@ -69,7 +72,7 @@ fn typing_keeps_a_draft_until_enter() {
     assert_eq!(harness.state().value, Some(d("1500")));
     assert_eq!(harness.state().commits, 1);
     assert_eq!(shown(&harness, "Level"), "1,500");
-    assert!(harness.has_focus(Role::TextInput, "Level"));
+    assert!(harness.has_focus(Role::SpinButton, "Level"));
     harness.press(Key::Enter).run();
     assert_eq!(
         harness.state().commits,
@@ -115,7 +118,7 @@ fn partial_text_stays_and_reports() {
     assert_eq!(shown(&harness, "Level"), "-");
     assert_eq!(harness.state().value, Some(d("7")));
     assert_eq!(harness.state().commits, 0);
-    harness.type_in(Role::TextInput, "Level", "3.").run();
+    harness.type_in(Role::SpinButton, "Level", "3.").run();
     assert_eq!(shown(&harness, "Level"), "-3.");
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, Some(d("-3")));
@@ -139,7 +142,7 @@ fn escape_discards_the_draft() {
     typed(&mut harness, "Level", "99");
     harness.press(Key::Escape).run();
     assert_eq!(shown(&harness, "Level"), "42");
-    assert!(harness.has_focus(Role::TextInput, "Level"));
+    assert!(harness.has_focus(Role::SpinButton, "Level"));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, 0);
 }
@@ -148,7 +151,7 @@ fn escape_discards_the_draft() {
 #[test]
 fn paste_is_read_like_typing() {
     let mut harness = harness(Some(d("1")), |value| NumberField::new("Level", value));
-    harness.focus(Role::TextInput, "Level").run();
+    harness.focus(Role::SpinButton, "Level").run();
     harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
     harness.event(Event::Paste(" 6,000.25 ".to_owned()));
     harness.run();
@@ -172,7 +175,7 @@ fn arrows_step_exactly_and_commit() {
     let mut harness = harness(Some(d("0")), |value| {
         NumberField::new("Level", value).step(d("0.1"))
     });
-    harness.focus(Role::TextInput, "Level").run();
+    harness.focus(Role::SpinButton, "Level").run();
     for _ in 0..3 {
         harness.press(Key::ArrowUp).run();
     }
@@ -287,7 +290,7 @@ fn disabled_refuses_edits() {
             .enabled(false)
             .show_stepper(true)
     });
-    harness.type_in(Role::TextInput, "Level", "9").run();
+    harness.type_in(Role::SpinButton, "Level", "9").run();
     harness.click(Role::Button, "Increase Level").run();
     assert_eq!(shown(&harness, "Level"), "5");
     assert_eq!(harness.state().value, Some(d("5")));
@@ -318,8 +321,8 @@ fn two_fields_keep_their_own_drafts() {
     );
     typed(&mut harness, "Level 1", "11");
     harness.run();
-    harness.focus(Role::TextInput, "Level 2").run();
-    harness.type_in(Role::TextInput, "Level 2", "2").run();
+    harness.focus(Role::SpinButton, "Level 2").run();
+    harness.type_in(Role::SpinButton, "Level 2", "2").run();
     // Leaving the first field committed it; the second keeps its draft.
     assert_eq!(harness.state().values[0], Some(d("11")));
     assert_eq!(shown(&harness, "Level 2"), "22");
@@ -376,7 +379,7 @@ fn a_number_set_without_focus_commits() {
     let mut harness = harness(Some(d("42")), |value| NumberField::new("Level", value));
     harness.run();
     harness
-        .get_by_role_and_label(Role::TextInput, "Level")
+        .get_by_role_and_label(Role::SpinButton, "Level")
         .set_text_value_accesskit("7");
     harness.run();
     assert_eq!(harness.state().value, Some(d("7")));
@@ -412,7 +415,7 @@ fn escape_without_a_draft_closes_the_dialog() {
 fn the_caret_follows_rewritten_text() {
     let mut harness = harness(None, |value| NumberField::new("Level", value));
     let type_on = |harness: &mut Harness<'_, One>, text: &str| {
-        harness.type_in(Role::TextInput, "Level", text).run();
+        harness.type_in(Role::SpinButton, "Level", text).run();
     };
     typed(&mut harness, "Level", "99");
     harness.press(Key::ArrowUp).run();
@@ -483,7 +486,7 @@ fn steps_only_onto_values_that_fit_the_scale() {
             .step(d("0.25"))
             .scale(1)
     });
-    harness.focus(Role::TextInput, "Level").run();
+    harness.focus(Role::SpinButton, "Level").run();
     for want in ["0.5", "1", "1.5"] {
         harness.press(Key::ArrowUp).run();
         assert_eq!(harness.state().value, Some(d(want)));
@@ -500,7 +503,7 @@ fn a_step_that_cannot_move_changes_nothing() {
             .max(100)
             .commit_behavior(CommitBehavior::Validate)
     });
-    harness.focus(Role::TextInput, "Level").run();
+    harness.focus(Role::SpinButton, "Level").run();
     harness.press(Key::ArrowUp).run();
     assert_eq!(harness.state().value, Some(d("150")));
     assert_eq!(harness.state().commits, 0);
@@ -698,7 +701,7 @@ fn the_number_field_is_a_whole_field() {
             .any(|text| text.text.contains('*')),
         "the required marker"
     );
-    let input = harness.get_by_role_and_label(Role::TextInput, "Amount");
+    let input = harness.get_by_role_and_label(Role::SpinButton, "Amount");
     let description = input.accesskit_node().description().unwrap_or_default();
     assert!(
         description.contains("Whole euros only.") && description.contains("Too large."),
@@ -708,7 +711,7 @@ fn the_number_field_is_a_whole_field() {
 
 /// Presses the up arrow `times` in the field named `label` and returns the value.
 fn arrowed_up(harness: &mut Harness<'_, One>, label: &str, times: usize) -> Option<Decimal> {
-    harness.focus(Role::TextInput, label).run();
+    harness.focus(Role::SpinButton, label).run();
     for _ in 0..times {
         harness.press(Key::ArrowUp).run();
     }
@@ -746,4 +749,55 @@ fn rc_number_field_3_1_the_grid_of_the_step() {
     );
     no_grid.press(Key::ArrowDown).run();
     assert_eq!(no_grid.state().value, Some(d("3.25")));
+}
+
+// RC-NUMBER-FIELD-2.7: assistive technology reads the number and its bounds, steps it and sets it.
+#[test]
+fn assistive_technology_steps_the_number() {
+    let mut harness = harness(Some(Decimal::from(250)), |value| {
+        NumberField::new("Level", value).min(10).max(6000).step(10)
+    });
+    harness.run();
+    let level = |harness: &Harness<'_, One>| {
+        let shown = reach(harness, Role::SpinButton, "Level");
+        (harness.value_of(Role::SpinButton, "Level"), shown)
+    };
+    let shows = |text: &str, number: f64| {
+        let reach = [number, 10.0, 6000.0, 10.0].map(Some);
+        (Some(text.to_owned()), reach)
+    };
+    assert_eq!(level(&harness), shows("250", 250.0));
+    ask(
+        &mut harness,
+        Role::SpinButton,
+        "Level",
+        Action::Increment,
+        None,
+    );
+    assert_eq!(level(&harness), shows("260", 260.0));
+    ask(
+        &mut harness,
+        Role::SpinButton,
+        "Level",
+        Action::Decrement,
+        None,
+    );
+    ask(
+        &mut harness,
+        Role::SpinButton,
+        "Level",
+        Action::Decrement,
+        None,
+    );
+    assert_eq!(level(&harness), shows("240", 240.0));
+    ask(
+        &mut harness,
+        Role::SpinButton,
+        "Level",
+        Action::SetValue,
+        Some(1503.0),
+    );
+    assert_eq!(level(&harness), shows("1,500", 1500.0));
+    assert_eq!(harness.state().value, Some(Decimal::from(1500)));
+    assert_eq!(harness.state().commits, 4);
 }

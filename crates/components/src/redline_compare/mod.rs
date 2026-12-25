@@ -99,6 +99,8 @@ struct State {
     current: Option<String>,
     /// A row to focus once drawn, by key.
     focus: Option<String>,
+    /// The row that holds the focus, itself or in one of its buttons, by key.
+    focused_row: Option<String>,
     /// Each row's height last frame, to stand in for rows out of view.
     heights: Vec<f32>,
     /// The width and layout `heights` were measured in.
@@ -161,11 +163,15 @@ impl<'a> RedlineCompare<'a> {
     setters! {
         /// Names the compare; by default "Document comparison".
         label(label: impl Into<String>) = Some(label.into());
-        /// Scrolls the rows past this height.
-        max_height(height: f32) = height;
         /// The decisions taken so far, which the accept and reject buttons change; without them no
         /// buttons draw (RC-REDLINE-COMPARE-3.2).
         decisions(decisions: &'a mut RedlineDecisions) = Some(decisions);
+    }
+
+    /// Scrolls the rows past this height.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = crate::layout::bound(height).unwrap_or(self.max_height);
+        self
     }
 
     /// Draws the compare.
@@ -383,18 +389,17 @@ impl<'a> RedlineCompare<'a> {
             ui.ctx().request_repaint();
         }
         state.heights.resize(count, 0.0);
+        let drawn = (count > DRAW_ALL_ROWS).then(|| self.drawn_rows(ui, comparison, state));
+        state.focused_row = None;
         for (index, row) in comparison.rows.iter().enumerate() {
             let top = ui.cursor().min.y;
             let row_id = id.with(("row", &row.key));
             let cached = state.heights.get(index).copied().unwrap_or_default();
             let target = state.focus.as_deref() == Some(row.key.as_str());
             let focused = ui.memory(|memory| memory.has_focus(row_id));
-            let rect = Rect::from_min_size(pos2(left, top), vec2(width, cached));
-            if count > DRAW_ALL_ROWS
-                && cached > 0.0
-                && !ui.is_rect_visible(rect)
-                && !target
-                && !focused
+            if drawn
+                .as_ref()
+                .is_some_and(|drawn| drawn.get(index) == Some(&false))
             {
                 ui.allocate_exact_size(vec2(width, cached), Sense::hover());
                 continue;
@@ -410,6 +415,10 @@ impl<'a> RedlineCompare<'a> {
             let outcome = self.row(ui, &context, row, left, width);
             if let Some(height) = state.heights.get_mut(index) {
                 *height = outcome.height;
+            }
+            let rect = Rect::from_min_size(pos2(left, top), vec2(width, outcome.height));
+            if drawn.is_some() && crate::focus::focused_in(ui, rect).is_some() {
+                state.focused_row = Some(row.key.clone());
             }
             if target {
                 if focused {
@@ -432,6 +441,65 @@ impl<'a> RedlineCompare<'a> {
                 });
             }
         }
+    }
+
+    /// Which rows of a long comparison draw: those in view or not measured yet, the current one,
+    /// the one to focus and the one that holds the focus. So that Tab finds every button in turn,
+    /// also the nearest rows with buttons around the view and around the focus, and the first and
+    /// the last (RC-REDLINE-COMPARE-2.5).
+    fn drawn_rows(&self, ui: &Ui, comparison: &BlockComparison, state: &State) -> Vec<bool> {
+        let rows = &comparison.rows;
+        let view = ui.clip_rect().y_range();
+        let mut bottom = ui.cursor().min.y;
+        // How many rows end above the view, and how many begin before its end.
+        let (mut above, mut before_end) = (0, 0);
+        let mut drawn = Vec::with_capacity(rows.len());
+        for height in &state.heights {
+            let top = bottom;
+            bottom += height;
+            above += usize::from(bottom < view.min);
+            before_end += usize::from(top <= view.max);
+            drawn.push(*height <= 0.0 || bottom >= view.min && top <= view.max);
+        }
+        let place = |key: &Option<String>| {
+            let key = key.as_ref()?;
+            rows.iter().position(|row| row.key == *key)
+        };
+        let up = |end: usize| rows.iter().take(end).rposition(|row| self.has_buttons(row));
+        let down = |start: usize| {
+            let mut rest = rows.iter().enumerate().skip(start);
+            rest.find(|(_, row)| self.has_buttons(row))
+                .map(|(at, _)| at)
+        };
+        let focused = place(&state.focused_row);
+        let kept = [
+            place(&state.current),
+            place(&state.focus),
+            focused,
+            focused.and_then(up),
+            focused.and_then(|at| down(at + 1)),
+            up(above),
+            down(before_end),
+            down(0),
+            up(rows.len()),
+        ];
+        for at in kept.into_iter().flatten() {
+            if let Some(drawn) = drawn.get_mut(at) {
+                *drawn = true;
+            }
+        }
+        drawn
+    }
+
+    /// Whether `row` has something Tab stops at: decisions, a jump or a link.
+    fn has_buttons(&self, row: &ComparedBlockRow) -> bool {
+        let blocks = [&row.old_block, &row.new_block];
+        self.decisions.is_some() && row.is_change()
+            || row.moved.is_some()
+            || blocks.into_iter().flatten().any(|block| {
+                let mut marks = block.marks.iter();
+                marks.any(|mark| mark.kind == DocumentMarkType::Link)
+            })
     }
 
     /// `.ui-redline-compare__row`: the marker, one cell or two, the notes and the decision
@@ -897,28 +965,13 @@ fn paint_block(
         DocumentBlockType::ListItem => {
             // `list-style: disc`, `circle`, `square` by level, in the indent before the text.
             let center = pos2(text_left - 10.0, top + line_height / 2.0);
-            let color = theme.text();
-            match block.level.unwrap_or(1) {
-                0 | 1 => {
-                    painter.circle_filled(center, 2.5, color);
-                }
-                2 => {
-                    crate::common::paint_ring(
-                        &painter,
-                        center,
-                        2.5,
-                        egui::Color32::TRANSPARENT,
-                        Stroke::new(1.0, color),
-                    );
-                }
-                _ => {
-                    painter.rect_filled(
-                        Rect::from_center_size(center, vec2(4.5, 4.5)),
-                        CornerRadius::ZERO,
-                        color,
-                    );
-                }
-            }
+            let level = block.level.map_or(0, |level| level.saturating_sub(1));
+            painter.add(crate::common::list_bullet(
+                center,
+                (2.5, 4.5),
+                level as usize,
+                theme.text(),
+            ));
         }
         DocumentBlockType::Paragraph | DocumentBlockType::Heading => {}
     }

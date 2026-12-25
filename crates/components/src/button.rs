@@ -676,6 +676,11 @@ impl ButtonGroup {
 
     /// Shows the buttons and returns their responses, in order.
     pub fn show(self, ui: &mut Ui) -> Vec<Response> {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> Vec<Response> {
         let attached = self.attached;
         let count = self.buttons.len();
         let tokens = Theme::of(ui).tokens;

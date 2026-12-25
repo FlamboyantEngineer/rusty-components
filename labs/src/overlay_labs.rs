@@ -11,7 +11,7 @@ use rusty_components::{
     TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
 };
 
-use crate::section::{caption, cycled, log, row, section};
+use crate::section::{Later, caption, cycled, log, row, section};
 
 /// What the overlay samples keep between frames.
 #[derive(Debug)]
@@ -24,7 +24,7 @@ pub struct OverlayState {
     dialog_open: bool,
     dialog_size: usize,
     form_dialog: bool,
-    saving_until: Option<f64>,
+    saving: Later<()>,
     sheet_open: bool,
     non_modal_open: bool,
     confirm_open: bool,
@@ -36,7 +36,7 @@ pub struct OverlayState {
     drawer_size: usize,
     queue: ToastQueue,
     preview: ToastQueue,
-    pending_toast: Option<(rusty_components::ToastKey, f64)>,
+    pending_toast: Later<rusty_components::ToastKey>,
     loading: bool,
     loading_started: f64,
     scrim: bool,
@@ -81,7 +81,7 @@ impl Default for OverlayState {
             dialog_open: false,
             dialog_size: 1,
             form_dialog: false,
-            saving_until: None,
+            saving: Later::default(),
             sheet_open: false,
             non_modal_open: false,
             confirm_open: false,
@@ -93,7 +93,7 @@ impl Default for OverlayState {
             drawer_size: 1,
             queue: ToastQueue::new().max_visible(4),
             preview,
-            pending_toast: None,
+            pending_toast: Later::default(),
             loading: true,
             loading_started: 0.0,
             scrim: false,
@@ -353,7 +353,6 @@ pub fn hover_card(ui: &mut Ui, state: &OverlayState) {
 /// Dialogs, confirmations and the unsaved-changes guard.
 pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
     let ctx = ui.ctx().clone();
-    let now = ctx.input(|input| input.time);
     section(
         ui,
         "Dialog",
@@ -410,23 +409,16 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
     if let Some(reason) = response.closed {
         log(ui, format!("Invite dialog closed: {reason:?}"));
     }
-    let saving = state.saving_until.is_some_and(|until| now < until);
-    if let Some(until) = state.saving_until
-        && now >= until
-    {
-        state.saving_until = None;
+    if state.saving.take(ui).is_some() {
         state.form_dialog = false;
         log(ui, "Profile saved");
-    }
-    if saving {
-        ctx.request_repaint();
     }
     let response = Dialog::new("profile")
         .title("Edit profile")
         .size(DialogSize::Sm)
         .outside_dismiss_disabled(true)
         .status("Changes apply to every workspace.")
-        .primary_action(DialogAction::new("Save").pending(saving))
+        .primary_action(DialogAction::new("Save").pending(state.saving.is_waiting()))
         .secondary_action(DialogAction::new("Preview"))
         .show(&ctx, &mut state.form_dialog, |ui, _| {
             let _ = ui.add(Switch::new(
@@ -440,7 +432,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
             );
         });
     match response.action {
-        Some(DialogActionKind::Primary) => state.saving_until = Some(now + 1.0),
+        Some(DialogActionKind::Primary) => state.saving = Later::due_in(ui, 1.0, ()),
         Some(DialogActionKind::Secondary) => log(ui, "Preview"),
         _ => {}
     }
@@ -639,10 +631,7 @@ pub fn drawer(ui: &mut Ui, state: &mut OverlayState) {
 /// Toasts.
 pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
     let ctx = ui.ctx().clone();
-    let now = ctx.input(|input| input.time);
-    if let Some((key, until)) = state.pending_toast
-        && now >= until
-    {
+    if let Some(key) = state.pending_toast.take(ui) {
         state.queue.update(
             key,
             ToastContent::new("Upload finished")
@@ -650,10 +639,6 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
                 .tone(Tone::Success),
             None,
         );
-        state.pending_toast = None;
-    }
-    if state.pending_toast.is_some() {
-        ctx.request_repaint();
     }
     section(
         ui,
@@ -687,7 +672,7 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
                         ToastContent::new("Uploading 3 files").pending(true),
                         ToastOptions::default(),
                     );
-                    state.pending_toast = Some((key, now + 2.0));
+                    state.pending_toast = Later::due_in(ui, 2.0, key);
                 }
                 if ui
                     .add(Button::new("Clear").variant(Variant::Ghost))

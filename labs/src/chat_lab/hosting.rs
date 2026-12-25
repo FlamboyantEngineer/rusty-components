@@ -20,7 +20,7 @@ use crate::conversation_labs::{
     LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, approval_options, chat_lab_models, lab_efforts,
     sample_clipboard,
 };
-use crate::section::{caption, either, either_mut, section};
+use crate::section::{Later, caption, either, either_mut, section};
 
 /// The Host controls demo's host.
 #[derive(Debug)]
@@ -33,7 +33,7 @@ struct HostDemo {
     selection: bool,
     files: Vec<AttachmentData>,
     attached: usize,
-    waiting: Option<(ChatOutgoingMessage, f64)>,
+    waiting: Later<ChatOutgoingMessage>,
     refused: bool,
     sent: usize,
 }
@@ -62,24 +62,24 @@ impl HostDemo {
             selection: false,
             files: Vec::new(),
             attached: 0,
-            waiting: None,
+            waiting: Later::default(),
             refused: false,
             sent: 0,
         }
     }
 
     /// Accepts or refuses the message once the request is done.
-    fn settle(&mut self, time: f64) -> Submission {
+    fn settle(&mut self, ui: &Ui) -> Submission {
         if std::mem::take(&mut self.refused) {
             return Submission::Idle;
         }
-        let Some((message, due)) = self.waiting.take() else {
-            return Submission::Idle;
+        let Some(message) = self.waiting.take(ui) else {
+            return if self.waiting.is_waiting() {
+                Submission::Pending
+            } else {
+                Submission::Idle
+            };
         };
-        if time < due {
-            self.waiting = Some((message, due));
-            return Submission::Pending;
-        }
         if self.refuse_next {
             self.refuse_next = false;
             self.refused = true;
@@ -113,7 +113,7 @@ impl HostDemo {
             "2026-04-20T10:30:00",
             answer,
         );
-        reply.created_at = lab_time(time);
+        reply.created_at = lab_time(ui.input(|input| input.time));
         self.messages.push(sent);
         self.messages.push(reply);
         self.files.clear();
@@ -164,7 +164,7 @@ fn host_menu(planning: bool) -> Vec<ComposerMenuSection> {
 struct DraftFiles {
     tower: bool,
     paste_samples: bool,
-    switch_at: Option<f64>,
+    switch: Later<()>,
     drafts: [Vec<AttachmentData>; 2],
     attached: usize,
 }
@@ -176,7 +176,7 @@ struct EditReply {
     can_save: bool,
     removed: bool,
     text: String,
-    waiting: Option<(ChatOutgoingMessage, f64)>,
+    waiting: Later<ChatOutgoingMessage>,
     sent: String,
 }
 
@@ -347,11 +347,7 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
 /// The Host controls section.
 pub(crate) fn host_controls(ui: &mut Ui, lab: &mut ChatLab) {
     let host = lab.hosting.host.get_or_insert_with(HostDemo::new);
-    let time = ui.input(|input| input.time);
-    let submission = host.settle(time);
-    if host.waiting.is_some() {
-        ui.ctx().request_repaint();
-    }
+    let submission = host.settle(ui);
     section(
         ui,
         "Host controls",
@@ -439,7 +435,7 @@ pub(crate) fn host_controls(ui: &mut Ui, lab: &mut ChatLab) {
             }
             if let Some(message) = out.sent {
                 host.error.clear();
-                host.waiting = Some((message, time + 0.7));
+                host.waiting = Later::due_in(ui, 0.7, message);
             }
             caption(ui, &host.error);
         },
@@ -451,7 +447,7 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
     let drafts = lab.hosting.drafts.get_or_insert_with(|| DraftFiles {
         tower: false,
         paste_samples: false,
-        switch_at: None,
+        switch: Later::default(),
         drafts: [
             vec![AttachmentData::new(
                 "harbour-photo",
@@ -466,13 +462,8 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
         ],
         attached: 0,
     });
-    let time = ui.input(|input| input.time);
-    if drafts.switch_at.is_some_and(|due| time >= due) {
-        drafts.switch_at = None;
+    if drafts.switch.take(ui).is_some() {
         drafts.tower = !drafts.tower;
-    }
-    if drafts.switch_at.is_some() {
-        ui.ctx().request_repaint();
     }
     section(
         ui,
@@ -480,19 +471,19 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
         "Schedule a switch, then open the file picker. The next conversation starts with its own files. Choosing a file after the switch leaves both drafts unchanged. Turn on sample files and paste text into a draft. Switch conversations to check which draft keeps the files.",
         |ui| {
             let clipboard = sample_clipboard(ui, &mut drafts.paste_samples);
-            let label = if drafts.switch_at.is_some() {
+            let label = if drafts.switch.is_waiting() {
                 "Switching…"
             } else {
                 "Switch in two seconds"
             };
             if ui
                 .add_enabled(
-                    drafts.switch_at.is_none(),
+                    !drafts.switch.is_waiting(),
                     Button::new(label).size(Size::Sm),
                 )
                 .clicked()
             {
-                drafts.switch_at = Some(time + 2.0);
+                drafts.switch = Later::due_in(ui, 2.0, ());
             }
             let (title, conversation) = if drafts.tower {
                 ("Tower", "draft-tower")
@@ -545,24 +536,21 @@ pub(crate) fn edit_and_reply(ui: &mut Ui, lab: &mut ChatLab) {
         can_save: true,
         removed: false,
         text: "Shall we meet by the river?".to_owned(),
-        waiting: None,
+        waiting: Later::default(),
         sent: String::new(),
     });
-    let time = ui.input(|input| input.time);
-    let mut submission = Submission::Idle;
-    if let Some((message, due)) = edit.waiting.take() {
-        if time < due {
-            edit.waiting = Some((message, due));
-            submission = Submission::Pending;
-            ui.ctx().request_repaint();
+    if let Some(message) = edit.waiting.take(ui) {
+        edit.sent = if message.reply_to.is_some() {
+            format!("Quoted reply · {}", message.text)
         } else {
-            edit.sent = if message.reply_to.is_some() {
-                format!("Quoted reply · {}", message.text)
-            } else {
-                message.text
-            };
-        }
+            message.text
+        };
     }
+    let submission = if edit.waiting.is_waiting() {
+        Submission::Pending
+    } else {
+        Submission::Idle
+    };
     section(
         ui,
         "Editing and replying",
@@ -608,7 +596,7 @@ pub(crate) fn edit_and_reply(ui: &mut Ui, lab: &mut ChatLab) {
                 edit.text = message.text;
             }
             if let Some(message) = out.sent {
-                edit.waiting = Some((message, time + 2.0));
+                edit.waiting = Later::due_in(ui, 2.0, message);
             }
             caption(
                 ui,

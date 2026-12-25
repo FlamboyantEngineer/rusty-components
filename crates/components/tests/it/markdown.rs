@@ -968,7 +968,9 @@ fn list_markers_have_the_texts_color() {
     let (mut disc, mut ring, mut square) = (0, 0, 0);
     for clipped in &harness.output().shapes {
         if let egui::Shape::Circle(circle) = &clipped.shape {
-            assert!((circle.radius - radius).abs() < 1.0, "{circle:?}");
+            // egui strokes a circle outside its radius.
+            let across = circle.radius + circle.stroke.width;
+            assert!((across - radius).abs() < 0.1, "{circle:?}");
             disc += usize::from(circle.fill == theme.text());
             ring += usize::from(circle.stroke.color == theme.text() && circle.stroke.width > 0.0);
         }

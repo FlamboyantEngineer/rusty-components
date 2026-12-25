@@ -376,7 +376,7 @@ fn donut_slices_are_named_with_their_share() {
         figure.accesskit_node().description().as_deref(),
         Some("Total 120, largest Apples at 50%")
     );
-    let _ = harness.get_by_role_and_label(Role::Image, "Pears: 45, 38%");
+    let _ = harness.get_by_role_and_label(Role::Image, "Pears: 45, 37.5%");
     // Apples, the first half of the ring, spans from the centre to the right edge.
     let apples = harness.rect_of(Role::Image, "Apples: 60, 50%");
     let (centre, radius) = (egui::pos2(apples.min.x, apples.center().y), apples.width());
@@ -384,7 +384,7 @@ fn donut_slices_are_named_with_their_share() {
     let turn = std::f32::consts::TAU * 0.6875;
     harness.hover_at(centre + vec2(turn.sin(), -turn.cos()) * radius * 0.8);
     harness.run();
-    let _ = harness.get_by_label("45 (38%)");
+    let _ = harness.get_by_label("45 (37.5%)");
 }
 
 // RC-CHART-7.1: segments whose sum no number holds keep their proportions.
@@ -846,7 +846,7 @@ fn donut_table_lists_category_value_and_share() {
     assert_eq!(rows, ["Apples", "Pears", "Plums"]);
     let _ = harness.get_by_role_and_label(Role::Cell, "60");
     let _ = harness.get_by_role_and_label(Role::Cell, "50%");
-    let _ = harness.get_by_role_and_label(Role::Cell, "13%");
+    let _ = harness.get_by_role_and_label(Role::Cell, "12.5%");
 }
 
 // RC-CHART-8.2: axes, references, lines and the donut's total make no nodes: only the figure,
@@ -1505,5 +1505,29 @@ fn a_lines_active_index_is_the_hosts() {
         harness.run();
         assert_eq!(focused_label(&harness).as_deref(), Some(name));
         assert_eq!(*harness.state(), Some(("a".to_owned(), index)), "{name}");
+    }
+}
+
+// RC-CHART-5.2: the category axis is one line under the bars, not cut by their outlines.
+#[test]
+fn the_category_axis_goes_on_under_the_bars() {
+    for orientation in [BarOrientation::Vertical, BarOrientation::Horizontal] {
+        let mut harness = Harness::new_ui(move |ui| {
+            fruit(orientation, ui, &mut Seen::default());
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let line = |shape: &egui::Shape| {
+            matches!(shape, egui::Shape::LineSegment { points: [a, b], stroke }
+                if stroke.color == theme.border_strong() && a.distance(*b) > 60.0)
+        };
+        let shapes = &harness.output().shapes;
+        let axis = shapes.iter().rposition(|clipped| line(&clipped.shape));
+        let bar = shapes.iter().rposition(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Rect(rect)
+                if rect.stroke.color == theme.canvas() && rect.stroke.width > 0.0)
+        });
+        assert!(bar.is_some(), "{orientation:?}: the bars have an outline");
+        assert!(axis > bar, "{orientation:?}: {axis:?} after {bar:?}");
     }
 }

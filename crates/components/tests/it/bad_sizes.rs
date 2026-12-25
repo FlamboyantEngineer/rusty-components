@@ -1,6 +1,8 @@
 //! Sizes, zooms and positions no widget can draw (not a number, infinite, zero or negative) leave
 //! the default in place: the widget draws what it draws without them.
 
+use std::collections::BTreeSet;
+
 use egui::Ui;
 use egui_kittest::{
     Harness,
@@ -331,4 +333,217 @@ mod numbers {
             });
         }
     }
+}
+
+/// Not a length: no number, or negative.
+const NO_LENGTH: [f32; 3] = [f32::NAN, f32::NEG_INFINITY, -20.0];
+
+/// Applies the setter to a value that is given.
+fn with<W>(widget: W, value: Option<f32>, set: impl FnOnce(W, f32) -> W) -> W {
+    match value {
+        Some(value) => set(widget, value),
+        None => widget,
+    }
+}
+
+// RC-LAYOUT-1.6
+#[test]
+fn text_has_a_size() {
+    use rusty_components::{Heading, Label, MetaItem, MetaLine};
+    let sizes = [BAD.as_slice(), &[0.0]].concat();
+    assert_default("Label::font_size", &sizes, |ui, value| {
+        ui.add(with(Label::new("Name"), value, Label::font_size));
+        ui.label("after");
+    });
+    assert_default("MetaLine::font_size", &sizes, |ui, value| {
+        let line = MetaLine::new([MetaItem::from("One"), MetaItem::from("Two")]);
+        ui.add(with(line, value, MetaLine::font_size));
+        ui.label("after");
+    });
+    assert_default("Heading::line_height", &sizes, |ui, value| {
+        ui.add(with(Heading::new("Head", 2), value, Heading::line_height));
+        ui.label("after");
+    });
+}
+
+// RC-LAYOUT-1.6
+#[test]
+fn spaces_and_lengths_are_lengths() {
+    use rusty_components::{
+        CardGrid, CardGridItem, Combobox, Orientation, OverflowList, ResizeHandle, SavePhase,
+        SaveStatus, ScrollRegion, Separator,
+    };
+    assert_default("Separator::spacing", &BAD, |ui, value| {
+        ui.add(with(Separator::horizontal(), value, Separator::spacing));
+        ui.label("after");
+    });
+    assert_default("OverflowList::gap", &BAD, |ui, value| {
+        let list = with(OverflowList::new("list"), value, OverflowList::gap);
+        let items = ["One", "Two"];
+        list.show(
+            ui,
+            &items,
+            |item| *item,
+            |ui, item, _| {
+                ui.label(*item);
+            },
+            |_, _| {},
+        );
+    });
+    assert_default("ResizeHandle::length", &NO_LENGTH, |ui, value| {
+        let mut size = 200.0;
+        let handle = ResizeHandle::new(&mut size, Orientation::Horizontal);
+        ui.add(with(handle, value, ResizeHandle::length));
+    });
+    assert_default("CardGrid::min_item_width", &NO_LENGTH, |ui, value| {
+        let cards = [CardGridItem::new("a", "A"), CardGridItem::new("b", "B")];
+        let grid = with(CardGrid::new("cards"), value, CardGrid::min_item_width);
+        grid.show(ui, &cards, &mut BTreeSet::default(), |ui, _, _| {
+            ui.label("bed");
+        });
+    });
+    assert_default("Combobox::width", &NO_LENGTH, |ui, value| {
+        let mut picked = None;
+        let combobox = Combobox::single("fruit", &mut picked).label("Fruit");
+        with(combobox, value, Combobox::width).show(ui);
+    });
+    assert_default("SaveStatus::hide_saved_after", &BAD, |ui, value| {
+        let status = SaveStatus::new("status", SavePhase::Saved);
+        with(status, value, SaveStatus::hide_saved_after).show(ui);
+    });
+    assert_default("ScrollRegion::scroll_to", &[f32::NAN], |ui, value| {
+        let region = ScrollRegion::new("region").max_height(100.0);
+        let scroll = |region: ScrollRegion, value| region.scroll_to(egui::vec2(0.0, value));
+        with(region, value, scroll).show(ui, |ui| {
+            for index in 0..20 {
+                ui.label(format!("Line {index}"));
+            }
+        });
+    });
+}
+
+// RC-LAYOUT-1.6
+#[test]
+fn collections_have_a_greatest_height() {
+    use rusty_components::{ListView, ListViewEntry, ListViewItem};
+    let items: Vec<ListViewEntry<'_>> = (0..30)
+        .map(|n| ListViewItem::new(format!("k{n}"), format!("Item {n}")).into())
+        .collect();
+    assert_default("ListView::max_height", &NO_LENGTH, |ui, value| {
+        let list = with(ListView::new("list"), value, ListView::max_height);
+        list.show(ui, &items, &mut BTreeSet::default(), |_, _| ());
+    });
+    let nodes: Vec<TreeNode> = (0..30)
+        .map(|n| TreeNode::new(format!("k{n}"), format!("Item {n}")))
+        .collect();
+    assert_default("Tree::max_height", &NO_LENGTH, |ui, value| {
+        let tree = with(Tree::new("tree", "Produce"), value, Tree::max_height);
+        tree.show(ui, &nodes, &mut TreeState::default(), |_, _| {});
+    });
+}
+
+// RC-LAYOUT-1.6
+#[cfg(feature = "data-views")]
+#[test]
+fn tables_have_a_height_and_column_widths() {
+    use rusty_components::{
+        CellValue, PivotField, PivotLayout, PivotTable, PivotTableState, Table, TableColumn,
+        TableState, TransferItem, TransferList,
+    };
+    let rows: Vec<u32> = (0..30).collect();
+    let read = |row: &u32| CellValue::Number(f64::from(*row));
+    let table = |ui: &mut Ui, height: Option<f32>, least: Option<f32>, most: Option<f32>| {
+        let column = with(
+            TableColumn::new("n", "Number", read),
+            least,
+            TableColumn::min_width,
+        );
+        let columns = [
+            with(column, most, TableColumn::max_width),
+            TableColumn::new("m", "Again", read),
+        ];
+        let table = Table::new("Numbers", &rows, &columns, ToString::to_string);
+        with(table, height, Table::max_height).show(ui, &mut TableState::default());
+    };
+    assert_default("Table::max_height", &NO_LENGTH, |ui, value| {
+        table(ui, value, None, None);
+    });
+    assert_default("TableColumn::min_width", &NO_LENGTH, |ui, value| {
+        table(ui, None, value, None);
+    });
+    assert_default("TableColumn::max_width", &NO_LENGTH, |ui, value| {
+        table(ui, None, None, value);
+    });
+    assert_default("PivotTable::max_height", &NO_LENGTH, |ui, value| {
+        let fields = [PivotField::new("n", "Number")];
+        let pivot = PivotTable::new("Pivot", &rows, &fields, |row: &u32, _: &str| read(row));
+        let layout = PivotLayout {
+            rows: vec!["n".to_owned()],
+            ..PivotLayout::default()
+        };
+        with(pivot, value, PivotTable::max_height).show(ui, &mut PivotTableState::new(layout));
+    });
+    let items: Vec<TransferItem> = (0..5)
+        .map(|n| TransferItem::new(format!("k{n}"), format!("Item {n}")))
+        .collect();
+    assert_default("TransferList::row_height", &BAD, |ui, value| {
+        let list = TransferList::new("transfer", "Fruit", &items);
+        with(list, value, TransferList::row_height).show(ui, &mut Vec::new());
+    });
+}
+
+// RC-LAYOUT-1.6
+#[cfg(feature = "conversation")]
+#[test]
+fn conversations_have_a_height() {
+    use rusty_components::{
+        Chat, ChatConversation, ChatList, ChatMessageData, ChatPart, MessageScroller, ScrollerItem,
+    };
+    let time = "2026-03-02T10:00:00Z";
+    let parts = vec![ChatPart::text("Hello")];
+    let messages = [ChatMessageData::new("m", Some("me"), time, parts)];
+    assert_default("Chat::height", &NO_LENGTH, |ui, value| {
+        with(Chat::new("chat", &messages, &[], "me"), value, Chat::height).show(ui);
+    });
+    let chats = [ChatConversation::new("a", "Harvest")];
+    assert_default("ChatList::height", &NO_LENGTH, |ui, value| {
+        with(ChatList::new("chats", &chats), value, ChatList::height).show(ui);
+    });
+    let items = [ScrollerItem::message("a")];
+    assert_default("MessageScroller::height", &NO_LENGTH, |ui, value| {
+        let scroller = MessageScroller::new("scroller", &items).label("Messages");
+        with(scroller, value, MessageScroller::height).show(ui, |ui, _| {
+            ui.label("Hello");
+        });
+    });
+}
+
+// RC-LAYOUT-1.6
+#[cfg(feature = "canvas")]
+#[test]
+fn a_state_graph_has_a_height() {
+    use rusty_components::{StateMachineGraph, StateMachineState};
+    assert_default("StateMachineGraph::height", &NO_LENGTH, |ui, value| {
+        let mut states = vec![StateMachineState::new("draft", "Draft")];
+        let mut transitions = Vec::new();
+        let graph = StateMachineGraph::new(&mut states, &mut transitions);
+        with(graph, value, StateMachineGraph::height).show(ui);
+        ui.label("after");
+    });
+}
+
+// RC-LAYOUT-1.6
+#[cfg(feature = "compare")]
+#[test]
+fn comparisons_have_a_greatest_height() {
+    use rusty_components::TextDiff;
+    let lines = |word: &str| {
+        let lines: Vec<String> = (0..60).map(|n| format!("{word} {n}")).collect();
+        lines.join("\n")
+    };
+    let (old, new) = (lines("old"), lines("new"));
+    assert_default("TextDiff::max_height", &NO_LENGTH, |ui, value| {
+        with(TextDiff::new(&old, &new), value, TextDiff::max_height).show(ui);
+        ui.label("after");
+    });
 }

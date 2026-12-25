@@ -323,6 +323,18 @@ impl Part {
         self.set(kind, Some(next));
     }
 
+    /// The number of `kind`, when it has one, and the least and the most it takes.
+    pub(crate) fn reach(&self, kind: Kind, cycle: HourCycle) -> (Option<u32>, u32, u32) {
+        (self.get(kind), kind.range(cycle).0, self.max(kind, cycle))
+    }
+
+    /// Sets `kind` to the whole number nearest to `number` that it takes.
+    pub(crate) fn set_number(&mut self, kind: Kind, number: f64, cycle: HourCycle) {
+        let (_, min, max) = self.reach(kind, cycle);
+        let number = number.round().clamp(min.into(), max.into());
+        self.set(kind, Some(number as u32));
+    }
+
     /// Removes the last digit `kind` shows; returns the digits left typed.
     pub(crate) fn backspace(&mut self, kind: Kind, typed: &mut String, cycle: HourCycle) {
         let (shown, placeholder) = self.text(kind, Some(typed), cycle);

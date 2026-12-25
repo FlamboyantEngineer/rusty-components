@@ -453,7 +453,7 @@ fn rc_pdf_viewer_4_2_4_3_goes_to_pages() {
     harness.click(Role::Button, "Next page").run_steps(3);
     assert_eq!(harness.state().page, 1);
     assert_eq!(harness.state().page_changes.last(), Some(&1));
-    let field = harness.get_by_role_and_label(Role::TextInput, "Page");
+    let field = harness.get_by_role_and_label(Role::SpinButton, "Page");
     field.click();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     field.type_text("9");
@@ -1574,7 +1574,7 @@ fn rc_pdf_viewer_2_7_says_which_character_map_is_missing() {
 #[test]
 fn rc_pdf_viewer_4_1_the_page_in_the_toolbar() {
     let mut harness = open(Host::new(Some(long_pdf(5))));
-    let field = harness.get_by_role_and_label(Role::TextInput, "Page");
+    let field = harness.get_by_role_and_label(Role::SpinButton, "Page");
     assert_eq!(field.accesskit_node().value().as_deref(), Some("1"));
     let field = field.rect();
     let label = crate::drawing::painted_texts(&harness)
@@ -1586,7 +1586,7 @@ fn rc_pdf_viewer_4_1_the_page_in_the_toolbar() {
     harness.state_mut().page = 3;
     harness.run_steps(3);
     assert_eq!(
-        harness.value_of(Role::TextInput, "Page").as_deref(),
+        harness.value_of(Role::SpinButton, "Page").as_deref(),
         Some("4")
     );
 }

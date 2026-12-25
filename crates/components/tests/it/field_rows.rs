@@ -311,7 +311,7 @@ fn a_chip_keeps_the_height_of_a_combobox() {
     harness.run_steps(3);
     assert_eq!(harness.state().1, 28.0);
     let chip = harness.get_by_label("Remove Apple").rect();
-    let text = harness.get_by_role(Role::ComboBox).rect();
+    let text = harness.get_by_role(Role::EditableComboBox).rect();
     assert!(
         (chip.center().y - text.center().y).abs() <= 1.0,
         "{chip:?} {text:?}"

@@ -23,7 +23,7 @@ use crate::common::{access::accesskit_node, setters};
 use crate::common::{focus_visible, paint_focus_inset};
 use crate::fit::{Seat, Typeahead};
 use crate::relative_time::Clock;
-use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
+use crate::text_match::{FILTER_MATCH, TextMatchQuery, text_filter};
 use crate::{
     EmptyState, Glyph, ListLoading, Menu, SearchField, Skeleton, SkeletonShape, Spinner, strings,
 };
@@ -202,7 +202,7 @@ impl<'a> ChatList<'a> {
         /// Times older than this many days read as dates; 7 by default.
         fallback_after_days(days: u32) = days;
         /// The list's height; the space left by default.
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
     }
 
     fn has_menu(&self, conversation: &ChatConversation) -> bool {
@@ -215,31 +215,21 @@ impl<'a> ChatList<'a> {
 }
 
 /// The conversations the search keeps: all of them while the host searches or the text is
-/// blank; else those whose title or last message holds it, ignoring case and accents.
+/// blank; else those whose title and last message together hold every word of it, in any order and
+/// ignoring case and accents.
 fn shown<'c>(
     conversations: &'c [ChatConversation],
     query: &str,
     host: bool,
 ) -> Vec<&'c ChatConversation> {
-    let text = query.trim();
-    if host || text.is_empty() {
-        return conversations.iter().collect();
-    }
-    let options = MatchOptions {
-        match_words: false,
-        ignore_accents: true,
+    let filter = text_filter(query).filter(|_| !host);
+    let keeps = |conversation: &&ChatConversation| {
+        let message = conversation.last_message.as_deref().unwrap_or_default();
+        // The line break keeps a word from running from one into the other.
+        let text = || format!("{}\n{message}", conversation.title);
+        filter.as_ref().is_none_or(|keeps| keeps(&text()))
     };
-    let needle = normalize_match_text(text, options);
-    conversations
-        .iter()
-        .filter(|conversation| {
-            normalize_match_text(&conversation.title, options).contains(&needle)
-                || conversation
-                    .last_message
-                    .as_deref()
-                    .is_some_and(|message| normalize_match_text(message, options).contains(&needle))
-        })
-        .collect()
+    conversations.iter().filter(keeps).collect()
 }
 
 /// A key's move through the rows.
@@ -325,7 +315,8 @@ impl ChatList<'_> {
         } else {
             String::new()
         };
-        let marks = (!query.trim().is_empty()).then(|| TextMatchQuery::new(&query));
+        let marks =
+            (!query.trim().is_empty()).then(|| TextMatchQuery::with_options(&query, FILTER_MATCH));
         let rows = shown(self.conversations, &query, self.host_search);
         let loading = self.loading == Some(ListLoading::Loading);
         let loading_more = self.loading == Some(ListLoading::LoadingMore);

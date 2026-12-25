@@ -889,7 +889,8 @@ fn tabs_descriptions_and_counts() {
     );
 }
 
-// RC-SEGMENTED-1.5: icon-only segments are squares named by their label, shown in a tooltip.
+// RC-SEGMENTED-1.5: icon-only segments keep their size's padding and are named by their label, shown in
+// a tooltip.
 #[test]
 fn icon_only_segments() {
     let mut harness = Harness::new_ui_state(
@@ -905,7 +906,7 @@ fn icon_only_segments() {
     );
     harness.run();
     let board = harness.rect_of(Role::RadioButton, "Board");
-    assert!((board.width() - board.height()).abs() < 0.5, "{board:?}");
+    assert!((board.width() - 36.0).abs() < 0.5, "{board:?}");
     harness
         .get_by_role_and_label(Role::RadioButton, "Board")
         .hover();
@@ -1199,7 +1200,7 @@ fn a_radio_alone_thickens_its_ring() {
         inner.extend(dots.into_iter().map(|(_, radius)| radius));
     }
     assert_eq!(*harness.state(), 1);
-    let rest = side * 0.2;
+    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner.iter().any(|radius| *radius > rest + 0.5)
             && inner
@@ -1230,7 +1231,7 @@ fn a_picked_ring_thickens() {
         );
     }
     assert_eq!(*harness.state(), Some(0));
-    let rest = side / 2.0 - side * 0.3;
+    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner
             .last()
@@ -1448,7 +1449,7 @@ fn a_read_only_checkbox_shows_its_dashes() {
     }
 }
 
-// RC-CHOICE-1.3, RC-CHOICE-GROUP-2.3: a read-only radio is edged in dashes as wide as the mark,
+// RC-CHOICE-1.3, RC-CHOICE-GROUP-1.5, RC-CHOICE-GROUP-2.3: a read-only radio is edged in dashes as wide as the mark,
 // picked or not, with a gap between them and the ring of the picked one, in light and dark.
 #[test]
 fn a_read_only_radio_shows_its_dashes() {
@@ -1471,7 +1472,7 @@ fn a_read_only_radio_shows_its_dashes() {
                 let discs = circles_in(&harness, theme.accent());
                 assert_eq!(discs.len(), 1, "{what}: {discs:?}");
                 let (center, disc) = discs[0];
-                let dot = side / 2.0 - side * 0.3;
+                let dot = side / 2.0 - (side * 0.3).floor();
                 if !read_only {
                     assert_eq!(dash_ends_in(&harness, theme.accent()), [], "{what}");
                     assert_eq!(dash_ends_in(&harness, theme.border_strong()), [], "{what}");
@@ -1595,4 +1596,78 @@ fn a_pending_button_reads_as_busy() {
         assert_eq!(node.accesskit_node().data().is_busy(), pending, "{label}");
     }
     assert!(harness.has_focus(Role::Button, "Save"));
+}
+
+// RC-SEGMENTED-1.5: an icon-only segment is as wide as its icon and its size's padding.
+#[test]
+fn icon_only_segments_keep_their_padding() {
+    use rusty_components::{Glyph, Size};
+    for (size, width) in [
+        (Size::Xs, 24.0),
+        (Size::Sm, 28.0),
+        (Size::Md, 36.0),
+        (Size::Lg, 44.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(
+                SegmentedChoice::new(&mut 0, [(0, "List"), (1, "Board")])
+                    .icon_only(vec![Glyph::Bars3, Glyph::ViewColumns])
+                    .size(size),
+            );
+        });
+        harness.run();
+        let board = harness.rect_of(Role::RadioButton, "Board");
+        assert!((board.width() - width).abs() < 0.5, "{size:?}: {board:?}");
+    }
+}
+
+// RC-CHOICE-GROUP-1.3: a one-line description stands right under its choice, which is no taller
+// for it than the line.
+#[test]
+fn a_short_description_stands_right_under_its_choice() {
+    let tops = |description: Option<&'static str>| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let mut basic = Choice::new(1, "Basic");
+            if let Some(text) = description {
+                basic = basic.description(text);
+            }
+            let _ = ChoiceGroup::new("Plan", &mut Some(1))
+                .choices([basic, Choice::new(2, "Plus")])
+                .show(ui);
+        });
+        harness.run();
+        let text = description.map(|text| assert_painted(&harness, text));
+        let rect = |label: &str| harness.rect_of(Role::RadioButton, label);
+        (rect("Basic"), text, rect("Plus").top())
+    };
+    let (basic, text, under) = tops(Some("One workspace"));
+    let text = text.expect("the description is painted");
+    assert!(
+        (text.top() - basic.bottom()).abs() < 1.5,
+        "{text:?} under {basic:?}"
+    );
+    let (_, _, plain) = tops(None);
+    let taller = under - plain;
+    assert!(
+        (taller - text.height()).abs() < 1.5,
+        "{taller} for {text:?}"
+    );
+}
+
+// RC-CHECKBOX-1.2: a box keeps square corners in the shadcn flavor, whose small radius is round.
+#[test]
+fn a_shadcn_checkbox_is_no_circle() {
+    use rusty_components::Size;
+    for size in Size::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Checkbox::new(&mut true, "Notes").size(size));
+        });
+        rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Shadcn);
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let rects = super::drawing::painted_rects(&harness.output().shapes);
+        let boxed = rects.iter().find(|rect| rect.fill == theme.accent());
+        let corner = boxed.map(|rect| rect.corner_radius);
+        assert_eq!(corner, Some(egui::CornerRadius::same(4)), "{size:?}");
+    }
 }

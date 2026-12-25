@@ -258,7 +258,7 @@ impl<'a> Questionnaire<'a> {
         if answered(answers.get(&question.name)) {
             return QuestionStatus::Answered;
         }
-        let id = ui.make_persistent_id(id_salt);
+        let id = ui.make_persistent_id(egui::IdSalt::new(id_salt));
         let memory: QuestionnaireMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         if memory.skipped.contains(&question.name) {
             QuestionStatus::Skipped
@@ -697,7 +697,9 @@ fn choices(
                     let response = crate::common::enabled_ui(ui, !option.disabled, |ui| {
                         if multiple {
                             let mut on = selected;
-                            let response = ui.add(Checkbox::new(&mut on, option.label.clone()));
+                            let checkbox = Checkbox::new(&mut on, option.label.clone())
+                                .read_only(look.read_only);
+                            let response = ui.add(checkbox);
                             if on != selected {
                                 if on {
                                     next.push(option.value.clone());
@@ -722,6 +724,7 @@ fn choices(
                     if let Some(description) = &option.description {
                         // Right under the label's line, past the mark and its 6-pixel gap.
                         ui.add_space(-gap);
+                        ui.spacing_mut().interact_size.y = 0.0;
                         ui.horizontal(|ui| {
                             ui.add_space(indent);
                             ui.add(

@@ -236,7 +236,7 @@ fn a_read_only_number_field_offers_no_edit() {
             .show(ui);
     });
     harness.run();
-    let field = harness.get_by_role_and_label(Role::TextInput, "Amount");
+    let field = harness.get_by_role_and_label(Role::SpinButton, "Amount");
     let data = field.accesskit_node().data().clone();
     assert_eq!(field.value().as_deref(), Some("5"));
     assert!(!data.supports_action(Action::SetValue));
@@ -358,7 +358,10 @@ fn edit(harness: &mut Harness<'_, Record>, name: &str) {
     harness
         .get_by(|node| {
             node.label().as_deref() == Some("F")
-                && matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
+                && matches!(
+                    node.role(),
+                    Role::TextInput | Role::MultilineTextInput | Role::SpinButton
+                )
         })
         .focus();
     harness.run();

@@ -4,17 +4,18 @@
 use egui::{Event, Key, Role, Ui};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, CascaderField, CascaderOption, CodeField, ColorField, Combobox, ConditionBuilder,
-    ConditionGroup, DateTimeField, Decimal, EditorStep, ExpressionField, FacetList, FacetOption,
-    FilterBar, FilterCondition, FilterField, FilterFieldType, FilterOperator, FilterValue, FindBar,
-    FormatToolbar, FourSidePropertyStrip, MultiDateField, NumberField, PeriodField, PickerEntry,
-    PickerOption, PinInput, PropertyPanel, RelativeDateField, RichTextDocument, RichTextEditor,
-    SelectField, StepColumn, StepListEditor, TagsInput, TextField, TransferItem, TransferList,
-    ZoomControl,
+    Button, CascaderField, CascaderOption, CodeField, ColorField, Combobox, ComboboxField,
+    ConditionBuilder, ConditionGroup, DateTimeField, Decimal, EditorStep, ExpressionField,
+    FacetList, FacetOption, FilterBar, FilterCondition, FilterField, FilterFieldType,
+    FilterOperator, FilterValue, FindBar, FormatToolbar, FourSidePropertyStrip, MultiDateField,
+    NumberField, PeriodField, PickerEntry, PickerOption, PinInput, PropertyPanel,
+    RelativeDateField, RichTextDocument, RichTextEditor, SelectField, StepColumn, StepListEditor,
+    TagsInput, TextField, TransferItem, TransferList, ZoomControl,
 };
 use serde_json::json;
 
-use super::support::{Drive as _, now};
+use super::drawing::painted_rects;
+use super::support::{Drive as _, fruits, now};
 use Act::{Key as KeyIn, Press};
 
 /// Two records of one value each, one of them shown, and what the field over them reported.
@@ -165,7 +166,7 @@ fn a_date_field_takes_another_records_date_as_committed() {
 fn a_number_field_takes_another_records_number_as_committed() {
     assert_another_record_is_no_edit(
         &[1, 2].map(|number| Some(Decimal::from(number))),
-        (Role::TextInput, "Field"),
+        (Role::SpinButton, "Field"),
         |ui, value| {
             let shown = NumberField::new("Field", value).show(ui);
             (shown.response.changed(), shown.committed)
@@ -484,4 +485,42 @@ fn a_changed_list_marks_the_response() {
             (shown.query_changed, shown.response.changed())
         },
     );
+}
+
+// RC-SELECT-FIELD-1.2, RC-COMBOBOX-8.1: a value the host loads later or another record's is no
+// edit; the reader's pick is one until the host commits it.
+#[test]
+fn select_and_combobox_fields_take_a_loaded_value_as_committed() {
+    type Draw = fn(&mut egui::Ui, &mut Option<String>);
+    let draws: [(&str, Role, &str, Draw); 2] = [
+        ("select", Role::ComboBox, "Fruit", |ui, value| {
+            let _ = SelectField::single("Fruit", value)
+                .options(fruits())
+                .show(ui);
+        }),
+        ("combobox", Role::Button, "Show suggestions", |ui, value| {
+            let combobox = Combobox::single("fruit", value).default_items(fruits());
+            let _ = ComboboxField::new("Fruit", combobox).show(ui);
+        }),
+    ];
+    for (name, role, opener, draw) in draws {
+        let mut harness = Harness::new_ui_state(draw, None);
+        harness.run();
+        let edited = |harness: &Harness<'_, Option<String>>| {
+            let dirty = rusty_theme::Theme::of_ctx(&harness.ctx)
+                .tokens
+                .dirty
+                .color();
+            let rects = painted_rects(&harness.output().shapes);
+            rects.iter().any(|rect| rect.stroke.color == dirty)
+        };
+        for value in ["apple", "banana"] {
+            *harness.state_mut() = Some(value.to_owned());
+            harness.run();
+            assert!(!edited(&harness), "{name}: {value} was loaded");
+        }
+        harness.click(role, opener).run();
+        harness.click(Role::ListBoxOption, "Cherry").run();
+        assert!(edited(&harness), "{name}: Cherry was picked");
+    }
 }

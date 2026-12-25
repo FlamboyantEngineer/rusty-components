@@ -17,8 +17,10 @@ month and year selects, the previous value line, restore and undo, `getDateState
 
 - **1.1** The control is a frame of segments, each a spin button named by its part and the label
   (`Month, Due`; a range adds `Start date` or `End date`) and described by the field's
-  description and message. The date modes end the frame with a calendar button ("Calendar"); a
-  range puts a dash between its start and end.
+  description and message. A segment tells its text ("Empty" without one), its number and the least
+  and most it takes, and assistive technology steps it and sets its number. The date modes end the
+  frame with a calendar button named `Calendar, <label>`, which says that it opens a dialog and
+  whether that is open; a range puts a dash between its start and end.
 - **1.2** The value is `None` or an ISO text of the mode, written in its canonical form (a year
   always four digits, parts finer than the granularity as zero). A text the mode cannot read
   (`2026-02-30`, `25:00`) shows empty segments, is never rewritten until the reader sets a value,
@@ -43,16 +45,17 @@ month and year selects, the previous value line, restore and undo, `getDateState
 
 ## RC-DATE-TIME-FIELD-2 Calendar
 
-- **2.1** The calendar button opens a popover under the frame: previous and next buttons around
-  the month heading (`March 2026`), weekday headers and 28 px day cells, each a button named by
-  its full date (`Tuesday, March 17, 2026`). Days of other months are muted, today is strong and
-  underlined, the chosen day is filled, a range's inner days take the selected fill. The arrow
-  keys move the focused day (by a day or a week), Page Up and Page Down by a month, Enter or a
-  press picks, and Escape or a press outside closes it. Focus starts on the chosen day, else
-  today, moved into the bounds; the keys stop at the bounds, and Previous and Next are disabled
-  (still focusable) where no day within them is left. An unavailable day within the bounds takes
-  focus, so the keys walk past it, and refuses the pick. Picking a day closes it; in the date and
-  time mode the day keeps the time typed, else midnight.
+- **2.1** The calendar button opens a popover under the frame: previous and next buttons around the
+  month heading (`March 2026`), weekday headers and 28 px day cells, each a button named by its full
+  date (`Tuesday, March 17, 2026`). Days of other months are muted and faded, a day `unavailable`
+  refuses is faded and hatched, one outside the bounds or that a range being chosen cannot reach is
+  muted, today is strong and underlined, the chosen day is filled, a range's inner days take the
+  selected fill. The arrow keys move the focused day (by a day or a week), Page Up and Page Down by
+  a month, Enter or a press picks, and Escape or a press outside closes it. Focus starts on the
+  chosen day, else today, moved into the bounds; the keys stop at the bounds, and Previous and Next
+  are disabled (still focusable) where no day within them is left. An unavailable day within the
+  bounds takes focus, so the keys walk past it, and refuses the pick. Picking a day closes it; in
+  the date and time mode the day keeps the time typed, else midnight.
 - **2.2** The popover ends with quick actions: Today for a date and Now for a date and time (both
   only with `now`, the clock, and disabled while the field would refuse the value they would
   write, cut to the granularity), and Clear

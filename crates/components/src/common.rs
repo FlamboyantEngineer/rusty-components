@@ -409,9 +409,9 @@ pub(crate) fn dashed_rect(
     egui::Shape::dashed_line(&rect_outline(rect, corner), stroke, dash, gap)
 }
 
-/// A dashed line along `path`, whose long segments run level or upright. One that reaches far out
-/// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
-/// axis would otherwise make millions of dashes.
+/// A dashed line along `path`, as [`egui::Shape::dashed_line`] draws it, with only the dashes near
+/// `clip`: a line as long as a year axis, or one that leaves a zoomed plot far behind, would
+/// otherwise make millions of them. They stand where they would on the whole path.
 #[cfg(any(feature = "data-views", feature = "charts"))]
 pub(crate) fn dashed_line(
     clip: Rect,
@@ -420,48 +420,63 @@ pub(crate) fn dashed_line(
     dash: f32,
     gap: f32,
 ) -> Vec<egui::Shape> {
-    // Longer than any line that shows whole.
-    const LONG: f32 = 10_000.0;
-    if !clip
-        .expand(stroke.width)
-        .intersects(Rect::from_points(path))
-    {
-        return Vec::new();
-    }
-    let length: f32 = path
-        .array_windows()
-        .map(|&[from, to]| from.distance(to))
-        .sum();
-    if length <= LONG {
-        return egui::Shape::dashed_line(path, stroke, dash, gap);
-    }
-    let period = dash + gap;
-    let near = clip.expand(period);
+    let near = clip.expand(stroke.width.max(dash + gap));
+    let (dash, period) = (f64::from(dash), f64::from(dash + gap));
+    // Points far off lose their pixels in `f32`.
+    let wide = |at: egui::Pos2| [f64::from(at.x), f64::from(at.y)];
     let mut shapes = Vec::new();
+    let mut walked = 0.0;
     for &[from, to] in path.array_windows() {
-        let length = from.distance(to);
-        if length <= 0.0 || !Rect::from_two_pos(from, to).intersects(near) {
+        let (start, end) = (wide(from), wide(to));
+        let by = [end[0] - start[0], end[1] - start[1]];
+        let length = by[0].hypot(by[1]);
+        if !(length > 0.0 && length.is_finite()) {
             continue;
         }
-        let direction = (to - from) / length;
-        // How far along the segment the near rectangle starts and ends.
-        let along = |corner: egui::Pos2| (corner - from).dot(direction);
-        let (low, high) = (along(near.min), along(near.max));
-        // A piece of a corner, which slants, is drawn whole.
-        let (start, end) = if length <= period {
-            (0.0, length)
-        } else {
-            let start = (low.min(high).max(0.0) / period).floor() * period;
-            (start, low.max(high).min(length))
-        };
-        shapes.extend(egui::Shape::dashed_line(
-            &[from + direction * start, from + direction * end],
-            stroke,
-            dash,
-            gap,
-        ));
+        if let Some((enter, leave)) = crossing(near, start, by) {
+            let place = |along: f64| {
+                let part = ((along - walked) / length).clamp(0.0, 1.0);
+                egui::pos2(
+                    (start[0] + by[0] * part) as f32,
+                    (start[1] + by[1] * part) as f32,
+                )
+            };
+            let first = ((walked + enter * length) / period).floor();
+            let last = ((walked + leave * length) / period).floor();
+            for step in 0..=(last - first) as usize {
+                let dash_start = (first + step as f64) * period;
+                let (low, high) = (
+                    dash_start.max(walked),
+                    (dash_start + dash).min(walked + length),
+                );
+                if high > low {
+                    shapes.push(egui::Shape::line_segment([place(low), place(high)], stroke));
+                }
+            }
+        }
+        walked += length;
     }
     shapes
+}
+
+/// The part of the segment from `start` along `by` inside `area`, as shares of its length.
+#[cfg(any(feature = "data-views", feature = "charts"))]
+fn crossing(area: Rect, start: [f64; 2], by: [f64; 2]) -> Option<(f64, f64)> {
+    let sides = [area.x_range(), area.y_range()];
+    let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+    for ((start, by), side) in start.into_iter().zip(by).zip(sides) {
+        let (low, high) = (f64::from(side.min) - start, f64::from(side.max) - start);
+        if by == 0.0 {
+            if low > 0.0 || high < 0.0 {
+                return None;
+            }
+        } else {
+            let (one, two) = (low / by, high / by);
+            enter = enter.max(one.min(two));
+            leave = leave.min(one.max(two));
+        }
+    }
+    (enter <= leave).then_some((enter, leave))
 }
 
 /// Whether the drag on `response` ended this pass by letting go. egui also ends a drag on Escape
@@ -714,6 +729,28 @@ pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
     if (memory.trail - trail).abs() > 0.5 {
         memory::store(ui.ctx(), id, RowMemory { trail, ..memory });
         ui.ctx().request_repaint();
+    }
+}
+
+/// The marker of a list item `level` lists deep, counted from 0: a disc, a circle, then squares, as
+/// a browser's `list-style`. No interface font has a glyph for all three. `radius` is the round
+/// ones' and `side` the square's.
+#[cfg(any(feature = "compare", feature = "conversation", feature = "rich-text"))]
+pub(crate) fn list_bullet(
+    center: egui::Pos2,
+    (radius, side): (f32, f32),
+    level: usize,
+    color: egui::Color32,
+) -> egui::Shape {
+    match level {
+        0 => egui::Shape::circle_filled(center, radius, color),
+        // egui strokes a circle outside the radius it is given.
+        1 => egui::Shape::circle_stroke(center, radius - 1.0, Stroke::new(1.0, color)),
+        _ => egui::Shape::rect_filled(
+            Rect::from_center_size(center, Vec2::splat(side)),
+            egui::CornerRadius::ZERO,
+            color,
+        ),
     }
 }
 

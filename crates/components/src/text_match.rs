@@ -31,6 +31,21 @@ pub struct MatchOptions {
     pub ignore_accents: bool,
 }
 
+/// How the library's collection filters compare text: without case, composition or accents.
+#[cfg(any(feature = "data-views", feature = "conversation"))]
+pub(crate) const FILTER_MATCH: MatchOptions = MatchOptions {
+    match_words: false,
+    ignore_accents: true,
+};
+
+/// The test a collection filter makes of its texts: they hold every word of `query`, in any order.
+/// `None` for a query without words, which filters nothing.
+#[cfg(any(feature = "data-views", feature = "conversation"))]
+pub(crate) fn text_filter(query: &str) -> Option<impl Fn(&str) -> bool + use<>> {
+    let terms = split_match_terms(query, FILTER_MATCH);
+    (!terms.is_empty()).then(|| terms_matcher(&terms, FILTER_MATCH))
+}
+
 /// One hit: `range` of the original text matched the term at index `term`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchRange {
@@ -53,7 +68,8 @@ fn fold_cluster(cluster: &str, options: MatchOptions, out: &mut String) {
     }
     let composed: String = cluster.nfc().collect();
     if options.ignore_accents {
-        for c in composed.nfd().filter(|c| !is_combining_mark(*c)) {
+        // Composed again: a Hangul syllable is one letter, not the jamo it decomposes to.
+        for c in composed.nfd().filter(|c| !is_combining_mark(*c)).nfc() {
             let c = if c == 'ı' { 'i' } else { c };
             push_folded_char(c, out);
         }
@@ -74,26 +90,31 @@ fn push_folded_char(c: char, out: &mut String) {
 
 /// `text` with case, accents and the width and kana of its letters folded away and nothing else, as
 /// React Aria's collator compares at the base sensitivity; a match's fold also takes separators for
-/// spaces. A letter with a stroke, which does not decompose, reads as its base letter too.
+/// spaces. A letter with a stroke and a ligature, which do not decompose, read as
+/// their base letters too.
 pub(crate) fn fold_base(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
-    text.nfkd()
-        .filter(|c| !is_combining_mark(*c))
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'ς' => 'σ',
-            'ı' => 'i',
-            'ł' => 'l',
-            'ø' => 'o',
-            'đ' => 'd',
-            'ħ' => 'h',
+    let letters = text.nfkd().filter(|c| !is_combining_mark(*c)).nfc();
+    let mut folded = String::with_capacity(text.len());
+    for c in letters.flat_map(char::to_lowercase) {
+        match c {
+            'ς' => folded.push('σ'),
+            'ı' => folded.push('i'),
+            'ł' => folded.push('l'),
+            'ø' => folded.push('o'),
+            'đ' | 'ð' => folded.push('d'),
+            'ħ' => folded.push('h'),
+            'ß' => folded.push_str("ss"),
+            'æ' => folded.push_str("ae"),
+            'œ' => folded.push_str("oe"),
             // Katakana stands 0x60 after hiragana.
-            'ァ'..='ヶ' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
-            _ => c,
-        })
-        .collect()
+            'ァ'..='ヶ' => folded.push(char::from_u32(u32::from(c) - 0x60).unwrap_or(c)),
+            _ => folded.push(c),
+        }
+    }
+    folded
 }
 
 /// The text's letters split into clusters (a letter and the marks that continue it), each with
@@ -306,7 +327,7 @@ pub fn text_matches_terms<S: AsRef<str>>(text: &str, terms: &[S], options: Match
 pub(crate) fn terms_matcher<S: AsRef<str>>(
     terms: &[S],
     options: MatchOptions,
-) -> impl Fn(&str) -> bool {
+) -> impl Fn(&str) -> bool + use<S> {
     let terms = folded_terms(terms, options);
     let matchable = terms.iter().all(|(_, term)| !term.is_empty());
     move |text| {
@@ -550,6 +571,27 @@ mod tests {
         }
     }
 
+    // RC-TEXT-MATCH-1.2: a Hangul syllable is one letter: another one that begins it is no hit, in
+    // text searched whole as in the marks.
+    #[test]
+    fn a_syllable_is_a_whole_letter() {
+        let options = MatchOptions {
+            ignore_accents: true,
+            ..MatchOptions::default()
+        };
+        for (text, part) in [("한국", "하"), ("각", "가")] {
+            for text in [text.to_owned(), text.nfd().collect()] {
+                let folded = normalize_match_text(&text, options);
+                assert!(!folded.contains(&normalize_match_text(part, options)));
+                assert!(!fold_base(&text).contains(&fold_base(part)), "{part}");
+                assert!(!text_matches_terms(&text, &[part], options), "{part}");
+            }
+        }
+        let folded = normalize_match_text("한국", options);
+        assert!(folded.contains(&normalize_match_text("국", options)));
+        assert!(fold_base("한국").contains(&fold_base("한")));
+    }
+
     // RC-COMBOBOX-2.2, RC-TAGS-INPUT-1.3, RC-LIST-ROW-3.2: letters compare as React Aria's collator
     // does at the base sensitivity; separators and other letters stay apart.
     #[test]
@@ -563,6 +605,12 @@ mod tests {
             ("José", "jose"),
             ("ΟΔΟΣ", "οδος"),
             ("Ħal", "hal"),
+            ("Straße", "strasse"),
+            ("STRAẞE", "strasse"),
+            ("Ærø", "aero"),
+            ("Ǽ", "ae"),
+            ("Œuvre", "oeuvre"),
+            ("Seyðisfjörður", "seydisfjordur"),
         ] {
             assert_eq!(fold_base(text), fold_base(base), "{text}");
         }

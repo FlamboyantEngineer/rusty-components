@@ -33,6 +33,19 @@ pub(crate) fn watch_area(ui: &Ui, area: Rect, key: Id) {
     }
 }
 
+/// The first control drawn inside `area` that takes focus.
+pub(crate) fn first_in(ui: &Ui, area: Rect) -> Option<Id> {
+    ui.ctx().viewport(|viewport| {
+        let mut widgets = viewport.this_pass.widgets.get_layer(ui.layer_id());
+        widgets
+            .find(|widget| {
+                let takes_focus = widget.enabled && widget.sense.is_focusable();
+                takes_focus && area.contains(widget.rect.center())
+            })
+            .map(|widget| widget.id)
+    })
+}
+
 /// The control inside `area` that holds the focus, for a widget that hands it on by its own rules.
 /// Call it after they drew.
 pub(crate) fn focused_in(ui: &Ui, area: Rect) -> Option<Id> {

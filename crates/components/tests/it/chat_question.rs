@@ -638,3 +638,24 @@ fn a_description_is_smaller_than_its_label() {
     assert!((size("Dense and dark.") - 12.0).abs() < 0.01);
     assert!(size("Dense and dark.") < size("Rye"));
 }
+
+// RC-QUESTIONNAIRE-1.1: a question passed over with Skip tells so by the name the host gave the
+// questionnaire.
+#[test]
+fn a_skipped_question_has_its_status() {
+    use rusty_components::{Answers, Question, QuestionStatus, Questionnaire};
+    let mut harness = Harness::new_ui_state(
+        |ui, (answers, status): &mut (Answers, Option<QuestionStatus>)| {
+            let questions = [Question::input("one", "One"), Question::input("two", "Two")];
+            let _ = Questionnaire::new("survey", &questions, answers)
+                .stepping(true)
+                .show(ui);
+            *status = Some(Questionnaire::status(ui, "survey", &questions[0], answers));
+        },
+        (Answers::default(), None),
+    );
+    harness.run();
+    assert_eq!(harness.state().1, Some(QuestionStatus::Unanswered));
+    harness.click_label("Skip").run();
+    assert_eq!(harness.state().1, Some(QuestionStatus::Skipped));
+}

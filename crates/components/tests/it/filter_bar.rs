@@ -13,7 +13,7 @@ use rusty_components::{
     matches_filter_condition,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, calendar_button, names_of};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -336,7 +336,8 @@ fn the_date_editors_calendar_opens_on_today() {
             .unwrap()
             .click();
         harness.run();
-        harness.click(Role::Button, "Calendar").run();
+        calendar_button(&harness).click();
+        harness.run();
         assert!(harness.query_all_by_label("June 2026").next().is_some());
     }
 }
@@ -521,4 +522,29 @@ fn the_bars_buttons_are_told_apart_by_color() {
     let marks = crate::drawing::points_in(&harness.output().shapes, theme.accent_ink());
     assert!(marks.iter().any(|at| at.x < add.rect.left()), "a plus");
     assert!(marks.iter().any(|at| at.x > add.rect.right()), "a chevron");
+}
+
+// RC-FILTER-BAR-2.2: a people field finds every typed word of a name, in any order and without
+// accents.
+#[test]
+fn a_people_field_finds_every_word_of_a_name() {
+    let mut harness = bar(vec![condition(
+        "owner",
+        FilterOperator::AnyOf,
+        FilterValue::List(Vec::new()),
+    )]);
+    harness.state_mut().fields = vec![
+        FilterField::new("owner", "Owner", FilterFieldType::Person).options([
+            FilterOption::new("ana", "Ana López"),
+            FilterOption::new("ben", "Ben Okafor"),
+        ]),
+    ];
+    harness.run();
+    harness.click(Role::Button, "Owner is any of").run();
+    harness.focus(Role::EditableComboBox, "Value").run();
+    harness
+        .type_in(Role::EditableComboBox, "Value", "lopez ana")
+        .run();
+    harness.run();
+    assert_eq!(names_of(&harness, Role::ListBoxOption), ["Ana López"]);
 }

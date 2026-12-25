@@ -584,10 +584,10 @@ fn a_reset_drops_text_a_field_could_not_read() {
     let mut harness = contact_form();
     harness.state_mut().level = Some(Decimal::from(1));
     harness.run();
-    let level = |harness: &Harness<'_, Contact>| harness.value_of(Role::TextInput, "Level");
-    harness.focus(Role::TextInput, "Level").run();
+    let level = |harness: &Harness<'_, Contact>| harness.value_of(Role::SpinButton, "Level");
+    harness.focus(Role::SpinButton, "Level").run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
-    harness.type_in(Role::TextInput, "Level", "abc").run();
+    harness.type_in(Role::SpinButton, "Level", "abc").run();
     assert_eq!(level(&harness).as_deref(), Some("abc"));
     harness.click(Role::Button, "Reset").run();
     assert_eq!(level(&harness).as_deref(), Some("1"));
@@ -617,10 +617,12 @@ fn fields_in_a_row_stay_level() {
         harness.run();
         let tops: Vec<f32> = (0..4)
             .map(|index| {
-                harness
-                    .rect_of(Role::TextInput, &format!("Field {index}"))
-                    .min
-                    .y
+                let role = if index == 3 {
+                    Role::SpinButton
+                } else {
+                    Role::TextInput
+                };
+                harness.rect_of(role, &format!("Field {index}")).min.y
             })
             .collect();
         assert!(
@@ -749,9 +751,9 @@ fn pressing_a_label_focuses_the_control() {
             .enabled(false)
             .show(ui);
     });
-    for label in ["Name", "Level"] {
+    for (role, label) in [(Role::TextInput, "Name"), (Role::SpinButton, "Level")] {
         press_label(&mut harness, label);
-        assert!(harness.has_focus(Role::TextInput, label), "{label}");
+        assert!(harness.has_focus(role, label), "{label}");
     }
     press_label(&mut harness, "Locked");
     assert!(!harness.has_focus(Role::TextInput, "Locked"));
@@ -1186,7 +1188,7 @@ fn number_and_rich_text_fields_wait_for_the_submit() {
     harness.run();
     let marked = |harness: &Harness<'_, Vec<String>>| {
         [
-            (Role::TextInput, "Amount"),
+            (Role::SpinButton, "Amount"),
             (Role::MultilineTextInput, "Notes"),
         ]
         .map(|(role, label)| {

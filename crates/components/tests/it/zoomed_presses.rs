@@ -148,15 +148,15 @@ fn a_step_button_keeps_focus_in_a_number_field() {
     let mut harness = scene(Some(Decimal::from(3)), |ui, value| {
         NumberField::new("Count", value).show_stepper(true).show(ui);
     });
-    let input = harness.get_by_role(Role::TextInput).rect();
+    let input = harness.get_by_role(Role::SpinButton).rect();
     press(&mut harness, input);
-    assert!(harness.get_by_role(Role::TextInput).is_focused());
+    assert!(harness.get_by_role(Role::SpinButton).is_focused());
     let more = harness
         .query_all_by_role(Role::Button)
         .last()
         .expect("a step button")
         .rect();
     press(&mut harness, more);
-    assert!(harness.get_by_role(Role::TextInput).is_focused());
+    assert!(harness.get_by_role(Role::SpinButton).is_focused());
     assert_eq!(*harness.state(), Some(Decimal::from(4)));
 }

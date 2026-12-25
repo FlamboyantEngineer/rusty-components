@@ -87,12 +87,6 @@ pub(crate) fn step_decimals(step: f64) -> usize {
     }
 }
 
-/// A share of a whole as a whole percentage (`50%`).
-#[cfg(feature = "charts")]
-pub(crate) fn percent(share: f64) -> String {
-    percent_with(share, 0)
-}
-
 /// A share of a whole as a percentage with at most `decimals` decimals (`12.5%`).
 pub(crate) fn percent_with(share: f64, decimals: usize) -> String {
     format!("{}%", shown(share, 2, decimals, true))
@@ -284,9 +278,9 @@ mod tests {
         assert_eq!(number_with(0.125, 2), "0.13");
         assert_eq!(number_with(1.0, 2), "1.00");
         assert_eq!(number_with(0.05, 1), "0.1");
-        assert_eq!(percent(0.125), "13%");
-        assert_eq!(percent(0.285), "29%");
-        assert_eq!(percent(1e-9), "0%");
+        assert_eq!(percent_with(0.125, 0), "13%");
+        assert_eq!(percent_with(0.285, 0), "29%");
+        assert_eq!(percent_with(1e-9, 1), "0%");
     }
 
     #[cfg(feature = "charts")]
@@ -296,6 +290,6 @@ mod tests {
         assert_eq!(step_decimals(0.25), 1);
         assert_eq!(step_decimals(0.2), 1);
         assert_eq!(step_decimals(5.0), 0);
-        assert_eq!(percent(0.5), "50%");
+        assert_eq!(percent_with(0.5, 1), "50%");
     }
 }

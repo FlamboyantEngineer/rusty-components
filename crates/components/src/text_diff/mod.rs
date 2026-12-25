@@ -143,10 +143,14 @@ impl<'a> TextDiff<'a> {
     setters! {
         /// Names the diff's group (`aria-label`).
         label(label: impl Into<String>) = Some(label.into());
-        /// The panes' greatest height before they scroll; 360 by default (`max-height: 360px`).
-        max_height(height: f32) = height;
         /// Draws widgets under lines (RC-TEXT-DIFF-1.7).
         line_widget(widget: LineWidget<'a>) = Some(widget);
+    }
+
+    /// The panes' greatest height before they scroll; 360 by default (`max-height: 360px`).
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = crate::layout::bound(height).unwrap_or(self.max_height);
+        self
     }
 
     /// Draws the diff.

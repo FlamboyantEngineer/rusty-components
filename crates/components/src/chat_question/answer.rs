@@ -5,6 +5,7 @@ use egui::{Frame, Id, Margin, Pos2, Rect, Shape, Stroke, Ui, Vec2, accesskit::Ro
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
+use crate::choice::{CheckMark, paint_checkbox_mark};
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::rove::{Group, focus_clicked};
@@ -408,7 +409,13 @@ fn rows(
                     Glyph::Check.paint(ui.painter(), mark, theme.text());
                 }
             } else {
-                paint_box(ui, mark, is_chosen, &theme);
+                // The checkbox of a question that can be answered: no dashes, as in ui-components.
+                let state = CheckMark {
+                    checked: is_chosen,
+                    enabled: true,
+                    ..CheckMark::default()
+                };
+                paint_checkbox_mark(ui, mark, state, &theme);
             }
             if focus_visible(&response) {
                 paint_focus_inset(ui.painter(), rect, corner, &theme);
@@ -496,26 +503,6 @@ fn rows(
         }
     }
     focused
-}
-
-/// A multiple choice's box at the row's end: bordered, filled with the accent and checked while
-/// ticked.
-fn paint_box(ui: &Ui, rect: Rect, ticked: bool, theme: &Theme) {
-    let tokens = theme.tokens;
-    let corner = rusty_theme::radius(tokens.radius_xs);
-    let painter = ui.painter();
-    if ticked {
-        painter.rect_filled(rect, corner, theme.accent());
-        Glyph::Check.paint(painter, rect.shrink(2.0), theme.on_fill());
-    } else {
-        painter.rect_filled(rect, corner, theme.surface());
-        painter.rect_stroke(
-            rect,
-            corner,
-            Stroke::new(1.0, theme.border_strong()),
-            egui::StrokeKind::Inside,
-        );
-    }
 }
 
 /// An option's preview: Markdown on the canvas in a bordered box, at most 240 px tall

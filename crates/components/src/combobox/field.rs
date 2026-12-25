@@ -6,6 +6,7 @@ use rusty_theme::Size;
 
 use super::{Combobox, ComboboxResponse};
 use crate::common::{memory, setters};
+use crate::field_value::PickBaseline;
 use crate::{Field, FieldReport, Issue, LabelLayout, Validation, ValidationMode};
 
 /// What a combobox field reports.
@@ -20,7 +21,7 @@ pub struct ComboboxFieldResponse {
 /// What a combobox field keeps between passes.
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    committed: Option<Vec<String>>,
+    baseline: PickBaseline,
     shown: bool,
 }
 
@@ -87,8 +88,8 @@ impl<'a> ComboboxField<'a> {
         self
     }
 
-    /// The committed value, which marks the field dirty while the value differs; the value it
-    /// first showed by default.
+    /// The committed value, which marks the field dirty while the value differs. Without
+    /// it, a value set while the field has no focus is the committed one.
     pub fn committed(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.committed = Some(ids.into_iter().map(Into::into).collect());
         self
@@ -119,13 +120,7 @@ impl<'a> ComboboxField<'a> {
         let memory_id = ui.make_persistent_id(salt).with("field");
         let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let ids = self.combobox.value.ids();
-        let committed = self
-            .committed
-            .clone()
-            .or_else(|| memory.committed.clone())
-            .unwrap_or_else(|| ids.clone());
-        memory.committed.get_or_insert_with(|| ids.clone());
-        let dirty = ids != committed;
+        let dirty = ids != memory.baseline.begin(&ids, self.committed.as_ref());
         let label = self.label.clone();
         let required = self.required;
         let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
@@ -150,6 +145,8 @@ impl<'a> ComboboxField<'a> {
                 .show(ui);
             let left = response.open_changed.is_some_and(|(open, _)| !open)
                 || response.response.lost_focus();
+            let focused = response.open || ui.memory(|m| m.has_focus(context.control_id));
+            memory.baseline.end(&response.value, focused);
             if crate::form::starts_showing(mode, response.changed.is_some(), left) {
                 memory.shown = true;
             }

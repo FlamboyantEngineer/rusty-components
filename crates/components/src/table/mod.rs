@@ -568,7 +568,7 @@ impl<'a, T> Table<'a, T> {
         /// Keeps the header in view while the rows scroll (`stickyHeader`, RC-TABLE-7.2).
         sticky_header(sticky: bool) = sticky;
         /// Bounds the scroll area's height; the table grows to its rows without it.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
         /// The owner's revision of the rows: a number that changes whenever the rows, or what the
         /// columns' closures return for them, change. While it holds, the table keeps the rows'
         /// filtered and sorted order between passes instead of working it out on every frame;

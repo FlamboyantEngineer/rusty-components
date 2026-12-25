@@ -6,7 +6,7 @@ use egui::{
     Align2, Color32, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Shape,
     Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::rove::{Group, focus_clicked};
 use crate::common::{part::slice_part, setters};
@@ -216,6 +216,7 @@ pub struct Checkbox<'a> {
     size: Size,
     indeterminate: bool,
     invalid: bool,
+    read_only: bool,
 }
 
 impl<'a> Checkbox<'a> {
@@ -227,7 +228,14 @@ impl<'a> Checkbox<'a> {
             size: Size::Md,
             indeterminate: false,
             invalid: false,
+            read_only: false,
         }
+    }
+
+    /// Edges the box in dashes and leaves `checked` alone, for a set of answers shown again.
+    pub(crate) fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
     }
 
     setters! {
@@ -263,7 +271,7 @@ impl Checkbox<'_> {
             &self.label,
             &theme,
         );
-        if crate::form::flips(ui, &response) {
+        if !self.read_only && crate::form::flips(ui, &response) {
             *self.checked = !*self.checked;
             response.mark_changed();
         }
@@ -289,9 +297,12 @@ impl Checkbox<'_> {
                 edge: self.invalid.then(|| theme.tokens.danger.color()),
                 hovered: response.hovered(),
                 enabled,
-                read_only: false,
+                read_only: self.read_only,
             };
             paint_focused_mark(ui, &response, mark, state, &theme);
+        }
+        if self.read_only {
+            return response;
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
     }
@@ -370,7 +381,12 @@ pub(crate) fn paint_checkbox_mark(
     let fade = |color| theme.faded(color, state.enabled);
     let (fill, border) = (fade(fill), fade(border));
     let glyph = theme.faded_on(theme.on_fill(), state.enabled);
-    let corner = rusty_theme::radius(tokens.radius_sm);
+    // `border-radius: var(--ref-radius-sm)` (reference/checkbox.css), `var(--ref-radius-xs)`
+    // (shadcn/checkbox.css), whose small radius would round the box to a radio.
+    let corner = rusty_theme::radius(match theme.flavor {
+        Flavor::Reference => tokens.radius_sm,
+        Flavor::Shadcn => tokens.radius_xs,
+    });
     let painter = ui.painter();
     let stroke = Stroke::new(1.0, border);
     let dashes = state.read_only.then(|| {
@@ -433,7 +449,10 @@ pub(crate) fn paint_radio_mark(
         theme.tokens.duration_fast,
         crate::motion::Ease::Smooth,
     );
-    let width = 1.0 + thickness * (side * 0.3 - 1.0);
+    // A browser cuts a border to whole pixels (RC-CHOICE-GROUP-1.5).
+    let ppp = ui.pixels_per_point();
+    let full = (side * 0.3 * ppp).floor() / ppp;
+    let width = 1.0 + thickness * (full - 1.0);
     if look.selected {
         // `border: calc(size * 0.3) solid var(--ref-accent); background: var(--ref-on-fill)`.
         let accent = fade(theme.accent());
@@ -910,12 +929,18 @@ fn segmented_core(
         .iter()
         .map(|label| label.size().x)
         .fold(0.0, f32::max);
-    let own = |label: f32| label + padding * 2.0;
+    let own = |content: f32| content + padding * 2.0;
+    // `<Icon size={size === 'xs' ? 'sm' : size}>`, 16 px unless `sm` or `lg` (icon.css).
+    let icon_side = match size {
+        Size::Xs | Size::Sm => tokens.icon_size_sm,
+        Size::Md => tokens.icon_size_lg,
+        Size::Lg => tokens.icon_size_xl,
+    };
     let mut widths: Vec<f32> = galleys
         .iter()
         .map(|label| {
             if icons.is_some() {
-                height - 2.0
+                own(icon_side)
             } else {
                 own(if equal { widest } else { label.size().x })
             }
@@ -1037,7 +1062,6 @@ fn segmented_core(
             );
         }
         if let Some(glyph) = icons.and_then(|icons| icons.get(index)) {
-            let icon_side = size.icon_size(tokens);
             glyph.paint(
                 painter,
                 Rect::from_center_size(rect.center(), vec2(icon_side, icon_side)),

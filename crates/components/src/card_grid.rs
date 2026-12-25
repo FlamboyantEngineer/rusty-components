@@ -106,7 +106,8 @@ impl CardGrid {
 
     /// The narrowest card; the grid fits as many columns as allow it.
     pub fn min_item_width(mut self, width: f32) -> Self {
-        self.min_item_width = width.max(1.0);
+        self.min_item_width =
+            crate::layout::bound(width).map_or(self.min_item_width, |width| width.max(1.0));
         self
     }
 

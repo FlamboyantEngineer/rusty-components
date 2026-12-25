@@ -844,7 +844,7 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
     harness.run();
     harness.focus(Role::TextInput, "Name").run();
     harness.press(Key::Backspace).run();
-    harness.focus(Role::TextInput, "Count").run();
+    harness.focus(Role::SpinButton, "Count").run();
     harness.event(Event::Text("12x".to_owned()));
     harness.run();
     harness.focus(Role::TextInput, "Name").run();
@@ -857,7 +857,7 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
     harness.run();
     assert_eq!(harness.state().message, message);
     assert_eq!(
-        harness.value_of(Role::TextInput, "Count").as_deref(),
+        harness.value_of(Role::SpinButton, "Count").as_deref(),
         Some("12x")
     );
 }

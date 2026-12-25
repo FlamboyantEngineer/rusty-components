@@ -180,6 +180,11 @@ impl<'a> ZoomControl<'a> {
 
     /// Draws the control.
     pub fn show(self, ui: &mut Ui) -> ZoomResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> ZoomResponse {
         let theme = Theme::of(ui);
         let enabled = self.enabled && ui.is_enabled();
         let levels = sorted_levels(&self.levels);
@@ -359,8 +364,7 @@ impl<'a> ZoomControl<'a> {
         reach.describe(&response, index as f64);
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
-            let track_rect =
-                Rect::from_center_size(rect.center(), vec2(width - thumb + track, track));
+            let track_rect = Rect::from_center_size(rect.center(), vec2(width, track));
             painter.rect_filled(
                 track_rect,
                 rusty_theme::radius(tokens.radius_full.min(127.0)),

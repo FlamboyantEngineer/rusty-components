@@ -736,7 +736,9 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                 // their small letters.
                 let em = context.size;
                 let at = pos2(left + gutter - 0.825 * em, middle + 0.08 * em);
-                paint_bullet(list_ui.painter(), at, 0.175 * em, color, context.lists);
+                let size = (0.175 * em, 0.35 * em);
+                let bullet = crate::common::list_bullet(at, size, context.lists, color);
+                list_ui.painter().add(bullet);
             }
         }
         context.lists += 1;
@@ -760,24 +762,6 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     crate::common::access::placed_at(ui.ctx(), list_ui.unique_id(), used);
     drop(list_ui);
     ui.allocate_exact_size(vec2(used.right() - left, bottom - top), Sense::hover());
-}
-
-/// The marker of an item in a list inside `outer` others: a disc, a ring, then squares.
-fn paint_bullet(
-    painter: &egui::Painter,
-    at: egui::Pos2,
-    radius: f32,
-    color: egui::Color32,
-    outer: usize,
-) {
-    match outer {
-        0 => painter.circle_filled(at, radius, color),
-        1 => painter.circle_stroke(at, radius, Stroke::new(1.0, color)),
-        _ => {
-            let square = Rect::from_center_size(at, egui::Vec2::splat(2.0 * radius));
-            painter.rect_filled(square, CornerRadius::ZERO, color)
-        }
-    };
 }
 
 /// The color of running text in `ui`: a quote's is muted, a bubble's its own.

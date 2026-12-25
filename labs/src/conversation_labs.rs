@@ -35,14 +35,14 @@ use rusty_components::{
     set_chat_reaction,
 };
 
-use crate::section::{caption, cycled, section};
+use crate::section::{Later, caption, cycled, section};
 
 /// What the conversation samples keep between frames.
 #[derive(Debug, Default)]
 pub struct ConversationState {
     reference_opened: Option<String>,
     posted: Vec<String>,
-    slow_save: Option<(String, f64)>,
+    slow_save: Later<String>,
     fail_next: bool,
     slow_event: Option<String>,
     focus_event: Option<String>,
@@ -299,9 +299,15 @@ fn sample_mentions() -> Vec<MentionCandidate> {
 }
 
 /// Who `@query` finds: names with a word starting with the query, after a short delay.
-fn search_mentions(asked: &mut Option<(String, f64)>, now: f64, query: &str) -> MentionSearch {
-    match asked {
-        Some((asked, at)) if asked == query && now - *at >= 0.15 => {
+fn search_mentions(
+    ctx: &egui::Context,
+    asked: &mut Option<(String, f64)>,
+    query: &str,
+) -> MentionSearch {
+    const DELAY: f64 = 0.15;
+    let now = ctx.input(|input| input.time);
+    let answer = match asked {
+        Some((asked, at)) if asked == query && now - *at >= DELAY => {
             let lower = query.to_lowercase();
             MentionSearch::Ready(
                 sample_mentions()
@@ -321,7 +327,11 @@ fn search_mentions(asked: &mut Option<(String, f64)>, now: f64, query: &str) -> 
             *asked = Some((query.to_owned(), now));
             MentionSearch::Loading
         }
+    };
+    if matches!(answer, MentionSearch::Loading) {
+        ctx.request_repaint_after_secs(DELAY as f32);
     }
+    answer
 }
 
 /// The comment composer lab.
@@ -346,7 +356,6 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
             }
         },
     );
-    let now = ui.input(|input| input.time);
     section(
         ui,
         "Pending submits",
@@ -354,12 +363,9 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             ui.add(Switch::new(&mut state.fail_next, "Fail the next save"));
             ui.add_space(8.0);
-            let submission = match &state.slow_save {
-                Some((_, started)) if now - started < 1.5 => {
-                    ui.ctx().request_repaint();
-                    Submission::Pending
-                }
-                Some((text, _)) => {
+            let submission = match state.slow_save.take(ui) {
+                None if state.slow_save.is_waiting() => Submission::Pending,
+                Some(text) => {
                     let failed = state.fail_next;
                     state.slow_event = Some(if failed {
                         "The save failed; the draft stays.".to_owned()
@@ -367,7 +373,6 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                         format!("Saved: {text}")
                     });
                     state.fail_next = false;
-                    state.slow_save = None;
                     if failed {
                         Submission::Failed
                     } else {
@@ -383,8 +388,7 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                 .width(420.0)
                 .show(ui);
             if let Some(text) = slow.submitted {
-                state.slow_save = Some((text, now));
-                ui.ctx().request_repaint();
+                state.slow_save = Later::due_in(ui, 1.5, text);
             }
             caption(
                 ui,
@@ -440,8 +444,9 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
         "Mentions",
         "Type @ to mention a person, a group or the assistant: arrows move, Enter or Tab picks, Backspace removes a pill whole.",
         |ui| {
+            let ctx = ui.ctx().clone();
             let mut asked = state.mention_asked.clone();
-            let mut source = |query: &str| search_mentions(&mut asked, now, query);
+            let mut source = |query: &str| search_mentions(&ctx, &mut asked, query);
             let mentioned = CommentComposer::new("lab-mentions")
                 .label("Reply with mentions")
                 .default_value(
@@ -451,9 +456,6 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                 .width(420.0)
                 .show(ui);
             state.mention_asked = asked;
-            if matches!(state.mention_asked, Some((_, at)) if now - at < 0.2) {
-                ui.ctx().request_repaint();
-            }
             if let Some(text) = mentioned.submitted {
                 let people: Vec<String> = parse_mentions(&text)
                     .into_iter()
@@ -515,15 +517,15 @@ impl Reactions {
 
 /// The comment thread lab.
 pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
-    let now = ui.input(|input| input.time);
     let samples = state.threads.get_or_insert_with(ThreadSamples::new);
     section(
         ui,
         "Discussion",
         "A quoted anchor, a resolve button, menus to edit or delete your own comments, reactions, mentions and a reply box.",
         |ui| {
+            let ctx = ui.ctx().clone();
             let mut asked = samples.thread_asked.clone();
-            let mut source = |query: &str| search_mentions(&mut asked, now, query);
+            let mut source = |query: &str| search_mentions(&ctx, &mut asked, query);
             let reactions = Reactions::take(
                 &samples.discussion,
                 &mut samples.reactions,
@@ -542,9 +544,6 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 .show(ui);
             (samples.reactions, samples.recent_emoji) = reactions.into_inner();
             samples.thread_asked = asked;
-            if matches!(samples.thread_asked, Some((_, at)) if now - at < 0.2) {
-                ui.ctx().request_repaint();
-            }
             if let Some(text) = thread.replied {
                 samples.discussion.push(
                     ThreadComment::new(
@@ -920,7 +919,7 @@ struct TranscriptSamples {
     escape: bool,
     history: Vec<Sample>,
     older_left: usize,
-    loading_since: Option<f64>,
+    loading: Later<()>,
     highlight: Option<String>,
     long: Vec<Sample>,
     long_items: Vec<ChatSequenceItem>,
@@ -1038,7 +1037,7 @@ impl TranscriptSamples {
             escape: false,
             history,
             older_left: 2,
-            loading_since: None,
+            loading: Later::default(),
             highlight: None,
             long,
             long_items,
@@ -1301,29 +1300,24 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
         "History, unread and highlight",
         "Scroll to the top: older messages load after a short delay and the messages in view stay put. The unread bar jumps to the first unread message; Highlight scrolls a message to the middle and focuses it.",
         |ui| {
-            if let Some(since) = samples.loading_since {
-                if now - since > 1.0 {
-                    samples.loading_since = None;
-                    samples.older_left -= 1;
-                    let batch = samples.older_left;
-                    let older: Vec<Sample> = (0..10)
-                        .map(|n| {
-                            let who = Some(*cycled(&["Ben Okafor", "Chloe Martin", ME], n));
-                            Sample::new(
-                                format!("o{batch}-{n}"),
-                                who,
-                                minutes_ago(
-                                    800 - i64::try_from(batch).unwrap_or(0) * 100
-                                        + i64::try_from(n).unwrap_or(0) * 6,
-                                ),
-                                format!("Older message {n} from batch {batch}."),
-                            )
-                        })
-                        .collect();
-                    samples.history.splice(0..0, older);
-                } else {
-                    ui.ctx().request_repaint();
-                }
+            if samples.loading.take(ui).is_some() {
+                samples.older_left -= 1;
+                let batch = samples.older_left;
+                let older: Vec<Sample> = (0..10)
+                    .map(|n| {
+                        let who = Some(*cycled(&["Ben Okafor", "Chloe Martin", ME], n));
+                        Sample::new(
+                            format!("o{batch}-{n}"),
+                            who,
+                            minutes_ago(
+                                800 - i64::try_from(batch).unwrap_or(0) * 100
+                                    + i64::try_from(n).unwrap_or(0) * 6,
+                            ),
+                            format!("Older message {n} from batch {batch}."),
+                        )
+                    })
+                    .collect();
+                samples.history.splice(0..0, older);
             }
             ui.horizontal(|ui| {
                 if ui.add(Button::new("Highlight message 12")).clicked() {
@@ -1338,7 +1332,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
             let history = &mut samples.history;
             let out = ChatTranscript::new("lab-history", &entries)
                 .has_older(samples.older_left > 0)
-                .loading_older(samples.loading_since.is_some())
+                .loading_older(samples.loading.is_waiting())
                 .first_unread(Some("h18"))
                 .highlighted(samples.highlight.as_deref())
                 .height(360.0)
@@ -1347,8 +1341,8 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                         draw_row(ui, row, item, history, &mut events);
                     }
                 });
-            if out.load_older && samples.loading_since.is_none() {
-                samples.loading_since = Some(now);
+            if out.load_older && !samples.loading.is_waiting() {
+                samples.loading = Later::due_in(ui, 1.0, ());
                 ui.ctx().request_repaint();
             }
         },
@@ -1718,7 +1712,7 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
 #[derive(Debug)]
 struct ComposerSamples {
     sent: Vec<String>,
-    pending_until: Option<f64>,
+    reply: Later<()>,
     queued: Vec<String>,
     approval: String,
     search: bool,
@@ -1739,7 +1733,7 @@ impl ComposerSamples {
     fn new() -> Self {
         Self {
             sent: Vec::new(),
-            pending_until: None,
+            reply: Later::default(),
             queued: Vec::new(),
             approval: "ask".to_owned(),
             search: false,
@@ -1863,18 +1857,11 @@ pub(crate) fn sample_clipboard(ui: &mut Ui, enabled: &mut bool) -> fn() -> Vec<C
 
 /// The message composer lab.
 pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
-    let now = ui.input(|input| input.time);
     let samples = state.composers.get_or_insert_with(ComposerSamples::new);
-    if samples.pending_until.is_some_and(|until| now >= until) {
-        samples.pending_until = None;
-        if !samples.queued.is_empty() {
-            let next = samples.queued.remove(0);
-            samples.sent.push(next);
-            samples.pending_until = Some(now + 4.0);
-        }
-    }
-    if samples.pending_until.is_some() {
-        ui.ctx().request_repaint();
+    if samples.reply.take(ui).is_some() && !samples.queued.is_empty() {
+        let next = samples.queued.remove(0);
+        samples.sent.push(next);
+        samples.reply = Later::due_in(ui, 4.0, ());
     }
     section(
         ui,
@@ -1884,7 +1871,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             let clipboard = sample_clipboard(ui, &mut samples.paste_samples);
             let options = approval_options();
             let sections = composer_sections(samples.plan);
-            let pending = samples.pending_until.is_some();
+            let pending = samples.reply.is_waiting();
             let attachments = samples.attachments.clone();
             let mut removed = None;
             let mut search = samples.search;
@@ -1936,18 +1923,18 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                     samples.event = Some(format!("Queued: {text}"));
                 } else {
                     samples.sent.push(text);
-                    samples.pending_until = Some(now + 4.0);
+                    samples.reply = Later::due_in(ui, 4.0, ());
                     samples.event = Some("Sent; the reply runs for 4 s.".to_owned());
                 }
                 samples.attachments.clear();
             }
             if let Some(message) = out.submitted_now {
                 samples.sent.push(describe_message(&message));
-                samples.pending_until = Some(now + 4.0);
+                samples.reply = Later::due_in(ui, 4.0, ());
                 samples.event = Some("Stopped the reply and sent at once.".to_owned());
             }
             if out.stopped {
-                samples.pending_until = None;
+                samples.reply = Later::default();
                 samples.event = Some("Stopped the reply.".to_owned());
             }
             if out.attach || !out.dropped.is_empty() {
@@ -3943,7 +3930,7 @@ pub(crate) struct ChatSamples {
     events: Vec<String>,
     /// The composer's files, and when each one uploading finishes.
     files: Vec<AttachmentData>,
-    uploads: Vec<(String, f64)>,
+    uploads: Vec<Later<String>>,
     mentions: MentionSamples,
 }
 
@@ -4354,25 +4341,22 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 })
                 .show(ui);
             // Files upload for a second and a half; sent files leave the composer.
-            for (id, done) in &samples.uploads {
-                if now >= *done
-                    && let Some(file) = samples.files.iter_mut().find(|f| &f.id == id)
+            for upload in &mut samples.uploads {
+                if let Some(id) = upload.take(ui)
+                    && let Some(file) = samples.files.iter_mut().find(|f| f.id == id)
                 {
                     file.status = None;
                     file.progress = None;
                     file.error = None;
                 }
             }
-            samples.uploads.retain(|(_, done)| now < *done);
-            if !samples.uploads.is_empty() {
-                ui.ctx().request_repaint();
-            }
+            samples.uploads.retain(Later::is_waiting);
             if out.attach || !out.dropped.is_empty() {
                 let id = format!("file-{}", samples.files.len() + samples.sent + 1);
                 let mut file =
                     chat_file(&id, &format!("trail-notes-{}.txt", samples.files.len() + 1));
                 file.status = Some(AttachmentStatus::Uploading);
-                samples.uploads.push((id, now + 1.5));
+                samples.uploads.push(Later::due_in(ui, 1.5, id));
                 samples.files.push(file);
             }
             if let Some(id) = &out.attachment_retried
@@ -4380,7 +4364,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
             {
                 file.error = None;
                 file.status = Some(AttachmentStatus::Uploading);
-                samples.uploads.push((id.clone(), now + 1.5));
+                samples.uploads.push(Later::due_in(ui, 1.5, id.clone()));
             }
             if let Some(id) = &out.attachment_removed {
                 samples.files.retain(|f| &f.id != id);

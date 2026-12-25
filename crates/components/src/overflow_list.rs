@@ -2,12 +2,12 @@
 
 use std::hash::Hash;
 
-use egui::{Align, Id, IdSalt, Layout, Response, Sense, Ui, UiBuilder, vec2};
+use egui::{Align, Id, IdSalt, Layout, Rect, Response, Sense, Ui, UiBuilder, vec2};
 use rusty_theme::Size;
 
 use crate::{
     Button, DropdownMenu, Glyph, Menu, MenuItem, Variant,
-    common::setters,
+    common::{memory, setters},
     fit::{TOLERANCE, Widths, kept_items},
 };
 
@@ -145,8 +145,12 @@ impl OverflowList {
         priorities(priorities: impl Into<Vec<i32>>) = priorities.into();
         /// Keeps this many items, the first in keep order, however little room there is.
         min_visible(min_visible: usize) = min_visible;
-        /// The gap between items, and between the last kept item and the indicator.
-        gap(gap: f32) = gap;
+    }
+
+    /// The gap between items, and between the last kept item and the indicator.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = crate::layout::length_or(gap, self.gap);
+        self
     }
 
     /// How wide the row is with every item, for an owner that shares its room with it. Measures the
@@ -225,6 +229,8 @@ impl OverflowList {
             .collect();
         let layout = Layout::left_to_right(Align::Center);
         let mut remeasure = false;
+        // The parts drawn, by key, with their places.
+        let mut parts: Vec<(Id, Rect)> = Vec::with_capacity(visible.len() + 1);
         // The list asks for the height its parts take: in a row that centres them, a lower block
         // would start at the row's middle and hang down from there.
         let height = self.against_end.unwrap_or_else(|| {
@@ -243,14 +249,15 @@ impl OverflowList {
                 ui.add_space(available - kept - indicator - gaps);
             }
             let mut overflow = Some(overflow);
-            let mut draw_indicator = |ui: &mut Ui, widths: &mut Widths| -> bool {
-                match overflow.take() {
+            let mut draw_indicator =
+                |ui: &mut Ui, widths: &mut Widths, parts: &mut Vec<_>| match overflow.take() {
                     Some(overflow) if !hidden_items.is_empty() => {
                         let drawn = ui
                             .scope_builder(crate::common::keyed(ui, indicator_key), |ui| {
                                 in_row(ui, height, |ui| overflow(ui, &hidden_items))
                             })
                             .inner;
+                        parts.push((indicator_key, drawn.rect));
                         // An indicator may be wider for fewer hidden items: while nothing else
                         // changed its width only grows, so the row comes to rest.
                         let kept = if same_room { indicator } else { 0.0 };
@@ -260,10 +267,9 @@ impl OverflowList {
                         widths.record(indicator_key, drawn.rect.width().max(kept)) || taller
                     }
                     _ => false,
-                }
-            };
+                };
             if self.collapse_from == CollapseFrom::Start {
-                remeasure |= draw_indicator(ui, &mut widths);
+                remeasure |= draw_indicator(ui, &mut widths, &mut parts);
             }
             for &index in &visible {
                 let (Some(entry), Some(&key)) = (items.get(index), keys.get(index)) else {
@@ -276,15 +282,17 @@ impl OverflowList {
                         in_row(ui, height, |ui| item(ui, entry, index))
                     })
                     .inner;
+                parts.push((key, drawn.rect));
                 remeasure |= widths.record(key, drawn.rect.width());
                 if self.against_end.is_none() && drawn.rect.height() > height + TOLERANCE {
                     remeasure |= widths.record(height_key(key), drawn.rect.height());
                 }
             }
             if self.collapse_from == CollapseFrom::End {
-                remeasure |= draw_indicator(ui, &mut widths);
+                remeasure |= draw_indicator(ui, &mut widths, &mut parts);
             }
         });
+        hand_on_focus(ui, id, inner.response.rect, (&keys, indicator_key), &parts);
         let mut known: Vec<Id> = keys
             .iter()
             .flat_map(|&key| [key, height_key(key)])
@@ -307,6 +315,54 @@ impl OverflowList {
 /// Where the height of the part `key` is kept beside its width.
 fn height_key(key: Id) -> Id {
     key.with("height")
+}
+
+/// Which part of the row held the focus last frame, and which were drawn.
+#[derive(Clone)]
+struct HeldPart {
+    part: Id,
+    drawn: Vec<Id>,
+}
+
+/// Hands the focus of an item that left the row to the next item, else the indicator, else the
+/// item before it; that of an indicator that left to the first item that took its place
+/// (RC-OVERFLOW-LIST-1.8). `row` is the row `id` and `keys` its items and indicator, of which
+/// `parts` were drawn.
+fn hand_on_focus(ui: &Ui, id: Id, row: Rect, keys: (&[Id], Id), parts: &[(Id, Rect)]) {
+    let (items, indicator) = keys;
+    let slot = id.with("held-part");
+    let heir = memory::load::<HeldPart>(ui.ctx(), slot).and_then(|held| {
+        let first = |key: Id| {
+            let (_, rect) = parts.iter().find(|(part, _)| *part == key)?;
+            crate::focus::first_in(ui, *rect)
+        };
+        if held.part == indicator {
+            let mut new = items.iter().filter(|key| !held.drawn.contains(key));
+            return new.find_map(|key| first(*key));
+        }
+        // An item the caller took out stood where the row last drew it.
+        let order = if items.contains(&held.part) {
+            items
+        } else {
+            &held.drawn
+        };
+        let at = order.iter().position(|key| *key == held.part)?;
+        let mut after = order.iter().skip(at + 1);
+        let mut before = order.iter().take(at).rev();
+        after
+            .find_map(|key| first(*key))
+            .or_else(|| first(indicator))
+            .or_else(|| before.find_map(|key| first(*key)))
+    });
+    crate::focus::recover(ui, id, row, heir);
+    crate::focus::watch_area(ui, row, id);
+    if let Some(focused) = ui.memory(egui::Memory::focused)
+        && let Some(place) = ui.ctx().read_response(focused).map(|at| at.rect.center())
+        && let Some((part, _)) = parts.iter().find(|(_, rect)| rect.contains(place))
+    {
+        let drawn = parts.iter().map(|(key, _)| *key).collect();
+        memory::store(ui.ctx(), slot, HeldPart { part: *part, drawn });
+    }
 }
 
 /// Draws a part of the row in a row of its own, `height` tall.

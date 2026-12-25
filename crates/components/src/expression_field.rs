@@ -6,7 +6,7 @@
 use std::fmt;
 
 use egui::{Id, Key, Modifiers, Response, Ui, WidgetInfo, vec2};
-use rusty_theme::Theme;
+use rusty_theme::{Theme, Weight};
 
 use crate::common::memory;
 use crate::common::{
@@ -251,6 +251,7 @@ impl<'a> ExpressionField<'a> {
                     .label(options.label.clone())
                     .size(options.size)
                     .multiline(false)
+                    .of_control_height()
                     .line_numbers(false)
                     .submits(true)
                     .read_only(options.read_only)
@@ -269,7 +270,8 @@ impl<'a> ExpressionField<'a> {
                 let start = ui.cursor().min.x;
                 if let Some(unit) = &unit {
                     // `.ui-expression-field__unit`: muted.
-                    ui.label(crate::common::rich_body(ui, unit).color(theme.muted()));
+                    let font = theme.control_font(options.size, Weight::Regular);
+                    ui.label(crate::common::rich(&theme, unit, font).color(theme.muted()));
                 }
                 if let Some(actions) = actions {
                     // `.ui-expression-field__actions`: `gap: 4px`.
@@ -324,6 +326,8 @@ impl<'a> ExpressionField<'a> {
         );
 
         if let Some(result) = result {
+            // `.ui-expression-field .ui-field__control { gap: 4px 6px }`.
+            ui.add_space(4.0);
             // The result describes the editor.
             let shown = show_result(ui, &theme, context.id, result, value);
             accesskit_node(ui.ctx(), context.control_id, &mut |node| {

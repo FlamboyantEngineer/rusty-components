@@ -64,9 +64,12 @@ feature (off by default):
   `PictureError::Unsupported` and damaged ones `PictureError::Damaged`.
 - **1.2** A picture whose header states more decoded bytes than `PICTURE_MAX_BYTES` (512 MiB,
   counting the RGBA copy a texture takes) is refused with `PictureError::TooLarge` before its
-  pixels are read. One with a side longer than `PICTURE_MAX_SIDE` (16,384, what a texture holds)
-  is scaled down to fit, keeping its proportions.
+  pixels are read. One with a side longer than `PICTURE_MAX_SIDE` (16,384) is scaled down to
+  fit, keeping its proportions; the loader scales to the smaller of that and what the renderer
+  holds.
 - **1.3** `install_picture_loader(&Context)` installs an egui image loader, once however often it
   is called. It decodes the bytes any bytes loader serves, on a thread of its own on the desktop
-  and in place in a web page, and wakes the context when done. It hands the pixels to the texture
-  made of them and keeps no copy; bytes in another format are left to the other loaders.
+  and in place in a web page, and wakes every window that asked for the picture when done. An
+  address that ends in `#` and a number is the host's own picture when there is one, else the first
+  frame of the animation before it. It hands the pixels to the texture made of them and keeps no
+  copy; bytes in another format are left to the other loaders.

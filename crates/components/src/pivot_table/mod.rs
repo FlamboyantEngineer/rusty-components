@@ -228,7 +228,7 @@ impl<'a, T> PivotTable<'a, T> {
         /// Keeps the header rows in view while the groups scroll (`stickyHeader`).
         sticky_header(sticky: bool) = sticky;
         /// Scrolls the groups past this height, drawing only those in view.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
         /// The records are loading: the table says so, and a sort keeps its column meanwhile
         /// (`loadingState`).
         loading(loading: bool) = loading;

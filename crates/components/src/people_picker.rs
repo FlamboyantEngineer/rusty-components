@@ -311,7 +311,7 @@ impl<'a> PeoplePicker<'a> {
     }
 
     /// Draws the picker.
-    pub fn show(self, ui: &mut Ui) -> PeoplePickerResponse {
+    pub fn show(mut self, ui: &mut Ui) -> PeoplePickerResponse {
         let salt = self
             .id_salt
             .unwrap_or_else(|| egui::IdSalt::new(&self.label));
@@ -334,6 +334,14 @@ impl<'a> PeoplePicker<'a> {
                     }
                 }
                 None => memory.learned.push(person.clone()),
+            }
+        }
+        // One copy of each person, a search's as the newest (RC-PEOPLE-PICKER-3.6).
+        let given = self.current_user.iter_mut();
+        for person in given.chain(&mut self.known).chain(&mut self.recent) {
+            let mut learned = memory.learned.iter();
+            if let Some(newest) = learned.find(|newest| newest.id == person.id) {
+                person.clone_from(newest);
             }
         }
         let current = self.current_user.as_ref().map(|person| person.id.clone());

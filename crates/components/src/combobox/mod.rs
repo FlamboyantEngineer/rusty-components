@@ -124,13 +124,36 @@ struct Memory {
     /// The text the reader typed, which filters the list; `None` while the input shows a label
     /// the combobox wrote.
     query: Option<String>,
+    /// A single value as the last pass left it, to tell when the host sets another.
+    left_value: Option<String>,
     open: bool,
     highlight: Option<RowKey>,
     scroll_to_highlight: bool,
     focused: bool,
-    /// The options of the current value, remembered from picks (RC-COMBOBOX-3.7).
+    /// The options of the current value, as they were last listed (RC-COMBOBOX-3.7).
     known: Vec<PickerOption>,
     frame_height: Option<f32>,
+}
+
+impl Memory {
+    /// Remembers `option` as it is listed now, for when a search no longer lists it.
+    fn remember(&mut self, option: &PickerOption) {
+        match self.known.iter_mut().find(|known| known.id == option.id) {
+            Some(known) if known == option => {}
+            Some(known) => known.clone_from(option),
+            None => self.known.push(option.clone()),
+        }
+    }
+
+    /// Remembers the options of the current value, `ids` in `all`, and only those.
+    fn keep_chosen(&mut self, ids: &[String], all: &[PickerEntry]) {
+        self.known.retain(|option| ids.contains(&option.id));
+        for id in ids {
+            if let Some(option) = picker_options(all).find(|option| option.id == *id) {
+                self.remember(option);
+            }
+        }
+    }
 }
 
 /// The source of the suggestions.
@@ -459,11 +482,12 @@ impl Run {
     }
 
     /// Leaving the input or Escape closes the list and puts back the chosen `label`, or
-    /// `keeps_text` that is custom, which takes the place of the option it does not name
-    /// (RC-COMBOBOX-2.5).
+    /// `keeps_text` that is custom, typed here or set by the host, which takes the place of the
+    /// option it does not name (RC-COMBOBOX-2.5).
     fn leave(&mut self, value: &mut ComboboxValue<'_>, label: String, keeps_text: bool) {
         self.open(false, ComboboxOpenChangeReason::Dismiss);
-        if !(keeps_text && self.memory.query.is_some()) {
+        let own_text = self.memory.query.is_some() || holds_own_text(value);
+        if !(keeps_text && own_text) {
             self.memory.query = None;
             self.write(label, ComboboxInputChangeReason::Sync);
         } else if self.text != label {
@@ -516,10 +540,7 @@ impl Run {
         let Some(option) = picker_options(all).find(|option| option.id == picked) else {
             return;
         };
-        let known = &mut self.memory.known;
-        if !known.iter().any(|known| known.id == option.id) {
-            known.push(option.clone());
-        }
+        self.memory.remember(option);
         match value {
             ComboboxValue::Single(value) => {
                 if value.as_deref() != Some(picked.as_str()) {
@@ -589,9 +610,8 @@ impl Combobox<'_> {
         };
         let creates = self.allows_create;
         let creatable = |create_text: &str| creates && creatable(create_text, all);
-        // Keep only the remembered options of the current value.
         let ids = self.value.ids();
-        run.memory.known.retain(|option| ids.contains(&option.id));
+        run.memory.keep_chosen(&ids, all);
         let chosen_label = |memory: &Memory, ids: &[String]| -> String {
             match ids.first() {
                 Some(id) if !multiple => name_of(id, all, &self.known_options, &memory.known)
@@ -604,8 +624,14 @@ impl Combobox<'_> {
         if !editable && run.memory.open {
             run.open(false, ComboboxOpenChangeReason::Lock);
         }
+        // A value the host sets takes the place of the text typed before it.
+        if let ComboboxValue::Single(Some(value)) = &self.value
+            && run.memory.left_value.as_ref() != Some(value)
+        {
+            run.memory.query = None;
+        }
         // The input shows the chosen label while the reader is not typing.
-        if run.memory.query.is_none() && !(self.allows_custom_value && !multiple && ids.is_empty())
+        if run.memory.query.is_none() && !(self.allows_custom_value && holds_own_text(&self.value))
         {
             let label = chosen_label(&run.memory, &ids);
             run.write(label, ComboboxInputChangeReason::Sync);
@@ -902,6 +928,10 @@ impl Combobox<'_> {
             Some(input) => input.clone_from(&run.text),
             None => run.memory.text = Some(run.text.clone()),
         }
+        run.memory.left_value = match &self.value {
+            ComboboxValue::Single(value) => (*value).clone(),
+            ComboboxValue::Multiple(_) => None,
+        };
         let result_open = run.memory.open;
         memory::store(ui.ctx(), id, run.memory);
         ComboboxResponse {
@@ -988,8 +1018,8 @@ impl Combobox<'_> {
         }
     }
 
-    /// Assistive technology: a combobox input that reports the list (RC-COMBOBOX-1.1) and, while
-    /// it is `open`, its `active` row.
+    /// Assistive technology: a combobox one types into that reports the list (RC-COMBOBOX-1.1) and,
+    /// while it is `open`, its `active` row.
     fn describe(&self, ui: &Ui, input_id: Id, open: bool, active: Option<Id>) {
         let label = self.label.clone();
         let busy = self.loading;
@@ -997,7 +1027,7 @@ impl Combobox<'_> {
         let read_only = self.read_only;
         let disabled = !self.enabled || !ui.is_enabled();
         accesskit_node(ui.ctx(), input_id, &mut |node| {
-            node.set_role(Role::ComboBox);
+            node.set_role(Role::EditableComboBox);
             if !label.is_empty() {
                 node.set_label(label.clone());
             }
@@ -1020,6 +1050,12 @@ impl Combobox<'_> {
             }
         });
     }
+}
+
+/// Whether the text of a combobox that takes custom text is its own: it picks one option and none
+/// is chosen, so no label takes the text's place.
+fn holds_own_text(value: &ComboboxValue<'_>) -> bool {
+    matches!(value, ComboboxValue::Single(None))
 }
 
 /// Whether a create row offers `text`: no option's label folds to it.

@@ -758,7 +758,7 @@ impl<'a> Chat<'a> {
         /// The reader's time zone, whose days the date separators follow; UTC by default.
         time_zone(zone: jiff::tz::TimeZone) = zone;
         /// The chat's height; the space left by default.
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
         /// Draws only the messages near the view, as by default (`virtualized`, RC-CHAT-1.8); off,
         /// every message draws every frame, at a cost that grows with the conversation.
         virtualized(virtualized: bool) = virtualized;

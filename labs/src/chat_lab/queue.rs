@@ -13,7 +13,7 @@ use rusty_components::{
 
 use super::agent::{ScriptedAgent, Step, pause, words};
 use super::{ChatLab, LAB_NOW, PLANNER, READER, assistant_people, narrow, queued};
-use crate::section::{caption, cycled, either_mut, section};
+use crate::section::{Later, caption, cycled, either_mut, section};
 
 /// The keys of the Shortcuts and queue section (`presets`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -118,10 +118,10 @@ pub(crate) struct QueueState {
     slow: Option<ScriptedAgent>,
     delay: Option<Delay>,
     spinner: Option<bool>,
-    deferred: Option<(Deferred, f64)>,
+    deferred: Later<Deferred>,
     room: Option<Room>,
     rooms: Option<[Vec<ChatQueuedMessage>; 2]>,
-    saves: Vec<(Room, Vec<ChatQueuedMessage>, f64)>,
+    saves: Vec<Later<(Room, Vec<ChatQueuedMessage>)>>,
     added: usize,
     files: Option<QueueFiles>,
 }
@@ -133,7 +133,7 @@ struct QueueFiles {
     has_map: bool,
     upload: Upload,
     result: String,
-    saving: Option<(Vec<ChatQueuedMessage>, f64)>,
+    saving: Later<Vec<ChatQueuedMessage>>,
     refused: bool,
 }
 
@@ -357,10 +357,7 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
         ScriptedAgent::new(READER, PLANNER, LAB_NOW, Vec::new(), slow_answer)
     });
     agent.tick(ui);
-    let time = ui.input(|input| input.time);
-    if state.deferred.as_ref().is_some_and(|(_, due)| time >= *due)
-        && let Some((deferred, _)) = state.deferred.take()
-    {
+    if let Some(deferred) = state.deferred.take(ui) {
         let controller = &mut agent.controller;
         let options = ChatSendOptions { allows_empty: true };
         match deferred {
@@ -369,9 +366,6 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
             Deferred::Steer(id) => controller.steer(&id),
             Deferred::Queue(queue, operation) => controller.set_queue(queue, Some(&operation)),
         }
-    }
-    if state.deferred.is_some() {
-        ui.ctx().request_repaint();
     }
     section(
         ui,
@@ -409,7 +403,7 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
                     .placeholder("Send, queue or steer…")
                     .show_send_options(true)
                     .progress_spinner(spinner)
-                    .submission(if state.deferred.is_some() {
+                    .submission(if state.deferred.is_waiting() {
                         Submission::Pending
                     } else {
                         Submission::Idle
@@ -419,7 +413,7 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
             if delay != Delay::Instant
                 && let Some(deferred) = defer(&mut out)
             {
-                state.deferred = Some((deferred, time + delay.seconds()));
+                state.deferred = Later::due_in(ui, delay.seconds(), deferred);
             }
             controller.apply(&out);
         },
@@ -441,17 +435,12 @@ pub(crate) fn independent_queues(ui: &mut Ui, lab: &mut ChatLab) {
             ],
         ]
     });
-    let time = ui.input(|input| input.time);
-    state.saves.retain(|(room, queue, due)| {
-        if time < *due {
-            return true;
+    for save in &mut state.saves {
+        if let Some((room, queue)) = save.take(ui) {
+            *room.of(rooms) = queue;
         }
-        room.of(rooms).clone_from(queue);
-        false
-    });
-    if !state.saves.is_empty() {
-        ui.ctx().request_repaint();
     }
+    state.saves.retain(Later::is_waiting);
     section(
         ui,
         "Independent queues",
@@ -470,7 +459,8 @@ pub(crate) fn independent_queues(ui: &mut Ui, lab: &mut ChatLab) {
                 Room::East => ("East", "east"),
                 Room::West => ("West", "west"),
             };
-            let saving = state.saves.iter().any(|(saved, _, _)| *saved == room);
+            let mut saves = state.saves.iter().filter_map(Later::waiting);
+            let saving = saves.any(|(saved, _)| *saved == room);
             let out = narrow(ui, 560.0, |ui| {
                 rusty_components::Chat::new("lab-queue-rooms", &[], &people, READER)
                     .composer(true)
@@ -489,7 +479,7 @@ pub(crate) fn independent_queues(ui: &mut Ui, lab: &mut ChatLab) {
             });
             if let Some((queue, _)) = out.queue_change {
                 let delay = if room == Room::East { 6.0 } else { 0.0 };
-                state.saves.push((room, queue, time + delay));
+                state.saves.push(Later::due_in(ui, delay, (room, queue)));
             }
             if let Some(message) = out.sent {
                 state.added += 1;
@@ -514,20 +504,15 @@ pub(crate) fn queue_files(ui: &mut Ui, lab: &mut ChatLab) {
         has_map: true,
         upload: Upload::Removed,
         result: "Ready to send".to_owned(),
-        saving: None,
+        saving: Later::default(),
         refused: false,
     });
-    let time = ui.input(|input| input.time);
     let mut submission = Submission::Idle;
     if files.refused {
         files.refused = false;
     }
-    if let Some((queue, due)) = files.saving.take() {
-        if time < due {
-            files.saving = Some((queue, due));
-            submission = Submission::Pending;
-            ui.ctx().request_repaint();
-        } else if files.upload == Upload::Failed {
+    if let Some(queue) = files.saving.take(ui) {
+        if files.upload == Upload::Failed {
             "Queue unchanged. Retry or remove Tickets.pdf.".clone_into(&mut files.result);
             submission = Submission::Failed;
             files.refused = true;
@@ -535,6 +520,8 @@ pub(crate) fn queue_files(ui: &mut Ui, lab: &mut ChatLab) {
             files.queue = queue;
             "Queue updated".clone_into(&mut files.result);
         }
+    } else if files.saving.is_waiting() {
+        submission = Submission::Pending;
     }
     section(
         ui,
@@ -590,7 +577,7 @@ pub(crate) fn queue_files(ui: &mut Ui, lab: &mut ChatLab) {
                 };
             }
             if let Some((queue, _)) = out.queue_change {
-                files.saving = Some((queue, time + 2.0));
+                files.saving = Later::due_in(ui, 2.0, queue);
             }
             if let Some(message) = out.sent {
                 let mut parts = vec![message.text];

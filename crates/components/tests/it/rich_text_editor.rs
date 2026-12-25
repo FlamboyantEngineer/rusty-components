@@ -1327,3 +1327,35 @@ fn dictated_text_replaces_the_selection() {
         assert_eq!(content(&harness)[0]["content"][0]["text"], text);
     }
 }
+
+// RC-RICH-TEXT-EDITOR-1.2: the bullets of nested lists draw as a disc, a circle and a square, which
+// no font needs to have.
+#[test]
+fn nested_bullets_draw_as_shapes() {
+    let item = |text: &str, nested: Option<serde_json::Value>| {
+        let text = json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] });
+        let content: Vec<serde_json::Value> = [text].into_iter().chain(nested).collect();
+        let item = json!({ "type": "listItem", "content": content });
+        json!({ "type": "bulletList", "content": [item] })
+    };
+    let list = item("one", Some(item("two", Some(item("three", None)))));
+    let mut harness = harness(doc(json!({ "type": "doc", "content": [list] })));
+    harness.run();
+    let field = harness.rect_of(Role::MultilineTextInput, "Notes");
+    let mut drawn = Vec::new();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Circle(circle) = &clipped.shape
+            && field.contains(circle.center)
+        {
+            let filled = circle.fill != egui::Color32::TRANSPARENT;
+            drawn.push((circle.center.x, if filled { "disc" } else { "circle" }));
+        } else if let egui::Shape::Rect(square) = &clipped.shape
+            && square.rect.size() == egui::Vec2::splat(4.5)
+        {
+            drawn.push((square.rect.center().x, "square"));
+        }
+    }
+    drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let kinds: Vec<&str> = drawn.iter().map(|(_, kind)| *kind).collect();
+    assert_eq!(kinds, ["disc", "circle", "square"]);
+}

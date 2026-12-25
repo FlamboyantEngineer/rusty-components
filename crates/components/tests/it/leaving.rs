@@ -12,7 +12,7 @@ use rusty_components::{
     SelectField,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, calendar_button};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Opener {
@@ -185,9 +185,9 @@ fn labelled_trigger<'h>(harness: &'h Harness<'_, State>) -> egui_kittest::Node<'
 /// The widget a press opens: the button of a field that has one beside its text.
 fn trigger<'h>(harness: &'h Harness<'_, State>, opener: Opener) -> egui_kittest::Node<'h> {
     match opener {
-        Opener::Date | Opener::DateRange => harness.get_by_role_and_label(Role::Button, "Calendar"),
+        Opener::Date | Opener::DateRange => calendar_button(harness),
         Opener::TypedColor => harness.get_by_role_and_label(Role::Button, "Opener picker"),
-        Opener::Combobox => harness.get_by_role_and_label(Role::ComboBox, "Opener"),
+        Opener::Combobox => harness.get_by_role_and_label(Role::EditableComboBox, "Opener"),
         #[cfg(feature = "data-views")]
         Opener::TimeZone => labelled_trigger(harness),
         Opener::SelectField

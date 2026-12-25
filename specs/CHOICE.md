@@ -5,7 +5,9 @@
 - **1.1** A box before its label flips its bound value on click and on Space once focused; role
   checkbox. Enter leaves it, and submits the form around it (RC-FORM-1.9).
 - **1.2** Checked and mixed fill the box with the accent and draw a check or a dash; invalid
-  borders it in danger, and assistive technology reads both states; hover borders it in accent ink. Box sizes follow `--ref-mark-size-*`.
+  borders it in danger, and assistive technology reads both states; hover borders it in accent ink.
+  Box sizes follow `--ref-mark-size-*`. Its corners are `--ref-radius-sm`, in the
+  shadcn flavor `--ref-radius-xs`, never round as a radio.
 - **1.3** In a row, a checkbox placed right after another checkbox starts 16 px after it
   (`.ui-checkbox + .ui-checkbox`); switches do the same after a switch.
 - **1.4** The label of a checkbox, a radio or a switch wraps in a column and in a wrapping row,
@@ -52,8 +54,8 @@
   `equal(false)` sizes each segment to its label, in a narrower column in proportion. A label
   longer than its share ends in an ellipsis; the segment is still named by all of it.
 - **1.7** The group is one Tab stop: the focused segment, else the selected one, else the first.
-- **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
-  label, which shows in a tooltip on hover and keyboard focus.
+- **1.5** Icon-only segments (`icon_only`) hold their glyph between their size's padding, named by
+  their label, which shows in a tooltip on hover and keyboard focus.
 - **1.8** The group is a radio group named by `.label` (`aria-label`), and its segments are inside
   it for assistive technology.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over

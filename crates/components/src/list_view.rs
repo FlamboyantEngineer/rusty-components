@@ -445,7 +445,7 @@ impl ListView {
         /// (`onLoadMore`).
         loads_more(loads_more: bool) = loads_more;
         /// Caps the list's height; it scrolls beyond it.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
         /// Moves focus to the row `key` when the list draws, making it the tab stop (RC-LIST-ROW-3.1).
         focus_row(key: impl Into<String>) = Some(key.into());
     }

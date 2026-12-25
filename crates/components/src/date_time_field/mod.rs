@@ -15,7 +15,7 @@ use std::sync::Arc;
 use egui::{
     Event, FocusDirection, FontId, Galley, Id, ImeEvent, Key, Pos2, Rect, Response, Sense, Shape,
     Ui, Vec2, WidgetInfo,
-    accesskit::{Action, Role},
+    accesskit::{Action, HasPopup, Role},
     pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -533,7 +533,8 @@ impl DateTimeField<'_> {
         let (x, button) = if self.mode == DateTimeMode::Time {
             (pass.time_steps(ui, &mut run, &row, x + 4.0), None)
         } else {
-            let (x, button) = pass.calendar_button(ui, &mut run, &row, x + 4.0);
+            let (x, button) =
+                pass.calendar_button(ui, &mut run, &row, (x + 4.0, &self.options.label));
             (x, Some(button))
         };
         let frame_rect = Rect::from_min_max(row.top_left, pos2(x, row.top_left.y + row.height));
@@ -567,8 +568,11 @@ impl DateTimeField<'_> {
         );
         ui.allocate_rect(frame_rect, Sense::hover());
         let open = run.memory.open;
-        if let Some(first) = first_response.as_ref().filter(|_| button.is_some()) {
-            accesskit_node(ui.ctx(), first.id, &mut |node| node.set_expanded(open));
+        if let Some(button) = &button {
+            accesskit_node(ui.ctx(), button.id, &mut |node| {
+                node.set_expanded(open);
+                node.set_has_popup(HasPopup::Dialog);
+            });
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
         memory::store(ui.ctx(), memory_id, run.memory);
@@ -696,7 +700,11 @@ impl DateTimeField<'_> {
         let sense = crate::common::click_sense(pass.enabled);
         let response = ui.interact(rect, pass.segment_id((part, kind)), sense);
         let name = self.segment_name(pass.range, (part, kind));
-        let value_text = if placeholder { String::new() } else { text };
+        let value_text = if placeholder {
+            strings::EMPTY_VALUE.to_owned()
+        } else {
+            text
+        };
         let editable = pass.editable;
         crate::common::reveal_focus(&response);
         response.describe(&|| {
@@ -704,6 +712,17 @@ impl DateTimeField<'_> {
             info.current_text_value = Some(value_text.clone());
             info
         });
+        if let Some(shown) = run.memory.parts.get(part) {
+            let (now, min, max) = shown.reach(kind, pass.cycle);
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                if let Some(now) = now {
+                    node.set_numeric_value(now.into());
+                }
+                node.set_min_numeric_value(min.into());
+                node.set_max_numeric_value(max.into());
+                node.set_numeric_value_step(1.0);
+            });
+        }
         if editable {
             pass.assistive_steps(ui, run, &response, (part, kind));
         }
@@ -826,6 +845,7 @@ impl DateTimeField<'_> {
                 bounds: (self.day_bound(false), self.day_bound(true)),
                 disabled: false,
                 allowed: &allowed,
+                unavailable: self.unavailable.as_deref(),
                 picking: self.picking(&run.memory),
                 set: &[],
                 presets: &presets,
@@ -1209,12 +1229,21 @@ impl Pass {
         run.edited = true;
     }
 
-    /// Offers assistive technology the increment and decrement actions, and takes them.
+    /// Offers assistive technology the increment and decrement actions and a number to set, and
+    /// takes them.
     fn assistive_steps(&self, ui: &Ui, run: &mut Run, response: &Response, at: (usize, Kind)) {
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.add_action(Action::Increment);
             node.add_action(Action::Decrement);
+            node.add_action(Action::SetValue);
         });
+        if let Some(number) = crate::common::access::asked_number(response)
+            && let Some(shown) = run.memory.parts.get_mut(at.0)
+        {
+            shown.set_number(at.1, number, self.cycle);
+            run.memory.typed = None;
+            run.edited = true;
+        }
         let steps = crate::common::access::asked_steps(response);
         if steps != 0 {
             self.step(run, at, steps);
@@ -1265,18 +1294,25 @@ impl Pass {
 
     /// The calendar button of a date, from `x`: `.ui-date-time-field__button`, a control height
     /// less 6 px, square.
-    fn calendar_button(&self, ui: &Ui, run: &mut Run, row: &Row, x: f32) -> (f32, Response) {
+    fn calendar_button(
+        &self,
+        ui: &Ui,
+        run: &mut Run,
+        row: &Row,
+        (x, label): (f32, &str),
+    ) -> (f32, Response) {
         let theme = Theme::of(ui);
         let side = row.height - 6.0;
         let rect = Rect::from_min_size(pos2(x, row.center() - side / 2.0), Vec2::splat(side));
         let sense = crate::common::click_sense(self.editable);
         let response =
             crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
-        response.describe(&|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
+        response.describe(&|| {
+            let name = format!("{}, {label}", strings::CALENDAR);
+            WidgetInfo::labeled(Role::Button, self.editable, name)
+        });
         run.field_focus |= response.has_focus();
-        let asked = crate::common::access::asked_open(ui.ctx(), self.first_id)
-            .is_some_and(|open| self.editable && open != run.memory.open);
-        run.toggle_open = response.clicked() || asked;
+        run.toggle_open = response.clicked();
         let radius = rusty_theme::radius(theme.tokens.radius_sm);
         if (response.hovered() || run.memory.open) && self.editable {
             ui.painter().rect_filled(rect, radius, theme.hover());

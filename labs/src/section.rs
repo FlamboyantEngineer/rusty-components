@@ -305,6 +305,46 @@ pub fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// A value the lab's host answers with after a while: a save, more rows, a message accepted.
+#[derive(Clone, Debug)]
+pub struct Later<T>(Option<(f64, T)>);
+
+impl<T> Default for Later<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T> Later<T> {
+    /// `value`, due in `seconds`.
+    pub fn due_in(ui: &Ui, seconds: f64, value: T) -> Self {
+        ui.ctx().request_repaint();
+        Self(Some((ui.input(|input| input.time) + seconds, value)))
+    }
+
+    /// The value, once, when it is due; until then the page draws again at that time.
+    pub fn take(&mut self, ui: &Ui) -> Option<T> {
+        let now = ui.input(|input| input.time);
+        let left = self.0.as_ref()?.0 - now;
+        if left > 0.0 {
+            let left = std::time::Duration::from_secs_f64(left);
+            ui.ctx().request_repaint_after(left);
+            return None;
+        }
+        self.0.take().map(|(_, value)| value)
+    }
+
+    /// The value while it is still to come.
+    pub fn waiting(&self) -> Option<&T> {
+        self.0.as_ref().map(|(_, value)| value)
+    }
+
+    /// Whether the value is still to come.
+    pub fn is_waiting(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

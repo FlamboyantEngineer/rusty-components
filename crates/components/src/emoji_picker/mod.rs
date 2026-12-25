@@ -453,7 +453,9 @@ impl<'a> EmojiPicker<'a> {
             ui.set_width(size.x);
             ui.set_height(size.y);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            out = self.contents(ui, id, &theme, &mut memory);
+            // Its parts stand under one another, also where the picker stands in a row.
+            let parts = ui.vertical(|ui| self.contents(ui, id, &theme, &mut memory));
+            out = parts.inner;
         });
         let mut response = inner.response;
         if let Some(root) = root {

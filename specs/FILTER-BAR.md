@@ -36,7 +36,8 @@ key.
   accent) holding the operator select, when the field offers more than one, and the value
   control: a text field, a number field, two number fields ("From", "To") in equal columns, a date
   field, a date range field, a multiple select with chips inside for choices, a multiple people
-  picker searching the options' names for people, segmented True and False, and nothing for
+  picker searching the options' names (every word, in any order, ignoring case and accents) for
+  people, segmented True and False, and nothing for
   empty and not empty. Each edit writes the condition at once. With `now`, the clock, the date
   fields' calendars open on today's month and offer today (RC-DATE-TIME-FIELD-2.2).
 - **2.3** "Add filter" (a ghost menu button in the accent ink) lists the fields in order; choosing one appends a new

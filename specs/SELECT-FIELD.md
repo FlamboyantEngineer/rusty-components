@@ -20,7 +20,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **1.2** `SelectField::single` writes one id or none, `SelectField::multiple` a list of ids
   (duplicates are dropped). Every pick, chip removal and clear commits at once and reports
   `changed`. With `committed`, the frame shows the dirty mark while the value differs from it;
-  without, the value at the first pass is the committed one.
+  without, the first value is the committed one, and so is a value the caller changes while the
+  field has no focus (another record, a late load) from then on.
 - **1.3** `required` reports an empty value as invalid ("A value is required."), `error` adds a
   caller's message, both shown as `validation_mode` allows. Read only draws the dashed inactive
   frame, disabled the inactive fill; neither opens the list. Focus moving from the trigger into

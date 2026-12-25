@@ -620,7 +620,8 @@ pub const RANGE_TO: &str = "To";
 /// `contains`: names a text column filter's field.
 pub const CONTAINS: &str = "Contains";
 
-/// `emptyValue`: a group heading's value for rows without one.
+/// `emptyValue`: a group heading's value for rows without one, and a date segment's text while it
+/// has no number.
 pub const EMPTY_VALUE: &str = "Empty";
 
 /// `groupHeading`: a group header row's heading, "Color: Red".

@@ -4,16 +4,20 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use egui::load::{BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
-use egui::{ColorImage, Context};
+use egui::load::{
+    BytesLoadResult, BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint,
+};
+use egui::{ColorImage, Context, ViewportId};
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
 
 /// The most decoded bytes a picture may state; a larger one is refused before it is decoded.
 pub const PICTURE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
-/// The longest side a texture holds: a longer picture is scaled down to it.
+/// The longest side a texture holds on any renderer: a longer picture is scaled down to it, and by
+/// the loader to what the renderer in use holds.
 pub const PICTURE_MAX_SIDE: u32 = 16_384;
 
 /// The loader's id, as [`Context::is_loader_installed`] reads it.
@@ -78,9 +82,20 @@ fn format_of(bytes: &[u8]) -> Option<ImageFormat> {
 ///
 /// [`PictureError`] says why the bytes gave no picture.
 pub fn decode_picture(bytes: &[u8]) -> Result<ColorImage, PictureError> {
+    decode_within(bytes, PICTURE_MAX_SIDE)
+}
+
+/// [`decode_picture`] scaled down to `max_side`.
+fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError> {
     let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
     let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
     let (width, height) = decoder.dimensions();
+    // A GIF may state a screen of nothing; a renderer refuses a texture without pixels.
+    if width == 0 || height == 0 {
+        return Err(PictureError::Damaged(
+            "the picture has no pixels".to_owned(),
+        ));
+    }
     // What the decoder writes, or the RGBA copy a texture takes when that is larger.
     let rgba = u64::from(width) * u64::from(height) * 4;
     if decoder.total_bytes().max(rgba) > PICTURE_MAX_BYTES {
@@ -89,12 +104,8 @@ pub fn decode_picture(bytes: &[u8]) -> Result<ColorImage, PictureError> {
     let orientation = decoder.orientation()?;
     let mut picture = DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
-    if picture.width() > PICTURE_MAX_SIDE || picture.height() > PICTURE_MAX_SIDE {
-        picture = picture.resize(
-            PICTURE_MAX_SIDE,
-            PICTURE_MAX_SIDE,
-            image::imageops::FilterType::Triangle,
-        );
+    if picture.width() > max_side || picture.height() > max_side {
+        picture = picture.resize(max_side, max_side, image::imageops::FilterType::Triangle);
     }
     let pixels = picture.into_rgba8();
     let size = [pixels.width() as usize, pixels.height() as usize];
@@ -103,7 +114,8 @@ pub fn decode_picture(bytes: &[u8]) -> Result<ColorImage, PictureError> {
 
 /// One address's decoding.
 enum Entry {
-    Pending,
+    /// Being decoded, by the decoding of this number, for the windows that asked.
+    Pending(u64, Vec<ViewportId>),
     /// Decoded, until the texture loader takes it.
     Ready(Arc<ColorImage>),
     Failed(String),
@@ -112,6 +124,8 @@ enum Entry {
 #[derive(Default)]
 struct PictureLoader {
     entries: Arc<Mutex<HashMap<String, Entry>>>,
+    /// How many decodings have started.
+    started: AtomicU64,
 }
 
 impl PictureLoader {
@@ -119,24 +133,41 @@ impl PictureLoader {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Decodes `bytes` for `uri`, on a thread of its own on the desktop, and wakes the context
-    /// when it is done.
+    /// Decodes `bytes` for `uri`, on a thread of its own on the desktop, and wakes the
+    /// windows that asked when it is done.
     fn decode(&self, ctx: &Context, uri: &str, bytes: egui::load::Bytes) {
+        let number = self.started.fetch_add(1, Ordering::Relaxed);
+        self.entries().insert(
+            uri.to_owned(),
+            Entry::Pending(number, vec![ctx.viewport_id()]),
+        );
         let entries = Arc::clone(&self.entries);
         let ctx = ctx.clone();
         let key = uri.to_owned();
+        // A larger texture stops the application.
+        let holds = ctx.input(|input| input.max_texture_side);
+        let max_side =
+            u32::try_from(holds).map_or(PICTURE_MAX_SIDE, |side| side.clamp(1, PICTURE_MAX_SIDE));
         let work = move || {
-            let entry = match decode_picture(&bytes) {
+            let entry = match decode_within(&bytes, max_side) {
                 Ok(picture) => Entry::Ready(Arc::new(picture)),
                 Err(error) => Entry::Failed(error.to_string()),
             };
             let mut entries = entries.lock().unwrap_or_else(PoisonError::into_inner);
-            // An address forgotten while it decoded stays forgotten.
-            if let Some(slot) = entries.get_mut(&key) {
+            // An address forgotten while it decoded stays forgotten, or waits for its new bytes.
+            let mut waiting = Vec::new();
+            if let Some(slot) = entries.get_mut(&key)
+                && let Entry::Pending(pending, windows) = slot
+                && *pending == number
+            {
+                waiting = std::mem::take(windows);
                 *slot = entry;
             }
             drop(entries);
-            ctx.request_repaint();
+            // Apart from the UI thread egui knows no window but the first.
+            for window in waiting {
+                ctx.request_repaint_of(window);
+            }
         };
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -154,19 +185,43 @@ impl PictureLoader {
     }
 }
 
+/// The address without the number egui puts after a `#`, the frame of a GIF or WebP.
+fn without_frame(uri: &str) -> Option<&str> {
+    egui::decode_animated_image_uri(uri)
+        .ok()
+        .map(|(plain, _frame)| plain)
+}
+
+/// The bytes of `uri`. A number after a `#` may be a frame egui adds, whose picture is the address
+/// before it, or part of the host's own address: egui numbers what is named a GIF or WebP, and
+/// bytes it knows to be one, so any other address is asked for as given first.
+fn bytes_of(ctx: &Context, uri: &str) -> BytesLoadResult {
+    let Some(plain) = without_frame(uri) else {
+        return ctx.try_load_bytes(uri);
+    };
+    let framed = ["gif", "webp"]
+        .iter()
+        .any(|kind| egui::load::has_extension(plain, kind));
+    let (first, second) = if framed { (plain, uri) } else { (uri, plain) };
+    ctx.try_load_bytes(first)
+        .or_else(|_| ctx.try_load_bytes(second))
+}
+
 impl ImageLoader for PictureLoader {
     fn id(&self) -> &'static str {
         ID
     }
 
     fn load(&self, ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        // egui names a GIF's or WebP's frame after a `#`; the first frame is the picture.
-        let uri = egui::decode_animated_image_uri(uri).map_or(uri, |(uri, _frame)| uri);
+        let window = ctx.viewport_id();
         {
             let mut entries = self.entries();
             match entries.remove(uri) {
-                Some(Entry::Pending) => {
-                    entries.insert(uri.to_owned(), Entry::Pending);
+                Some(Entry::Pending(number, mut windows)) => {
+                    if !windows.contains(&window) {
+                        windows.push(window);
+                    }
+                    entries.insert(uri.to_owned(), Entry::Pending(number, windows));
                     return Ok(ImagePoll::Pending { size: None });
                 }
                 // The texture made of it holds the pixels from now on: none stay here.
@@ -178,14 +233,13 @@ impl ImageLoader for PictureLoader {
                 None => {}
             }
         }
-        match ctx.try_load_bytes(uri)? {
+        match bytes_of(ctx, uri)? {
             BytesPoll::Pending { size } => Ok(ImagePoll::Pending { size }),
             BytesPoll::Ready { bytes, .. } => {
                 // Other loaders may take what this one does not decode (SVG, say).
                 if format_of(&bytes).is_none() {
                     return Err(LoadError::NotSupported);
                 }
-                self.entries().insert(uri.to_owned(), Entry::Pending);
                 self.decode(ctx, uri, bytes);
                 Ok(ImagePoll::Pending { size: None })
             }
@@ -193,7 +247,8 @@ impl ImageLoader for PictureLoader {
     }
 
     fn forget(&self, uri: &str) {
-        self.entries().remove(uri);
+        let is_picture = |kept: &str| [Some(kept), without_frame(kept)].contains(&Some(uri));
+        self.entries().retain(|kept, _| !is_picture(kept));
     }
 
     fn forget_all(&self) {
@@ -205,7 +260,7 @@ impl ImageLoader for PictureLoader {
             .values()
             .map(|entry| match entry {
                 Entry::Ready(image) => size_of_val(image.pixels()),
-                Entry::Pending | Entry::Failed(_) => 0,
+                Entry::Pending(..) | Entry::Failed(_) => 0,
             })
             .sum()
     }
@@ -213,7 +268,7 @@ impl ImageLoader for PictureLoader {
     fn has_pending(&self) -> bool {
         self.entries()
             .values()
-            .any(|entry| matches!(entry, Entry::Pending))
+            .any(|entry| matches!(entry, Entry::Pending(..)))
     }
 }
 
@@ -364,5 +419,139 @@ mod tests {
             .map(|loader| loader.byte_size())
             .sum();
         assert_eq!(held, 0, "the loader keeps no second copy");
+    }
+
+    /// Asks for `uri` until its picture is ready.
+    fn wait_for(ctx: &Context, uri: &str) -> Option<Arc<ColorImage>> {
+        let started = std::time::Instant::now();
+        while started.elapsed().as_secs() < 30 {
+            match ctx.try_load_image(uri, SizeHint::default()) {
+                Ok(ImagePoll::Ready { image }) => return Some(image),
+                Ok(ImagePoll::Pending { .. }) => std::thread::yield_now(),
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        encode(&sample(width, height), ImageFormat::Png)
+    }
+
+    // RC-PICTURE-LOADER-1.2: the loader scales a picture down to what the renderer holds.
+    #[test]
+    fn a_picture_fits_the_renderers_textures() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        ctx.input_mut(|input| input.max_texture_side = 64);
+        ctx.include_bytes("bytes://plan", png(100, 50));
+        let image = wait_for(&ctx, "bytes://plan").expect("decodes");
+        assert_eq!(image.resolution(), [64, 32]);
+    }
+
+    // RC-PICTURE-LOADER-1.1: a GIF whose header states a screen without pixels is damaged.
+    #[test]
+    fn a_picture_without_pixels_is_damaged() {
+        let bytes = b"GIF89a\0\0\0\0\x80\0\0\xff\0\0\0\0\xff\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3b";
+        assert!(matches!(
+            decode_picture(bytes),
+            Err(PictureError::Damaged(_))
+        ));
+    }
+
+    // RC-PICTURE-LOADER-1.3: an address forgotten while it decodes and given new bytes shows the
+    // new picture, whichever decoding ends first.
+    #[test]
+    fn an_address_given_new_bytes_shows_the_new_picture() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        ctx.input_mut(|input| input.max_texture_side = 4096);
+        let uri = "bytes://avatar";
+        ctx.include_bytes(uri, png(600, 4));
+        assert!(loaded(&ctx, uri).is_none());
+        ctx.forget_image(uri);
+        ctx.include_bytes(uri, png(1500, 1500));
+        let image = wait_for(&ctx, uri).expect("decodes");
+        assert_eq!(image.resolution(), [1500, 1500]);
+    }
+
+    // RC-PICTURE-LOADER-1.3: the end of a decoding wakes every window that asked for the picture.
+    #[test]
+    fn a_decoding_wakes_the_windows_that_asked() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        let windows = [
+            ViewportId::from_hash_of("one"),
+            ViewportId::from_hash_of("two"),
+        ];
+        let draw = |asks: bool| {
+            for viewport_id in windows {
+                let info = egui::ViewportInfo::default();
+                let input = egui::RawInput {
+                    viewport_id,
+                    viewports: std::iter::once((viewport_id, info)).collect(),
+                    ..egui::RawInput::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    if asks {
+                        assert!(loaded(ui.ctx(), "bytes://p").is_none(), "still decodes");
+                    }
+                });
+                output.textures_delta.clear();
+            }
+        };
+        // egui wakes no window that already waits to be drawn, as in its first frames.
+        for _ in 0..4 {
+            draw(false);
+        }
+        let woken = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&woken);
+        let ui_thread = std::thread::current().id();
+        ctx.set_request_repaint_callback(move |info| {
+            if std::thread::current().id() != ui_thread {
+                let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                seen.push(info.viewport_id);
+            }
+        });
+        ctx.include_bytes("bytes://p", png(1500, 1500));
+        draw(true);
+        assert!(wait_for(&ctx, "bytes://p").is_some());
+        let started = std::time::Instant::now();
+        let all = |woken: &[ViewportId]| windows.iter().all(|window| woken.contains(window));
+        while started.elapsed().as_secs() < 30
+            && !all(&woken.lock().unwrap_or_else(PoisonError::into_inner))
+        {
+            std::thread::yield_now();
+        }
+        let woken = woken.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(all(&woken), "{woken:?}");
+    }
+
+    // RC-PICTURE-LOADER-1.3: an address of the host's own that ends in a number loads as given;
+    // the number egui gives a GIF's frames is no part of its address.
+    #[test]
+    fn numbered_addresses_load_as_given() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        ctx.include_bytes("bytes://photo", png(30, 3));
+        ctx.include_bytes("bytes://photo#1", png(10, 1));
+        ctx.include_bytes("bytes://photo#2", png(20, 2));
+        for (uri, width) in [
+            ("bytes://photo#1", 10),
+            ("bytes://photo#2", 20),
+            ("bytes://photo", 30),
+        ] {
+            let image = wait_for(&ctx, uri).expect("decodes");
+            assert_eq!(image.resolution()[0], width, "{uri}");
+        }
+        ctx.include_bytes("bytes://a.gif", encode(&sample(8, 8), ImageFormat::Gif));
+        let image = wait_for(&ctx, "bytes://a.gif#0").expect("decodes");
+        assert_eq!(image.resolution(), [8, 8]);
+        // Forgetting the picture forgets its frames.
+        assert!(loaded(&ctx, "bytes://a.gif#0").is_none());
+        ctx.forget_image("bytes://a.gif");
+        ctx.include_bytes("bytes://a.gif", encode(&sample(4, 4), ImageFormat::Gif));
+        let image = wait_for(&ctx, "bytes://a.gif#0").expect("decodes");
+        assert_eq!(image.resolution(), [4, 4]);
     }
 }

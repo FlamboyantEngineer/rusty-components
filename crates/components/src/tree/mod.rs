@@ -391,7 +391,7 @@ impl<'a> Tree<'a> {
         /// Forces virtualizing on or off; by default past 100 items (RC-TREE-4.5).
         virtualized(virtualized: Option<bool>) = virtualized;
         /// Bounds the tree's height; it scrolls inside.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
     }
 
     /// Scrolls the row `id` into view, and focuses it with `focus` (RC-TREE-9.1).

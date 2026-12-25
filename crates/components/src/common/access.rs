@@ -234,17 +234,7 @@ impl Adjustable {
             return None;
         }
         let steps = asked_steps(response);
-        let set = response.ctx.input(|input| {
-            input
-                .accesskit_action_requests(response.id, accesskit::Action::SetValue)
-                .filter_map(|request| match request.data {
-                    Some(accesskit::ActionData::NumericValue(value)) if value.is_finite() => {
-                        Some(value)
-                    }
-                    _ => None,
-                })
-                .last()
-        });
+        let set = asked_number(response);
         if steps == 0 && set.is_none() {
             return None;
         }
@@ -273,6 +263,21 @@ impl Adjustable {
 
 fn adjusts(response: &Response) -> bool {
     response.enabled() && (response.sense.senses_click() || response.sense.senses_drag())
+}
+
+/// The number assistive technology sets the control to this pass.
+pub(crate) fn asked_number(response: &Response) -> Option<f64> {
+    response.ctx.input(|input| {
+        input
+            .accesskit_action_requests(response.id, accesskit::Action::SetValue)
+            .filter_map(|request| match request.data {
+                Some(accesskit::ActionData::NumericValue(value)) if value.is_finite() => {
+                    Some(value)
+                }
+                _ => None,
+            })
+            .last()
+    })
 }
 
 /// How many steps up (or down, below zero) assistive technology asks of the control this pass.

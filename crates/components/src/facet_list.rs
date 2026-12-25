@@ -11,7 +11,7 @@ use crate::common::memory;
 use crate::heading::next_level;
 use crate::search_field::SearchField;
 use crate::segmented_bar::format_count;
-use crate::text_match::{MatchOptions, normalize_match_text};
+use crate::text_match::text_filter;
 use crate::{
     button::{Button, Variant},
     common::setters,
@@ -70,8 +70,8 @@ pub struct FacetPage<'a> {
     pub matches: usize,
 }
 
-/// The options a facet list draws: those whose label holds `query` (case and composition
-/// ignored), `first` values before the others, the first `limit` (or a page of matches while
+/// The options a facet list draws: those whose label holds every word of `query` (in any order,
+/// without case, composition or accents), `first` values before the others, the first `limit` (or a page of matches while
 /// searching) plus `pages` pages more (RC-FACET-LIST-1.3 to RC-FACET-LIST-1.5).
 pub fn list_facet_options<'a>(
     options: &'a [FacetOption],
@@ -80,13 +80,10 @@ pub fn list_facet_options<'a>(
     limit: usize,
     pages: usize,
 ) -> FacetPage<'a> {
-    let needle = normalize_match_text(query.trim(), MatchOptions::default());
+    let filter = text_filter(query);
     let matches: Vec<&FacetOption> = options
         .iter()
-        .filter(|option| {
-            needle.is_empty()
-                || normalize_match_text(&option.label, MatchOptions::default()).contains(&needle)
-        })
+        .filter(|option| filter.as_ref().is_none_or(|keeps| keeps(&option.label)))
         .collect();
     let match_count = matches.len();
     let mut ordered = matches;
@@ -97,7 +94,7 @@ pub fn list_facet_options<'a>(
         selected.extend(others);
         ordered = selected;
     }
-    let base = if needle.is_empty() {
+    let base = if filter.is_none() {
         limit
     } else {
         FACET_PAGE_SIZE

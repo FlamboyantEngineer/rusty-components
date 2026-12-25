@@ -687,3 +687,25 @@ fn conversations_tell_their_place() {
     let list = harness.get_by_role(Role::Grid);
     assert_eq!(list.accesskit_node().data().size_of_set(), Some(count));
 }
+
+// RC-CHAT-LIST-6.2: the words of a search are found in any order, across the title and the last
+// message together and without accents.
+#[test]
+fn a_search_finds_words_of_the_title_and_the_message() {
+    let mut searching = host();
+    searching.search = true;
+    let last = searching.conversations.pop().expect("Sam's conversation");
+    searching.conversations = vec![last.last_message("See you at the café")];
+    let mut harness = harness(searching);
+    harness.run_steps(2);
+    let search = "Search conversations";
+    harness.click(Role::SearchInput, search).run_steps(2);
+    harness
+        .type_in(Role::SearchInput, search, "cafe rivera")
+        .run_steps(2);
+    assert_eq!(row_labels(&harness).len(), 1);
+    harness
+        .type_in(Role::SearchInput, search, " tea")
+        .run_steps(2);
+    assert_eq!(row_labels(&harness), Vec::<String>::new());
+}

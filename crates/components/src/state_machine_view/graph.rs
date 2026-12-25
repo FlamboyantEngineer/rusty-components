@@ -123,7 +123,7 @@ impl<'a> StateMachineGraph<'a> {
         /// The view shown at first while the graph holds it (`defaultView`).
         default_view(view: DiagramView) = view;
         /// The viewport's height (360 points by default).
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
     }
 
     /// Shows the graph.
