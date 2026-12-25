@@ -241,6 +241,8 @@ pub struct Attachment<'a> {
     host_downloads: bool,
     schemes: &'a [String],
     in_row: bool,
+    /// The list it stands in, which its id counts from: two lists may show one file.
+    list: Option<Id>,
     focus_remove: bool,
 }
 
@@ -255,6 +257,7 @@ impl<'a> Attachment<'a> {
             host_downloads: false,
             schemes: &[],
             in_row: false,
+            list: None,
             focus_remove: false,
         }
     }
@@ -281,7 +284,10 @@ impl<'a> Attachment<'a> {
 
     /// Shows the attachment.
     pub fn show(self, ui: &mut Ui) -> AttachmentResponse {
-        let id = ui.make_persistent_id(("attachment", &self.data.id));
+        let id = self
+            .list
+            .unwrap_or_else(|| ui.scope_id())
+            .with(("attachment", &self.data.id));
         let data = self.data;
         let kind = data.kind();
         let status = data.upload_status();
@@ -799,7 +805,7 @@ impl<'a> AttachmentList<'a> {
     fn show_upright(self, ui: &mut Ui) -> AttachmentListResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("attachment-list", salt)),
-            None => ui.make_persistent_id("attachment-list"),
+            None => memory::own_id(ui, "attachment-list"),
         };
         let mut memory: ListMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let ids: Vec<String> = self.attachments.iter().map(|a| a.id.clone()).collect();
@@ -854,6 +860,7 @@ impl<'a> AttachmentList<'a> {
                         .host_downloads(self.host_downloads)
                         .schemes(self.schemes);
                     attachment.in_row = in_row;
+                    attachment.list = Some(id);
                     attachment.focus_remove = focus_next.as_ref() == Some(&data.id);
                     // One out of view is not drawn: it wraps by the width it drew last.
                     let drawn_id = id.with(("drawn", &data.id));

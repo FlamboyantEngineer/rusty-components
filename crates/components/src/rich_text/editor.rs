@@ -169,9 +169,9 @@ impl<'a> RichTextEditor<'a> {
     /// Draws the field and reports what happened.
     pub fn show(mut self, ui: &mut Ui) -> RichTextEditorResponse {
         self.read_only |= crate::form::read_only(ui);
-        let salt = self
-            .id_salt
-            .unwrap_or_else(|| IdSalt::new(("rich-text-editor", &self.label)));
+        let salt = self.id_salt.unwrap_or_else(|| {
+            crate::common::memory::own_salt(ui, ("rich-text-editor", &self.label))
+        });
         let mut field = Field::new(self.label.clone())
             .label_layout(self.layout)
             .required(self.required)

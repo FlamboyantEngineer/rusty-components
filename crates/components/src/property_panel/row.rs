@@ -170,7 +170,7 @@ impl<'a> PropertyRow<'a> {
     fn show_dyn(self, ui: &mut Ui, control: &mut dyn FnMut(&mut Ui)) -> (Response, bool, bool) {
         let scope = scope(ui);
         let panel = panel_info(ui);
-        let id = ui.make_persistent_id(("property-row", &self.label));
+        let id = crate::common::memory::own_id(ui, ("property-row", &self.label));
         let texts: Vec<&str> = std::iter::once(self.label.as_str())
             .chain(self.keywords.iter().map(String::as_str))
             .collect();

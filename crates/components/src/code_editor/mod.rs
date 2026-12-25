@@ -313,7 +313,7 @@ impl<'a> CodeEditor<'a> {
         let (id, text_id) = self.ids.unwrap_or_else(|| {
             let id = match (&self.id_salt, &self.label) {
                 (Some(salt), _) => ui.make_persistent_id(salt),
-                (None, Some(label)) => ui.make_persistent_id(("code-editor", label)),
+                (None, Some(label)) => crate::common::memory::own_id(ui, ("code-editor", label)),
                 (None, None) => ui.next_auto_id(),
             };
             (id, id.with("input"))

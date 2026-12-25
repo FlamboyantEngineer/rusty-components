@@ -106,9 +106,9 @@ impl<'a> InlineTextField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> InlineTextFieldResponse {
         self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
-        let salt = self
-            .id_salt
-            .unwrap_or_else(|| IdSalt::new(("inline-text-field", &self.label)));
+        let salt = self.id_salt.unwrap_or_else(|| {
+            crate::common::memory::own_salt(ui, ("inline-text-field", &self.label))
+        });
         let id = ui.make_persistent_id(salt);
         let memory_id = id.with("draft");
         let mut draft: Draft = crate::common::memory::recall_settled(ui.ctx(), memory_id)

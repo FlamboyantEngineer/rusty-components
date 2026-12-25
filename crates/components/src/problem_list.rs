@@ -97,7 +97,10 @@ impl<'a> ProblemList<'a> {
             form_problems = crate::form::problems(ui).unwrap_or_default();
             &form_problems
         };
-        let id = ui.make_persistent_id(self.id_salt.unwrap_or_else(|| IdSalt::new("problem-list")));
+        let id = ui.make_persistent_id(
+            self.id_salt
+                .unwrap_or_else(|| crate::common::memory::own_salt(ui, "problem-list")),
+        );
         let pending: Option<Id> = ui.data_mut(|data| {
             let target = data.get_temp(id.with("focus"));
             data.remove::<Id>(id.with("focus"));

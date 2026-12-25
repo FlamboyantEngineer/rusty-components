@@ -321,7 +321,7 @@ impl<'a> FileUpload<'a> {
         self.read_only |= crate::form::read_only(ui);
         let salt = self
             .id_salt
-            .unwrap_or_else(|| IdSalt::new(self.label.as_str()));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, self.label.as_str()));
         let id = ui.make_persistent_id(salt);
         let width = self.width.unwrap_or(360.0).min(ui.available_width());
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();

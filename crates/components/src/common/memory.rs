@@ -11,6 +11,7 @@
 //! - [`recall_drawn`] and [`keep_drawn`] for state that matters only while its part is drawn;
 //! - [`recall_settled`] and [`keep_settled`] for a field's draft, which stays only while it differs
 //!   from what the field would start with;
+//! - [`own_id`] and [`own_salt`] for the id of a widget that its label names;
 //! - [`memo`] for a result derived from inputs (a parsed document, a diff), not for what the user
 //!   did.
 
@@ -20,12 +21,50 @@ use std::{
     hash::Hash,
 };
 
-use egui::{Context, Id, Ui, ViewportId, util::id_type_map::RawKey};
+use egui::{Context, Id, IdSalt, Ui, ViewportId, util::id_type_map::RawKey};
 
 /// What egui's temporary memory can hold.
 pub(crate) trait Temp: 'static + Any + Clone + Send + Sync {}
 
 impl<T: 'static + Any + Clone + Send + Sync> Temp for T {}
+
+/// The id of a widget named by `salt`, its label: the same as `ui.make_persistent_id(salt)` for the
+/// first of that name under one parent in a pass, while each repeat takes its number into its id,
+/// so two of one label keep their own state (RC-FIELD-6.8). Ask once per widget and pass; a salt
+/// the host gave is used as it is.
+pub(crate) fn own_id(ui: &Ui, salt: impl Hash + std::fmt::Debug) -> Id {
+    let first = ui.make_persistent_id(salt);
+    match repeat(ui, first) {
+        0 => first,
+        number => first.with(("repeat", number)),
+    }
+}
+
+/// [`own_id`] as the salt to give a part that makes the id itself.
+pub(crate) fn own_salt(ui: &Ui, salt: impl Hash + std::fmt::Debug) -> IdSalt {
+    let first = IdSalt::new(salt);
+    match repeat(ui, ui.make_persistent_id(first)) {
+        0 => first,
+        number => IdSalt::new((first, "repeat", number)),
+    }
+}
+
+/// How many widgets asked for `id` before this one in this pass. What is drawn unseen, to be
+/// measured, counts by itself, so it moves no number of what shows.
+fn repeat(ui: &Ui, id: Id) -> u32 {
+    let ctx = ui.ctx();
+    let store = ctx.plugin_or_default::<Store>();
+    let mut store = store.lock();
+    let (viewport, pass) = store.now(ctx);
+    let named = store.named.entry((viewport, id, ui.is_visible()));
+    let (last, count) = named.or_insert((pass, 0));
+    if *last != pass {
+        (*last, *count) = (pass, 0);
+    }
+    let number = *count;
+    *count += 1;
+    number
+}
 
 /// The value stored under `id`, cloned out.
 pub(crate) fn load<T: Temp>(ctx: &Context, id: Id) -> Option<T> {
@@ -143,6 +182,8 @@ type Slots = HashMap<(Id, TypeId), Slot>;
 struct Store {
     memos: Slots,
     drawn: Slots,
+    /// The pass in which a widget of each name last drew and how many did ([`own_id`]).
+    named: HashMap<(ViewportId, Id, bool), (u64, u32)>,
     /// The windows drawing now and the pass each is in: several while one draws another inside it.
     passes: Vec<(ViewportId, u64)>,
 }
@@ -177,6 +218,13 @@ impl egui::Plugin for Store {
         let (viewport, pass) = self.now(ctx);
         self.passes.pop();
         let is_open = |viewport| ctx.input(|input| input.raw.viewports.contains_key(&viewport));
+        self.named.retain(|(window, ..), (last, _)| {
+            if *window == viewport {
+                *last == pass
+            } else {
+                is_open(*window)
+            }
+        });
         for life in [Life::AtOnce, Life::Lingers] {
             // Every pass for a memo, now and then for what lingers.
             if !pass.is_multiple_of(life.passes()) {

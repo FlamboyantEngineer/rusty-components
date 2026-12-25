@@ -349,7 +349,7 @@ impl<'a> RelationMatrix<'a> {
 
     /// Shows the matrix.
     pub fn show(self, ui: &mut Ui) -> RelationMatrixResponse {
-        let id = ui.make_persistent_id(("relation-matrix", &self.label));
+        let id = crate::common::memory::own_id(ui, ("relation-matrix", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let theme = Theme::of(ui);
         let row_keys: Vec<&str> = self.rows.iter().map(|row| row.id.as_str()).collect();

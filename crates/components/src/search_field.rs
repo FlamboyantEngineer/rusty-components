@@ -175,7 +175,7 @@ impl<'a> SearchField<'a> {
         self.read_only |= !self.of_view && crate::form::read_only(ui);
         let salt = self
             .id_salt
-            .unwrap_or_else(|| IdSalt::new(("search-field", &self.label)));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, ("search-field", &self.label)));
         let enabled = self.enabled && ui.is_enabled();
         // `.ui-search-field { width: 240px; max-width: 100% }`.
         let width = self.width.unwrap_or(240.0).min(ui.available_width());

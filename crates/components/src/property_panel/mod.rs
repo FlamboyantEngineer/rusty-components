@@ -910,7 +910,7 @@ impl PropertyGroup {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let salt = self.title.clone().unwrap_or_default();
-        let id = ui.make_persistent_id(("property-group", salt));
+        let id = memory::own_id(ui, ("property-group", salt));
         let level = Level::begin(ui, id, self.title.as_deref(), Columns::Shared);
         let hidden = level.no_match();
         if !hidden {

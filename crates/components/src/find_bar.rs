@@ -445,7 +445,7 @@ impl<'a> FindBar<'a> {
             .unwrap_or_else(|| strings::FIND.to_owned());
         let salt = self
             .id_salt
-            .unwrap_or_else(|| IdSalt::new(("find-bar", &label)));
+            .unwrap_or_else(|| memory::own_salt(ui, ("find-bar", &label)));
         let width = ui.available_width();
         let top_left = ui.cursor().min;
         ui.scope_builder(

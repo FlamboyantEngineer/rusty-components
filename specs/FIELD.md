@@ -104,3 +104,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   popup goes then, as in ui-components: an application that locks its form while it saves gets no
   second save. The value keeps the edit, which `changed` reported. A field whose caller gives
   `committed` is dirty against it once open again, and commits when focus next leaves it.
+- **6.8** Fields that share a label under one parent, such as a billing and a shipping "Name", are
+  independent, as in ui-components: each has its own focus, draft and value. The first takes its id
+  from the label; a repeat adds its number, so its draft follows its place when an earlier one of
+  that label leaves. The same holds for every widget that takes its id from its label or from a
+  default name. Two given the same `id_salt` still are one.

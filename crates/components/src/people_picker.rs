@@ -345,7 +345,7 @@ impl<'a> PeoplePicker<'a> {
     pub fn show(mut self, ui: &mut Ui) -> PeoplePickerResponse {
         let salt = self
             .id_salt
-            .unwrap_or_else(|| egui::IdSalt::new(&self.label));
+            .unwrap_or_else(|| memory::own_salt(ui, &self.label));
         let memory_id = ui.make_persistent_id(salt).with("people");
         let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         if memory.search_key != self.search_key {

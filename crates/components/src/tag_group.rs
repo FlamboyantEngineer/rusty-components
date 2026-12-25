@@ -165,10 +165,10 @@ impl TagGroup {
         selection: &mut BTreeSet<String>,
     ) -> TagGroupResponse {
         let theme = Theme::of(ui);
-        let id = ui.make_persistent_id(
-            self.id_salt
-                .unwrap_or_else(|| IdSalt::new(("tag-group", &self.label))),
-        );
+        let id = ui
+            .make_persistent_id(self.id_salt.unwrap_or_else(|| {
+                crate::common::memory::own_salt(ui, ("tag-group", &self.label))
+            }));
         let look = TagLook::of_size(&theme, self.size);
         let enabled = self.enabled && ui.is_enabled();
         let width = ui.available_width();

@@ -200,7 +200,7 @@ impl<'a> AssetPicker<'a> {
     pub fn show(self, ui: &mut Ui) -> AssetPickerResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(salt),
-            None => ui.make_persistent_id(("asset picker", &self.label)),
+            None => memory::own_id(ui, ("asset picker", &self.label)),
         };
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let now = ui.input(|input| input.time);

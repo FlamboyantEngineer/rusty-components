@@ -258,7 +258,7 @@ impl<'a> NumberField<'a> {
         }
         let salt = self
             .id_salt
-            .unwrap_or_else(|| egui::IdSalt::new(&self.label));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label));
         field
             .show(ui, salt, |ui, context| {
                 let (out, actual) = self.control(ui, context.id, context.control_id);

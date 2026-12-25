@@ -225,7 +225,7 @@ impl<'a> StateMachineSequence<'a> {
         reason = "one pass: measure, lay out, interact, paint"
     )]
     pub fn show(self, ui: &mut Ui) -> StateMachineSequenceResponse {
-        let id = ui.make_persistent_id(("state-machine-sequence", &self.label));
+        let id = memory::own_id(ui, ("state-machine-sequence", &self.label));
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let mut result = StateMachineSequenceResponse {
@@ -345,7 +345,7 @@ impl<'a> StateMachineSequence<'a> {
         });
 
         let group = egui::UiBuilder::new()
-            .id_salt(("state-machine-sequence", &self.label))
+            .id_salt(("state-machine-sequence", id))
             .layout(egui::Layout::top_down(egui::Align::Min))
             .accessibility_role(Role::Group)
             .accessibility_label(self.label.clone());

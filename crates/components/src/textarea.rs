@@ -96,7 +96,7 @@ impl Widget for Textarea<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let control_id = match (self.id_salt, &self.label) {
             (Some(salt), _) => ui.make_persistent_id(salt),
-            (None, Some(label)) => ui.make_persistent_id(("textarea", label)),
+            (None, Some(label)) => crate::common::memory::own_id(ui, ("textarea", label)),
             (None, None) => ui.next_auto_id(),
         };
         let frame = FrameState {

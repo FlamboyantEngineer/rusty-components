@@ -645,6 +645,6 @@ impl<'a, T> Table<'a, T> {
 
 impl<T> Table<'_, T> {
     fn id(&self, ui: &Ui) -> Id {
-        ui.make_persistent_id(("table", &self.label))
+        crate::common::memory::own_id(ui, ("table", &self.label))
     }
 }

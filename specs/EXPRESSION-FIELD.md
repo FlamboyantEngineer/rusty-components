@@ -50,4 +50,4 @@ undo applies).
   keeps the danger tone), read with "(Out of date)" after it. A result never changes the source,
   the caret or the selection.
 - **2.3** Each field keeps its own source and state under its label (or `id_salt`), so several
-  fields on a page are independent.
+  fields on a page are independent, also those of one label ([RC-FIELD-6.8](FIELD.md)).

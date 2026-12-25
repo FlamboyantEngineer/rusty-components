@@ -174,7 +174,7 @@ impl GridSizePicker {
         let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let id = ui.make_persistent_id(
             self.id_salt
-                .unwrap_or_else(|| egui::IdSalt::new(&self.label)),
+                .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label)),
         );
         let cell_id = |size: GridSize| id.with(("cell", size.rows, size.columns));
         let first = GridSize::new(1, 1);
