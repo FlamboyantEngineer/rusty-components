@@ -19,7 +19,7 @@ use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::common::{access::accesskit_node, setters};
 use crate::{
-    Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
+    Button, CloseReason, Glyph, MatchOptions, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
     strings,
     text_match::match_job,
@@ -287,7 +287,12 @@ impl<'a> CommandPalette<'a> {
         let layer_id = id.with("layer");
         let label = self.label.clone();
         let rows = rows_of(&shown);
-        let query = TextMatchQuery::new(&state.query);
+        // As the filter compares: without accents.
+        let options = MatchOptions {
+            ignore_accents: true,
+            ..MatchOptions::default()
+        };
+        let query = TextMatchQuery::with_options(&state.query, options);
         let mut lit_row: Option<Id> = None;
         let (_, outside) = blocking_layer(
             ctx,
