@@ -1016,3 +1016,45 @@ fn the_wheel_brings_in_the_options_out_of_view() {
         .count();
     assert!(shown >= 5, "{shown} options in the view");
 }
+
+// RC-SELECT-FIELD-3.7: a list too long to draw whole opens with its chosen option in view and
+// stays there, whatever the length of a frame and with egui's scroll animation on or off.
+#[test]
+fn a_long_list_opens_at_its_chosen_option() {
+    for (step, animated) in [(1.0 / 60.0, false), (1.0 / 30.0, true), (0.1, true)] {
+        for chosen in [20, 60, 150, 200, 239] {
+            let options: Vec<PickerEntry> = (0..240)
+                .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
+                .collect();
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(400.0, 500.0))
+                .with_step_dt(step)
+                .build_ui_state(
+                    move |ui, state: &mut Long| {
+                        SelectField::single("Place", &mut state.value)
+                            .options_ref(&options)
+                            .show(ui);
+                    },
+                    Long {
+                        value: Some(format!("o{chosen}")),
+                    },
+                );
+            if !animated {
+                harness.ctx.all_styles_mut(|style| {
+                    style.scroll_animation = egui::style::ScrollAnimation::none();
+                });
+            }
+            harness.run();
+            harness.click(Role::ComboBox, "Place");
+            harness.run_steps(60);
+            let search = harness.rect_of_label("Filter Place").bottom();
+            let list = search..=search + 6.0 + 1.0 + 320.0;
+            let label = format!("Option {chosen}");
+            let row = harness.rect_of(Role::ListBoxOption, &label);
+            assert!(
+                list.contains(&row.top()) && list.contains(&row.bottom()),
+                "{label} at {step} s a frame: {row:?} in {list:?}"
+            );
+        }
+    }
+}
