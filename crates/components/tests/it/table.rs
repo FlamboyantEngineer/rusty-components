@@ -2764,3 +2764,31 @@ fn a_cleared_history_undoes_nothing() {
     assert_eq!(reported_names(&harness), ["Pear"]);
     assert_eq!(harness.state().rows[0].name, "Pear");
 }
+
+// RC-TABLE-1.6: a column's own `wrap` takes the place of the table's.
+#[test]
+fn a_column_wraps_on_its_own() {
+    let height = |own: Option<rusty_components::CellWrap>| {
+        let mut rows = fruit();
+        rows.truncate(1);
+        rows[0].name = "An apple with a name far longer than its column".to_owned();
+        let mut harness = Harness::new_ui_state(
+            move |ui, state: &mut TableState| {
+                let mut name =
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .width(ColumnWidth::Points(120.0));
+                if let Some(own) = own {
+                    name = name.wrap(own);
+                }
+                let _ = Table::new("Fruit", &rows, &[name], |row| row.id.clone()).show(ui, state);
+            },
+            TableState::default(),
+        );
+        harness.run();
+        let rows = harness.query_all_by_role(Role::Row);
+        rows.map(|row| row.rect().height()).fold(0.0, f32::max)
+    };
+    let one_line = height(None);
+    let wrapped = height(Some(rusty_components::CellWrap::Wrap));
+    assert!(wrapped > one_line + 8.0, "{one_line} {wrapped}");
+}
