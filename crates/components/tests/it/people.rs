@@ -3,10 +3,7 @@
 
 use crate::drawing::{assert_draws_glyph, outline, painted_text};
 use egui::Role;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::Size;
 use rusty_components::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Date, DescriptionList,

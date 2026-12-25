@@ -1385,3 +1385,35 @@ fn a_pasted_picture_has_an_address_of_its_run() {
     assert!(first.is_some());
     assert_ne!(pasted(), first);
 }
+
+// RC-MESSAGE-COMPOSER-1.8: a message is typed in the size it is read in, and Send is a medium
+// button among the small ones of its row.
+#[test]
+fn a_message_is_typed_in_the_size_it_is_read_in() {
+    use rusty_components::Size;
+    let mut text = ComposerMessage::from("Oak");
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = MessageComposer::new("sizes")
+            .value(&mut text)
+            .accepts_files(true)
+            .start_controls(|ui, controls| {
+                controls.attach(ui);
+            })
+            .show(ui);
+    });
+    harness.run();
+    let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+    let typed = crate::drawing::painted_text(&harness, "Oak");
+    assert_eq!(typed.format.font_id.size, tokens.font_size);
+    let send = harness.rect_of(Role::Button, "Send");
+    assert_eq!(
+        send.size(),
+        egui::Vec2::splat(Size::Md.control_height(tokens))
+    );
+    let add = harness.rect_of(Role::Button, "Attach files");
+    assert_eq!(add.height(), Size::Sm.control_height(tokens));
+    assert!(
+        (add.center().y - send.center().y).abs() < 0.6,
+        "{add} beside {send}"
+    );
+}

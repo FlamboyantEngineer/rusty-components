@@ -1084,7 +1084,8 @@ impl<'a> MessageComposer<'a> {
     ) -> Response {
         let (control_id, enabled) = (pass.ids.control, pass.enabled);
         let theme = Theme::of(inner);
-        let font = theme.control_font(Size::Md, Weight::Regular);
+        // `font: var(--ref-font-size)/1.4`: a message is typed in the size it is read in.
+        let font = theme.font(theme.tokens.font_size, Weight::Regular);
         let color = if enabled { theme.text() } else { theme.muted() };
         let look = TokenLook::new(&theme, &font, color);
         let look = &look;
@@ -1384,7 +1385,8 @@ impl<'a> MessageComposer<'a> {
     ) -> ControlEvents {
         let theme = Theme::of(inner);
         let own_menu = !self.menu_sections.is_empty() && !memory.host_menu;
-        let row_height = Size::Sm.control_height(theme.tokens);
+        // As tall as the action, the row's one medium button.
+        let row_height = Size::Md.control_height(theme.tokens);
         // Compact controls tell nothing of their full width, and shown ones may shorten to the
         // room they get, while the full width changes with them: a list that loads, a shorter
         // caption, more controls. So the row measures its groups at full size first, unseen, and

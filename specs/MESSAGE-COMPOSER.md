@@ -50,6 +50,9 @@ compact row wrapping its controls, IME key code
   and the row of controls below it: `start_controls` at the start, then `end_controls` at the
   end, each laid out by a closure given the `ComposerControls`, followed by the send button
   unless a closure placed it.
+- **1.8** Type and sizes: the text, its placeholder and its pills are in the body size, as a sent
+  message shows them. The action (Send, Stop or Save) is a medium button; the controls beside it
+  are small and centred on it.
 - **1.7** Touch screens: with `touch` (by default on Android and iOS) a bare Enter breaks the
   line whatever `shortcuts` says; when that leaves `send` without a chord, Ctrl+Enter sends, and
   the button advertises it.
