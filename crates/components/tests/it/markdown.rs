@@ -804,3 +804,19 @@ fn rc_markdown_2_9_headings_list_as_an_outline() {
     };
     assert_eq!(markdown_plain_text(children), "Set up");
 }
+
+// RC-MARKDOWN-2.14, 2.19: a cell shows an image as a link to it, in its line of text.
+#[test]
+fn a_cell_shows_an_image_as_its_link() {
+    let harness = document(
+        "| a | b |\n|---|---|\n| before ![pic](https://example.com/a.png) after | z |\n| ![bed](https://example.com/b.png) | y |\n",
+    );
+    let texts: Vec<String> = painted_text(&harness).into_iter().map(|t| t.0).collect();
+    assert!(
+        texts.iter().any(|text| text == "before pic after"),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|text| text == "bed"), "{texts:?}");
+    assert!(harness.shows(Role::Link, "pic"));
+    assert!(harness.shows(Role::Link, "bed"));
+}

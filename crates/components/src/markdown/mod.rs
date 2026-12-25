@@ -761,7 +761,8 @@ impl MarkdownCells<'_, '_, '_> {
         cell.map_or(&[], Vec::as_slice)
     }
 
-    /// The cell's first run of text: a cell holds no images or display math.
+    /// The cell's text, one run: an image in it is a link to its source and display math stands
+    /// in the line (RC-MARKDOWN-2.19).
     fn piece(&self, ui: &Ui, at: CellAt, strong: bool) -> TextPiece {
         let base = InlineStyle {
             strong,
@@ -771,9 +772,9 @@ impl MarkdownCells<'_, '_, '_> {
             ui,
             &*self.context,
             self.nodes(at),
-            self.size,
-            self.line_height,
+            (self.size, self.line_height),
             base,
+            true,
         );
         pieces
             .into_iter()
@@ -910,7 +911,7 @@ fn draw_inlines(
     line_height: f32,
     base: InlineStyle,
 ) -> Response {
-    let pieces = layout_inlines(ui, context, nodes, size, line_height, base);
+    let pieces = layout_inlines(ui, context, nodes, (size, line_height), base, false);
     let width = ui.available_width();
     let mut response = None;
     for piece in pieces {
@@ -1073,14 +1074,15 @@ fn citation_number(href: &str) -> Option<usize> {
 }
 
 /// The inline nodes as pieces: a layout job per run of text, with its links, broken at images
-/// that show.
+/// that show and at display math. With `one_run` nothing breaks it: an image is a link to its
+/// source and display math stands in the line.
 fn layout_inlines(
     ui: &Ui,
     context: &Context<'_, '_>,
     nodes: &[MarkdownInline],
-    size: f32,
-    line_height: f32,
+    (size, line_height): (f32, f32),
     base: InlineStyle,
+    one_run: bool,
 ) -> Vec<Piece> {
     let theme = context.theme;
     let text_color = ui
@@ -1159,7 +1161,7 @@ fn layout_inlines(
                                 let renderer = context.math.renderer;
                                 let typeset = math::typeset(ui, id, token, renderer);
                                 match typeset {
-                                    Some(_) if token.display && !in_link => {
+                                    Some(_) if token.display && !in_link && !one_run => {
                                         run.flush(&mut pieces);
                                         pieces.push(Piece::Math(token.clone(), id));
                                     }
@@ -1295,7 +1297,7 @@ fn layout_inlines(
             }
             MarkdownInline::Image { src, alt, title } => {
                 let in_link = run.in_link();
-                if context.images == MarkupImagePolicy::Show && !in_link {
+                if context.images == MarkupImagePolicy::Show && !in_link && !one_run {
                     run.flush(&mut pieces);
                     if is_safe_url(src, &["http", "https"]) || !src.contains(':') {
                         pieces.push(Piece::Image {

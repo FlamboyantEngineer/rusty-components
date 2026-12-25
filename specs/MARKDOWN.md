@@ -7,7 +7,7 @@ on, HTML output off) and turns its events into ui-components' node model; ui-com
 parser is not ported, so edge cases follow `pulldown-cmark`'s reading of CommonMark. Not ported:
 streaming (incomplete syntax, settled blocks, cached finished blocks), inline node overrides
 (`render_block` sees blocks only), formatting inside task labels (they draw their plain text),
-images and display math inside table cells (a cell draws its first run of text), find
+images and display math on lines of their own inside table cells (RC-MARKDOWN-2.19), find
 highlighting, images inside a line of text (an image that shows draws on
 a line of its own), the code-reads-left-to-right isolation, caller attributes and hook classes.
 
@@ -101,7 +101,9 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   focused one and their neighbours are link nodes.
 - **2.19** A table cell draws its emphasis, strong text, strikethrough, code spans, links and
   token pills and reference chips as a paragraph does; a link or a chip's link in a cell is
-  followed and reported as one in a paragraph is. The cell's node is named by its plain text.
+  followed and reported as one in a paragraph is. An image in a cell draws as its link does
+  (RC-MARKDOWN-2.14), whatever `images` says, and display math in the line, as inline math does.
+  The cell's node is named by its plain text.
 - **2.20** A reader selects text by dragging across it with the mouse, as across any egui label,
   also from one paragraph or cell to the next and across pills and reference chips; a finger's
   drag scrolls what is behind the text; Ctrl+C (Cmd+C on a Mac)
