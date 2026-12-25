@@ -28,6 +28,12 @@ pub(crate) fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, the
     );
 }
 
+/// `--ref-shadcn-invalid-halo`: a 3 px ring of 20% danger round an invalid control.
+fn paint_invalid_halo(painter: &egui::Painter, rect: Rect, corner: CornerRadius, theme: &Theme) {
+    let halo = theme.tokens.danger_fill.color().gamma_multiply(0.2);
+    painter.rect_stroke(rect, corner, Stroke::new(3.0, halo), StrokeKind::Outside);
+}
+
 /// `.ui-checkbox + .ui-checkbox, .ui-switch + .ui-switch { margin-inline-start: 16px }`: a
 /// checkbox or switch placed straight after another of its kind on a row keeps 16 pixels more
 /// from it. `kind` names the widget; the place after the last one is remembered per `Ui` for
@@ -868,13 +874,23 @@ fn segmented_core(
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let height = size.control_height(tokens);
+    // labs/shadcn/segmented-choice.css: no frame and no rules between the segments, which are as
+    // tall as the control, 8 px padded (6 at xs) in medium type (RC-SEGMENTED-1.9).
+    let shadcn = theme.flavor == Flavor::Shadcn;
+    let edge = if shadcn { 0.0 } else { 1.0 };
     let padding = match size {
         Size::Xs => 6.0,
         Size::Sm => 8.0,
+        Size::Md | Size::Lg if shadcn => 8.0,
         Size::Md => 10.0,
         Size::Lg => 12.0,
     };
-    let font = theme.control_font(size, Weight::Regular);
+    let weight = if shadcn {
+        Weight::Medium
+    } else {
+        Weight::Regular
+    };
+    let font = theme.control_font(size, weight);
     let mut galleys: Vec<_> = labels
         .iter()
         .map(|label| galley(ui, (*label).clone(), font.clone()))
@@ -901,7 +917,7 @@ fn segmented_core(
         })
         .collect();
     if icons.is_none() && !widths.is_empty() && ui.layout().is_vertical() && !ui.is_sizing_pass() {
-        let room = (ui.available_width() - 2.0).max(0.0);
+        let room = (ui.available_width() - edge * 2.0).max(0.0);
         let segments = Segments {
             labels,
             font: &font,
@@ -909,7 +925,7 @@ fn segmented_core(
         };
         segments.fit(ui, room, equal, &mut widths, &mut galleys);
     }
-    let total: f32 = widths.iter().sum::<f32>() + 2.0;
+    let total: f32 = widths.iter().sum::<f32>() + edge * 2.0;
     let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
     crate::common::access::info_labeled(&group, Role::RadioGroup, ui.is_enabled(), name);
     // The segments are in the group for assistive technology as well (RC-SEGMENTED-1.8).
@@ -919,24 +935,37 @@ fn segmented_core(
             .max_rect(frame)
             .accessibility_parent(group.id),
     );
-    let corner = rusty_theme::radius(tokens.radius);
+    let radius = match size {
+        // `border-radius: min(calc(var(--radius) * 0.8), 10px)`.
+        Size::Xs | Size::Sm if shadcn => (tokens.radius * 0.8).min(10.0),
+        Size::Xs | Size::Sm | Size::Md | Size::Lg => tokens.radius,
+    };
+    let corner = rusty_theme::radius(radius);
     let enabled = ui.is_enabled();
     let fade = |color| theme.faded(color, enabled);
-    let border = if invalid {
-        tokens.danger.color()
-    } else {
-        theme.border()
-    };
-    ui.painter().rect(
-        frame,
-        corner,
-        fade(theme.canvas()),
-        Stroke::new(1.0, fade(border)),
-        StrokeKind::Inside,
-    );
+    if !shadcn {
+        let border = if invalid {
+            tokens.danger.color()
+        } else {
+            theme.border()
+        };
+        ui.painter().rect(
+            frame,
+            corner,
+            fade(theme.canvas()),
+            Stroke::new(1.0, fade(border)),
+            StrokeKind::Inside,
+        );
+    } else if invalid {
+        paint_invalid_halo(ui.painter(), frame, corner, &theme);
+    }
     let count = labels.len();
     // The first and the last segment follow the frame's corners inside its border.
-    let inner = corner.at_least(1) - 1;
+    let inner = if shadcn {
+        corner
+    } else {
+        corner.at_least(1) - 1
+    };
     let corner_at = |index: usize| CornerRadius {
         nw: if index == 0 { inner.nw } else { 0 },
         sw: if index == 0 { inner.sw } else { 0 },
@@ -947,10 +976,13 @@ fn segmented_core(
     // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
     // RC-SEGMENTED-1.6).
     if let Some(index) = selected_index {
-        let left = frame.min.x + 1.0 + slice_part(&widths, ..index).iter().sum::<f32>();
+        let left = frame.min.x + edge + slice_part(&widths, ..index).iter().sum::<f32>();
         let target = Rect::from_min_size(
-            pos2(left, frame.min.y + 1.0),
-            vec2(widths.get(index).copied().unwrap_or_default(), height - 2.0),
+            pos2(left, frame.min.y + edge),
+            vec2(
+                widths.get(index).copied().unwrap_or_default(),
+                height - edge * 2.0,
+            ),
         );
         let thumb = crate::motion::tween_within(
             ui.ctx(),
@@ -969,7 +1001,7 @@ fn segmented_core(
         .and_then(|focused| (0..count).find(|index| focused == group.id.with(*index)))
         .or(selected_index)
         .unwrap_or(0);
-    let mut x = frame.min.x + 1.0;
+    let mut x = frame.min.x + edge;
     let mut pick = None;
     let mut moved = None;
     for (index, (label_text, (label, width))) in labels
@@ -977,7 +1009,10 @@ fn segmented_core(
         .zip(galleys.into_iter().zip(widths.iter().copied()))
         .enumerate()
     {
-        let rect = Rect::from_min_size(pos2(x, frame.min.y + 1.0), vec2(width, height - 2.0));
+        let rect = Rect::from_min_size(
+            pos2(x, frame.min.y + edge),
+            vec2(width, height - edge * 2.0),
+        );
         let id = group.id.with(index);
         let sense = if !enabled {
             Sense::hover()
@@ -1008,7 +1043,7 @@ fn segmented_core(
         if !selected && response.hovered() && enabled {
             painter.rect_filled(rect, segment_corner, theme.hover());
         }
-        if index > 0 {
+        if index > 0 && !shadcn {
             painter.vline(
                 rect.min.x - 0.5,
                 rect.y_range(),

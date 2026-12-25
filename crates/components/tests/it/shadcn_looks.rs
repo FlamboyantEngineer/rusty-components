@@ -4,7 +4,8 @@
 use egui::{Color32, Rect, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Badge, BadgeVariant, Banner, Button, Glyph, Size, Tabs, ToggleButton, Tone, Variant,
+    Badge, BadgeVariant, Banner, Button, Glyph, SegmentedChoice, Size, Tabs, ToggleButton, Tone,
+    Variant,
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
@@ -293,4 +294,51 @@ fn tabs_follow_their_stylesheet() {
 /// Whether two rects are the same to half a pixel.
 fn same_place(a: Rect, b: Rect) -> bool {
     (a.min - b.min).length() < 0.5 && (a.max - b.max).length() < 0.5
+}
+
+// RC-SEGMENTED-1.9: segments as tall as the control in medium type, without a frame or lines
+// between them.
+#[test]
+fn segments_follow_their_stylesheet() {
+    let sizes = [
+        (Size::Xs, 6.0),
+        (Size::Sm, 8.0),
+        (Size::Md, 8.0),
+        (Size::Lg, 8.0),
+    ];
+    for (size, padding) in sizes {
+        for (harness, theme) in shadcn(move |ui| {
+            ui.horizontal(|ui| {
+                let choice = SegmentedChoice::new(&mut 0, [(0, "All"), (1, "Any")]);
+                ui.add(choice.label("Match").size(size).equal(false));
+            });
+        }) {
+            let what = format!("{size:?}, dark {}", theme.dark);
+            let shapes = &harness.output().shapes;
+            let group = harness.rect_of(Role::RadioGroup, "Match");
+            let all = harness.rect_of(Role::RadioButton, "All");
+            let any = harness.rect_of(Role::RadioButton, "Any");
+            assert_eq!(all.height(), size.control_height(theme.tokens), "{what}");
+            assert!(same_place(all.union(any), group), "{what}: {group:?}");
+            let drawn = painted_rects(shapes);
+            assert!(!drawn.iter().any(|rect| rect.stroke.color == theme.border()));
+            let thumbs: Vec<_> = drawn
+                .iter()
+                .filter(|rect| same_place(rect.rect, all))
+                .collect();
+            assert_eq!(thumbs.len(), 1, "{what}: {drawn:?}");
+            assert_eq!(thumbs[0].fill, theme.selected(), "{what}");
+            let lines = shapes
+                .iter()
+                .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }));
+            assert_eq!(lines.count(), 0, "{what}");
+            let label = painted_text(&harness, "All");
+            assert!(
+                (label.rect.left() - all.left() - padding).abs() < 0.6,
+                "{what}"
+            );
+            let medium = theme.control_font(size, Weight::Medium);
+            assert_eq!(label.format.font_id, medium, "{what}");
+        }
+    }
 }

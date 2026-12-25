@@ -60,6 +60,9 @@
   it for assistive technology.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over
   `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)).
+- **1.9** The shadcn flavor draws `labs/shadcn/segmented-choice.css`: no frame and no lines between
+  the segments, which are as tall as the control, 8 px padded (6 at `Xs`) in medium type. An invalid
+  group has a 3 px ring of 20% danger round it.
 
 ## RC-TABS-1 Tabs
 
