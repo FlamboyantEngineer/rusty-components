@@ -433,8 +433,12 @@ impl<'a> Message<'a> {
                             let start = ui.cursor().min.x;
                             footer(ui);
                             // A wrapping row claims its whole width, so it keeps the width the
-                            // footer took on one line: it wraps until the message is that wide.
+                            // footer took on one line: it wraps until the message is that wide,
+                            // or its items came out on one line again, a point within the room.
+                            let line = ui.cursor().min.x - 4.0 - start;
+                            let one_line = ui.min_rect().height() <= ui.cursor().height() + 0.5;
                             let used = match last {
+                                Some(_) if !fits && one_line && line + 1.0 <= room => line,
                                 Some(last) if !fits => last,
                                 Some(_) | None => ui.min_rect().right() - start,
                             };
