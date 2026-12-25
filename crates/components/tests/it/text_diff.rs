@@ -486,3 +486,34 @@ fn rc_text_diff_5_2_the_final_view() {
             .all(|(_, format, _)| format.color == theme.text() && format.strikethrough.width <= 0.0)
     );
 }
+
+// RC-REDLINE-COMPARE-2.5: the hatch of an empty cell draws the lines in view, however tall the cell is.
+#[test]
+fn a_tall_empty_cell_draws_only_what_shows() {
+    let lines = |length: usize| {
+        let before = [rusty_components::DocumentBlock::paragraph("Start")];
+        let after = [
+            rusty_components::DocumentBlock::paragraph("Start"),
+            rusty_components::DocumentBlock::paragraph("word ".repeat(length)),
+        ];
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(700.0, 400.0))
+            .build_ui(move |ui| {
+                let _ = rusty_components::RedlineCompare::new("r", &before, &after)
+                    .layout(rusty_components::RedlineCompareLayout::Split)
+                    .show(ui);
+            });
+        harness.run();
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
+            .count()
+    };
+    let (short, tall) = (lines(20), lines(20_000));
+    assert!(
+        tall < 400,
+        "{tall} lines for a tall cell, {short} for a short one"
+    );
+}

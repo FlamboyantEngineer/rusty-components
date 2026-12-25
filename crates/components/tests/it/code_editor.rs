@@ -1268,3 +1268,37 @@ fn a_hover_source_is_asked_once_for_each_character() {
     }
     assert_eq!(asked(), 4, "an edit asks again");
 }
+
+// RC-CODE-EDITOR-3.4: the wave under a long line is drawn where it shows.
+#[test]
+fn a_wave_under_a_long_line_is_drawn_where_it_shows() {
+    let points = |length: usize| {
+        let mut text = "x".repeat(length);
+        let marks = [rusty_components::CodeDiagnostic::error(1, "bad")];
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(500.0, 300.0))
+            .build_ui(move |ui| {
+                let _ = rusty_components::CodeEditor::new(&mut text)
+                    .label("Source")
+                    .diagnostics(&marks)
+                    .show(ui);
+            });
+        harness.run();
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Path(path) = &clipped.shape {
+                    Some(path.points.len())
+                } else {
+                    None
+                }
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    let (shown, long) = (points(200), points(20_000));
+    assert!(shown > 50, "the wave shows: {shown}");
+    assert!(long < 400, "{long} points");
+}
