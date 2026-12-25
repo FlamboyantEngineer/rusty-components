@@ -3,6 +3,7 @@
 //! RC-STATE-MACHINE-VIEW-4 to 6).
 
 use crate::common::memory;
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::sort::OrderOnce as _;
 use crate::common::{access, setters};
 use std::collections::HashMap;
@@ -365,7 +366,7 @@ impl<'a> StateMachineSequence<'a> {
                 egui::ScrollArea::horizontal()
                     .id_salt(id.with("viewport"))
                     .max_width(viewport_width)
-                    .show(ui, |ui| {
+                    .show_revealing(ui, |ui| {
                         let (content, background) =
                             ui.allocate_exact_size(vec2(layout.width, layout.height), Sense::CLICK);
                         if background.secondary_clicked() {
