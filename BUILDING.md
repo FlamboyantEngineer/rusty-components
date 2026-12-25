@@ -87,7 +87,8 @@ The release, web and wasm-bindgen settings are unchanged.
   exclusive lease, and an empty one, which names nobody. A foreign marker blocks the build.
   Inspect it and verify the owning platform has no remaining jobs before removing it. The next
   invocation finishes an interrupted cleanup and probes the Cargo locks. A nonempty
-  `.rc-build/pending/` must carry the wrapper's exact staging tag.
+  `.rc-build/pending/` must carry the wrapper's exact staging tag, inside it or in
+  `.rc-build/pending-owner`, which outlives a cleanup stopped half way.
 * The private artifact and intermediate roots are `.rc-build/target` and
   `.rc-build/intermediate`. The wrapper overrides shared Cargo output settings for its child
   processes and checks the effective directories. Both are private to the wrapper: every
@@ -98,7 +99,8 @@ The release, web and wasm-bindgen settings are unchanged.
   to hard links and filesystem compression. Newly compiled outputs remain until the next run.
 * Builds leave `target/` at the root to rust-analyzer and direct Cargo commands.
   `--clean` checks Cargo's `CACHEDIR.TAG` there and considers only recognized profile and
-  target directories with Cargo locks, compiler metadata and flycheck output. Ambiguous
+  target directories with Cargo locks, compiler metadata, flycheck output, rustdoc's `doc` and
+  an empty `tmp`. Ambiguous
   directories retain the tag and metadata for later inspection. The reference checkout
   (`ui-components-glyph-reference/`), installed `wasm-bindgen.exe` and unknown siblings stay.
   `--preview` reports the same selection. A nested `.git`, patch or diff in a candidate
