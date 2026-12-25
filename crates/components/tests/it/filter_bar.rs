@@ -480,3 +480,45 @@ fn removing_a_filter_closes_its_editor() {
     assert!(harness.query_by_role(Role::Dialog).is_none());
     assert!(harness.has_focus(Role::Button, "Add filter"));
 }
+
+// RC-FILTER-BAR-2.1: the remove button is a whole small button inside its chip, on its middle.
+#[test]
+fn the_remove_button_lies_inside_its_chip() {
+    let mut harness = bar(vec![condition(
+        "flag",
+        FilterOperator::Equals,
+        FilterValue::Boolean(false),
+    )]);
+    harness.run();
+    let remove = harness.rect_of(Role::Button, "Remove filter Flagged is False");
+    let chip = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .map(|shape| shape.rect)
+        .find(|rect| rect.contains(remove.center()))
+        .expect("the chip's pill");
+    assert_eq!(remove.size(), egui::vec2(24.0, 24.0));
+    assert!(
+        chip.shrink(1.0).contains_rect(remove),
+        "{remove:?} in {chip:?}"
+    );
+    assert!((remove.center().y - chip.center().y).abs() < 0.01);
+}
+
+// RC-FILTER-BAR-2.3: Add filter is in the accent ink with the menu's chevron, Clear all muted.
+#[test]
+fn the_bars_buttons_are_told_apart_by_color() {
+    let mut harness = bar(vec![condition(
+        "flag",
+        FilterOperator::Equals,
+        FilterValue::Boolean(false),
+    )]);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let add = crate::drawing::painted_text(&harness, "Add filter");
+    assert_eq!(add.color, theme.accent_ink());
+    let clear = crate::drawing::painted_text(&harness, "Clear all");
+    assert_eq!(clear.color, theme.muted());
+    let marks = crate::drawing::points_in(&harness.output().shapes, theme.accent_ink());
+    assert!(marks.iter().any(|at| at.x < add.rect.left()), "a plus");
+    assert!(marks.iter().any(|at| at.x > add.rect.right()), "a chevron");
+}

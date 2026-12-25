@@ -981,3 +981,58 @@ fn the_time_follows_the_name_closely() {
         name.rect
     );
 }
+// RC-COMMENT-THREAD-1.5, RC-COMMENT-THREAD-2.1: the button for hidden replies is in the accent ink,
+// a comment's text has the page's size, and its time is muted.
+#[test]
+fn a_threads_parts_draw_in_their_own_ink() {
+    let mut harness = harness(Host {
+        comments: (0..5)
+            .map(|at| comment(&at.to_string(), "Ben Okafor", &format!("Comment {at}")))
+            .collect(),
+        visible_replies: Some(1),
+        ..Host::default()
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let more = crate::drawing::painted_text(&harness, "Show 3 more replies");
+    assert_eq!(more.color, theme.accent_ink());
+    let texts = crate::drawing::painted_texts(&harness);
+    let body = texts.iter().find(|painted| painted.text == "Comment 0");
+    assert_eq!(
+        body.map(|body| body.format.font_id.size),
+        Some(theme.tokens.font_size)
+    );
+    let name = texts
+        .iter()
+        .position(|painted| painted.text == "Ben Okafor");
+    let time = name.and_then(|name| texts.get(name + 1));
+    assert_eq!(time.map(|time| time.color), Some(theme.muted()));
+}
+
+// RC-COMMENT-THREAD-1.11: the Resolved chip without its word is round, the check in its middle.
+#[test]
+fn a_resolved_check_is_round() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(|ui| {
+            let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
+            let _ = CommentThread::new("round", &comments)
+                .resolvable(true)
+                .resolved(true)
+                .status_icon_only(true)
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run();
+    let chip = harness.rect_of(Role::Image, "Resolved");
+    assert_eq!(chip.size(), egui::vec2(18.0, 18.0));
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let mark = crate::drawing::points_in(&harness.output().shapes, theme.text())
+        .into_iter()
+        .filter(|at| chip.contains(*at));
+    let mark = egui::Rect::from_points(&mark.collect::<Vec<_>>());
+    assert!(
+        (mark.center() - chip.center()).length() < 1.0,
+        "{mark:?} in {chip:?}"
+    );
+}

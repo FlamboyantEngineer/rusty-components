@@ -976,6 +976,8 @@ impl<'a> CommentThread<'a> {
                             ui.horizontal(|ui| {
                                 ui.add_space(indent);
                                 let button = Button::new(strings::show_more_replies(range.len()))
+                                    // `.ui-comment-thread__show-more`.
+                                    .content_color(theme.accent_ink())
                                     .variant(Variant::Ghost)
                                     .size(Size::Sm);
                                 if ui
@@ -1162,6 +1164,8 @@ impl<'a> CommentThread<'a> {
                     if time.is_some() || edited {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
+                            // `.ui-comment-thread-reply__time { color: var(--ref-muted) }`.
+                            ui.visuals_mut().override_text_color = Some(theme.muted());
                             if let Some(time) = time {
                                 ui.add(
                                     RelativeTime::new(time, self.now)

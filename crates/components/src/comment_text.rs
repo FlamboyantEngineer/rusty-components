@@ -381,8 +381,9 @@ fn text_job(
     index: &mut usize,
 ) -> (LayoutJob, Vec<Piece>) {
     let theme = Theme::of(ui);
+    // `.ui-comment-thread-reply__body { font-size: var(--ref-font-size) }`.
     let plain = TextFormat::simple(
-        theme.font(theme.tokens.font_size_md, Weight::Regular),
+        theme.font(theme.tokens.font_size, Weight::Regular),
         theme.text(),
     );
     let chip = token_format(&theme, TokenKind::Mention, plain.clone());

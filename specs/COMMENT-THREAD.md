@@ -43,7 +43,7 @@ caller attributes.
 - **1.9** A thread with no comments labels its composer "Add a comment" and its button "Comment";
   otherwise both read "Reply". `ReplyOptions.label` and `submit_label` override them.
 - **1.10** `indent_replies` indents every reply 32 px under the opening comment.
-- **1.11** `status_icon_only` draws the Resolved status as a small check badge, a focusable image
+- **1.11** `status_icon_only` draws the Resolved status as a small round check badge, a focusable image
   named "Resolved" with that tooltip.
 - **1.12** `activity` rows follow the comments: a spinner for `Pending` and `Typing`, danger text
   for `Error`, the label in the small size, and ghost Cancel and Retry buttons as each row allows,
