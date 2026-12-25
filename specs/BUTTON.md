@@ -14,7 +14,8 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
 - **1.4** An icon-only button is square, named by its label, and shows the label as a tooltip.
   It is ghost by default (secondary for a labelled button), as ui-components' icon variant.
 - **1.5** A pending button draws a spinner over its content, which keeps its place so the button
-  never resizes, stays focusable, is dimmed as a disabled one and ignores clicks.
+  never resizes, stays focusable, is dimmed as a disabled one and ignores clicks. The spinner has
+  the ink of the variant. Assistive technology is told that the button is busy and unavailable.
 - **1.6** A disabled button is dimmed to the disabled opacity and ignores clicks.
 - **1.7** Selected fills the variants without a fill of their own (secondary, destructive,
   chip) with the selected color; every variant keeps its border.

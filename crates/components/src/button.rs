@@ -417,12 +417,20 @@ impl Widget for Button {
         let response = crate::common::press::once(response);
         crate::common::access::widget_info(&response, &|| {
             let name = this.name.as_deref().unwrap_or_else(|| this.label.text());
-            let mut info = WidgetInfo::labeled(Role::Button, enabled, name);
+            let mut info = WidgetInfo::labeled(Role::Button, enabled && !this.pending, name);
             if this.selected {
                 info.selected = Some(true);
             }
             info
         });
+        if this.pending {
+            // `aria-disabled` and a busy spinner (RC-BUTTON-1.5).
+            crate::common::access::accesskit_node(
+                ui.ctx(),
+                response.id,
+                &mut egui::accesskit::Node::set_busy,
+            );
+        }
 
         if ui.is_rect_visible(rect) {
             let hovered = response.hovered() && enabled && !this.pending;
@@ -563,13 +571,14 @@ impl<'a> ToggleButton<'a> {
 impl Widget for ToggleButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let label = self.button.label.text().to_owned();
+        let usable = ui.is_enabled() && self.button.enabled && !self.button.pending;
         let mut response = ui.add(self.button.selected(*self.on));
         if response.clicked() {
             *self.on = !*self.on;
             response.mark_changed();
         }
         crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::selected(Role::Button, ui.is_enabled(), *self.on, &label)
+            WidgetInfo::selected(Role::Button, usable, *self.on, &label)
         });
         response
     }
