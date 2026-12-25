@@ -1013,6 +1013,8 @@ fn multiline_fields_size_by_their_rows() {
 struct Parts {
     label: Option<egui::Rect>,
     input: egui::Rect,
+    /// The words painted in the text box.
+    words: Option<egui::Rect>,
     description: Option<egui::Rect>,
     field: egui::Rect,
 }
@@ -1042,7 +1044,7 @@ fn painted_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
 fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
     let mut harness = Harness::new_ui_state(
         move |ui, field: &mut egui::Rect| {
-            let mut value = String::new();
+            let mut value = "Rye".to_owned();
             *field = ui
                 .scope(|ui| {
                     let _ = TextField::new("Name", &mut value)
@@ -1062,6 +1064,7 @@ fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
             .or_else(|| harness.query_by_role_and_label(Role::Label, "Name:"))
             .map(|label| label.rect()),
         input: harness.rect_of(Role::TextInput, "Name"),
+        words: painted_at(&harness, "Rye"),
         description: painted_at(&harness, "As on the card."),
         field: *harness.state(),
     }
@@ -1083,12 +1086,16 @@ fn label_layouts_place_the_label() {
 
     let colon = laid_out(LabelLayout::LabelColonControl);
     let label = colon.label.expect("a label before");
+    let colon_words = colon.words.expect("the value");
     assert!(
         label.right() <= colon.input.left(),
         "{label:?} {:?}",
         colon.input
     );
-    assert!(label.top() < colon.input.bottom() && colon.input.top() < label.bottom());
+    assert!(
+        (label.center().y - colon_words.center().y).abs() <= 1.0,
+        "{label:?} beside {colon_words:?}"
+    );
     assert!(label.width() <= colon.field.width() / 2.0 + 0.5);
     let description = colon.description.expect("a description");
     assert!(
@@ -1102,10 +1109,15 @@ fn label_layouts_place_the_label() {
 
     let after = laid_out(LabelLayout::ControlLabel);
     let label = after.label.expect("a label after");
+    let after_words = after.words.expect("the value");
     assert!(
         label.left() >= after.input.right(),
         "{label:?} {:?}",
         after.input
+    );
+    assert!(
+        (label.center().y - after_words.center().y).abs() <= 1.0,
+        "{label:?} beside {after_words:?}"
     );
 
     let none = laid_out(LabelLayout::ControlOnly);
@@ -1359,11 +1371,11 @@ fn an_invalid_control_shows_the_focus() {
                 };
                 control_frame_shapes(rect, &theme, state)
                     .into_iter()
-                    .filter_map(|shape| match shape {
-                        egui::Shape::Rect(shape) if shape.stroke.width > 0.0 => {
-                            Some((shape.rect, shape.stroke.color))
-                        }
-                        _ => None,
+                    .filter_map(|shape| {
+                        let egui::Shape::Rect(shape) = shape else {
+                            return None;
+                        };
+                        (shape.stroke.width > 0.0).then_some((shape.rect, shape.stroke.color))
                     })
                     .collect()
             };
