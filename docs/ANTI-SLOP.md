@@ -84,13 +84,14 @@ files; review reads that diff.
 | Rule | Finds | Held |
 | --- | --- | ---: |
 | `test-without-assertion` | a `#[test]` with no `assert…!`, `panic!`, `get_by_…` query (it panics when nothing matches), `unwrap`/`expect`, or `assert_…`/`expect_…`/`check_…` helper; `#[should_panic]` counts | 0 |
+| `ignored-test` | `#[ignore]` on a test, which never runs in CI | 0 |
 | `sleep-in-test` | `thread::sleep` in a test: wait on the event, not the clock | 0 |
 | `placeholder-comment` | `TODO`, `FIXME`, `XXX`, `HACK`, "for now", "in a real", "not implemented", "should work", "hopefully", "for simplicity" and the like | 0 |
 | `commented-out-code` | a `//` line that is a statement, an item or a lone brace | 0 |
-| `module-wide-suppression` | `#![allow(…)]` or `#![expect(…)]` | 0 |
+| `module-wide-suppression` | `#![allow(…)]` or `#![expect(…)]`, also behind a `cfg_attr`, and either on a whole `mod` that is not a test module | 0 |
 | `unknown-requirement-id` | an `RC-` id the code names that no spec defines | 0 |
 | `requirement-without-test` | a requirement (`- **n.m**`) no test names, in a test file or a `#[cfg(test)]` module (a comment on library code tests nothing): by id in a comment (`RC-MENU-3.1, 3.2`, `RC-TREE-1.1 to 1.4` and `RC-TREE-1.1 to RC-TREE-1.4` name each), or in its name, `rc_<area>_<n>_<m>`, the numbers read in pairs (`rc_menu_3_1_3_2_…` names 3.1 and 3.2) | 0 |
-| `weakened-lint` | a lint the workspace turns off beyond `WORKSPACE_ALLOWED`, or a member with its own lint table | 0 |
+| `weakened-lint` | a lint the workspace turns off beyond `WORKSPACE_ALLOWED`, one of `REQUIRED_LINTS` or `NO_PANICS` that is missing or turned down, or a member with its own lint table | 0 |
 | `mocking-crate` | `mockall`, `mockito`, `faux` and other stand-ins in `Cargo.lock`: pass a real host through the widget's seam | 0 |
 
 Where a rule is wrong for one line, the line or the one before it says why:

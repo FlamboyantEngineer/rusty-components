@@ -31,6 +31,8 @@ class Check(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("anti_slop_fixture", script)
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
+        self.m.REQUIRED_LINTS = {"clippy": {"pedantic"}}
+        self.seed("tools/clean-build.py", f"NO_PANICS = {tuple(self.m.REQUIRED_NO_PANICS)!r}\n")
         self.seed("Cargo.toml", MANIFEST)
         self.seed("crates/widgets/Cargo.toml", MEMBER)
         self.seed("Cargo.lock", LOCK)
@@ -104,6 +106,30 @@ class Check(unittest.TestCase):
         rel = "crates/widgets/src/lib.rs"
         self.seed(rel, "#![allow(clippy::pedantic)]\n#[expect(dead_code, reason = \"x\")]\nfn a() {}\n")
         self.assertEqual(self.findings("module-wide-suppression"), [(rel, 1, "#![allow(...)]")])
+        self.seed(rel, '#![cfg_attr(all(), expect(clippy::unwrap_used, reason = "x"))]\n'
+                       '#[expect(dead_code, reason = "x")]\npub(crate) mod parts;\n'
+                       '#[expect(dead_code, reason = "x")]\n#[cfg(test)]\nmod tests {}\n'
+                       '#[cfg(test)]\n#[expect(dead_code, reason = "x")]\nmod more_tests {}\n')
+        self.assertEqual(self.findings("module-wide-suppression"),
+                         [(rel, 1, "#![expect(...)]"), (rel, 2, "#[expect(...)] mod parts")])
+
+    def test_an_ignored_test_never_runs(self):
+        rel = "crates/widgets/tests/it/flaky.rs"
+        self.seed(rel, '#[test]\n#[ignore = "flaky"]\nfn one() { assert!(true); }\n'
+                       "#[test]\n#[cfg_attr(unix, ignore)]\nfn two() { assert!(true); }\n"
+                       'const S: &str = "#[ignore]";\n')
+        self.assertEqual(self.findings("ignored-test"),
+                         [(rel, 2, "never runs"), (rel, 5, "never runs")])
+
+    def test_a_lint_taken_out_of_its_table_is_found(self):
+        self.m.REQUIRED_LINTS = {"clippy": {"pedantic", "todo", "exit"}}
+        self.seed("Cargo.toml", MANIFEST + 'todo = "allow"\n')
+        self.seed("tools/clean-build.py", "NO_PANICS = " + repr(
+            tuple(self.m.REQUIRED_NO_PANICS - {"panic"})) + "\n")
+        self.assertEqual(self.findings("weakened-lint"),
+                         [("Cargo.toml", 0, "clippy::exit = missing"),
+                          ("Cargo.toml", 0, "clippy::todo = allow"),
+                          ("tools/clean-build.py", 0, "NO_PANICS lacks clippy::panic")])
 
     def test_requirement_ids(self):
         self.seed("crates/widgets/src/lib.rs", "// RC-WIDGET-1.4 and RC-WIDGET-1 and RC-OTHER-2.1\n")
