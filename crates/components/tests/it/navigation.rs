@@ -8,8 +8,9 @@ use egui_kittest::{
 };
 use rusty_components::{
     ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, Crumb, DEFAULT_ZOOM_LEVELS,
-    DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu, OverflowList, Reaction,
-    ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl, ZoomPreset,
+    DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu, NavigationRail, OverflowList,
+    Reaction, ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl,
+    ZoomPreset,
 };
 
 use super::support::{Drive as _, focused_label, wheel_event};
@@ -1752,4 +1753,100 @@ fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
     *harness.state_mut() = 100.0;
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
+}
+
+// RC-NAVIGATION-MENU-2.1: a press on a later item shows its panel alone from the first frame.
+#[test]
+fn a_later_navigation_panel_never_shows_beside_the_first() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = NavigationMenu::new("Main").show(ui, |nav| {
+            for (label, link) in [("Plan", "Calendar"), ("Build", "Tools")] {
+                nav.item(label, label, |panel| {
+                    panel.link(NavigationLink::new(link));
+                });
+            }
+        });
+    });
+    harness.click(Role::Button, "Plan").run();
+    assert!(harness.shows(Role::Link, "Calendar"));
+    harness.click(Role::Button, "Build");
+    for _ in 0..3 {
+        harness.step();
+        let shown = ["Calendar", "Tools"].map(|link| harness.shows(Role::Link, link));
+        assert_ne!(shown, [true, true], "both panels are open");
+    }
+    assert!(harness.shows(Role::Link, "Tools"));
+}
+
+// RC-NAVIGATION-RAIL-1.1: the footer stands inside the rail, however much it holds.
+#[test]
+fn a_rails_footer_is_as_high_as_what_it_holds() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 400.0))
+        .build_ui_state(
+            |ui, lines: &mut usize| {
+                let _ = NavigationRail::new("rail", "Main", &mut false)
+                    .footer(|ui, _| {
+                        ui.vertical(|ui| {
+                            for line in 0..*lines {
+                                ui.label(format!("Line {line}"));
+                            }
+                        });
+                    })
+                    .show(ui, |_| {});
+            },
+            4,
+        );
+    harness.run();
+    let bottom = harness.rect_of_label("Line 3").bottom();
+    assert!((370.0..=392.5).contains(&bottom), "{bottom}");
+    *harness.state_mut() = 1;
+    harness.run();
+    let top = harness.rect_of_label("Line 0").top();
+    assert!(top > 340.0, "the footer shrinks again: {top}");
+}
+
+// RC-OVERFLOW-LIST-1.8: an item that leaves a narrower row hands its focus on.
+#[test]
+fn an_item_that_leaves_the_row_hands_its_focus_on() {
+    let row = |from: CollapseFrom| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, width: &mut f32| {
+                ui.set_max_width(*width);
+                OverflowList::new("fruit").collapse_from(from).show(
+                    ui,
+                    &["Apple", "Banana", "Cherry", "Damson", "Elder", "Fig"],
+                    |fruit| *fruit,
+                    |ui, fruit, _| {
+                        ui.add(Button::new(*fruit));
+                    },
+                    |ui, _| {
+                        ui.add(Button::new("More"));
+                    },
+                );
+            },
+            700.0,
+        );
+        harness.run();
+        harness
+    };
+    let mut harness = row(CollapseFrom::End);
+    harness.focus(Role::Button, "Elder").run();
+    *harness.state_mut() = 250.0;
+    harness.run();
+    assert!(!harness.shows_label("Elder"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("More"));
+    *harness.state_mut() = 700.0;
+    harness.run();
+    let heir = focused_label(&harness);
+    assert!(heir.is_some_and(|label| label != "More"), "a fruit has it");
+
+    let mut harness = row(CollapseFrom::Start);
+    harness.focus(Role::Button, "Apple").run();
+    *harness.state_mut() = 250.0;
+    harness.run();
+    let heir = focused_label(&harness);
+    let first = ["Banana", "Cherry", "Damson", "Elder", "Fig"];
+    let first = first.into_iter().find(|fruit| harness.shows_label(fruit));
+    assert_eq!(heir.as_deref(), first);
 }

@@ -171,14 +171,21 @@ impl NavigationMenu {
                 followed: None,
                 items: Vec::new(),
                 trigger_ids: Vec::new(),
+                panels: Vec::new(),
             };
             content(&mut nav);
             let NavigationMenuUi {
                 followed,
                 items,
                 trigger_ids,
+                panels,
                 ..
             } = nav;
+            // A later trigger opened its panel after this one's was drawn: draw the row again, as
+            // at most one panel is open (RC-NAVIGATION-MENU-2.1).
+            if panels.iter().any(|key| state.open.as_ref() != Some(key)) {
+                ui.ctx().request_discard("another navigation panel opened");
+            }
             (followed, items, trigger_ids)
         });
         let (followed, items, trigger_ids) = inner.inner;
@@ -265,6 +272,8 @@ pub struct NavigationMenuUi<'u> {
     followed: Option<String>,
     items: Vec<String>,
     trigger_ids: Vec<(String, Id)>,
+    /// The items whose panels were drawn this pass.
+    panels: Vec<String>,
 }
 
 /// The area of the item `key`'s panel in the menu `id`.
@@ -416,6 +425,7 @@ impl NavigationMenuUi<'_> {
         });
         if is_open_now {
             self.panel(&key, &label, rect, panel);
+            self.panels.push(key);
         }
         if enabled {
             response.on_hover_cursor(CursorIcon::PointingHand)

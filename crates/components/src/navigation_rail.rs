@@ -327,10 +327,15 @@ impl RailUi<'_> {
     }
 }
 
+/// The least height of a footer's content: 48 px with its padding.
+const FOOTER_HEIGHT: f32 = 32.0;
+
 /// What the rail keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct RailMemory {
     order: Vec<Id>,
+    /// How high the footer's content was.
+    footer: Option<f32>,
 }
 
 /// Content after the collapse button.
@@ -453,7 +458,9 @@ impl<'a> NavigationRail<'a> {
                             }
                         },
                     );
-                    let footer_height = if self.footer.is_some() { 48.0 } else { 0.0 };
+                    let mut footer_held = memory.footer.unwrap_or(FOOTER_HEIGHT);
+                    // `padding: 8px` above and below what the footer held last frame.
+                    let footer_height = self.footer.as_ref().map_or(0.0, |_| footer_held + 16.0);
                     let body_rect = Rect::from_min_max(
                         pos2(rect.min.x + 8.0, ui.cursor().min.y + 4.0), // padding: 4px 8px 12px
                         pos2(rect.max.x - 8.0, rect.max.y - footer_height - 12.0),
@@ -496,12 +503,14 @@ impl<'a> NavigationRail<'a> {
                             footer_rect.min.y + 0.5,
                             Stroke::new(1.0, theme.border()),
                         );
-                        let inner = if collapsed {
+                        let mut inner = if collapsed {
                             footer_rect.shrink2(vec2(4.0, 8.0)) // padding-inline: 4px
                         } else {
                             footer_rect.shrink2(vec2(12.0, 8.0)) // padding: 8px 12px
                         };
-                        ui.scope_builder(
+                        inner.set_height(FOOTER_HEIGHT);
+                        inner = inner.translate(vec2(0.0, footer_rect.min.y + 8.0 - inner.min.y));
+                        let held = ui.scope_builder(
                             UiBuilder::new().max_rect(inner).layout(if collapsed {
                                 egui::Layout::left_to_right(egui::Align::Center)
                                     .with_main_align(egui::Align::Center)
@@ -510,8 +519,13 @@ impl<'a> NavigationRail<'a> {
                             }),
                             |ui| footer(ui, collapsed),
                         );
+                        let height = held.response.rect.height().max(FOOTER_HEIGHT);
+                        if (height - footer_held).abs() > 0.5 {
+                            ui.ctx().request_discard("navigation rail footer measured");
+                        }
+                        footer_held = height;
                     }
-                    (response, order, expand_rail)
+                    (response, order, expand_rail, footer_held)
                 },
             )
             .inner;
@@ -541,6 +555,7 @@ impl<'a> NavigationRail<'a> {
                 id,
                 RailMemory {
                     order: rail.1.clone(),
+                    footer: Some(rail.3),
                 },
             )
         });

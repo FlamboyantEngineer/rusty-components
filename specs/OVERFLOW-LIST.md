@@ -18,3 +18,6 @@ Reference: ui-components `specs/OVERFLOW-LIST.md`, `labs/reference/overflow-list
 - **1.5** `priorities` rank items: a lower priority is hidden first, items of one priority leave
   from the collapsing end, and kept items keep their order. `min_visible` keeps that many items
   however little room there is.
+- **1.8** When the item that holds the focus leaves the row, the focus goes to the next item left,
+  else to the indicator, else to the item before it; when the indicator leaves with the focus, the
+  first item that took its place has it.
