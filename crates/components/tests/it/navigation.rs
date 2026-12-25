@@ -456,6 +456,8 @@ fn reaction_chips_toggle() {
 fn add_button_opens_the_emoji_picker() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(700.0, 700.0))
+        // The picker's pictures come in over a few frames.
+        .with_max_steps(16)
         .build_ui_state(
             |ui, toggled: &mut Vec<(String, bool)>| {
                 let list = reactions();

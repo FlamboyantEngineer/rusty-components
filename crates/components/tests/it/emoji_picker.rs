@@ -206,6 +206,10 @@ struct Lab {
     active: Option<EmojiSelection>,
 }
 
+/// How many frames a picker may take to settle: eight new pictures come in each
+/// (RC-EMOJI-PICKER-1.6).
+const PICTURE_STEPS: u64 = 16;
+
 fn harness(recent: &[&str], custom: bool) -> Harness<'static, Lab> {
     harness_drawn(recent, custom, EmojiArt::default())
 }
@@ -213,6 +217,7 @@ fn harness(recent: &[&str], custom: bool) -> Harness<'static, Lab> {
 fn harness_drawn(recent: &[&str], custom: bool, art: EmojiArt) -> Harness<'static, Lab> {
     Harness::builder()
         .with_size(egui::vec2(360.0, 420.0))
+        .with_max_steps(PICTURE_STEPS)
         .build_ui_state(
             move |ui, lab: &mut Lab| {
                 let mut picker = EmojiPicker::new("emoji")
@@ -449,6 +454,7 @@ fn monochrome_leaves_out_undrawable_emoji_and_tones() {
 fn popover_opens_searches_and_closes_on_choice() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(420.0, 520.0))
+        .with_max_steps(PICTURE_STEPS)
         .build_ui_state(
             |ui, lab: &mut Lab| {
                 let trigger = ui.add(Button::new("React"));
@@ -568,6 +574,7 @@ struct Swapped {
 fn tabs_and_results_follow_a_changed_set_and_filter() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(360.0, 420.0))
+        .with_max_steps(PICTURE_STEPS)
         .build_ui_state(
             |ui, lab: &mut Swapped| {
                 let mut picker = EmojiPicker::new("swapped")
@@ -678,6 +685,7 @@ fn keys_on_the_tabs_keep_the_focus() {
 fn a_picker_starts_afresh_when_shown_again() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(360.0, 420.0))
+        .with_max_steps(PICTURE_STEPS)
         .build_ui_state(
             |ui, shown: &mut bool| {
                 if *shown {

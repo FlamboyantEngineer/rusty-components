@@ -48,7 +48,10 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   only; the grid's active emoji already reads its name. `active` in the response reports it as
   choosing it would.
 - **1.6** Only the rows in view are drawn; the grid scrolls on its own and scrolls the active
-  emoji into view when keys move it.
+  emoji into view when keys move it. A frame makes at most eight new color images, so those a
+  group, a search or a scroll shows for the first time appear over a few frames, each place blank
+  until then. A host that draws `emoji_image_uri` itself sees egui's spinner for those frames
+  unless it turns it off.
 
 ## RC-EMOJI-PICKER-2 Search, recent and custom emoji, skin tone
 
