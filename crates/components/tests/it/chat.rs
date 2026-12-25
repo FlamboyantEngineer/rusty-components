@@ -2373,3 +2373,35 @@ fn a_chat_between_people_has_an_emoji_button() {
         assert_eq!(emoji.count(), count, "{preset:?}: {buttons:?}");
     }
 }
+
+// RC-CHAT-4.1: each conversation keeps its own draft.
+#[test]
+fn conversations_keep_their_own_drafts() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui_state(
+            |ui, open: &mut &'static str| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let (messages, participants) = (conversation(), people());
+                let _ = Chat::new("chat", &messages, &participants, "me")
+                    .now(NOW)
+                    .composer(true)
+                    .conversation(open)
+                    .show(ui);
+            },
+            "walk",
+        );
+    harness.run_steps(4);
+    let (role, name) = (Role::MultilineTextInput, "Message");
+    let draft =
+        |harness: &Harness<'_, &'static str>| harness.value_of(role, name).unwrap_or_default();
+    harness.click(role, name).run_steps(2);
+    harness.type_in(role, name, "Bring the map").run_steps(3);
+    assert_eq!(draft(&harness), "Bring the map");
+    *harness.state_mut() = "trip";
+    harness.run_steps(4);
+    assert_eq!(draft(&harness), "", "another conversation");
+    *harness.state_mut() = "walk";
+    harness.run_steps(4);
+    assert_eq!(draft(&harness), "Bring the map", "back in the first");
+}
