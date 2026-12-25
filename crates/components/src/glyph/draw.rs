@@ -147,20 +147,65 @@ pub(crate) fn fill(painter: &Painter, points: &[Pos2], color: Color32) {
     painter.add(Shape::convex_polygon(polygon, color, Stroke::NONE));
 }
 
-/// Fills a closed shape as a fan from its bounding box's center: right for shapes star-shaped
-/// around it (stars, circles, hearts).
-pub(crate) fn fan(painter: &Painter, points: &[Pos2], color: Color32) {
-    let center = Rect::from_points(points).center();
+/// Fills a shape by its `triangles`, corners among `points` ([`ears`]).
+pub(crate) fn triangles(
+    painter: &Painter,
+    points: &[Pos2],
+    triangles: &[[u32; 3]],
+    color: Color32,
+) {
     let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(center, color);
     for point in points {
         mesh.colored_vertex(*point, color);
     }
-    let count = u32::try_from(points.len()).unwrap_or(u32::MAX);
-    for index in 0..count {
-        mesh.add_triangle(0, 1 + index, 1 + (index + 1) % count);
+    for &[a, b, c] in triangles {
+        mesh.add_triangle(a, b, c);
     }
     painter.add(Shape::mesh(mesh));
+}
+
+/// The triangles that fill the polygon `points`, by clipping its ears: a corner whose triangle
+/// holds no other corner is cut off until none is left.
+pub(crate) fn ears(points: &[Pos2]) -> Vec<[u32; 3]> {
+    let twice = |a: Pos2, b: Pos2, c: Pos2| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    let next = points.iter().cycle().skip(1);
+    let outline: f32 = points
+        .iter()
+        .zip(next)
+        .map(|(a, b)| a.x * b.y - a.y * b.x)
+        .sum();
+    let turn = outline.signum();
+    let mut left: Vec<(u32, Pos2)> = (0..).zip(points.iter().copied()).collect();
+    let mut found = Vec::new();
+    while left.len() >= 3 {
+        let count = left.len();
+        let corner = |at: usize| {
+            let before = left.get((at + count - 1) % count)?;
+            Some((*before, *left.get(at)?, *left.get((at + 1) % count)?))
+        };
+        let clipped = (0..count).find_map(|at| {
+            let (a, b, c) = corner(at)?;
+            let size = twice(a.1, b.1, c.1) * turn;
+            // A corner on a straight edge goes without a triangle.
+            if size.abs() < 1e-6 {
+                return Some((at, None));
+            }
+            let holds = |p: Pos2| {
+                [(a.1, b.1), (b.1, c.1), (c.1, a.1)]
+                    .into_iter()
+                    .all(|(from, to)| twice(from, to, p) * turn > 0.0)
+            };
+            let clear = size > 0.0 && !left.iter().any(|(_, point)| holds(*point));
+            clear.then_some((at, Some([a.0, b.0, c.0])))
+        });
+        // An outline that crosses itself has no ear left: what is cut stays filled.
+        let Some((at, triangle)) = clipped else {
+            break;
+        };
+        found.extend(triangle);
+        left.remove(at);
+    }
+    found
 }
 
 /// The length of a polyline.

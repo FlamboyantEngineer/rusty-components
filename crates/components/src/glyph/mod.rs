@@ -167,17 +167,15 @@ impl Glyph {
         }
     }
 
-    /// Paints the glyph's closed shapes filled in `color`, and its strokes over them, as an SVG
-    /// with `fill: currentColor` draws it (a rating's filled star). Each closed shape is filled as
-    /// a fan from its center, so it suits shapes that are star-shaped around their center: stars,
-    /// circles, hearts.
+    /// Paints the glyph's shapes filled in `color`, and its strokes over them, as an SVG with
+    /// `fill: currentColor` draws it (a rating's filled star): an open shape, such as the hand of
+    /// a thumbs-up, is closed by the line between its ends.
     pub fn paint_filled(self, painter: &Painter, rect: Rect, color: Color32) {
         let view = ViewBox::new(rect);
         for stroke in self.drawing_strokes() {
-            for subpath in path::flattened(stroke.d).iter() {
-                if subpath.closed && subpath.points.len() >= 3 {
-                    draw::fan(painter, &view.points(&subpath.points), color);
-                }
+            let subpaths = path::flattened(stroke.d);
+            for (subpath, triangles) in subpaths.iter().zip(path::filled(stroke.d).iter()) {
+                draw::triangles(painter, &view.points(&subpath.points), triangles, color);
             }
         }
         self.paint(painter, rect, color);
@@ -234,6 +232,51 @@ mod tests {
                 Pos2::new(19.5, 5.25)
             ]
         );
+    }
+
+    // RC-RATING-FIELD-1.2: a filled glyph covers its whole shape and nothing beside it, where its
+    // path is open and where it has dents too.
+    #[test]
+    fn filled_glyphs_cover_their_shapes() {
+        let twice = |[a, b, c]: [Pos2; 3]| (b - a).rot90().dot(c - a).abs();
+        for glyph in [
+            Glyph::Star,
+            Glyph::HandThumbUp,
+            Glyph::HandThumbDown,
+            Glyph::FaceSmile,
+        ] {
+            let mut covers_middle = false;
+            for stroke in glyph.strokes() {
+                let subpaths = path::flattened(stroke.d);
+                for (subpath, triangles) in subpaths.iter().zip(path::filled(stroke.d).iter()) {
+                    let points = &subpath.points;
+                    let mut filled = 0.0;
+                    for corners in triangles {
+                        let corners = corners.map(|at| points[at as usize]);
+                        let whole = twice(corners);
+                        filled += whole;
+                        let middle = Pos2::new(12.0, 12.0);
+                        let [a, b, c] = corners;
+                        let parts =
+                            twice([middle, b, c]) + twice([a, middle, c]) + twice([a, b, middle]);
+                        covers_middle |= whole > 0.0 && (parts - whole).abs() < 1e-3;
+                    }
+                    let next = points.iter().cycle().skip(1);
+                    let outline: f32 = points
+                        .iter()
+                        .zip(next)
+                        .map(|(a, b)| a.x * b.y - a.y * b.x)
+                        .sum();
+                    let name = glyph.name();
+                    // The thumb's outline touches itself, where two triangles share a sliver.
+                    assert!(
+                        (filled - outline.abs()).abs() < 0.005 * outline.abs(),
+                        "{name}: {filled} of {outline}"
+                    );
+                }
+            }
+            assert!(covers_middle, "{} has a hole in its middle", glyph.name());
+        }
     }
 
     // RC-GLYPH-2.1: every provider name has a glyph, once.
