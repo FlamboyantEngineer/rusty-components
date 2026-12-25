@@ -27,6 +27,11 @@ fn places<S>(harness: &Harness<'_, S>) -> Vec<(String, Rect)> {
 fn jumps<S>(name: &str, harness: &mut Harness<'_, S>) -> Vec<String> {
     harness.run_steps(6);
     harness.ctx.data_mut(egui::util::IdTypeMap::clear);
+    jumps_from_here(name, harness)
+}
+
+/// Which parts the next frame shows elsewhere than the frames that follow do.
+fn jumps_from_here<S>(name: &str, harness: &mut Harness<'_, S>) -> Vec<String> {
     harness.step();
     let first = places(harness);
     assert!(!first.is_empty(), "{name} shows nothing");
@@ -52,6 +57,13 @@ fn jumps<S>(name: &str, harness: &mut Harness<'_, S>) -> Vec<String> {
 #[track_caller]
 pub(super) fn assert_stands_from_its_first_frame<S>(name: &str, harness: &mut Harness<'_, S>) {
     let jumps = jumps(name, harness);
+    assert!(jumps.is_empty(), "{jumps:#?}");
+}
+
+/// [`assert_stands_from_its_first_frame`] of what appears in the next frame.
+#[track_caller]
+pub(super) fn assert_stands_from_here<S>(name: &str, harness: &mut Harness<'_, S>) {
+    let jumps = jumps_from_here(name, harness);
     assert!(jumps.is_empty(), "{jumps:#?}");
 }
 
