@@ -2,8 +2,8 @@
 //! quick actions (RC-DATE-TIME-FIELD-2, RC-DATE-TIME-FIELD-3; `labs/reference/date-time-field.css`).
 
 use egui::{
-    Context, Id, Key, Modifiers, Order, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    Context, Id, Key, Modifiers, Order, Rect, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo,
+    accesskit::Role, layers::ShapeIdx, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -204,11 +204,9 @@ impl Calendar<'_> {
 
     /// The presets, the header, the grid and the actions.
     fn body(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
-        ui.horizontal_top(|ui| {
+        let row = ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            if !self.presets.is_empty() {
-                self.presets_column(ui, theme, shown);
-            }
+            let presets = (!self.presets.is_empty()).then(|| self.presets_column(ui, theme, shown));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 self.header(ui, theme, shown);
@@ -232,11 +230,22 @@ impl Calendar<'_> {
                     });
                 }
             });
+            presets
         });
+        if let Some((rule, presets)) = row.inner {
+            // `padding-inline-end: 8px; border-inline-end: 1px`, both rows of the grid high.
+            let shape = Shape::vline(
+                presets.right() + 4.0,
+                presets.top()..=row.response.rect.bottom(),
+                Stroke::new(1.0, theme.border()),
+            );
+            ui.painter().set(rule, shape);
+        }
     }
 
-    /// `.ui-date-time-field__presets`: a column of ghost buttons with a rule after it.
-    fn presets_column(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
+    /// `.ui-date-time-field__presets`: a column of ghost buttons. Answers the slot for the rule
+    /// after it, which is as high as the calendar beside it, and the column's place.
+    fn presets_column(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) -> (ShapeIdx, Rect) {
         // As wide as the longest label with a small button's padding.
         let font = theme.control_font(Size::Sm, Weight::Regular);
         let width = self
@@ -266,14 +275,9 @@ impl Calendar<'_> {
                 }
             },
         );
-        let rect = column.response.rect;
-        // `padding-inline-end: 8px; border-inline-end: 1px`.
-        ui.painter().vline(
-            rect.right() + 4.0,
-            rect.top()..=ui.max_rect().bottom().max(rect.bottom()),
-            Stroke::new(1.0, theme.border()),
-        );
+        let rule = ui.painter().add(Shape::Noop);
         ui.add_space(1.0);
+        (rule, column.response.rect)
     }
 
     /// `.ui-date-time-field__calendar-header`: previous, the month heading, next. A page

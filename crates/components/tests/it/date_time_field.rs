@@ -899,3 +899,32 @@ fn assistive_technology_reads_the_segments_and_the_calendar_button() {
     let harness = single(time, |field| field);
     assert_eq!(expanded(&harness, Role::SpinButton, "Hour, Due"), None);
 }
+
+/// The lines painted in the last frame inside `area`, and those crossing its edge.
+fn lines_at(harness: &Harness<'_, State>, area: egui::Rect) -> Vec<egui::Rect> {
+    let shapes = harness.output().shapes.iter();
+    shapes
+        .filter_map(|clipped| {
+            let line = clipped.shape.visual_bounding_rect();
+            let is_line = matches!(clipped.shape, egui::Shape::LineSegment { .. });
+            (is_line && area.intersects(line)).then_some(line)
+        })
+        .collect()
+}
+
+// RC-DATE-TIME-FIELD-3.2: the rule after the presets ends with the calendar beside it.
+#[test]
+fn the_rule_beside_the_presets_stays_in_the_popup() {
+    let mut harness = single(date, |field| {
+        field.presets([DatePreset::new("Monday", "2026-03-09")])
+    });
+    calendar_button(&harness).click();
+    harness.run();
+    let popup = harness.get_by_role(Role::Dialog).rect();
+    let rules: Vec<egui::Rect> = lines_at(&harness, popup)
+        .into_iter()
+        .filter(|line| line.height() > 100.0)
+        .collect();
+    assert_eq!(rules.len(), 1, "one rule: {rules:?}");
+    assert!(popup.contains_rect(rules[0]), "{:?} in {popup:?}", rules[0]);
+}
