@@ -11,11 +11,10 @@ aligned, and moves between them from the keyboard. The stacking rule is the publ
 `stack_annotation_cards`.
 
 egui draws every pass, so there is nothing to observe or remeasure: targets report their boxes as
-they are drawn and every mark is current (`handleRef`, `remeasure()`, the mutation, scroll, font
-and resize observers are not needed). Not ported: element ids looked up in the layer's tree (the
-content reports its targets instead), a scale an ancestor applies (egui has none), numeric keys
-(ids are strings), `aria-haspopup` (egui widgets carry no such flag: see 2.10), right-to-left
-margins, the card slide transition.
+they are drawn and every mark is current (`handleRef`, `remeasure()`, the mutation, scroll, font and
+resize observers are not needed). Not ported: element ids looked up in the layer's tree (the content
+reports its targets instead), a scale an ancestor applies (egui has none), numeric keys (ids are
+strings), `aria-haspopup` (egui widgets carry no such flag: see 2.10), right-to-left margins.
 
 ## RC-ANNOTATION-LAYER-1 Layer
 

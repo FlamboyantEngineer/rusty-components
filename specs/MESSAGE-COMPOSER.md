@@ -15,14 +15,13 @@ frame on, as `onSubmit`'s promise does.
 With `mentions` or `commands` it is the rich composer (`RichMessageComposer`): its value is a
 `ComposerMessage`, Markdown text with its pills (`MessageToken`: byte range, kind, id, label).
 
-Not ported: code blocks and their keys, record reference chips (a reference is a pill of its
-label), the handle's selection and range edits (insertions from outside go through a queue,
-4.10), host triggers, a separate
-pill look for commands (all pills share the mention look), the
-system file chooser (the host opens its own on `attach`), the "+" menu's search field, the
-compact row wrapping its controls, a reference's links as a menu and a reference drawn as a link
-(UIC-MESSAGE-COMPOSER-10.6, 10.7: a reference draws icon links only), IME key code
-229, `Activity` hiding, hook classes and caller attributes.
+Not ported: code blocks and their keys, record reference chips (a reference is a pill of its label),
+the handle's selection and range edits (insertions from outside go through a queue, 4.10), a
+separate pill look for commands (all pills share the mention look), the system file chooser (the
+host opens its own on `attach`), the "+" menu's search field, the compact row wrapping its controls,
+a reference's links as a menu and a reference drawn as a link (UIC-MESSAGE-COMPOSER-10.6, 10.7: a
+reference draws icon links only), IME key code 229, `Activity` hiding, hook classes and caller
+attributes.
 
 ## RC-MESSAGE-COMPOSER-1 Composing
 

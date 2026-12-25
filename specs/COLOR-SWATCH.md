@@ -3,8 +3,7 @@
 Reference: ui-components `specs/COLOR-SWATCH.md`, `labs/reference/color-swatch.css`, React
 Aria's `parseColor` and `Color.getColorName`.
 
-Not ported: other locales' color names, the picker inside a surrounding color picker, forms. The
-font color and background color glyphs are not synced yet, so the lab's buttons use other glyphs.
+Not ported: other locales' color names, the picker inside a surrounding color picker, forms.
 
 ## RC-COLOR-SWATCH-1 Swatch
 
