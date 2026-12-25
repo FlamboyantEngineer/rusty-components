@@ -187,7 +187,7 @@ fn trigger<'h>(harness: &'h Harness<'_, State>, opener: Opener) -> egui_kittest:
     match opener {
         Opener::Date | Opener::DateRange => harness.get_by_role_and_label(Role::Button, "Calendar"),
         Opener::TypedColor => harness.get_by_role_and_label(Role::Button, "Opener picker"),
-        Opener::Combobox => harness.get_by_role_and_label(Role::ComboBox, "Opener"),
+        Opener::Combobox => harness.get_by_role_and_label(Role::EditableComboBox, "Opener"),
         #[cfg(feature = "data-views")]
         Opener::TimeZone => labelled_trigger(harness),
         Opener::SelectField

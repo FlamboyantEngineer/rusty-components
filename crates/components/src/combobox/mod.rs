@@ -980,8 +980,8 @@ impl Combobox<'_> {
         }
     }
 
-    /// Assistive technology: a combobox input that reports the list (RC-COMBOBOX-1.1) and, while
-    /// it is `open`, its `active` row.
+    /// Assistive technology: a combobox one types into that reports the list (RC-COMBOBOX-1.1) and,
+    /// while it is `open`, its `active` row.
     fn describe(&self, ui: &Ui, input_id: Id, open: bool, active: Option<Id>) {
         let label = self.label.clone();
         let busy = self.loading;
@@ -989,7 +989,7 @@ impl Combobox<'_> {
         let read_only = self.read_only;
         let disabled = !self.enabled || !ui.is_enabled();
         accesskit_node(ui.ctx(), input_id, &mut |node| {
-            node.set_role(Role::ComboBox);
+            node.set_role(Role::EditableComboBox);
             if !label.is_empty() {
                 node.set_label(label.clone());
             }

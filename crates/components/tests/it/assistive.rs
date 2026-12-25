@@ -389,7 +389,7 @@ fn disabled_and_read_only_pickers_say_so() {
         ("Locked", false),
         ("Locked people", false),
     ] {
-        let input = harness.get_by_role_and_label(Role::ComboBox, label);
+        let input = harness.get_by_role_and_label(Role::EditableComboBox, label);
         let node = input.accesskit_node();
         assert_eq!(node.is_disabled(), disabled, "{label}");
         assert_eq!(node.data().is_read_only(), !disabled, "{label}");

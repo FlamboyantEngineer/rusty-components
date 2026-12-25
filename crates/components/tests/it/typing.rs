@@ -274,7 +274,7 @@ fn combobox() -> Harness<'static, Option<String>> {
         None,
     );
     harness.run();
-    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.focus(Role::EditableComboBox, "Fruit").run();
     harness
 }
 

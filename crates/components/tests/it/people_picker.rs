@@ -67,7 +67,7 @@ fn picker(multiple: bool, one: Option<&str>, many: &[&str]) -> Harness<'static, 
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness.focus(Role::ComboBox, "People").run();
+    harness.focus(Role::EditableComboBox, "People").run();
     harness.press(Key::ArrowDown).run();
     harness.run();
 }
@@ -94,8 +94,10 @@ fn lists_you_and_recent_people_before_a_search() {
 #[test]
 fn searches_as_the_reader_types() {
     let mut harness = picker(false, None, &[]);
-    harness.focus(Role::ComboBox, "People").run();
-    harness.type_in(Role::ComboBox, "People", "ch").run();
+    harness.focus(Role::EditableComboBox, "People").run();
+    harness
+        .type_in(Role::EditableComboBox, "People", "ch")
+        .run();
     harness.run();
     assert_eq!(harness.state().asked.last().map(String::as_str), Some("ch"));
     assert_eq!(
@@ -111,7 +113,9 @@ fn searches_as_the_reader_types() {
     harness.run();
     assert_eq!(harness.state().one.as_deref(), Some("u3"));
     assert_eq!(
-        harness.value_of(Role::ComboBox, "People").as_deref(),
+        harness
+            .value_of(Role::EditableComboBox, "People")
+            .as_deref(),
         Some("Chloe Ng")
     );
 }
@@ -124,10 +128,12 @@ fn multiple_people_as_chips() {
     // Ben is known from no source yet: the chip shows the id.
     harness.get_by_label("u2");
     let input = |harness: &mut Harness<'_, State>, text: &str| {
-        harness.type_in(Role::ComboBox, "People", text).run();
+        harness
+            .type_in(Role::EditableComboBox, "People", text)
+            .run();
         harness.run();
     };
-    harness.focus(Role::ComboBox, "People").run();
+    harness.focus(Role::EditableComboBox, "People").run();
     input(&mut harness, "ada");
     harness
         .click(Role::ListBoxOption, "Ada Park (you) ada@example.com")

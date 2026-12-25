@@ -156,7 +156,9 @@ impl Picker {
                 harness.click(Role::ComboBox, "Pick");
             }
             Self::Combobox | Self::People => {
-                harness.focus(Role::ComboBox, "Pick").run_steps(PASSES);
+                harness
+                    .focus(Role::EditableComboBox, "Pick")
+                    .run_steps(PASSES);
                 harness.key_press(Key::ArrowDown);
             }
             Self::Date => harness
@@ -1656,6 +1658,7 @@ fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
         } else {
             harness
                 .query_by_role(Role::ComboBox)
+                .or_else(|| harness.query_by_role(Role::EditableComboBox))
                 .or_else(|| harness.query_all_by_role(Role::Button).next())
                 .map(|node| node.rect())
                 .unwrap()

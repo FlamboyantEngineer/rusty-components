@@ -19,7 +19,7 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
 - **1.1** The field frame holds the chips of a multiple combobox, a search glyph for the `Search`
   variant and the text input, then the busy indicator and the clear button when they apply, and
   the button that opens the list ("Show suggestions", not a tab stop). The input is a combobox
-  named by `label`, reporting whether the list is open, the highlighted option as its active
+  one types into, whose text, caret and selection assistive technology reads, named by `label`, reporting whether the list is open, the highlighted option as its active
   descendant, busy while loading and invalid when marked.
 - **1.2** `size` sets the frame height and the type of the field and of the list's rows; the
   default width is 240 px (`width` changes it).
