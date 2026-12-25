@@ -87,6 +87,12 @@ fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError
     let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
     let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
     let (width, height) = decoder.dimensions();
+    // A GIF may state a screen of nothing; a renderer refuses a texture without pixels.
+    if width == 0 || height == 0 {
+        return Err(PictureError::Damaged(
+            "the picture has no pixels".to_owned(),
+        ));
+    }
     // What the decoder writes, or the RGBA copy a texture takes when that is larger.
     let rgba = u64::from(width) * u64::from(height) * 4;
     if decoder.total_bytes().max(rgba) > PICTURE_MAX_BYTES {
@@ -398,5 +404,15 @@ mod tests {
         ctx.include_bytes("bytes://plan", png(100, 50));
         let image = wait_for(&ctx, "bytes://plan").expect("decodes");
         assert_eq!(image.resolution(), [64, 32]);
+    }
+
+    // RC-PICTURE-LOADER-1.1: a GIF whose header states a screen without pixels is damaged.
+    #[test]
+    fn a_picture_without_pixels_is_damaged() {
+        let bytes = b"GIF89a\0\0\0\0\x80\0\0\xff\0\0\0\0\xff\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3b";
+        assert!(matches!(
+            decode_picture(bytes),
+            Err(PictureError::Damaged(_))
+        ));
     }
 }
