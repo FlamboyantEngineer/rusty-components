@@ -37,7 +37,9 @@ pub(crate) fn write(value: Decimal, format: Format) -> String {
     let shown = fraction.len().max(format.min_fraction_digits as usize);
     if shown > 0 {
         text.push('.');
-        crate::common::append(&mut text, format_args!("{fraction:0<shown$}"));
+        text.push_str(fraction);
+        // A format width would panic past 65,535.
+        text.extend(std::iter::repeat_n('0', shown - fraction.len()));
     }
     text
 }
@@ -114,6 +116,14 @@ mod tests {
         };
         assert_eq!(write(d("3.3"), plain), "3.30");
         assert_eq!(write(d("1.125"), plain), "1.125");
+        // RC-NUMBER-FIELD-1.1: also longer than a format width reaches.
+        let long = write(Decimal::from_scaled(1, 70_000), format);
+        assert_eq!(long.len(), 70_002);
+        let padded = Format {
+            min_fraction_digits: 70_000,
+            ..format
+        };
+        assert_eq!(write(d("1"), padded).len(), 70_002);
     }
 
     // RC-NUMBER-FIELD-2.2: reading skips grouping and refuses grouping no one writes.
