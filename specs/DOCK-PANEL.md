@@ -1,7 +1,7 @@
 # Dock panel
 
 Reference: ui-components `specs/DOCK-PANEL.md`, `labs/reference/dock-panel.css`. Not ported: the
-rail footer, the strip edge fades (off by default there) and the count variant options. In egui
+rail footer, the strip edge fades (off by default there) and arbitrary count variants. In egui
 the caller draws only the selected pane, so "every pane stays mounted" becomes the caller keeping
 each pane's state in its own data.
 
@@ -19,13 +19,14 @@ each pane's state in its own data.
   selection changes and on first show (UIC-TABS-2.4); like Tabs it keeps the wheel at both ends
   while it overflows (RC-TABS-1.4), as does a bottom rail of launchers. The strip is a `Tabs`
   (RC-TABS-1), as ui-components' dock draws its `TabsList`, so its keys and sliding underline are
-  the tabs'. The selected pane fills the body below.
+  the tabs'. A non-neutral `DockPane::count_tone` gives that tab a solid count badge in
+  the chosen tone (RC-TABS-1.7). The selected pane fills the body below.
 - **1.3** Collapsed, the panel is a 40 px rail: the expand toggle, then a toolbar of launchers,
   one per pane, 2 px apart, vertical beside a side edge and horizontal at the bottom. A launcher
   is 32 px across, `--ref-radius-sm`, muted small text that turns `--ref-text` on `--ref-hover`
   while hovered, holding the pane's glyph, its label and, above zero, its count, capped at `9+`, in a solid badge.
   Beside a side edge the launcher reads bottom to top: glyph at the bottom, the label turned a
-  quarter, the count upright.
+  quarter, the count upright. It keeps the pane's count tone when collapsed.
 - **1.4** `DockPaneUi` draws the selected pane: an optional row of actions at its top over a line
   (4 by 8 px padding, small controls), an optional footer at its bottom under a line (8 px
   padding), then its content in the space left with 8 px padding, scrolling when it overflows.

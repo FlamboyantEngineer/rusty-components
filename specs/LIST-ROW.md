@@ -3,7 +3,7 @@
 Reference: ui-components `specs/LIST-ROW.md`, `labs/reference/list-row.css`.
 
 `List` and `ListRow` draw a list of rows, each with one primary control holding its text and
-optional trailing controls beside it. `ListRowContent` draws a row's text alone. `ListView`, with
+optional controls before and after it. `ListRowContent` draws a row's text alone. `ListView`, with
 `ListViewItem` and `ListViewSection`, draws the same rows as a grid of rows the reader selects,
 acts on, reorders, searches by typing or scrolls through at length.
 
@@ -12,13 +12,13 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **1.1** `List` is a list named by `label`; each row's primary control is a link (`url`), a
   button (`action`) or a focusable read-only row.
 - **1.2** Exactly one enabled row is a tab stop: the first row until focus enters the list, then
-  the enabled row that last held focus, including focus on one of its trailing controls. A press
+  the enabled row that last held focus, including focus on one of its other controls. A press
   or a focus request on another row moves the stop there. When the stop's row is disabled or
   removed, the stop moves to a neighbouring enabled row; a list with no enabled row has none, and
   rests.
 - **1.3** Arrow Down and Arrow Up on a primary control move focus to the next or previous enabled
   row, and Home and End to the first or last, without wrapping or activating anything. Keys with
-  a modifier, and keys in trailing controls, keep their ordinary behaviour.
+  a modifier, and keys in the other controls, keep their ordinary behaviour.
 - **1.4** Arrow Up on the first row reports `navigated_past_start`. `List::focus_first` focuses
   the first enabled row when the list draws next.
 - **1.5** When the row holding focus is removed, focus moves to the nearest remaining enabled
@@ -53,6 +53,10 @@ acts on, reorders, searches by typing or scrolls through at length.
   trailing controls, across the row. Assistive technology reads each as a text of its own.
 - **2.12** `leading_variant` `Icon` frames a glyph in a bordered 32 px square; `Image` crops a
   picture to a square of 40, 32 or 24 px by row size.
+- **2.13** Leading controls (ui-components `leadingControls`) draw before the primary control,
+  never inside it, mirroring the trailing ones: 4 px apart, 8 px from the row's start and 8 px from
+  the primary control. They come before the primary control in reading and tab order, as a switch
+  in front of a name does. A row's `variant` frame or fill goes under both sets of controls.
 
 ## RC-LIST-ROW-3 List view
 

@@ -456,31 +456,50 @@ pub struct ListUi<'a> {
 }
 
 impl ListUi<'_> {
-    /// Adds a row with no trailing controls; returns its primary control.
+    /// Adds a row with no other controls; returns its primary control.
     pub fn row(&mut self, row: ListRow<'_>) -> Response {
         self.row_with(row, |_| ()).0
     }
 
     /// Adds a row with `trailing` controls after its primary control, as its sibling
     /// (RC-LIST-ROW-2.2); returns the primary control and what `trailing` returned.
-    ///
-    /// # Panics
-    ///
-    /// Never: the row calls `trailing` exactly once.
-    #[expect(
-        clippy::expect_used,
-        reason = "row_dyn calls the trailing closure exactly once"
-    )]
     pub fn row_with<R>(
         &mut self,
         row: ListRow<'_>,
         trailing: impl FnOnce(&mut Ui) -> R,
     ) -> (Response, R) {
-        let (mut trailing, mut inner) = (Some(trailing), None);
-        let response = self.row_dyn(row, &mut |ui| inner = trailing.take().map(|draw| draw(ui)));
+        let ((), response, inner) = self.row_between(row, |_| (), trailing);
+        (response, inner)
+    }
+
+    /// Adds a row with `leading` controls before its primary control and `trailing` ones after it,
+    /// as its siblings (RC-LIST-ROW-2.13); returns what `leading` returned, the primary control and
+    /// what `trailing` returned. Decorative media goes in [`ListRow::leading`] instead.
+    ///
+    /// # Panics
+    ///
+    /// Never: the row calls `leading` and `trailing` exactly once.
+    #[expect(
+        clippy::expect_used,
+        reason = "row_dyn calls the leading and the trailing closure exactly once"
+    )]
+    pub fn row_between<L, T>(
+        &mut self,
+        row: ListRow<'_>,
+        leading: impl FnOnce(&mut Ui) -> L,
+        trailing: impl FnOnce(&mut Ui) -> T,
+    ) -> (L, Response, T) {
+        let (mut leading, mut before) = (Some(leading), None);
+        let (mut trailing, mut after) = (Some(trailing), None);
+        let response = self.row_dyn(
+            row,
+            &mut |ui| before = leading.take().map(|draw| draw(ui)),
+            &mut |ui| after = trailing.take().map(|draw| draw(ui)),
+        );
         (
+            before.expect("a row draws its leading controls once"),
             response,
-            inner.expect("a row draws its trailing controls once"),
+            after.expect("a row draws its trailing controls once"),
         )
     }
 
@@ -492,8 +511,28 @@ impl ListUi<'_> {
         crate::common::access::widget_info(&line, &|| WidgetInfo::labeled(Role::Label, true, text));
     }
 
-    /// [`ListUi::row_with`]'s body, compiled once for every caller's `trailing`.
-    fn row_dyn(&mut self, row: ListRow<'_>, trailing: &mut dyn FnMut(&mut Ui)) -> Response {
+    /// Draws the controls at one side of a row's primary control into `rect` and keeps the width
+    /// they took, `known` until now, for the next layout.
+    fn side(&mut self, key: Id, rect: Rect, known: f32, controls: &mut dyn FnMut(&mut Ui)) {
+        let mut ui = self.ui.new_child(
+            crate::common::keyed(self.ui, key)
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        ui.spacing_mut().item_spacing.x = 4.0;
+        controls(&mut ui);
+        let used = ui.min_rect().width();
+        let measured = if used > 0.5 { used } else { 0.0 };
+        crate::common::keep_size(self.ui, key, known, measured, "a list row's controls");
+    }
+
+    /// [`ListUi::row_between`]'s body, compiled once for every caller's controls.
+    fn row_dyn(
+        &mut self,
+        row: ListRow<'_>,
+        leading: &mut dyn FnMut(&mut Ui),
+        trailing: &mut dyn FnMut(&mut Ui),
+    ) -> Response {
         let index = self.drawn.len();
         let theme = Theme::of(self.ui);
         let tokens = theme.tokens;
@@ -525,6 +564,8 @@ impl ListUi<'_> {
             Size::Md | Size::Lg => (40.0, 4.0, 8.0),
         };
         let header_font = theme.font(tokens.font_size_sm, Weight::Regular);
+        // The variant's fill goes under the controls, which draw before it is sized.
+        let chrome_shape = self.ui.painter().add(egui::Shape::Noop);
         let mut cursor_y = outer_top + inset;
         let mut row_shapes = Vec::new();
         // .ui-list-row__header { padding-inline: 8px; padding-block-start: 4px }
@@ -542,25 +583,40 @@ impl ListUi<'_> {
             row_shapes.push((at, galley.clone()));
             cursor_y += galley.size().y + 4.0;
         }
-        // Trailing controls take last frame's width; the primary control takes the rest.
+        // The controls take last frame's width; the primary control takes the rest.
+        let lead_key = row_id.with("lead");
+        let lead_width: f32 = memory::load(self.ui.ctx(), lead_key).unwrap_or(0.0);
         let trail_key = row_id.with("trail");
         let trail_width: f32 = memory::load(self.ui.ctx(), trail_key).unwrap_or(0.0);
         let left = self.ui.cursor().min.x + inset;
         let right = left + width - 2.0 * inset;
+        // .ui-list-row__leading-controls { padding-inline-start: 8px }, then the row's 8px gap.
+        let lead_left = left + 8.0;
+        let primary_left = if lead_width > 0.0 {
+            lead_left + lead_width + 8.0
+        } else {
+            left
+        };
         // .ui-list-row { gap: 4px 8px } .ui-list-row__trailing { padding-inline-end: 8px }
         let trail_room = if trail_width > 0.0 {
             trail_width + 8.0 + 8.0
         } else {
             0.0
         };
-        let primary_width = (right - left - trail_room).max(0.0);
+        let primary_width = (right - primary_left - trail_room).max(0.0);
         let color = if enabled { theme.text() } else { theme.muted() };
         let layout = row
             .content
             .layout(self.ui, primary_width - 2.0 * pad_x, color);
         let primary_height = (layout.size.y + 2.0 * pad_y).max(min_height);
-        let primary_rect =
-            Rect::from_min_size(pos2(left, cursor_y), vec2(primary_width, primary_height));
+        let primary_rect = Rect::from_min_size(
+            pos2(primary_left, cursor_y),
+            vec2(primary_width, primary_height),
+        );
+        // Leading controls, before the primary control in reading and tab order too.
+        let lead_rect =
+            Rect::from_min_size(pos2(lead_left, cursor_y), vec2(lead_width, primary_height));
+        self.side(lead_key, lead_rect, lead_width, leading);
         let sense = match (enabled, kind) {
             (false, _) => Sense::hover(),
             (true, _) if is_stop => Sense::click(),
@@ -590,32 +646,17 @@ impl ListUi<'_> {
             pos2(primary_rect.right() + 8.0, cursor_y),
             pos2(right - 8.0, cursor_y + primary_height),
         );
-        let mut trail_ui = self.ui.new_child(
-            crate::common::keyed(self.ui, trail_key)
-                .max_rect(trail_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        trail_ui.spacing_mut().item_spacing.x = 4.0;
-        trailing(&mut trail_ui);
-        let used = trail_ui.min_rect();
-        let measured = if used.width() > 0.5 {
-            used.width()
-        } else {
-            0.0
-        };
-        let reason = "a list row's trailing width";
-        crate::common::keep_size(self.ui, trail_key, trail_width, measured, reason);
-        let trail_focused = self
+        self.side(trail_key, trail_rect, trail_width, trailing);
+        let side_focused = self
             .ui
             .ctx()
             .memory(egui::Memory::focused)
             .is_some_and(|focused| {
                 focused != primary_id
-                    && self
-                        .ui
-                        .ctx()
-                        .read_response(focused)
-                        .is_some_and(|other| trail_rect.contains(other.rect.center()))
+                    && self.ui.ctx().read_response(focused).is_some_and(|other| {
+                        let at = other.rect.center();
+                        lead_rect.contains(at) || trail_rect.contains(at)
+                    })
             });
         cursor_y += primary_height;
         // .ui-list-row__footer { padding-block-end: 4px }
@@ -640,23 +681,22 @@ impl ListUi<'_> {
         if self.ui.is_rect_visible(outer) {
             let painter = self.ui.painter();
             let corner = rusty_theme::radius(tokens.radius);
-            match row.variant {
-                RowVariant::Default => {}
-                RowVariant::Outline => {
-                    painter.rect_stroke(
-                        outer,
-                        corner,
-                        Stroke::new(1.0, theme.border()),
-                        StrokeKind::Inside,
-                    );
-                }
-                RowVariant::Muted => {
-                    painter.rect_filled(
-                        outer,
-                        corner,
-                        Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle),
-                    );
-                }
+            let frame = match row.variant {
+                RowVariant::Default => None,
+                RowVariant::Outline => Some(egui::epaint::RectShape::stroke(
+                    outer,
+                    corner,
+                    Stroke::new(1.0, theme.border()),
+                    StrokeKind::Inside,
+                )),
+                RowVariant::Muted => Some(egui::epaint::RectShape::filled(
+                    outer,
+                    corner,
+                    Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle),
+                )),
+            };
+            if let Some(frame) = frame {
+                painter.set(chrome_shape, frame);
             }
             paint_primary(painter, primary_rect, &response, &row, enabled, &theme);
             ListRowContent::paint(
@@ -707,7 +747,7 @@ impl ListUi<'_> {
                 self.step = Some((index, step));
             }
             self.focused = Some(row.key.clone());
-        } else if trail_focused && enabled {
+        } else if side_focused && enabled {
             self.focused = Some(row.key.clone());
         }
         self.after_row = true;

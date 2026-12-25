@@ -21,7 +21,7 @@ use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
 use crate::{
     button::{Button, Variant},
-    common::setters,
+    common::{Tone, setters},
 };
 
 /// The frame edge a [`DockPanel`] sits against.
@@ -85,6 +85,7 @@ pub struct DockPane {
     label: String,
     glyph: Option<Glyph>,
     count: u32,
+    count_tone: Tone,
     disabled: bool,
 }
 
@@ -96,6 +97,7 @@ impl DockPane {
             label: label.into(),
             glyph: None,
             count: 0,
+            count_tone: Tone::Neutral,
             disabled: false,
         }
     }
@@ -105,6 +107,8 @@ impl DockPane {
         glyph(glyph: Glyph) = Some(glyph);
         /// A count on its tab (capped at `9+`) and, above zero, on its launcher.
         count(count: u32) = count;
+        /// Highlights the count on both the tab and launcher. Neutral by default.
+        count_tone(tone: Tone) = tone;
         /// Refuses its tab and launcher.
         disabled(disabled: bool) = disabled;
     }
@@ -616,6 +620,7 @@ impl<'a> DockPanel<'a> {
         .size(Size::Sm)
         .icons(self.panes.iter().map(|pane| pane.glyph).collect())
         .counts(self.panes.iter().map(|pane| pane.count).collect())
+        .count_tones(self.panes.iter().map(|pane| pane.count_tone).collect())
         .count_max(COUNT_MAX)
         .disabled(self.panes.iter().map(|pane| pane.disabled).collect())
         .salts(self.panes.iter().map(|pane| (pane.id.clone(), 0)).collect());
@@ -752,6 +757,7 @@ impl<'a> DockPanel<'a> {
             let count = (pane.count > 0).then(|| {
                 Badge::count(pane.count as usize)
                     .max(COUNT_MAX as usize)
+                    .tone(pane.count_tone)
                     .variant(BadgeVariant::Solid)
                     .size(Size::Sm)
             });

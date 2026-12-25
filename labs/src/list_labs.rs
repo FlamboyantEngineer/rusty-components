@@ -15,6 +15,7 @@ use crate::section::{log, row, section};
 #[derive(Debug)]
 pub struct ListState {
     removed: BTreeSet<&'static str>,
+    hidden: BTreeSet<&'static str>,
     checked: BTreeSet<String>,
     picked: BTreeSet<String>,
     order: Vec<String>,
@@ -37,6 +38,7 @@ impl Default for ListState {
     fn default() -> Self {
         Self {
             removed: BTreeSet::new(),
+            hidden: BTreeSet::from(["carrots"]),
             checked: BTreeSet::from(["pears".to_owned()]),
             picked: BTreeSet::new(),
             order: FRUIT.iter().map(|(key, _)| (*key).to_owned()).collect(),
@@ -146,6 +148,61 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
             {
                 state.removed.clear();
             }
+        },
+    );
+    section(
+        ui,
+        "Leading controls",
+        "A show switch before each name, in a plain, a bordered and a muted row. Tab goes from the \
+         switch to its row; the rows keep one tab stop between them.",
+        |ui| {
+            List::new("leading")
+                .label("Crops on the map")
+                .show(ui, |list| {
+                    for (key, title, variant) in [
+                        ("beans", "Beans", RowVariant::Default),
+                        ("carrots", "Carrots", RowVariant::Outline),
+                        ("peas", "Peas", RowVariant::Muted),
+                    ] {
+                        let shown = !state.hidden.contains(key);
+                        let glyph = if shown { Glyph::Eye } else { Glyph::EyeSlash };
+                        let meta = if shown { "Shown on the map" } else { "Hidden" };
+                        let row = ListRow::new(key, title)
+                            .meta(meta)
+                            .variant(variant)
+                            .size(Size::Sm)
+                            .action();
+                        let (switched, row, ()) = list.row_between(
+                            row,
+                            |ui| {
+                                ui.add(
+                                    Button::icon(glyph, format!("Show {title}"))
+                                        .selected(shown)
+                                        .variant(Variant::Ghost)
+                                        .size(Size::Sm),
+                                )
+                                .clicked()
+                            },
+                            |ui| {
+                                let _more = ui.add(
+                                    Button::icon(
+                                        Glyph::EllipsisHorizontal,
+                                        format!("More about {title}"),
+                                    )
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm),
+                                );
+                            },
+                        );
+                        if switched && !state.hidden.remove(key) {
+                            state.hidden.insert(key);
+                        }
+                        if row.clicked() {
+                            log(list.ui(), format!("list: pressed {key}"));
+                        }
+                        list.ui().add_space(4.0);
+                    }
+                });
         },
     );
     section(
