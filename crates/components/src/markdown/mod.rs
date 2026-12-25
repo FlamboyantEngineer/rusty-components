@@ -175,6 +175,8 @@ struct Context<'c, 'r> {
     /// The math among the pills.
     #[cfg(feature = "math")]
     math: MarkdownMath<'r>,
+    /// How many lists are around what draws.
+    lists: usize,
     /// A counter that keys the links, images and tables in drawing order.
     next: usize,
     /// Counts the links and other focusable parts drawn or left out so far.
@@ -286,6 +288,7 @@ impl<'a> Markdown<'a> {
             chips,
             #[cfg(feature = "math")]
             math: self.math,
+            lists: 0,
             next: 0,
             stops: 0,
         };
@@ -703,20 +706,26 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             let taken = (used.right() - left - gutter).max(1.0);
             item_ui.allocate_exact_size(vec2(taken, used.height()), Sense::hover());
         } else {
-            let marker = if list.ordered {
-                format!("{}.", list.start.saturating_add(index as u64))
+            let color = running_color(list_ui, theme);
+            let middle = item_top + line / 2.0;
+            if list.ordered {
+                let number = format!("{}.", list.start.saturating_add(index as u64));
+                let font = theme.font(tokens.font_size, Weight::Regular);
+                let galley = list_ui.painter().layout_no_wrap(number, font, color);
+                let x = left + gutter - 6.0 - galley.size().x;
+                let y = middle - galley.size().y / 2.0;
+                list_ui.painter().galley(pos2(x, y), galley, color);
             } else {
-                "\u{2022}".to_owned()
-            };
-            let font = theme.font(tokens.font_size, Weight::Regular);
-            let galley = list_ui
-                .painter()
-                .layout_no_wrap(marker, font, theme.muted());
-            let x = left + gutter - 6.0 - galley.size().x;
-            let y = item_top + (line - galley.size().y) / 2.0;
-            list_ui.painter().galley(pos2(x, y), galley, theme.muted());
+                // A browser's marker: 0.35em across, 1em before the words, at half the height of
+                // their small letters.
+                let em = tokens.font_size;
+                let at = pos2(left + gutter - 0.825 * em, middle + 0.08 * em);
+                paint_bullet(list_ui.painter(), at, 0.175 * em, color, context.lists);
+            }
         }
+        context.lists += 1;
         draw_blocks(&mut item_ui, context, blocks, list.tight, depth + 1);
+        context.lists -= 1;
         let used = item_ui.min_rect();
         let bottom = used.bottom().max(item_top + line);
         drop(item_ui);
@@ -733,6 +742,30 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     let bottom = used.bottom().max(top);
     drop(list_ui);
     ui.allocate_exact_size(vec2(used.right() - left, bottom - top), Sense::hover());
+}
+
+/// The marker of an item in a list inside `outer` others: a disc, a ring, then squares.
+fn paint_bullet(
+    painter: &egui::Painter,
+    at: egui::Pos2,
+    radius: f32,
+    color: egui::Color32,
+    outer: usize,
+) {
+    match outer {
+        0 => painter.circle_filled(at, radius, color),
+        1 => painter.circle_stroke(at, radius, Stroke::new(1.0, color)),
+        _ => {
+            let square = Rect::from_center_size(at, egui::Vec2::splat(2.0 * radius));
+            painter.rect_filled(square, CornerRadius::ZERO, color)
+        }
+    };
+}
+
+/// The color of running text in `ui`: a quote's is muted, a bubble's its own.
+fn running_color(ui: &Ui, theme: &Theme) -> egui::Color32 {
+    let set = ui.style().visuals.override_text_color;
+    set.unwrap_or_else(|| theme.text())
 }
 
 /// A table through [`ProseTable`], scrolling sideways in its frame. Its cells draw their
@@ -1161,11 +1194,7 @@ fn layout_inlines(
     one_run: bool,
 ) -> Vec<Piece> {
     let theme = context.theme;
-    let text_color = ui
-        .style()
-        .visuals
-        .override_text_color
-        .unwrap_or_else(|| theme.text());
+    let text_color = running_color(ui, theme);
     let mut pieces = Vec::new();
     let mut run = Run::default();
     let format = |style: InlineStyle, code: bool| {

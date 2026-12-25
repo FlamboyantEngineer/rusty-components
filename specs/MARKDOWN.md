@@ -46,7 +46,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   strong at 1.6, 1.3, 1.1 and 1 em with `1.2em` above and `0.5em` below, paragraphs, lists and
   quotes `0.75em` apart (margins collapse; none above the first block or below the last),
   paragraphs of tight list items without spacing. Lists draw their bullet or number in a `1.5em`
-  gutter; block quotes after a 3-point border in the muted color; thematic breaks as a
+  gutter in the text's color: a disc `0.35em` across, a ring in a list inside a list, a square
+  below that; block quotes after a 3-point border in the muted color; thematic breaks as a
   separator. The document takes the width of its place; in a bubble (RC-BUBBLE-1.1) its text,
   lists and quotes take the width of their words, and code, tables, rules and display math the
   whole line.

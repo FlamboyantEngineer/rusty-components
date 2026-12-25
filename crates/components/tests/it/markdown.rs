@@ -940,3 +940,32 @@ fn wide_code_and_tables_scroll_by_key() {
     fits.press(Key::Tab).run();
     assert_eq!(fits.ctx.memory(egui::Memory::focused), None);
 }
+
+// RC-MARKDOWN-2.1: the bullets of a list are drawn in the text's own color, 0.35 em across, a
+// ring in a list inside a list and a square below that; its numbers have the text's color.
+#[test]
+fn list_markers_have_the_texts_color() {
+    let harness = document("- one\n  - two\n    - three\n\n1. four\n");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let radius = 0.175 * theme.tokens.font_size;
+    let (mut disc, mut ring, mut square) = (0, 0, 0);
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Circle(circle) = &clipped.shape {
+            assert!((circle.radius - radius).abs() < 1.0, "{circle:?}");
+            disc += usize::from(circle.fill == theme.text());
+            ring += usize::from(circle.stroke.color == theme.text() && circle.stroke.width > 0.0);
+        }
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            square += usize::from(rect.fill == theme.text() && rect.rect.width() < 8.0);
+        }
+    }
+    assert_eq!((disc, ring, square), (1, 1, 1));
+    let number = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape {
+            (shape.galley.text() == "1.").then_some(shape.fallback_color)
+        } else {
+            None
+        }
+    });
+    assert_eq!(number, Some(theme.text()));
+}
