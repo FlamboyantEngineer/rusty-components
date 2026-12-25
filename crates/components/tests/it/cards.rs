@@ -538,3 +538,10 @@ fn the_toggle_chevron_turns_while_expanded() {
         );
     }
 }
+
+// RC-CARD-2.4: `fill` gives the body the card's whole interior, within its border.
+#[test]
+fn a_filled_card_insets_nothing() {
+    let inset = body_inset(|card| card.fill(true));
+    assert!((inset - egui::vec2(1.0, 1.0)).length() < 0.01, "{inset:?}");
+}
