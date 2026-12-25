@@ -823,3 +823,26 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
     );
     assert_eq!(changes, [landed.when]);
 }
+
+// RC-CALENDAR-VIEW-1.4: the week's column header and the agenda's heading draw today in the accent
+// ink and the other days muted.
+#[test]
+fn today_stands_out_in_the_week_and_the_agenda() {
+    for (kind, today, other) in [
+        (CalendarViewKind::Week, "Wed", "Tue"),
+        (CalendarViewKind::Agenda, "Wednesday, March 11, 2026", ""),
+    ] {
+        let mut harness = calendar(book(kind));
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let texts = super::drawing::painted_texts(&harness);
+        let color = |name: &str| {
+            let mut found = texts.iter().filter(|painted| painted.text == name);
+            found.next().map(|painted| painted.color)
+        };
+        assert_eq!(color(today), Some(theme.accent_ink()), "{kind:?}");
+        if !other.is_empty() {
+            assert_eq!(color(other), Some(theme.muted()), "{kind:?}");
+        }
+    }
+}
