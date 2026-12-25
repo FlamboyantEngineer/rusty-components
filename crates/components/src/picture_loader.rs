@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::load::{BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
@@ -111,7 +112,8 @@ fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError
 
 /// One address's decoding.
 enum Entry {
-    Pending,
+    /// Being decoded, by the decoding of this number.
+    Pending(u64),
     /// Decoded, until the texture loader takes it.
     Ready(Arc<ColorImage>),
     Failed(String),
@@ -120,6 +122,8 @@ enum Entry {
 #[derive(Default)]
 struct PictureLoader {
     entries: Arc<Mutex<HashMap<String, Entry>>>,
+    /// How many decodings have started.
+    started: AtomicU64,
 }
 
 impl PictureLoader {
@@ -130,6 +134,9 @@ impl PictureLoader {
     /// Decodes `bytes` for `uri`, on a thread of its own on the desktop, and wakes the context
     /// when it is done.
     fn decode(&self, ctx: &Context, uri: &str, bytes: egui::load::Bytes) {
+        let number = self.started.fetch_add(1, Ordering::Relaxed);
+        self.entries()
+            .insert(uri.to_owned(), Entry::Pending(number));
         let entries = Arc::clone(&self.entries);
         let ctx = ctx.clone();
         let key = uri.to_owned();
@@ -143,8 +150,10 @@ impl PictureLoader {
                 Err(error) => Entry::Failed(error.to_string()),
             };
             let mut entries = entries.lock().unwrap_or_else(PoisonError::into_inner);
-            // An address forgotten while it decoded stays forgotten.
-            if let Some(slot) = entries.get_mut(&key) {
+            // An address forgotten while it decoded stays forgotten, or waits for its new bytes.
+            if let Some(slot) = entries.get_mut(&key)
+                && matches!(slot, Entry::Pending(pending) if *pending == number)
+            {
                 *slot = entry;
             }
             drop(entries);
@@ -177,8 +186,8 @@ impl ImageLoader for PictureLoader {
         {
             let mut entries = self.entries();
             match entries.remove(uri) {
-                Some(Entry::Pending) => {
-                    entries.insert(uri.to_owned(), Entry::Pending);
+                Some(Entry::Pending(number)) => {
+                    entries.insert(uri.to_owned(), Entry::Pending(number));
                     return Ok(ImagePoll::Pending { size: None });
                 }
                 // The texture made of it holds the pixels from now on: none stay here.
@@ -197,7 +206,6 @@ impl ImageLoader for PictureLoader {
                 if format_of(&bytes).is_none() {
                     return Err(LoadError::NotSupported);
                 }
-                self.entries().insert(uri.to_owned(), Entry::Pending);
                 self.decode(ctx, uri, bytes);
                 Ok(ImagePoll::Pending { size: None })
             }
@@ -217,7 +225,7 @@ impl ImageLoader for PictureLoader {
             .values()
             .map(|entry| match entry {
                 Entry::Ready(image) => size_of_val(image.pixels()),
-                Entry::Pending | Entry::Failed(_) => 0,
+                Entry::Pending(_) | Entry::Failed(_) => 0,
             })
             .sum()
     }
@@ -225,7 +233,7 @@ impl ImageLoader for PictureLoader {
     fn has_pending(&self) -> bool {
         self.entries()
             .values()
-            .any(|entry| matches!(entry, Entry::Pending))
+            .any(|entry| matches!(entry, Entry::Pending(_)))
     }
 }
 
@@ -414,5 +422,21 @@ mod tests {
             decode_picture(bytes),
             Err(PictureError::Damaged(_))
         ));
+    }
+
+    // RC-PICTURE-LOADER-1.3: an address forgotten while it decodes and given new bytes shows the
+    // new picture, whichever decoding ends first.
+    #[test]
+    fn an_address_given_new_bytes_shows_the_new_picture() {
+        let ctx = Context::default();
+        install_picture_loader(&ctx);
+        ctx.input_mut(|input| input.max_texture_side = 4096);
+        let uri = "bytes://avatar";
+        ctx.include_bytes(uri, png(600, 4));
+        assert!(loaded(&ctx, uri).is_none());
+        ctx.forget_image(uri);
+        ctx.include_bytes(uri, png(1500, 1500));
+        let image = wait_for(&ctx, uri).expect("decodes");
+        assert_eq!(image.resolution(), [1500, 1500]);
     }
 }
