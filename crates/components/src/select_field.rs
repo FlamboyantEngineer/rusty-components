@@ -747,6 +747,10 @@ impl SelectField<'_> {
             }
             SelectValue::Multiple(values) => {
                 let new = index.toggle(values, &picked, self.propagation, self.selectable_branches);
+                // A branch brings all its leaves or none (RC-SELECT-FIELD-8.2).
+                if self.max_values.is_some_and(|max| new.len() > max) && new.len() > values.len() {
+                    return;
+                }
                 run.changed |= new != **values;
                 **values = new;
                 run.memory.highlight = Some(RowKey::Option(picked));

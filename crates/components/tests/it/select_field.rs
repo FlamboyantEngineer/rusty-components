@@ -1055,3 +1055,21 @@ fn letters_on_the_closed_trigger_add_up() {
     assert_eq!(type_all("new y"), "New yam");
     assert_eq!(type_all("e"), "Évora");
 }
+
+// RC-SELECT-FIELD-8.2: the maximum holds in a tree too: a branch that would choose past it is
+// refused whole, and one that fits is chosen.
+#[test]
+fn max_values_holds_for_a_branch() {
+    for (most, fits) in [(1, false), (3, true)] {
+        let mut harness =
+            tree_multiple(move |select| select.max_values(most).selectable_branches(true));
+        open(&mut harness);
+        press_row(&mut harness, "Europe");
+        // The first press opens the branch, the second chooses it.
+        press_row(&mut harness, "Norway");
+        press_row(&mut harness, "Norway");
+        let values = &harness.state().values;
+        assert_eq!(!values.is_empty(), fits, "at most {most}: {values:?}");
+        assert_eq!(values.iter().any(|id| id == "bergen"), fits, "{values:?}");
+    }
+}
