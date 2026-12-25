@@ -360,8 +360,8 @@ impl<'a> TagsInput<'a> {
     }
 
     /// Draws the field and reports what happened.
-    pub fn show(self, ui: &mut Ui) -> TagsInputResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> TagsInputResponse {
+        let (field, salt) = self.options.field(ui);
         let enabled = self.options.enabled && ui.is_enabled();
         field
             .show(ui, salt, |ui, context| self.control(ui, context, enabled))

@@ -1452,3 +1452,99 @@ fn shift_tab_goes_back_from_open_suggestions() {
     assert_eq!(harness.state().text, "@");
     assert!(!harness.shows(Role::ListBox, "Suggestions"));
 }
+
+// RC-MESSAGE-COMPOSER-6.4: the host's controls run once a pass, so a panel the host holds open
+// shows once, a shortcut read among the controls arrives, and a fixed id stands in one place.
+#[test]
+fn the_hosts_controls_run_once_a_pass() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(500.0, 300.0))
+        .build_ui_state(
+            |ui, (runs, hits): &mut (Vec<usize>, u32)| {
+                let mut ran = 0;
+                let _ = MessageComposer::new("once")
+                    .end_controls(|ui, _| {
+                        ran += 1;
+                        let shortcut = |input: &mut egui::InputState| {
+                            input.consume_key(Modifiers::COMMAND, Key::M)
+                        };
+                        *hits += u32::from(ui.input_mut(shortcut));
+                        let budget = ui.button("Budget");
+                        egui::Popup::from_response(&budget)
+                            .open(true)
+                            .show(|ui| ui.button("Apply"));
+                    })
+                    .show(ui);
+                runs.push(ran);
+            },
+            (Vec::new(), 0),
+        );
+    harness.run_steps(4);
+    assert_eq!(harness.query_all_by_label("Apply").count(), 1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::M);
+    harness.run_steps(2);
+    assert_eq!(harness.state().1, 1);
+    assert!(harness.state().0.iter().all(|&runs| runs == 1));
+}
+
+/// A composer `width` wide whose one end control is the host's own, 220 points wide at full size
+/// and 60 while compact, telling so when it `reports`; answers whether the row is compact.
+struct Shortening {
+    width: f32,
+    reports: bool,
+    passes: Vec<bool>,
+}
+
+// RC-MESSAGE-COMPOSER-6.4, 6.5: a host's control that shortens itself lets the row return to full
+// size once it fits, whether it tells what it left out or not, and the mode never alternates.
+#[test]
+fn a_hosts_shortening_control_returns_to_full_size() {
+    for reports in [true, false] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(700.0, 300.0))
+            .build_ui_state(
+                |ui, state: &mut Shortening| {
+                    let reports = state.reports;
+                    let out = MessageComposer::new("own")
+                        .width(state.width)
+                        .end_controls(move |ui, controls| {
+                            let width = if controls.compact() { 60.0 } else { 220.0 };
+                            ui.allocate_space(vec2(width, 20.0));
+                            if controls.compact() && reports {
+                                controls.left_out(160.0);
+                            }
+                        })
+                        .show(ui);
+                    state.passes.push(out.compact);
+                },
+                Shortening {
+                    width: 200.0,
+                    reports,
+                    passes: Vec::new(),
+                },
+            );
+        for (width, compact) in [(200.0, true), (400.0, false), (150.0, true), (400.0, false)] {
+            harness.state_mut().width = width;
+            harness.run_steps(4);
+            harness.state_mut().passes.clear();
+            harness.run_steps(6);
+            let passes = &harness.state().passes;
+            assert!(
+                passes.iter().all(|&pass| pass == compact),
+                "{width} wide, reports {reports}: {passes:?}"
+            );
+        }
+    }
+}
+
+// RC-MESSAGE-COMPOSER-6.4: the row is in its mode, its send button at the end, from the first
+// frame it shows.
+#[test]
+fn a_narrow_row_is_compact_from_the_first_frame() {
+    let mut harness = caption_harness();
+    harness.step();
+    let first = harness.rect_of(Role::Button, "Send");
+    assert_eq!(harness.state().passes.last(), Some(&true));
+    harness.run_steps(3);
+    assert_eq!(harness.rect_of(Role::Button, "Send"), first);
+}

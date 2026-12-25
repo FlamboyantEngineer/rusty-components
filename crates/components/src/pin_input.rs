@@ -169,8 +169,8 @@ impl<'a> PinInput<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> PinInputResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> PinInputResponse {
+        let (field, salt) = self.options.field(ui);
         let enabled = self.options.enabled && ui.is_enabled();
         field
             .show(ui, salt, |ui, context| self.control(ui, context, enabled))

@@ -119,7 +119,7 @@ impl<'a> BooleanField<'a> {
             unset_label: self.unset_label,
             size: self.options.size,
             label: self.options.label.clone(),
-            read_only: self.options.read_only,
+            read_only: self.options.read_only || crate::form::read_only(ui),
         };
         let two_state = look.two_state();
         let empty = move |value: &Option<bool>| {

@@ -170,6 +170,7 @@ mod relation_columns;
 #[cfg(feature = "data-views")]
 mod relation_matrix;
 mod relative_date_field;
+mod repeated_labels;
 #[cfg(all(feature = "persistence", feature = "code"))]
 mod restart;
 #[cfg(feature = "rich-text")]

@@ -428,7 +428,7 @@ impl<'a> Timeline<'a> {
     pub fn show(mut self, ui: &mut Ui) -> TimelineResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let id = ui.make_persistent_id(("timeline", &self.label));
+        let id = crate::common::memory::own_id(ui, ("timeline", &self.label));
         if self.view == TimelineView::Table {
             // The table view builds none of the chart's range, rows or placements
             // (RC-TIMELINE-3.2).

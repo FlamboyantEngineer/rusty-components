@@ -266,7 +266,7 @@ impl<'a> DashboardGrid<'a> {
         ui: &mut Ui,
         mut content: impl FnMut(&mut Ui, &DashboardItem),
     ) -> DashboardGridResponse {
-        let id = ui.make_persistent_id(("dashboard-grid", &self.label));
+        let id = crate::common::memory::own_id(ui, ("dashboard-grid", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let theme = Theme::of(ui);
         let announcer = self
@@ -494,7 +494,7 @@ impl Run<'_> {
         // tile lifts as a move or resize starts and settles as it ends (RC-DASHBOARD-GRID-2.8).
         let lift = crate::motion::toggle(
             ui.ctx(),
-            ui.scope_id().with(("tile-lift", &placed.id)),
+            self.id.with(("tile-lift", &placed.id)),
             moving.is_some(),
             tokens.duration,
             crate::motion::Ease::Smooth,
@@ -516,7 +516,7 @@ impl Run<'_> {
         // The tile's own Ui is its group and a context menu target, under its handles and content
         // (RC-DASHBOARD-GRID-1.1, RC-DASHBOARD-GRID-5.1).
         let mut child = ui.new_child(
-            crate::common::keyed(ui, ("tile", &placed.id))
+            crate::common::keyed(ui, self.id.with(("tile", &placed.id)))
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min))
                 .sense(Sense::CLICK),

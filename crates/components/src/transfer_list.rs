@@ -374,7 +374,8 @@ impl<'a> TransferList<'a> {
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright(self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
+    fn show_upright(mut self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
+        self.enabled &= !crate::form::read_only(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: TransferMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         // Each key once, at its first place; the next change reports the value without repeats.

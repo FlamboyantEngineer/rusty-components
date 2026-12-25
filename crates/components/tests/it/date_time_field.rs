@@ -152,7 +152,7 @@ fn step_buttons_step_the_time() {
     harness.run();
     harness.click(Role::Button, "Later").run();
     assert_eq!(harness.state().value.as_deref(), Some("10:30"));
-    assert_eq!(harness.state().seen.commits, 0);
+    assert_eq!(harness.state().seen.commits, 1);
 }
 
 // RC-DATE-TIME-FIELD-2.1: the calendar button opens a month grid; picking a day sets the value,
@@ -988,4 +988,64 @@ fn a_field_shows_its_validation_once_left() {
     harness.run();
     assert!(harness.shows_label("Choose a working day."));
     assert_eq!(harness.state().seen.status, ValidationStatus::Invalid);
+}
+
+// RC-DATE-TIME-FIELD-1.3, RC-DATE-TIME-FIELD-4.6: a step by the wheel or by assistive technology
+// commits at once, whether the field has focus or not; a value out of bounds commits nothing.
+#[test]
+fn a_stepped_time_commits_at_once() {
+    use egui::accesskit::Action;
+
+    let hour = "Hour, Due";
+    let mut harness = single(time, |field| field.max_value("10:59"));
+    harness.state_mut().value = Some("08:30".to_owned());
+    harness.run();
+    let step = |harness: &mut Harness<'_, _>, action| {
+        super::assistive::ask(harness, Role::SpinButton, hour, action, None);
+    };
+    step(&mut harness, Action::Increment);
+    assert_eq!(harness.state().value.as_deref(), Some("09:30"));
+    assert_eq!(harness.state().seen.commits, 1);
+
+    harness
+        .get_by_role_and_label(Role::SpinButton, hour)
+        .hover();
+    harness.run();
+    let notch = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 1.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    harness.event(notch.clone());
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("10:30"));
+    assert_eq!(harness.state().seen.commits, 2);
+
+    harness.event(notch);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("11:30"));
+    assert_eq!(harness.state().seen.commits, 2);
+}
+
+// RC-DATE-TIME-FIELD-1.3: a date that assistive technology steps in a field without focus commits,
+// since no focus leaves the field later; typed digits still wait for Enter.
+#[test]
+fn a_date_stepped_without_focus_commits() {
+    let mut harness = single(date, |field| field);
+    harness.state_mut().value = Some("2026-04-13".to_owned());
+    harness.run();
+    super::assistive::ask(
+        &mut harness,
+        Role::SpinButton,
+        "Day, Due",
+        egui::accesskit::Action::Increment,
+        None,
+    );
+    assert_eq!(harness.state().value.as_deref(), Some("2026-04-14"));
+    assert_eq!(harness.state().seen.commits, 1);
+    type_in(&mut harness, "Day, Due", "20");
+    assert_eq!(harness.state().value.as_deref(), Some("2026-04-20"));
+    assert_eq!(harness.state().seen.commits, 1);
 }

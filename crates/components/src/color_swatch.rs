@@ -311,10 +311,10 @@ impl<'a> ColorSwatchPicker<'a> {
     /// Draws the list.
     pub fn show(self, ui: &mut Ui) -> SwatchPickResponse {
         let theme = Theme::of(ui);
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let id = ui.make_persistent_id(
             self.id_salt
-                .unwrap_or_else(|| egui::IdSalt::new(&self.label)),
+                .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label)),
         );
         let items: Vec<(SwatchItem, Rgba)> = self
             .items

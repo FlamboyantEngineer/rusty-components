@@ -2,7 +2,8 @@
 //! or a marker per annotation that opens its card (`annotation-margin.tsx`,
 //! RC-ANNOTATION-LAYER-2).
 
-use crate::common::{access, setters};
+use crate::common::{access, rove::Group, setters};
+use crate::fit::Arrows;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
@@ -202,10 +203,6 @@ impl<'a> AnnotationMargin<'a> {
         clippy::too_many_lines,
         reason = "one pass over the entries: place, draw, keys and focus"
     )]
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's keys: only the named ones act here, and egui adds more"
-    )]
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
@@ -281,7 +278,7 @@ impl<'a> AnnotationMargin<'a> {
         let mut focus_entry = None;
         let mut focus_inside = None;
         let mut pressed = None;
-        let mut step: Option<(usize, Key)> = None;
+        let mut moved: Option<usize> = None;
         let total = placements.len();
         for (index, placement) in placements.iter().enumerate() {
             let Some(annotation) = by_id.get(placement.id.as_str()).copied() else {
@@ -418,14 +415,9 @@ impl<'a> AnnotationMargin<'a> {
                 pressed = Some(placement.id.clone());
             }
             // Arrow keys, Home and End on the card itself (in icons its marker) move between them.
-            if target.has_focus() && step.is_none() {
-                for key in [Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End] {
-                    if ui.input_mut(|input| {
-                        crate::common::keys::take_exact(input, Modifiers::NONE, key)
-                    }) {
-                        step = Some((index, key));
-                    }
-                }
+            if target.has_focus() {
+                let keys = Group::line(Arrows::Vertical);
+                moved = keys.target(ui, target.id, index, total, |_| true);
             }
             // Escape inside an open card closes it and focuses its marker.
             // egui drops focus on Escape before the pass, so read where it was last pass.
@@ -443,23 +435,10 @@ impl<'a> AnnotationMargin<'a> {
             });
         }
 
-        if let Some((index, key)) = step {
-            let final_index = drawn.len().saturating_sub(1);
-            let to = match key {
-                Key::ArrowDown => (index + 1).min(final_index),
-                Key::ArrowUp => index.saturating_sub(1),
-                Key::Home => 0,
-                _ => final_index,
-            };
-            if let Some(entry) = drawn.get(to) {
-                // egui does not scroll to what takes focus, as a browser does.
-                ui.scroll_to_rect(entry.rect, None);
-                ctx.memory_mut(|m| {
-                    m.request_focus(entry.target);
-                    // egui's own arrow navigation would move focus again.
-                    m.move_focus(egui::FocusDirection::None);
-                });
-            }
+        if let Some(entry) = moved.and_then(|to| drawn.get(to)) {
+            // egui does not scroll to what takes focus, as a browser does.
+            ui.scroll_to_rect(entry.rect, None);
+            ctx.memory_mut(|m| m.request_focus(entry.target));
         }
 
         if ctx.input(|input| !input.pointer.any_down()) {

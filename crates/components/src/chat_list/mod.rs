@@ -21,7 +21,7 @@ use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{access::accesskit_node, setters};
 use crate::common::{focus_visible, paint_focus_inset};
-use crate::fit::{Seat, Typeahead};
+use crate::fit::{Arrows, Seat, Typeahead, hold_arrows_of, page_target, step_pressed, step_target};
 use crate::relative_time::Clock;
 use crate::text_match::{FILTER_MATCH, TextMatchQuery, text_filter};
 use crate::{
@@ -232,17 +232,6 @@ fn shown<'c>(
     conversations.iter().filter(keeps).collect()
 }
 
-/// A key's move through the rows.
-#[derive(Clone, Copy)]
-enum Step {
-    Previous,
-    Next,
-    First,
-    Last,
-    PageUp,
-    PageDown,
-}
-
 impl ChatList<'_> {
     /// Draws the list and reports what the reader did.
     pub fn show(self, ui: &mut Ui) -> ChatListResponse {
@@ -298,6 +287,7 @@ impl ChatList<'_> {
                     list.add_space(HEADER_GAP);
                 }
                 let search = SearchField::new(strings::SEARCH_CONVERSATIONS, &mut state.query)
+                    .of_view()
                     .placeholder(strings::SEARCH_CONVERSATIONS)
                     .size(Size::Sm)
                     .width(rect.width())
@@ -343,34 +333,19 @@ impl ChatList<'_> {
         let focused = list.memory(egui::Memory::focused);
         let focused_index = keys.iter().position(|key| Some(row_id(key)) == focused);
         let mut keyed_menu = None;
-        if let Some(index) = focused_index {
-            let step = list.input_mut(|input| {
-                // Alt+arrows belong to others.
-                if input.modifiers.alt {
-                    return None;
-                }
-                [
-                    (Key::ArrowUp, Step::Previous),
-                    (Key::ArrowDown, Step::Next),
-                    (Key::Home, Step::First),
-                    (Key::End, Step::Last),
-                    (Key::PageUp, Step::PageUp),
-                    (Key::PageDown, Step::PageDown),
-                ]
-                .into_iter()
-                .find(|(key, _)| input.consume_key(Modifiers::NONE, *key))
-                .map(|(_, step)| step)
-            });
-            let end = keys.len() - 1;
+        if let (Some(row), Some(index)) = (focused, focused_index) {
+            hold_arrows_of(&list, row);
             let page = state.page.max(1);
-            let target = step.map(|step| match step {
-                Step::Previous => index.saturating_sub(1),
-                Step::Next => (index + 1).min(end),
-                Step::First => 0,
-                Step::Last => end,
-                Step::PageUp => index.saturating_sub(page),
-                Step::PageDown => (index + page).min(end),
+            let [down, up] = list.input(|input| {
+                [Key::PageDown, Key::PageUp]
+                    .map(|key| !input.modifiers.any() && input.key_pressed(key))
             });
+            let target = if down || up {
+                page_target(down, index, page, keys.len(), |_| true)
+            } else {
+                step_pressed(&list, Arrows::Vertical, false)
+                    .and_then(|step| step_target(step, index, keys.len(), |_| true))
+            };
             // The space of a title being typed is a letter: the focused row takes no press.
             let pause = crate::fit::TYPEAHEAD_PAUSE;
             state.typeahead.hold_space(&list, pause);
@@ -386,8 +361,6 @@ impl ChatList<'_> {
             if let Some(key) = target.or(found).and_then(|target| keys.get(target)) {
                 state.focus = Some((*key).to_owned());
                 state.keyboard = true;
-                // egui's own arrow navigation would move focus again.
-                list.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
             let has_menu = rows.get(index).is_some_and(|&row| self.has_menu(row));
             if crate::menu::context_menu_shortcut(list.ctx(), has_menu) {

@@ -1,11 +1,11 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
-use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, info_labeled},
     setters,
 };
 use crate::common::{keep_size, live_region, muted_text};
+use crate::common::{keys::lines_focused, memory};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
@@ -408,8 +408,10 @@ impl<'a> Dialog<'a> {
             ctx.input_mut(|input| crate::common::press::take(input, Modifiers::COMMAND, Key::Enter))
         };
         // Taken before the content, so the control that has focus, which egui presses on any
-        // Enter, is left alone; a text box reads its keys first (RC-DIALOG-6.1).
-        if on_top && self.primary.is_some() && !ctx.text_edit_focused() {
+        // Enter, is left alone; a text box reads its keys first, and in a text of several lines
+        // the chord is the text's own (RC-DIALOG-6.1).
+        let in_text = || ctx.text_edit_focused() || lines_focused(ctx);
+        if on_top && self.primary.is_some() && !in_text() {
             control.run_primary = take_submit();
         }
         let escape_dismiss = self.dismiss && self.escape_dismiss;
@@ -467,7 +469,7 @@ impl<'a> Dialog<'a> {
             false
         };
         let top = super::stack_touch(ctx, id);
-        if top && primary_ready && take_submit() {
+        if top && primary_ready && !lines_focused(ctx) && take_submit() {
             control.run_primary = true;
         }
         if control.run_primary && primary_ready && parts.action.is_none() {

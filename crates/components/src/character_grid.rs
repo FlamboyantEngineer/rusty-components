@@ -351,7 +351,11 @@ impl<'a> CharacterGrid<'a> {
         let inner = frame.show(ui, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = PART_GAP;
-            chosen = self.contents(ui, id, &theme, &mut memory, &label);
+            // A locked form around the grid takes no character (RC-FORM-1.13).
+            let locked = crate::form::read_only(ui);
+            chosen = self
+                .contents(ui, id, &theme, &mut memory, &label)
+                .filter(|_| !locked);
         });
         let response = inner.response;
         members.join(&response);
@@ -386,6 +390,7 @@ impl<'a> CharacterGrid<'a> {
             ui,
             id,
             SearchField::new(strings::SEARCH_CHARACTERS, &mut memory.query)
+                .of_view()
                 .size(Size::Sm)
                 .placeholder(strings::SEARCH_CHARACTERS),
             self.auto_focus,

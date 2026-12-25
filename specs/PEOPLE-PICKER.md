@@ -35,9 +35,10 @@ search), result pages, restore, undo and the field menu, form values and an owne
 - **3.1** The response's `query` holds the text the reader typed (empty before a search, after a
   pick and after clearing) and `query_changed` tells when it changed; the caller searches and
   passes the people found to `results` (with `loading` while it searches), which the list shows
-  as given. Every person a search returns stays known while `search_key` stays the same, so their
-  chip and name keep showing after later results leave them out; an id no source gives shows
-  itself.
+  as given. The last 1,000 people that searches returned stay known while `search_key` stays the
+  same, and a chosen one always, so their chip and name keep showing after later results leave
+  them out, also when the caller sets a value that holds them afterwards; an id no source gives
+  shows itself.
 - **3.2** Before a search the list starts with `current_user`, whose name is followed by a muted
   "(you)" that their option's name includes, wherever they are listed.
 - **3.3** Before a search, `known_people` follow without a heading and then `recent` people under

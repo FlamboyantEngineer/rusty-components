@@ -5,14 +5,15 @@
 use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::sort::OrderOnce as _;
-use crate::common::{access, setters};
+use crate::common::{access, rove::Group, setters};
+use crate::fit::Arrows;
 use std::collections::HashMap;
 
 use egui::accesskit::{AriaCurrent, Toggled};
 use egui::epaint::{Mesh, PathShape, PathStroke};
 use egui::{
-    Color32, CursorIcon, Id, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
-    Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -225,7 +226,7 @@ impl<'a> StateMachineSequence<'a> {
         reason = "one pass: measure, lay out, interact, paint"
     )]
     pub fn show(self, ui: &mut Ui) -> StateMachineSequenceResponse {
-        let id = ui.make_persistent_id(("state-machine-sequence", &self.label));
+        let id = memory::own_id(ui, ("state-machine-sequence", &self.label));
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let mut result = StateMachineSequenceResponse {
@@ -345,7 +346,7 @@ impl<'a> StateMachineSequence<'a> {
         });
 
         let group = egui::UiBuilder::new()
-            .id_salt(("state-machine-sequence", &self.label))
+            .id_salt(("state-machine-sequence", id))
             .layout(egui::Layout::top_down(egui::Align::Min))
             .accessibility_role(Role::Group)
             .accessibility_label(self.label.clone());
@@ -626,13 +627,7 @@ fn state_row(
     result: &mut StateMachineSequenceResponse,
 ) -> Vec<(usize, Response)> {
     let sequence = pass.sequence;
-    let enabled: Vec<usize> = sequence
-        .states
-        .iter()
-        .enumerate()
-        .filter(|(_, state)| !state.disabled)
-        .map(|(index, _)| index)
-        .collect();
+    let usable = |at: usize| sequence.states.get(at).is_some_and(|state| !state.disabled);
     let mut responses = Vec::new();
     let mut moved: Option<String> = None;
     for (index, state) in sequence.states.iter().enumerate() {
@@ -686,33 +681,10 @@ fn state_row(
         }
         if response.has_focus() {
             memory.focused = Some(state.id.clone());
-            if let Some(at) = enabled.iter().position(|&i| i == index) {
-                let next = ui.input_mut(|input| {
-                    let mut step = None;
-                    if !input.modifiers.is_none() {
-                        return step;
-                    }
-                    for (key, to) in [
-                        (Key::ArrowRight, Some(at + 1)),
-                        (Key::ArrowDown, Some(at + 1)),
-                        (Key::ArrowLeft, at.checked_sub(1)),
-                        (Key::ArrowUp, at.checked_sub(1)),
-                        (Key::Home, Some(0)),
-                        (Key::End, Some(enabled.len() - 1)),
-                    ] {
-                        if input.consume_key(Modifiers::NONE, key) {
-                            // No wrapping: past an end, focus stays.
-                            step = Some(to.unwrap_or(0).min(enabled.len() - 1));
-                        }
-                    }
-                    step
-                });
-                if let Some(state) = next
-                    .and_then(|next| enabled.get(next))
-                    .and_then(|at| sequence.states.get(*at))
-                {
-                    moved = Some(state.id.clone());
-                }
+            let keys = Group::line(Arrows::Both);
+            let target = keys.target(ui, widget, index, sequence.states.len(), usable);
+            if let Some(state) = target.and_then(|target| sequence.states.get(target)) {
+                moved = Some(state.id.clone());
             }
         }
         if response.clicked() && !state.disabled {
@@ -733,9 +705,7 @@ fn state_row(
         responses.push((index, response));
     }
     if let Some(next) = moved {
-        // The arrow's target becomes the tab stop and takes focus next pass; egui's own
-        // directional focus is turned away.
-        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        // The arrow's target becomes the tab stop and takes focus next pass.
         memory.focused = Some(next.clone());
         memory.pending = Some(next);
         memory.pointer_focus = false;

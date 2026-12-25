@@ -237,7 +237,7 @@ impl<'a> SignaturePad<'a> {
     /// Draws the pad.
     pub fn show(self, ui: &mut Ui) -> SignaturePadResponse {
         let Self {
-            options,
+            mut options,
             value,
             committed,
             modes,
@@ -247,7 +247,7 @@ impl<'a> SignaturePad<'a> {
             validate,
         } = self;
         let committed = committed.map(|saved| saved.0);
-        let (field, salt) = options.field();
+        let (field, salt) = options.field(ui);
         let enabled = options.enabled && ui.is_enabled();
         let locked = !enabled || options.read_only;
         let decide = |value: &Option<SignatureValue>, shown: bool| {

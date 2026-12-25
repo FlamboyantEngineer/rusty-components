@@ -397,6 +397,7 @@ fn show_engine(
     }
 
     let focused = response.has_focus();
+    crate::common::keys::note_lines(&response);
     if focused {
         ui.memory_mut(|memory| {
             memory.set_focus_lock_filter(

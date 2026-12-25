@@ -343,7 +343,11 @@ impl<'a> PropertySection<'a> {
         let theme = Theme::of(ui);
         let panel = panel_info(ui);
         let key = self.key.clone().unwrap_or_else(|| self.title.clone());
-        let id = ui.make_persistent_id(("property-section", &key));
+        let id = if self.key.is_some() {
+            ui.make_persistent_id(("property-section", &key))
+        } else {
+            memory::own_id(ui, ("property-section", &key))
+        };
         // `.ui-property-section__content { padding: 0 10px 12px }`.
         let level = Level::begin(
             ui,
@@ -530,7 +534,7 @@ impl<'a> PropertyCard<'a> {
     ) -> PropertyDisclosureResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let id = ui.make_persistent_id(("property-card", &self.title));
+        let id = memory::own_id(ui, ("property-card", &self.title));
         // `.ui-property-card__body { padding: 6px 8px 8px }` inside a 1px border.
         let level = Level::begin(
             ui,

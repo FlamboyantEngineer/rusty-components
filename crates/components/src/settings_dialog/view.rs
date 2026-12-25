@@ -477,6 +477,7 @@ impl<'a> SettingsView<'a> {
         let mut search_ui =
             view.new_child(UiBuilder::new().id_salt("search").max_rect(search_rect));
         let typed = SearchField::new(strings::SEARCH_SETTINGS, &mut state.query)
+            .of_view()
             .placeholder(strings::SEARCH)
             .width(search_rect.width())
             .show(&mut search_ui);

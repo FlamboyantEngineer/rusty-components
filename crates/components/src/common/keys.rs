@@ -12,6 +12,26 @@ pub(crate) fn removal_pressed(ui: &Ui) -> bool {
     })
 }
 
+/// Where the text of several lines that last had focus is kept.
+fn lines_id() -> Id {
+    Id::unique("rusty-components/focused-lines")
+}
+
+/// Notes that `response` is a text of several lines, so [`lines_focused`] knows it while it has
+/// focus. Every such editor calls it as it draws.
+pub(crate) fn note_lines(response: &egui::Response) {
+    if response.has_focus() {
+        super::memory::store(&response.ctx, lines_id(), response.id);
+    }
+}
+
+/// Whether focus is in a text of several lines, where Control+Enter belongs to the text
+/// (RC-DIALOG-6.1).
+pub(crate) fn lines_focused(ctx: &Context) -> bool {
+    let focused = ctx.memory(egui::Memory::focused);
+    focused.is_some() && focused == super::memory::load(ctx, lines_id())
+}
+
 /// Takes `key` from the input when it was pressed with exactly `modifiers`. egui's `consume_key`
 /// lets extra Shift and Alt pass, so asking for the bare key first also takes Shift with it, and a
 /// shortcut of the host's with Alt (RC-FOCUS-1.8).

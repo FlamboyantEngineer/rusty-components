@@ -1,15 +1,13 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
-use crate::common::keys::take_exact;
 use crate::common::memory;
+use crate::common::rove::Group;
 use crate::common::{
     access::{accesskit_node, info_labeled},
     setters,
 };
-use egui::{
-    Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role,
-    vec2,
-};
+use crate::fit::Arrows;
+use egui::{Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role, vec2};
 use rusty_theme::{Theme, Weight};
 
 use crate::{
@@ -443,37 +441,20 @@ impl<'a> Accordion<'a> {
 /// `ArrowDown` and `ArrowUp` move between the group's enabled triggers, wrapping; Home and End go to
 /// the first and last (RC-DISCLOSURE-4.2).
 fn move_between_triggers(ui: &Ui, triggers: &[(Id, bool)]) {
-    let enabled: Vec<Id> = triggers
-        .iter()
-        .filter(|(_, enabled)| *enabled)
-        .map(|(id, _)| *id)
-        .collect();
-    let Some(focused) = ui.memory(egui::Memory::focused) else {
+    let focused = ui.memory(egui::Memory::focused);
+    let at = triggers.iter().position(|(id, _)| Some(*id) == focused);
+    let Some((at, &(id, _))) = at.and_then(|at| Some((at, triggers.get(at)?))) else {
         return;
     };
-    let Some(index) = enabled.iter().position(|id| *id == focused) else {
-        return;
+    let keys = Group {
+        arrows: Arrows::Vertical,
+        wraps: true,
+        ends: true,
     };
-    let count = enabled.len();
-    let target = ui.input_mut(|input| {
-        if take_exact(input, Modifiers::NONE, Key::ArrowDown) {
-            Some((index + 1) % count)
-        } else if take_exact(input, Modifiers::NONE, Key::ArrowUp) {
-            Some((index + count - 1) % count)
-        } else if take_exact(input, Modifiers::NONE, Key::Home) {
-            Some(0)
-        } else if take_exact(input, Modifiers::NONE, Key::End) {
-            Some(count - 1)
-        } else {
-            None
-        }
-    });
-    if let Some(&target) = target.and_then(|target| enabled.get(target)) {
-        ui.memory_mut(|memory| {
-            memory.request_focus(target);
-            // egui moves focus by arrow keys on its own too: the key is handled here.
-            memory.move_focus(egui::FocusDirection::None);
-        });
+    let enabled = |at: usize| triggers.get(at).is_some_and(|(_, enabled)| *enabled);
+    let target = keys.target(ui, id, at, triggers.len(), enabled);
+    if let Some((target, _)) = target.and_then(|target| triggers.get(target)) {
+        ui.memory_mut(|memory| memory.request_focus(*target));
     }
 }
 

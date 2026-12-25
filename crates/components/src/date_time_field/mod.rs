@@ -302,8 +302,8 @@ fn cut(moment: Moment, granularity: Granularity) -> Moment {
 
 impl DateTimeField<'_> {
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> DateTimeFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> DateTimeFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
@@ -1012,7 +1012,8 @@ impl DateTimeField<'_> {
         }
     }
 
-    /// Issues and commit: Enter, focus leaving the field, or a pick (RC-DATE-TIME-FIELD-1.3).
+    /// Issues and commit: Enter, focus leaving the field, a pick or a step
+    /// (RC-DATE-TIME-FIELD-1.3).
     fn settle(
         &self,
         ui: &Ui,
@@ -1035,7 +1036,7 @@ impl DateTimeField<'_> {
         }
         // Locking the field takes its focus, which commits nothing (RC-FIELD-6.7).
         let did_commit = pass.editable
-            && (run.enter || left || run.commit_now)
+            && (run.enter || left || run.commit_now || run.stepped)
             && own.is_none()
             && run.memory.committed.as_ref() != Some(&key);
         let empty = key.is_empty() && !filled.incomplete;
@@ -1140,6 +1141,9 @@ struct Run {
     open_changed: Option<bool>,
     changed: bool,
     commit_now: bool,
+    /// The wheel, a step button or assistive technology stepped a segment, which commits at once
+    /// (RC-DATE-TIME-FIELD-1.3).
+    stepped: bool,
     pressed_inside: bool,
 }
 
@@ -1237,16 +1241,20 @@ impl Pass {
             node.add_action(Action::Decrement);
             node.add_action(Action::SetValue);
         });
+        // No focus leaves a field it never was in, so a date set from outside commits at once too.
+        let commits = at.1.is_time() || !run.memory.had_focus && self.focused_segment(ui).is_none();
         if let Some(number) = crate::common::access::asked_number(response)
             && let Some(shown) = run.memory.parts.get_mut(at.0)
         {
             shown.set_number(at.1, number, self.cycle);
             run.memory.typed = None;
             run.edited = true;
+            run.stepped |= commits;
         }
         let steps = crate::common::access::asked_steps(response);
         if steps != 0 {
             self.step(run, at, steps);
+            run.stepped |= commits;
         }
     }
 
@@ -1257,6 +1265,7 @@ impl Pass {
             return;
         }
         self.step(run, at, notches);
+        run.stepped = true;
         ui.input_mut(|input| {
             input.smooth_scroll_delta = Vec2::ZERO;
         });
@@ -1283,6 +1292,7 @@ impl Pass {
             if response.clicked() {
                 let at = run.memory.last_time.unwrap_or((0, Kind::Hour));
                 self.step(run, at, if later { 1 } else { -1 });
+                run.stepped = true;
                 if let Some(at) = run.memory.last_time {
                     ui.memory_mut(|m| m.request_focus(self.segment_id(at)));
                 }

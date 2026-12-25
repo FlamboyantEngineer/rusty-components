@@ -558,14 +558,13 @@ fn trace_steps_keep_their_own_state() {
     assert!(!harness.shows_label("at noon"));
 }
 
-// RC-REACTION-BAR-1.9: a chip is known by its emoji: when the focused one leaves, focus goes to
-// the add button, not to the chip that takes its place.
+// RC-REACTION-BAR-1.9: when the focused chip leaves, focus goes to the next one, else the
+// previous one, else the add button.
 #[test]
-fn a_leaving_reaction_hands_focus_to_the_add_button() {
-    let list = vec![
-        Reaction::new("👍").people(["Ana Lima"]).reacted(true),
-        Reaction::new("🎉").people(["Ben Ode", "Cleo Diaz"]),
-    ];
+fn a_leaving_reaction_hands_focus_to_the_next_one() {
+    let list = ["👍", "🎉", "🚀"]
+        .map(|emoji| Reaction::new(emoji).people(["Ana Lima"]).reacted(true))
+        .to_vec();
     let mut harness = Harness::new_ui_state(
         |ui, list: &mut Vec<Reaction>| {
             if let Some((emoji, false)) = ReactionBar::new(list).show(ui).toggled {
@@ -575,11 +574,14 @@ fn a_leaving_reaction_hands_focus_to_the_add_button() {
         list,
     );
     harness.run_steps(2);
-    harness.get_by_label_contains("👍 1").focus();
+    harness.get_by_label_contains("🎉 1").focus();
     harness.run_steps(2);
-    harness.press(egui::Key::Enter).run_steps(3);
-    assert_eq!(harness.state().len(), 1);
-    assert_eq!(focused_label(&harness).as_deref(), Some("Add reaction"));
+    for next in ["🚀 1", "👍 1", "Add reaction"] {
+        harness.press(egui::Key::Enter).run_steps(3);
+        let focused = focused_label(&harness).unwrap_or_default();
+        assert!(focused.contains(next), "{focused:?} has focus, not {next}");
+    }
+    assert_eq!(harness.state().len(), 0);
 }
 
 /// A menu of a home link, two items and a disabled one, its open item held by the caller.

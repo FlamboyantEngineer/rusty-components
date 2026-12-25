@@ -1180,11 +1180,12 @@ fn rc_pdf_viewer_2_4_bounds_links() {
     assert_eq!(harness.query_all_by_role(Role::Link).count(), 1);
 }
 
-// RC-PDF-VIEWER-2.4: a short form is a link and opens as written, and white space at the ends of an
-// address is left out of it; a control character inside one and a relative address make no link.
+// RC-PDF-VIEWER-2.4: an address opens as written, without white space at its ends; a control character
+// inside one, a web address without its slashes and a relative address make no link.
 #[test]
 fn rc_pdf_viewer_2_4_checks_the_addresses_of_links() {
     let addresses = [
+        "HTTP://example.com",
         "http:page",
         r" https://example.com/padded\r\n",
         r"https://example.com/a\tb",
@@ -1198,10 +1199,10 @@ fn rc_pdf_viewer_2_4_checks_the_addresses_of_links() {
         link(&format!("0 {} 200 {top}", top - 30), address)
     });
     let entries = "/MediaBox [0 0 300 300] /Annots \
-        [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R]";
+        [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R]";
     let mut harness = open(Host::new(Some(page_pdf(entries, "", extra))));
     assert_eq!(harness.query_all_by_role(Role::Link).count(), 2);
-    for address in ["http:page", "https://example.com/padded"] {
+    for address in ["HTTP://example.com", "https://example.com/padded"] {
         harness.click(Role::Link, address);
         // The frame that takes the click asks the platform to open the address.
         let opened = (0..4).find_map(|_| {

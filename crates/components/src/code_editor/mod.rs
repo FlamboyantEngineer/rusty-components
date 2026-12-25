@@ -296,7 +296,8 @@ impl<'a> CodeEditor<'a> {
     }
 
     /// Shows the editor.
-    pub fn show(self, ui: &mut Ui) -> CodeEditorResponse {
+    pub fn show(mut self, ui: &mut Ui) -> CodeEditorResponse {
+        self.read_only |= crate::form::read_only(ui);
         let enabled = self.enabled && ui.is_enabled();
         crate::common::wrap_for(ui, self.width.unwrap_or_else(|| ui.available_width()));
         crate::common::enabled_ui(ui, enabled, |ui| self.show_inner(ui, enabled)).inner
@@ -306,17 +307,20 @@ impl<'a> CodeEditor<'a> {
         crate::common::upright(ui, |ui| self.show_inner_upright(ui, enabled))
     }
 
+    /// The ids of the editor and its text, for one no field gave them.
+    fn own_ids(&self, ui: &Ui) -> (Id, Id) {
+        let id = match (&self.id_salt, &self.label) {
+            (Some(salt), _) => ui.make_persistent_id(salt),
+            (None, Some(label)) => crate::common::memory::own_id(ui, ("code-editor", label)),
+            (None, None) => ui.next_auto_id(),
+        };
+        (id, id.with("input"))
+    }
+
     /// [`Self::show_inner`] in a layout that runs down from the top left.
     fn show_inner_upright(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
         let theme = Theme::of(ui);
-        let (id, text_id) = self.ids.unwrap_or_else(|| {
-            let id = match (&self.id_salt, &self.label) {
-                (Some(salt), _) => ui.make_persistent_id(salt),
-                (None, Some(label)) => ui.make_persistent_id(("code-editor", label)),
-                (None, None) => ui.next_auto_id(),
-            };
-            (id, id.with("input"))
-        });
+        let (id, text_id) = self.ids.unwrap_or_else(|| self.own_ids(ui));
         let metrics = self.metrics(&theme);
         let editable = enabled && !self.read_only;
 
@@ -422,7 +426,7 @@ impl<'a> CodeEditor<'a> {
         if outcome.changed || search_replaced {
             response.mark_changed();
         }
-        self.fold_line_breaks(&mut response);
+        self.keep_lines(&mut response);
 
         // RC-CODE-EDITOR-1.11: after an edit the problems mark the text drawn, not the one before.
         if response.changed() {
@@ -615,9 +619,11 @@ impl<'a> CodeEditor<'a> {
     }
 
     /// RC-CODE-EDITOR-1.7: in a single line, line breaks that arrived another way become spaces in
-    /// place.
-    fn fold_line_breaks(&mut self, response: &mut egui::Response) {
-        if !self.multiline && self.value.contains('\n') {
+    /// place. A text of several lines keeps Control+Enter from a dialog around it (RC-DIALOG-6.1).
+    fn keep_lines(&mut self, response: &mut egui::Response) {
+        if self.multiline {
+            crate::common::keys::note_lines(response);
+        } else if self.value.contains('\n') {
             *self.value = self.value.replace('\n', " ");
             response.mark_changed();
         }

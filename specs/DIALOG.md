@@ -60,7 +60,9 @@
 
 - **6.1** Control+Enter (Command+Enter on macOS) runs the primary action when it can run, once
   however long it is held, and does nothing to the control that has focus: no button is pressed
-  and no list, menu or calendar opens. A text box reads its keys first.
+  and no list, menu or calendar opens. A text box reads its keys first. In a text of several lines
+  (a textarea, a code editor, a rich text editor, a composer) the chord belongs to the text and
+  never runs the action.
 - **6.3** `DialogControl::run_primary_action` runs it from the content as a press would, and
   `DialogControl::close` closes the dialog.
 

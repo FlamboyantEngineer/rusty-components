@@ -147,10 +147,11 @@ impl<'a> MathField<'a> {
     }
 
     /// Shows the field.
-    pub fn show(self, ui: &mut Ui) -> MathFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> MathFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("math-field", salt)),
-            None => ui.make_persistent_id(("math-field", &self.label)),
+            None => memory::own_id(ui, ("math-field", &self.label)),
         };
         let kept_id = id.with("kept");
         let mut kept: Kept = memory::load(ui.ctx(), kept_id).unwrap_or_default();

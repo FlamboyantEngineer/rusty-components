@@ -755,3 +755,106 @@ fn a_line_stands_over_the_footer() {
         "{between:?}"
     );
 }
+
+/// A wizard whose check runs until the harness lets it fail, over the step `draw` draws.
+fn pending_step<T: 'static>(
+    value: T,
+    draw: impl Fn(&mut egui::Ui, &mut T) + 'static,
+) -> Harness<'static, (WizardCheck, T)> {
+    let steps = [WizardStep::new("only", "Only")];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 900.0))
+        .build_ui_state(
+            move |ui, (check, value): &mut (WizardCheck, T)| {
+                let _ = Wizard::new("pending", &steps)
+                    .validate(|_, _| check.clone())
+                    .show(ui, |ui, _| draw(ui, value));
+            },
+            (WizardCheck::Pending, value),
+        );
+    harness.run_steps(3);
+    harness
+}
+
+// RC-WIZARD-2.2, RC-FORM-1.13: while the step's check runs its field keeps focus and refuses
+// edits, so the check answers for the value that moves on; a failed check opens it again.
+#[test]
+fn a_field_keeps_focus_and_refuses_edits_while_the_check_runs() {
+    let mut harness = pending_step(String::new(), |ui, name| {
+        let _ = TextField::new("Name", name).show(ui);
+    });
+    harness.click(Role::TextInput, "Name").run_steps(2);
+    harness.type_in(Role::TextInput, "Name", "Ana").run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    harness.event(egui::Event::Text("Bob".to_owned()));
+    harness.run_steps(3);
+    assert_eq!(harness.state().1, "Ana");
+    assert!(harness.has_focus(Role::TextInput, "Name"));
+
+    harness.state_mut().0 = WizardCheck::Fail("Taken".to_owned());
+    harness.run_steps(3);
+    harness.event(egui::Event::Text("Bob".to_owned()));
+    harness.run_steps(3);
+    assert_eq!(harness.state().1, "AnaBob");
+}
+
+// RC-FORM-1.13: a locked step refuses edits in every kind of control, one without a field around
+// it too.
+#[test]
+fn every_control_refuses_edits_while_the_check_runs() {
+    #[derive(Clone, Debug, Default, PartialEq)]
+    struct Values {
+        ticked: bool,
+        on: bool,
+        agreed: Option<bool>,
+        choice: u8,
+        segment: u8,
+        code: String,
+        note: String,
+        plain: String,
+        search: String,
+        number: Option<rusty_components::Decimal>,
+        facets: Vec<String>,
+    }
+    let mut harness = pending_step(Values::default(), |ui, values| {
+        ui.add(rusty_components::Checkbox::new(&mut values.ticked, "Tick"));
+        ui.add(rusty_components::Switch::new(&mut values.on, "Turn"));
+        ui.add(rusty_components::Radio::new(&mut values.choice, 1, "Pick"));
+        ui.add(rusty_components::SegmentedChoice::new(
+            &mut values.segment,
+            [(0, "Left"), (1, "Right")],
+        ));
+        let _ = rusty_components::BooleanField::new("Agree", &mut values.agreed).show(ui);
+        let _ = rusty_components::CodeField::new("Code", &mut values.code).show(ui);
+        ui.add(rusty_components::Textarea::new(&mut values.note).label("Note"));
+        ui.add(rusty_components::Input::new(&mut values.plain).label("Plain"));
+        let _ = rusty_components::SearchField::new("Search", &mut values.search).show(ui);
+        let _ = rusty_components::NumberField::new("Count", &mut values.number).show(ui);
+        let facets = [rusty_components::FacetOption::new("red", "Red")];
+        let _ = rusty_components::FacetList::new("colors", "Colors", &facets)
+            .show(ui, &mut values.facets);
+    });
+    harness.click(Role::Button, "Finish").run_steps(3);
+    for (role, label) in [
+        (Role::CheckBox, "Tick"),
+        (Role::Switch, "Turn"),
+        (Role::RadioButton, "Pick"),
+        (Role::RadioButton, "Right"),
+        (Role::CheckBox, "Red"),
+        (Role::CheckBox, "Agree"),
+    ] {
+        harness.click(role, label).run_steps(2);
+    }
+    for (role, label) in [
+        (Role::MultilineTextInput, "Code"),
+        (Role::MultilineTextInput, "Note"),
+        (Role::TextInput, "Plain"),
+        (Role::SearchInput, "Search"),
+        (Role::SpinButton, "Count"),
+    ] {
+        harness.click(role, label).run_steps(2);
+        harness.type_in(role, label, "1").run_steps(2);
+    }
+    assert_eq!(harness.state().1, Values::default());
+}

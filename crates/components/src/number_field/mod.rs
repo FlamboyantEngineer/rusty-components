@@ -242,6 +242,7 @@ impl<'a> NumberField<'a> {
 
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> NumberFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let mut field = Field::new(self.label.clone())
             .enabled(self.enabled)
             .label_layout(self.layout)
@@ -257,7 +258,7 @@ impl<'a> NumberField<'a> {
         }
         let salt = self
             .id_salt
-            .unwrap_or_else(|| egui::IdSalt::new(&self.label));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label));
         field
             .show(ui, salt, |ui, context| {
                 let (out, actual) = self.control(ui, context.id, context.control_id);

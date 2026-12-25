@@ -242,8 +242,8 @@ impl<'a> PeriodField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> PeriodFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> PeriodFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);

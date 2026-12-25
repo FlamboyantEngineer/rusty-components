@@ -312,7 +312,7 @@ impl<'a> DiagramCanvas<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(mut self, ui: &mut Ui) -> DiagramCanvasResponse {
-        let id = ui.make_persistent_id(("diagram-canvas", &self.label));
+        let id = memory::own_id(ui, ("diagram-canvas", &self.label));
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let own_announcer = self.announcer.is_none();
@@ -410,7 +410,7 @@ impl<'a> DiagramCanvas<'a> {
         let group = ui
             .scope_builder(
                 egui::UiBuilder::new()
-                    .id_salt(("diagram-canvas-group", &self.label))
+                    .id_salt(("diagram-canvas-group", id))
                     .layout(egui::Layout::top_down(egui::Align::Min))
                     .accessibility_role(egui::accesskit::Role::Group)
                     .accessibility_label(self.label.clone()),
@@ -526,6 +526,7 @@ fn toolbar(
                     ],
                 )
                 .label(strings::DIAGRAM_VIEW)
+                .of_view()
                 .size(crate::Size::Sm),
             )
             .rect

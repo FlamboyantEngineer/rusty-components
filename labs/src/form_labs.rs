@@ -1265,6 +1265,8 @@ pub struct StepLabState {
     updates: bool,
     /// When the finish started, in seconds of the lab's clock.
     finishing: Option<f64>,
+    /// When the account step's check started.
+    checking: Option<f64>,
     survey: Answers,
     survey_current: String,
     all_at_once: Answers,
@@ -1290,6 +1292,7 @@ impl Default for StepLabState {
             email: String::new(),
             updates: true,
             finishing: None,
+            checking: None,
             survey: Answers::new(),
             survey_current: String::new(),
             all_at_once: Answers::new(),
@@ -1315,16 +1318,25 @@ pub fn wizard(ui: &mut Ui, state: &mut FormState) {
         ui,
         "Steps above the panel",
         "Next checks the step's fields, then the step: the name \u{201c}taken\u{201d} fails with a \
-         message. Preferences can be skipped; Finish runs for a moment, pending.",
+         message. The check runs for a moment, in which the fields are read-only and keep focus. \
+         Preferences can be skipped; Finish runs for a moment too.",
         |ui| {
             at_width(ui, 620.0, |ui| {
                 let name = lab.name.clone();
                 let finishing = &mut lab.finishing;
+                let checking = &mut lab.checking;
                 let response = Wizard::new("signup-wizard", &steps)
                     .current(&mut lab.current)
                     .cancellable(true)
                     .label("Create an account")
-                    .validate(|step, _| {
+                    .validate(|step, first| {
+                        if first && step.id == "account" {
+                            *checking = Some(now);
+                        }
+                        if checking.is_some_and(|start| now - start < 1.2) {
+                            return WizardCheck::Pending;
+                        }
+                        *checking = None;
                         if step.id == "account" && name.trim() == "taken" {
                             WizardCheck::Fail("That name is taken. Try another.".to_owned())
                         } else {

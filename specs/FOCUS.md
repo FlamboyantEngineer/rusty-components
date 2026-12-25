@@ -33,7 +33,8 @@
 - **1.8** The arrows, Home and End move within a group (tabs, segments, radios, a rating, tags, a
   navigation rail, a dock's launchers, search results, an outline, swatches, a chart's legend, menubar
   titles, an accordion, page thumbnails, an annotation margin, the character and emoji grids and their
-  tabs and tones, relation columns, a calendar and a period grid) and in a tree or a diagram, only while no
+  tabs and tones, relation columns, the states of a sequence, a chat list's rows, a calendar and a
+  period grid) and in a tree or a diagram, only while no
   modifier key is held: with Ctrl, Alt, Shift or Cmd they are left to whoever else reads them, but
   for the uses a widget's own specification names. Tabs and radios go round at the ends; the others
   stop there.

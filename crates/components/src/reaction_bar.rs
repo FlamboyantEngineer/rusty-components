@@ -9,6 +9,7 @@ use crate::common::{memory, setters};
 use crate::{
     Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
+    fit::Seat,
     install_color_emoji,
     strings::grouped,
     tooltip::tooltip,
@@ -208,31 +209,45 @@ impl<'a> ReactionBar<'a> {
             }
             match self.presentation {
                 ReactionPresentation::Chips => {
-                    let focused_id = ui.scope_id().with("focused-chip");
-                    let left: Option<egui::Id> = memory::load(ui.ctx(), focused_id);
-                    let mut chips = Vec::with_capacity(shown.len());
-                    for (at, reaction) in shown.iter().enumerate() {
-                        let before = slice_part(&shown, ..at);
-                        let repeat = before.iter().filter(|r| r.emoji == reaction.emoji).count();
-                        let id = ui.scope_id().with(("chip", &reaction.emoji, repeat));
-                        chips.push(id);
-                        let response = self.chip(ui, id, reaction);
+                    let seat_id = ui.scope_id().with("focused-chip");
+                    let mut seat: Seat = memory::load(ui.ctx(), seat_id).unwrap_or_default();
+                    // Each chip's emoji, with a number where it repeats, and its widget.
+                    let (keys, chips): (Vec<String>, Vec<egui::Id>) = shown
+                        .iter()
+                        .enumerate()
+                        .map(|(at, reaction)| {
+                            let before = slice_part(&shown, ..at);
+                            let emoji = &reaction.emoji;
+                            let repeat = before.iter().filter(|r| r.emoji == *emoji).count();
+                            let id = ui.scope_id().with(("chip", emoji, repeat));
+                            (format!("{emoji} {repeat}"), id)
+                        })
+                        .unzip();
+                    // A chip that had focus and left hands it to the next one, else the previous
+                    // one, else the add button (RC-REACTION-BAR-1.9).
+                    let lost = seat.lost(ui, &keys, String::as_str);
+                    let heir = seat.next(&keys, String::as_str).filter(|_| lost);
+                    if let Some(id) = heir.and_then(|at| chips.get(at)) {
+                        ui.memory_mut(|memory| memory.request_focus(*id));
+                    }
+                    for (reaction, id) in shown.iter().zip(&chips) {
+                        let response = self.chip(ui, *id, reaction);
                         if self.toggles && response.clicked() {
                             toggled = Some((reaction.emoji.clone(), !reaction.reacted));
                         }
                     }
-                    // A chip that had focus and left hands it to the add button.
                     let focused = ui.memory(egui::Memory::focused);
-                    let left = left.filter(|id| focused == Some(*id) && !chips.contains(id));
-                    let chip = focused.filter(|id| chips.contains(id));
-                    ui.data_mut(|d| match chip {
-                        Some(id) => {
-                            d.insert_temp(focused_id, id);
-                        }
-                        None => d.remove::<egui::Id>(focused_id),
-                    });
+                    let mut held = keys.iter().zip(&chips);
+                    let held = held.find(|(_, id)| focused == Some(**id));
+                    let held = held.map(|(key, id)| (key.as_str(), *id));
+                    seat.note(&keys, String::as_str, held);
+                    if held.is_some() {
+                        memory::store(ui.ctx(), seat_id, seat);
+                    } else {
+                        ui.data_mut(|data| data.remove::<Seat>(seat_id));
+                    }
                     if self.toggles
-                        && let Some(emoji) = self.picker(ui, left.is_some())
+                        && let Some(emoji) = self.picker(ui, lost && heir.is_none())
                         && !self.reactions.iter().any(|r| r.emoji == emoji && r.reacted)
                     {
                         toggled = Some((emoji, true));

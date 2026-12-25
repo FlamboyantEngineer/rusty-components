@@ -230,7 +230,7 @@ impl<'a> FourSidePropertyStrip<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui) -> FourSideResponse {
-        let id = ui.make_persistent_id(("four-side-property-strip", &self.label));
+        let id = crate::common::memory::own_id(ui, ("four-side-property-strip", &self.label));
         let sides = self.sides.sides();
         let mut row = PropertyRow::new(self.label.clone()).keywords(sides.map(BoxSide::name));
         if let Some(customize) = self.row {

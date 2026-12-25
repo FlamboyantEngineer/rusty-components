@@ -27,6 +27,8 @@ struct FormScope {
     generation: u64,
     /// A submit or check is decided this pass: collapsed sections draw their fields unseen.
     checking: bool,
+    /// Every field inside refuses edits, whatever its own `read_only` says (RC-FORM-1.13).
+    read_only: bool,
 }
 
 /// The form around `ui`, if any. A form's fields end at an overlay opened inside it, since an
@@ -46,6 +48,26 @@ pub(crate) fn field_mode(ui: &Ui, own: Option<ValidationMode>) -> ValidationMode
 /// Whether the form around `ui` has been submitted, so its fields show their validation.
 pub(crate) fn revealed(ui: &Ui) -> bool {
     scope(ui).is_some_and(|form| form.revealed)
+}
+
+/// Whether the fields around `ui` are locked: they keep their value and their focus and refuse
+/// edits (RC-FORM-1.13).
+pub(crate) fn read_only(ui: &Ui) -> bool {
+    scope(ui).is_some_and(|form| form.read_only)
+}
+
+/// Draws `content` as [`Ui::scope`] does, its fields read-only while `locked`. It needs a form
+/// around it.
+pub(crate) fn lock<R>(ui: &mut Ui, locked: bool, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut builder = UiBuilder::new();
+    if let Some(form) = scope(ui).filter(|_| locked) {
+        let form = FormScope {
+            read_only: true,
+            ..form
+        };
+        builder = builder.ui_stack_info(UiStackInfo::default().with_tag_value(FORM_TAG, form));
+    }
+    ui.scope_builder(builder, content).inner
 }
 
 /// Whether a field shows its validation: from the start, after its form's first submit, or as
@@ -431,6 +453,7 @@ impl Form {
             revealed,
             generation: memory::load(ui.ctx(), id.with("generation")).unwrap_or(0),
             checking: deferred.is_some(),
+            read_only: read_only(ui),
         };
         let mut actions = FormActions::default();
         let inner = ui.scope_builder(

@@ -395,6 +395,12 @@ impl<'a> ChatModelPicker<'a> {
 
     /// Draws the trigger, and the menu while open.
     pub fn show(self, ui: &mut Ui) -> ChatModelPickerResponse {
+        self.show_in_row(ui, &mut 0.0)
+    }
+
+    /// [`Self::show`] in a composer's row: adds to `saved` how much wider the trigger is at full
+    /// size than compact (RC-MESSAGE-COMPOSER-6.4).
+    pub(crate) fn show_in_row(self, ui: &mut Ui, saved: &mut f32) -> ChatModelPickerResponse {
         let mut out = ChatModelPickerResponse::default();
         let id = ui.make_persistent_id(self.id_salt);
         // A key finds the choice from any place; without one it is this picker's.
@@ -446,28 +452,31 @@ impl<'a> ChatModelPicker<'a> {
         let effort_label = effort.map(|e| e.label.as_str());
         let name = strings::chat_model_trigger(&model.label, effort_label);
         let theme = Theme::of(ui);
-        let button = if self.compact {
-            Button::icon(model.glyph.unwrap_or(Glyph::Sparkles), name.clone())
-        } else {
-            let mut button = Button::new(trigger_text(&theme, &model.label, effort_label));
-            if let Some(glyph) = model.glyph {
-                button = button.start_glyph(glyph);
-            }
-            button.end_glyph(Glyph::ChevronDown)
-        };
         let popup_id = id.with("menu");
         let open = Popup::is_id_open(ui.ctx(), popup_id);
-        let response = ui.add(
+        let button = |compact: bool| {
+            let button = if compact {
+                Button::icon(model.glyph.unwrap_or(Glyph::Sparkles), name.clone())
+            } else {
+                let mut button = Button::new(trigger_text(&theme, &model.label, effort_label));
+                if let Some(glyph) = model.glyph {
+                    button = button.start_glyph(glyph);
+                }
+                button.end_glyph(Glyph::ChevronDown)
+            };
             button
                 .variant(Variant::Ghost)
                 .size(Size::Sm)
                 .name(name.clone())
-                .tooltip(name)
+                .tooltip(name.clone())
                 .enabled(enabled)
                 // Disabled on its own it stays focusable, as the composer's send button does.
                 .focusable_when_disabled(self.composer_enabled)
-                .selected(open),
-        );
+                .selected(open)
+        };
+        let other = button(!self.compact).natural_width(ui);
+        let response = ui.add(button(self.compact));
+        *saved += (response.rect.width() - other).abs();
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_has_popup(egui::accesskit::HasPopup::Menu);
             node.set_expanded(open);

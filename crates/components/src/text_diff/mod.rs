@@ -68,7 +68,7 @@ pub struct TextDiff<'a> {
     new_text: &'a str,
     layout: TextDiffLayout,
     context: usize,
-    id_salt: IdSalt,
+    id_salt: Option<IdSalt>,
     label: Option<String>,
     max_height: f32,
     line_widget: Option<LineWidget<'a>>,
@@ -120,7 +120,7 @@ impl<'a> TextDiff<'a> {
             new_text,
             layout: TextDiffLayout::Unified,
             context: 3,
-            id_salt: IdSalt::new("rusty-text-diff"),
+            id_salt: None,
             label: None,
             max_height: 360.0,
             line_widget: None,
@@ -136,7 +136,7 @@ impl<'a> TextDiff<'a> {
 
     /// Tells diffs of the same texts apart.
     pub fn id_salt(mut self, id_salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
+        self.id_salt = Some(IdSalt::new(id_salt));
         self
     }
 
@@ -162,7 +162,10 @@ impl<'a> TextDiff<'a> {
     fn show_upright(mut self, ui: &mut Ui) -> TextDiffResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let id = ui.make_persistent_id(("rusty-text-diff", &self.id_salt));
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, "rusty-text-diff"));
+        let id = ui.make_persistent_id(("rusty-text-diff", &salt));
         let mut state = self.load(ui, id);
         let diffed = self.diffed(ui, id, state.key);
         let counts = count_changes(&diffed.blocks);

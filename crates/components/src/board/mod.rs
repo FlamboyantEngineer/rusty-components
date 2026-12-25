@@ -342,7 +342,7 @@ impl<T> Board<'_, T> {
         ui: &mut Ui,
         mut card: impl FnMut(&mut Ui, &T, bool),
     ) -> BoardResponse {
-        let id = ui.make_persistent_id(("board", &self.label));
+        let id = crate::common::memory::own_id(ui, ("board", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         if !memory.seeded {
             memory.seeded = true;
@@ -546,7 +546,7 @@ impl<T> Board<'_, T> {
                         let mut cell_ui = ui.new_child(
                             crate::common::keyed(
                                 ui,
-                                ("cell", lane.map(|lane| &lane.id), &column.id),
+                                id.with(("cell", lane.map(|lane| &lane.id), &column.id)),
                             )
                             .max_rect(Rect::from_min_size(
                                 rect.min,
@@ -866,7 +866,7 @@ impl<T> Board<'_, T> {
             Layout::left_to_right(Align::Center)
         };
         let mut child = ui.new_child(
-            crate::common::keyed(ui, ("column", &column.id))
+            crate::common::keyed(ui, run.id.with(("column", &column.id)))
                 .max_rect(inner)
                 .layout(layout),
         );
@@ -998,14 +998,17 @@ impl<T> Board<'_, T> {
     /// A lane's header: its toggle, icon, title and count (RC-BOARD-1.3).
     fn lane_header(ui: &mut Ui, run: &mut Run, lane: &BoardLane, count: usize, width: f32) {
         let Run {
-            theme, memory, out, ..
+            id,
+            theme,
+            memory,
+            out,
         } = run;
         let tokens = theme.tokens;
         let (rect, _) =
             ui.allocate_exact_size(vec2(width.min(400.0), LANE_HEADER_HEIGHT), Sense::hover());
         let collapsed = memory.collapsed_lanes.contains(&lane.id);
         let mut child = ui.new_child(
-            crate::common::keyed(ui, ("lane", &lane.id))
+            crate::common::keyed(ui, id.with(("lane", &lane.id)))
                 .max_rect(rect.shrink2(vec2(0.0, 4.0)))
                 .layout(Layout::left_to_right(Align::Center)),
         );

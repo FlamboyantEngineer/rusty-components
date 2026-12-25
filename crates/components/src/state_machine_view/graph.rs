@@ -296,7 +296,7 @@ fn placed(
     }
     (orientation, initial).hash(&mut hasher);
     let key = hasher.finish();
-    let id = ui.make_persistent_id(("state-machine-layout", label));
+    let id = memory::own_id(ui, ("state-machine-layout", label));
     if let Some((held, places)) = memory::load::<(u64, Arc<HashMap<String, Pos2>>)>(ui.ctx(), id)
         && held == key
     {

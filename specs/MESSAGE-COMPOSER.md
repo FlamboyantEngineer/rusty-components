@@ -227,15 +227,16 @@ compact row wrapping its controls, IME key code
   closure calls `ComposerControls::send`, which draws it there instead.
 - **6.4** Compact row: the composer turns compact when the row's content at full size is wider
   than the row, and back once it fits; while compact, selects and toggles with an icon show the
-  icon alone, named by their label. `compact` reports it. Each pass the row first draws its groups
-  in a sizing pass, unseen, disabled and with `ComposerControls::compact` false, to measure them at
-  full size, and is compact that pass when they do not fit, so the mode follows controls that
-  change (a list that loads, a shorter caption, controls that come or go), the host's own
-  included, without a pass in the wrong mode. What is done in that drawing counts for nothing,
-  and the host's control closures run twice a pass, the shown drawing last. At a fixed width the
-  mode does not alternate.
+  icon alone, named by their label. `compact` reports it. The host's control closures run once a
+  pass: the row measures what it shows, and while it is compact the selects, toggles and model
+  pickers tell how much they left out, so the mode follows controls that change (a list that
+  loads, a shorter caption, controls that come or go). A pass that finds the row in the wrong mode
+  is laid out again before it shows. A host's own control that shortens itself tells what it left
+  out with `ComposerControls::left_out`; without that, the row stays compact until it also has the
+  room the control gave up as the row turned compact. At a fixed width the mode does not
+  alternate.
 - **6.5** A host's own controls: `ComposerControls::compact` and `enabled` tell a host's control
-  to drop its label or refuse interaction.
+  to drop its label or refuse interaction, and `left_out` takes the width it dropped (6.4).
 
 ## RC-MESSAGE-COMPOSER-7 Select
 

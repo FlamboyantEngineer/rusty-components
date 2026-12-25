@@ -139,8 +139,8 @@ impl<'a> MultiDateField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> MultiDateFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> MultiDateFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, stop, validation, actual) = self.control(ui, context.id);

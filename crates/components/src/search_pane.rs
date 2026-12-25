@@ -377,7 +377,9 @@ impl<'a> SearchPane<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui) -> SearchPaneResponse {
-        let salt = self.id_salt.unwrap_or_else(|| IdSalt::new("search-pane"));
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, "search-pane"));
         ui.scope_builder(
             UiBuilder::new()
                 .id_salt(salt)

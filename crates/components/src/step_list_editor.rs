@@ -280,7 +280,8 @@ impl<'a> StepListEditor<'a> {
     }
 
     /// Shows the editor of `steps`.
-    pub fn show(self, ui: &mut Ui, steps: &mut Vec<EditorStep>) -> StepListResponse {
+    pub fn show(mut self, ui: &mut Ui, steps: &mut Vec<EditorStep>) -> StepListResponse {
+        self.read_only |= crate::form::read_only(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: EditorMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         memory.focusing = memory.focus.take();

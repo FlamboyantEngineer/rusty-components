@@ -258,7 +258,7 @@ impl<'a> CommentComposer<'a> {
         let list_id = id.with("list");
         let memory_id = id.with("memory");
         let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let theme = Theme::of(ui);
 
         // The draft: the host's, or the composer's own, read from storage the first time.

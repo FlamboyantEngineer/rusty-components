@@ -269,8 +269,10 @@ impl FieldOptions {
         }
     }
 
-    /// The field around the control, and the salt its ids derive from.
-    pub fn field(&self) -> (crate::Field, egui::IdSalt) {
+    /// The field around the control, and the salt its ids derive from. Takes the lock of the
+    /// form around `ui` into `read_only` first.
+    pub fn field(&mut self, ui: &Ui) -> (crate::Field, egui::IdSalt) {
+        self.read_only |= crate::form::read_only(ui);
         let mut field = crate::Field::new(self.label.clone())
             .label_layout(self.layout)
             .required(self.required)
@@ -286,7 +288,7 @@ impl FieldOptions {
         }
         let salt = self
             .id_salt
-            .unwrap_or_else(|| egui::IdSalt::new(&self.label));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label));
         (field, salt)
     }
 }
@@ -433,6 +435,8 @@ pub(crate) struct ControlState {
     pub locked: bool,
     /// What the field shows of its checks.
     pub status: ValidationStatus,
+    /// Read-only, by the field itself or the form around it.
+    pub read_only: bool,
     /// The value differs from the committed one, in a field that offers edits.
     pub dirty: bool,
     pub enabled: bool,
@@ -484,7 +488,9 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
     rules: &PickRules<'_, T>,
     draw: impl FnOnce(&mut Ui, &crate::FieldContext, &T, ControlState) -> Control<T>,
 ) -> PickResponse<T> {
-    let (field, salt) = options.field();
+    let mut options = options.clone();
+    let (field, salt) = options.field(ui);
+    let options = &options;
     let enabled = options.enabled && ui.is_enabled();
     let mut own_name = None;
     let response = field
@@ -506,6 +512,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
             let state = ControlState {
                 locked,
                 status: decide(value, was_shown).status,
+                read_only: options.read_only,
                 dirty: !locked && committed.is_some_and(|committed| committed != value),
                 enabled,
             };
