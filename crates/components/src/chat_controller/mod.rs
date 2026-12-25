@@ -183,6 +183,8 @@ pub struct ChatController {
     held_for_edit: bool,
     last_run: Option<LastRun>,
     uploads: HashMap<String, Upload>,
+    /// The addresses of pasted pictures that left a file, let go at the next poll.
+    released: Vec<String>,
     upload_reports: Receiver<(String, u64, UploadReport)>,
     upload_sender: Sender<(String, u64, UploadReport)>,
 }
@@ -240,6 +242,7 @@ impl ChatController {
             held_for_edit: false,
             last_run: None,
             uploads: HashMap::new(),
+            released: Vec::new(),
             upload_reports,
             upload_sender,
         }

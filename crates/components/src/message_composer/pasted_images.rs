@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
 use egui::{Color32, ColorImage, Context, Id, Vec2};
 
-use crate::attachment::PASTED_IMAGE_SCHEME as SCHEME;
+use crate::attachment::{PASTED_IMAGE_SCHEME as SCHEME, is_pasted};
 use crate::common::memory;
 
 /// The longest side of the copy an address serves: a thumbnail is at most 480 points wide, and
@@ -79,11 +79,6 @@ impl ImageLoader for PastedImages {
                 .sum()
         })
     }
-}
-
-fn is_pasted(uri: &str) -> bool {
-    uri.strip_prefix(SCHEME)
-        .is_some_and(|rest| rest.starts_with("://"))
 }
 
 /// The context's loader, installed on first use.
