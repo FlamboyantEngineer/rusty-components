@@ -6,11 +6,12 @@
   Heroicons MIT notice, from the modules that keep each path beside the glyph it draws:
   `src/core/glyphs.tsx` (controls, states and everyday objects: Heroicons 2.2 outline and the
   library's own glyphs in that style), `text-glyphs.tsx` (text, fonts, number formats),
-  `view-glyphs.tsx`, `table-glyphs.tsx` and `file-glyphs.tsx` (the file badges and the documents
-  that carry an emblem, built from another path), and the glyphs drawn from several strokes,
-  `glyph-strokes.ts` (table borders, orbit) and `file-glyph-strokes.ts` (the
-  full-color circuit board, schematic, symbol library and footprint library). `Glyph::name` is
-  the source export's name without its `Path` or `Strokes` suffix.
+  `view-glyphs.tsx` (views, such as the perspective cube, zoom to fit and vertical centers
+  alignment), `table-glyphs.tsx` (tables and measures, such as the diagonal ruler) and
+  `file-glyphs.tsx` (the file badges and the documents that carry an emblem, built from another
+  path), and the glyphs drawn from several strokes, `glyph-strokes.ts` (table borders, orbit) and
+  `file-glyph-strokes.ts` (the full-color circuit board, schematic, symbol library and footprint
+  library). `Glyph::name` is the source export's name without its `Path` or `Strokes` suffix.
 - **1.2** Glyphs are drawn from their SVG path data on a 24 by 24 view box (M, L, H, V, C, S, Q,
   T, A, Z, absolute and relative), flattened to strokes with round caps (square for `bold`, as
   ui-components draws it). Every glyph parses inside its view box.
@@ -31,7 +32,7 @@
 ## RC-GLYPH-2 Names
 
 - **2.1** `Glyph::NAMED` pairs every provider name of ui-components' `GlyphName` (`chevron-down`,
-  `file-pdf`, `file-circuit-board`, …) with the glyph those
+  `file-pdf`, `file-circuit-board`, …) with the glyph the `createGlyph` calls of the glyph
   modules draw for it; `Glyph::named(name)` looks one up. Several names may
   share a glyph (`undo` and `reply`). The sync fails when a name has no glyph.
 

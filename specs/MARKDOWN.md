@@ -114,6 +114,10 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   copies the selected text whole, a chip as its label and the name it resolves to. A link or a
   chip's link still takes a press. Turning egui's `selectable_labels` off turns selection off, as
   the library's own pressable rows do for the text inside them.
+- **2.21** Inside `with_text_match` the document marks each hit of the published query as
+  `TextMatch` does (`TextMatch` through `renderNode` in ui-components): headings, paragraphs,
+  lists, quotes, link text, table header and body cells, citations, inline and fenced code, pills
+  and the label and name of reference chips. The marks change no text, size or link.
 
 ## RC-MARKDOWN-3 Accessibility
 

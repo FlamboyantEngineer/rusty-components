@@ -4,10 +4,11 @@
 
 use egui::Ui;
 use rusty_components::{
-    Button, Chat, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatTextPart, Checkbox, Choice,
-    ChoiceGroup, ChoiceOrientation, ComposerAction, ComposerInsertions, ComposerMenuItem,
-    ComposerMenuSection, Glyph, InsertOutcome, MessageReferenceData, MessageReferenceLink,
-    MessageReferencePresentation, MessageToken, Size, Submission, TokenKind,
+    Button, Chat, ChatCodePart, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatSource,
+    ChatSourcesPart, ChatTextPart, Checkbox, Choice, ChoiceGroup, ChoiceOrientation,
+    ComposerAction, ComposerInsertions, ComposerMenuItem, ComposerMenuSection, Glyph,
+    InsertOutcome, MessageReferenceData, MessageReferenceLink, MessageReferencePresentation,
+    MessageToken, Size, Submission, TokenKind,
 };
 
 use super::host::lab_time;
@@ -474,6 +475,95 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                     &state.host.log
                 },
             );
+        },
+    );
+}
+
+/// A token of `kind` over `label` where it first occurs in `text`.
+fn token_over(text: &str, kind: TokenKind, id: &str, label: &str) -> MessageToken {
+    let mut token = MessageToken::new(kind, id, label.trim_start_matches('@'));
+    let start = text.find(label).unwrap_or_default();
+    token.range = start..start + label.len();
+    token
+}
+
+/// The Search marks section (`chat-search-cases.tsx`): the words the search finds stand in every
+/// kind of text a message draws.
+pub(crate) fn search_marks(ui: &mut Ui, _lab: &mut ChatLab) {
+    let question = "@Ana Lopez, is TRIP-4 still right for Lisbon?";
+    let reply = [
+        "## Lisbon by the water",
+        "",
+        "The [Lisbon ferry times](https://example.com/lisbon-ferries) change in spring [1]. Show `lisbon-pass` at the gate.",
+        "",
+        "| Day | Lisbon plan |",
+        "| --- | --- |",
+        "| Saturday | The castle above **Lisbon** |",
+        "| Sunday | The tram from [Lisbon centre](https://example.com/centre) |",
+        "",
+        "- A Lisbon card covers the tram",
+        "",
+        "> Lisbon is hilly: bring good shoes.",
+        "",
+        "```text",
+        "lisbon-pass: two days",
+        "```",
+    ]
+    .join("\n");
+    let mut asked = text_message("search-question", READER, "2026-04-20T10:02:00", "");
+    asked.parts = vec![ChatPart::Text(ChatTextPart {
+        text: question.to_owned(),
+        tokens: vec![
+            token_over(question, TokenKind::Mention, "ana", "@Ana Lopez"),
+            token_over(
+                question,
+                TokenKind::Reference,
+                RECORDS[0].id,
+                RECORDS[0].label,
+            ),
+        ],
+        ..ChatTextPart::default()
+    })];
+    let mut answered = text_message("search-reply", PLANNER, "2026-04-20T10:02:20", &reply);
+    answered.parts.push(ChatPart::Sources(ChatSourcesPart {
+        id: None,
+        sources: vec![
+            ChatSource::new("Lisbon ferry timetable").url("https://example.com/lisbon-ferries"),
+        ],
+    }));
+    answered.parts.push(ChatPart::Code(ChatCodePart {
+        code: "route = \"Lisbon to Sintra\"".to_owned(),
+        language: Some("python".to_owned()),
+        ..ChatCodePart::default()
+    }));
+    let messages = [
+        asked,
+        answered,
+        text_message(
+            "search-other",
+            READER,
+            "2026-04-20T10:03:00",
+            "Porto can wait for the next trip.",
+        ),
+    ];
+    let mut people = assistant_people();
+    people.push(super::ana());
+    section(
+        ui,
+        "Search marks",
+        "Search for Lisbon: the words are marked where they stand, in the heading, the prose, the links, the table, the list, the quote, the inline and fenced code, the code part and the reference chip's name. Search for Ana to mark the mention. The current match's message is tinted; Enter steps to the next.",
+        |ui| {
+            let found = |reference: &MessageReferenceData| Some(lookup(reference));
+            let resolve: rusty_components::MessageReferenceResolver<'_> = &found;
+            let _ = narrow(ui, 640.0, |ui| {
+                Chat::new("lab-search", &messages, &people, READER)
+                    .conversation("lab-search")
+                    .title("Trip planner")
+                    .height(620.0)
+                    .references(resolve)
+                    .searchable(true)
+                    .show(ui)
+            });
         },
     );
 }

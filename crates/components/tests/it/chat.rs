@@ -752,6 +752,116 @@ fn rc_chat_5_3_search_steps_through_matches() {
     );
 }
 
+/// Each painted text holding `part` with the parts of it drawn on a mark.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only text carries marks, and egui adds more"
+)]
+fn marked_in(harness: &Harness<'_>, part: &str) -> Vec<Vec<String>> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains(part) => {
+                let job = &shape.galley.job;
+                Some(
+                    job.sections
+                        .iter()
+                        .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
+                        .filter(|section| {
+                            // Inline code keeps its own surface; a mark tints it otherwise.
+                            section.format.background
+                                != rusty_theme::Theme::of_ctx(&harness.ctx).surface()
+                        })
+                        .filter_map(|section| {
+                            job.text
+                                .get(section.byte_range.start.0..section.byte_range.end.0)
+                        })
+                        .map(str::to_owned)
+                        .collect(),
+                )
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+// RC-CHAT-5.3, RC-MARKDOWN-2.21, RC-TEXT-MATCH-2.5: the search marks the words themselves wherever
+// a message shows them: prose, links, inline code, table cells, reference chips and code parts.
+#[test]
+fn rc_chat_5_3_search_marks_the_words_where_they_show() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui(|ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let markdown = message(
+                "m1",
+                Some("ana"),
+                "2026-03-02T09:40:00Z",
+                "See [the harbour map](https://example.com/map) at the `harbour-pass` gate.\n\n\
+                 | Stop | Note |\n| --- | --- |\n| Harbour | Ferry |",
+            );
+            let question = "Is TRIP-4 near the harbour?";
+            let mut token = MessageToken::new(TokenKind::Reference, "trip-4", "TRIP-4");
+            token.range = 3..9;
+            let mut plain = message("m2", Some("me"), "2026-03-02T09:41:00Z", "");
+            plain.parts = vec![ChatPart::Text(ChatTextPart {
+                text: question.to_owned(),
+                tokens: vec![token],
+                format: Some(rusty_components::ChatTextFormat::Plain),
+                ..ChatTextPart::default()
+            })];
+            let mut code = message("m3", Some("ana"), "2026-03-02T09:42:00Z", "");
+            code.parts = vec![ChatPart::Code(rusty_components::ChatCodePart {
+                code: "stop = \"harbour\"".to_owned(),
+                ..rusty_components::ChatCodePart::default()
+            })];
+            let messages = [markdown, plain, code];
+            let participants = people();
+            let lookup = |_: &rusty_components::MessageReferenceData| {
+                Some(rusty_components::MessageReferencePresentation {
+                    name: Some("Harbour walk".to_owned()),
+                    ..rusty_components::MessageReferencePresentation::default()
+                })
+            };
+            let _ = Chat::new("chat", &messages, &participants, "me")
+                .now(NOW)
+                .searchable(true)
+                .references(&lookup)
+                .show(ui);
+        });
+    harness.run_steps(4);
+    assert_eq!(marked_in(&harness, "harbour map"), [Vec::<String>::new()]);
+    harness
+        .click(Role::Button, "Search this conversation")
+        .run();
+    harness
+        .type_in(Role::SearchInput, "Search this conversation", "harbour")
+        .run_steps(4);
+    harness.get_by_label_contains("3 of 3");
+    assert_eq!(
+        marked_in(&harness, "harbour map"),
+        [vec!["harbour".to_owned(), "harbour".to_owned()]],
+        "the link and the inline code"
+    );
+    assert!(
+        marked_in(&harness, "Harbour").contains(&vec!["Harbour".to_owned()]),
+        "the table cell"
+    );
+    assert_eq!(
+        marked_in(&harness, "Harbour walk"),
+        [vec!["Harbour".to_owned(), "harbour".to_owned()]],
+        "the chip's name and the words after it"
+    );
+    assert!(
+        marked_in(&harness, "stop =")
+            .concat()
+            .contains(&"harbour".to_owned()),
+        "the code part"
+    );
+}
+
 fn queued() -> Vec<ChatQueuedMessage> {
     vec![
         ChatQueuedMessage::new("q1", "First follow-up"),

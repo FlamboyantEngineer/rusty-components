@@ -27,15 +27,18 @@ const files = {
   shadcnTokens: 'labs/shadcn/tokens.css',
   bridge: 'labs/shadcn/bridge.css',
 };
-const glyphModules = [
-  'src/core/glyph-strokes.ts',
-  'src/core/file-glyph-strokes.ts',
+// The glyph modules of ui-components (see Glyphs below): the glyphs beside the paths they draw, and
+// the glyphs drawn from several strokes, which the path modules import.
+const pathModules = [
   'src/core/glyphs.tsx',
   'src/core/text-glyphs.tsx',
   'src/core/view-glyphs.tsx',
   'src/core/table-glyphs.tsx',
   'src/core/file-glyphs.tsx',
 ];
+const strokeModules = ['src/core/glyph-strokes.ts', 'src/core/file-glyph-strokes.ts'];
+// In the order they are evaluated: a module after those it imports from.
+const glyphModules = [...strokeModules, ...pathModules];
 const css = Object.fromEntries(Object.entries(files).map(([key, path]) => [key, read(path)]));
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim();
 
@@ -222,7 +225,8 @@ for (const [flavor, themes] of Object.entries(values)) {
 // Glyphs: every path of the modules that keep one beside the glyph it draws, with the notice of the
 // icons the first one carries, and the glyphs drawn from several strokes of their own width, dashes
 // and colors (the two `*-strokes.ts`). Each module is evaluated with its types stripped and
-// what the ones before it export in place of its imports, so paths built from another path resolve.
+// what the ones before it export in place of its imports (the stroke modules first, because the
+// path modules draw from them), so paths built from another path resolve.
 // Then the provider names the modules give their glyphs (RC-GLYPH-2).
 const { stripTypeScriptTypes } = await import('node:module');
 const notice = read('src/core/glyphs.tsx')
@@ -261,7 +265,7 @@ for (const glyph of glyphs) {
 }
 const bySource = new Map(glyphs.map((glyph) => [glyph.source, glyph]));
 const named = [];
-for (const path of glyphModules) {
+for (const path of pathModules) {
   for (const [, name, from, cap] of read(path).matchAll(
     /createGlyph\(\s*'([a-z0-9-]+)',\s*([a-zA-Z0-9]+)(?:,\s*'(butt)')?\s*,?\s*\)/g,
   )) {

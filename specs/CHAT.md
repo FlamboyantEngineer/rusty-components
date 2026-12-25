@@ -222,9 +222,11 @@ the transcript overlay, hook classes and caller attributes.
 - **5.3** With `searchable`, a search button after the host's header actions opens a find bar under
   the header, focused: matching ignores case and accents and skips deleted messages; the newest
   match is current first, Enter and Next step to newer ones (wrapping), Shift+Enter and Previous
-  to older ones, and the current match scrolls into view tinted without taking focus. Escape or
-  Close clears the search and returns focus to the button. The messages are searched again only
-  when they or the query change.
+  to older ones, and the current match scrolls into view tinted without taking focus. While the bar
+  is open its terms are marked in the messages themselves (RC-TEXT-MATCH-2.5): in prose, headings,
+  lists, quotes, links, table cells, inline and fenced code, code parts, mentions and reference
+  chips. Escape or Close clears the search and returns focus to the button. The messages are
+  searched again only when they or the query change.
 - **5.4** Header buttons, each opt-in and icon-only (ghost, small): `settings_button` (the
   `cog-6-tooth` glyph, named "AI settings"), `history_button` (the `history` glyph, "Chat
   history") and `new_chat_button` (the `chat-bubble-left-plus` glyph, "New chat"), in that order
