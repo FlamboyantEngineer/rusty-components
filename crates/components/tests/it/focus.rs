@@ -829,6 +829,8 @@ fn assert_only_a_bare_key_moves(
 ) {
     let mut harness = Harness::builder()
         .with_size(vec2(600.0, 400.0))
+        // The emoji picker's pictures come in over about ten frames (RC-EMOJI-PICKER-1.6).
+        .with_max_steps(16)
         .build_ui(show);
     harness.run();
     for _ in 0..tabs {
