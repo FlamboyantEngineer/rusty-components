@@ -33,7 +33,7 @@ own focus trap applies).
   primary button is pending, the other buttons and the steps list are disabled, and a second
   submit is refused.
 - **2.3** While the shown step's check has failed, its entry in the steps list has the error
-  status. Showing another step, or replacing the steps, drops the failure.
+  status, until the next attempt. Showing another step, or replacing the steps, drops the failure.
 - **2.4** Back moves to the previous step without checking the shown one; pressing a complete or
   skipped step in the list moves to it the same way.
 - **2.5** Skip moves on without checking and marks the step skipped until it passes through
@@ -50,5 +50,7 @@ own focus trap applies).
 ## RC-WIZARD-3 Accessibility
 
 - **3.1** After every move made from the wizard, focus moves to the new panel's heading, which
-  takes focus only then and is never a Tab stop. The first frame moves no focus, and a step the
-  host held back takes none when it shows later.
+  takes focus only then and is never a Tab stop. When the host shows another step or removes the
+  shown one, the new heading takes the focus that a control of the old step held; focus elsewhere
+  stays. The first frame moves no focus, and a step the host held back takes none when it shows
+  later.
