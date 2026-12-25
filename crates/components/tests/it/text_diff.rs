@@ -282,7 +282,7 @@ fn split_panes_scroll_together_and_sideways_alone() {
     let before = harness.rect_of(Role::Group, "Before");
     let after = harness.rect_of(Role::Group, "After");
     assert!(
-        before.height() <= 360.5 && after.height() <= 360.5,
+        (before.height() - 360.0).abs() < 2.5 && (after.height() - 360.0).abs() < 2.5,
         "{before:?}"
     );
     let line = format!("line 09 {}", "same words ".repeat(12));
@@ -531,7 +531,19 @@ fn changed_and_current_lines_are_tinted() {
         2,
         "the unchanged line's old and new number"
     );
+    // How far the first pane's code starts after its last number.
+    let gap = |harness: &Harness<'_, Host>, shown: usize| {
+        let texts = crate::drawing::painted_texts(harness);
+        let number = texts.iter().filter(|text| text.text == "3").nth(shown - 1);
+        let code = texts.iter().find(|text| text.text.contains("three"));
+        code.zip(number)
+            .map(|(code, number)| code.rect.left() - number.rect.right())
+    };
+    let unified = gap(&harness, 2).expect("code beside its numbers");
+    assert!(unified > 0.0, "{unified}");
     harness.state_mut().layout = TextDiffLayout::Split;
     harness.run();
     assert_eq!(numbers(&harness), 2, "one number on each side");
+    let split = gap(&harness, 1).expect("code beside its number");
+    assert!((split - unified).abs() < 1.0, "{split} for {unified}");
 }

@@ -275,7 +275,7 @@ fn panes_scroll_together_and_the_result_follows() {
     assert!(result_clip.height() <= 320.5, "{result_clip:?}");
     let base_title = harness.rect_of(Role::Group, "Base");
     assert!(
-        base_title.height() <= 240.5,
+        (base_title.height() - 240.0).abs() < 2.5,
         "the panes stop at 240: {base_title:?}"
     );
     harness.hover_at(base_title.center());
