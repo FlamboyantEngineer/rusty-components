@@ -8,9 +8,8 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::common::access::accesskit_node;
-use crate::common::rove::Group;
 use crate::common::{access::Describe as _, setters};
-use crate::fit::Arrows;
+use crate::fit::{Arrows, Step, hold_arrows_along, step_pressed, step_target};
 use crate::{
     Glyph,
     choice::paint_focus_outline,
@@ -317,13 +316,14 @@ impl RatingLook {
                 if focus_visible(&response) {
                     focus_rect = Some(item);
                 }
-                let keys = Group {
-                    arrows: Arrows::Rising,
-                    wraps: false,
-                    ends: false,
-                };
-                let target = keys.target(ui, radio_id(index), index, ratings.len(), |_| true);
-                move_to = target.or(move_to);
+                hold_arrows_along(ui, response.id, Arrows::Rising);
+                let step = step_pressed(ui, Arrows::Rising, false)
+                    .filter(|step| matches!(step, Step::Next | Step::Previous));
+                if let Some(step) = step {
+                    // At an end an arrow picks the rating it stands on, where that is not picked.
+                    let target = step_target(step, index, ratings.len(), |_| true);
+                    move_to = target.or((!selected).then_some(index));
+                }
             }
             if state.enabled && !state.locked {
                 let _ = response.on_hover_cursor(CursorIcon::PointingHand);

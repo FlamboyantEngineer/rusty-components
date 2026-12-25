@@ -27,7 +27,8 @@ Not ported: forms (`name`), undo and redo chords, the field menu, right-to-left 
   picked rating again. A read-only or disabled field previews nothing.
 - **2.2** Each radio is named `n out of max` (`3 out of 5`, `2.5 out of 5`). Tab enters the
   group as one stop, on the focused, else the picked, else the lowest rating; the arrow keys
-  step to the next or previous rating and pick it.
+  step to the next or previous rating and pick it. Where there is none that way they pick the
+  focused rating, so Left and Down pick the lowest of an unrated field.
 - **2.3** A disabled field disables every radio; a read-only one keeps them focusable and refuses
   every pick.
 - **2.4** Space picks the focused radio. Enter leaves the rating, and submits the form around the

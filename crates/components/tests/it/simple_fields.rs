@@ -1474,3 +1474,24 @@ fn a_disabled_fields_group_says_so() {
         }
     }
 }
+
+// RC-RATING-FIELD-2.2: an arrow that points past the lowest or highest rating picks it, where
+// nothing or another rating was picked.
+#[test]
+fn an_arrow_past_the_end_picks_the_focused_rating() {
+    let picked = |max: f64, key: Key| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, value: &mut Option<f64>| {
+                let _ = RatingField::new("Stars", value).max_value(max).show(ui);
+            },
+            None,
+        );
+        harness.press(Key::Tab).run();
+        harness.press(key).run();
+        *harness.state()
+    };
+    assert_eq!(picked(5.0, Key::ArrowLeft), Some(1.0));
+    assert_eq!(picked(5.0, Key::ArrowDown), Some(1.0));
+    assert_eq!(picked(5.0, Key::ArrowRight), Some(2.0));
+    assert_eq!(picked(1.0, Key::ArrowRight), Some(1.0));
+}
