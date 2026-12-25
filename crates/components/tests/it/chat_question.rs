@@ -541,3 +541,37 @@ fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
         "the card holds focus"
     );
 }
+
+// RC-CHAT-QUESTION-2.6: focus that a pressed button took with it lands on the settled card too.
+#[test]
+fn a_settled_card_takes_the_focus_nothing_holds() {
+    let mut harness = harness(one_question(toppings()), true);
+    harness.run_steps(3);
+    harness.focus(Role::CheckBox, "Seeds").run_steps(2);
+    harness.ctx.memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
+    harness.run_steps(2);
+    assert!(harness.ctx.memory(egui::Memory::focused).is_none());
+    harness.state_mut().data.status = ChatQuestionStatus::Answered;
+    harness.run_steps(4);
+    assert!(harness.has_focus(Role::Group, "Question: Which toppings?"));
+}
+
+// RC-CHAT-QUESTION-1.1: the card is as wide as its room, at most 640 px.
+#[test]
+fn a_question_card_is_at_most_640_wide() {
+    for (room, expected) in [(500.0, 500.0), (1200.0, 640.0)] {
+        let data = loaves();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(room + 16.0, 800.0))
+            .build_ui(move |ui| drop(ChatQuestion::new(&data).show(ui)));
+        harness.run_steps(3);
+        let card = harness
+            .rect_of(Role::Group, "2 questions: Which loaf?")
+            .width();
+        assert!((card - expected).abs() < 1.0, "{card} in {room}");
+    }
+}
