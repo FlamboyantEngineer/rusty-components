@@ -56,7 +56,7 @@ rule (no regular expressions in the library: a caller checks a format with `vali
 - **2.4** A field is dirty while its value differs from its committed value: its border takes
   the dirty color. With `show_restore_button`, a dirty field shows a restore button (`Restore
   <label>`, the arrow-path glyph) inside the end of its frame, which puts the committed value back
-  and returns focus to the text.
+  and returns focus to the text. Tab from the text reaches the button without committing.
 
 ## RC-TEXT-FIELD-3 Frame and helpers
 
