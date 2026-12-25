@@ -80,7 +80,7 @@ egui's loaders read).
 
 ## RC-FILE-UPLOAD-3 Listed files
 
-- **3.1** The files are listed in a list named `Attachments` (or `files_label`), one bordered row
+- **3.1** The files are listed in a list named `Attachments`, one bordered row
   per file with its name cut with an ellipsis and its size (`format_bytes`: `512 B`, `1.5 KB`).
   A complete upload's name ends with a success check; a failed one's border is the danger color.
 - **3.2** An uploading file shows a small progress bar named by the file name.

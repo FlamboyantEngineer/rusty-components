@@ -6,7 +6,7 @@ use egui::{Color32, Event, Pos2, Rect, Role, Shape, vec2};
 use egui_kittest::Harness;
 use rusty_components::{
     Button, Dialog, DialogAction, Drawer, DropdownMenu, Glyph, HoverCard, Popover, ToastContent,
-    ToastList, ToastOptions, ToastQueue, Tone, TooltipVariant, tooltip_with,
+    ToastOptions, ToastQueue, ToastRegion, Tone, TooltipVariant, tooltip_with,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -461,7 +461,7 @@ fn toast_harness(queue: &ToastQueue) -> Harness<'static, ()> {
         .with_step_dt(0.02)
         .build_ui_state(
             move |ui, ()| {
-                let _toasts = ToastList::new(&shown).show(ui);
+                let _toasts = ToastRegion::new(&shown).show(ui.ctx());
             },
             (),
         );

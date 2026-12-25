@@ -499,7 +499,6 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
                         .get(..2.min(state.listed.len()))
                         .unwrap_or_default(),
                 )
-                .files_label("Shared files")
                 .read_only(true)
                 .id_salt("read-only upload")
                 .show(ui);

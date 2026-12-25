@@ -56,16 +56,6 @@ impl FindOption {
     }
 }
 
-/// What the Previous and Next match buttons do while there is no match (`emptyNavigation`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum EmptyNavigation {
-    /// They stay, disabled: the default.
-    #[default]
-    Disabled,
-    /// They are left out.
-    Hidden,
-}
-
 /// How the bar lays its parts out: on its own, or in a search pane's header.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum BarFit {
@@ -108,7 +98,6 @@ pub struct FindBar<'a> {
     match_count: Option<usize>,
     current: Option<usize>,
     pending: bool,
-    empty_navigation: EmptyNavigation,
     options: Option<(&'a [FindOption], &'a mut BTreeSet<String>)>,
     replacement: Option<&'a mut String>,
     replace: bool,
@@ -324,7 +313,6 @@ impl<'a> FindBar<'a> {
             match_count: None,
             current: None,
             pending: false,
-            empty_navigation: EmptyNavigation::default(),
             options: None,
             replacement: None,
             replace: true,
@@ -357,8 +345,6 @@ impl<'a> FindBar<'a> {
     setters! {
         /// The matches are being looked for (`isPending`).
         pending(pending: bool) = pending;
-        /// What Previous and Next match do while there is no match.
-        empty_navigation(empty_navigation: EmptyNavigation) = empty_navigation;
     }
 
     /// Offers `options` in a menu the reader turns them on and off in, `selected` holding the
@@ -563,7 +549,6 @@ impl<'a> FindBar<'a> {
         let height = Size::Sm.control_height(tokens);
         let font = theme.font(tokens.font_size_sm, Weight::Regular);
         let has_matches = self.match_count.unwrap_or(0) > 0;
-        let shows_steps = has_matches || self.empty_navigation == EmptyNavigation::Disabled;
         let status = describe_status(self.match_count, self.current, self.pending);
         let mut status_text =
             crate::common::rich(&theme, &status, font.clone()).color(theme.muted());
@@ -579,7 +564,7 @@ impl<'a> FindBar<'a> {
             status_galley.size().x.max(7.0 * digit) + 4.0
         };
         // `.ui-find-bar__next { margin-inline-start: 4px }`.
-        let navigation_width = status_width + if shows_steps { height * 2.0 + 4.0 } else { 0.0 };
+        let navigation_width = status_width + height * 2.0 + 4.0;
         let items = self.items(ui, &theme, width, navigation_width);
         let placed = flow(&items, width, height);
         let origin = ui.cursor().min.to_vec2();
@@ -654,31 +639,29 @@ impl<'a> FindBar<'a> {
             status_galley,
             theme.muted(),
         );
-        if shows_steps {
-            let mut step_ui = child(
-                ui,
-                Rect::from_min_max(
-                    pos2(navigation_rect.min.x + status_width, navigation_rect.min.y),
-                    navigation_rect.max,
-                ),
-                "steps",
-            );
-            step_ui.spacing_mut().item_spacing.x = 4.0;
-            let previous_button = step_ui.add(
-                Button::icon(Glyph::ArrowUp, strings::PREVIOUS_MATCH)
-                    .size(Size::Sm)
-                    .enabled(has_matches),
-            );
-            let next_button = step_ui.add(
-                Button::icon(Glyph::ArrowDown, strings::NEXT_MATCH)
-                    .size(Size::Sm)
-                    .enabled(has_matches),
-            );
-            previous |= previous_button.clicked();
-            next |= next_button.clicked();
-            buttons.push((previous_button.id, has_matches));
-            buttons.push((next_button.id, has_matches));
-        }
+        let mut step_ui = child(
+            ui,
+            Rect::from_min_max(
+                pos2(navigation_rect.min.x + status_width, navigation_rect.min.y),
+                navigation_rect.max,
+            ),
+            "steps",
+        );
+        step_ui.spacing_mut().item_spacing.x = 4.0;
+        let previous_button = step_ui.add(
+            Button::icon(Glyph::ArrowUp, strings::PREVIOUS_MATCH)
+                .size(Size::Sm)
+                .enabled(has_matches),
+        );
+        let next_button = step_ui.add(
+            Button::icon(Glyph::ArrowDown, strings::NEXT_MATCH)
+                .size(Size::Sm)
+                .enabled(has_matches),
+        );
+        previous |= previous_button.clicked();
+        next |= next_button.clicked();
+        buttons.push((previous_button.id, has_matches));
+        buttons.push((next_button.id, has_matches));
 
         // The options menu.
         let mut options_changed = false;

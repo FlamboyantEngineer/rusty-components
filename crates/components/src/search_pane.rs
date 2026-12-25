@@ -24,7 +24,7 @@ use crate::fit::Arrows;
 use crate::{
     Button, FindBar, FindOption, Glyph, Variant,
     common::{focus_visible, galley, live_region, paint_focus_inset},
-    find_bar::{BarFit, EmptyNavigation, FindFocus},
+    find_bar::{BarFit, FindFocus},
     search_snippet::{SearchSnippet, SnippetContext, build_search_snippet},
     strings,
 };
@@ -169,7 +169,6 @@ pub struct SearchPane<'a> {
     replace_disabled: bool,
     replace_all_disabled: bool,
     expanded: Option<&'a mut bool>,
-    empty_navigation: EmptyNavigation,
     closable: bool,
     focus: Option<FindFocus>,
     max_mounted: usize,
@@ -274,7 +273,6 @@ impl<'a> SearchPane<'a> {
             replace_disabled: false,
             replace_all_disabled: false,
             expanded: None,
-            empty_navigation: EmptyNavigation::default(),
             closable: false,
             focus: None,
             max_mounted: 200,
@@ -329,8 +327,6 @@ impl<'a> SearchPane<'a> {
         replace_all_disabled(disabled: bool) = disabled;
         /// Holds whether a hidable pane shows its replace controls; the pane keeps it otherwise.
         replace_expanded(expanded: &'a mut bool) => expanded = Some(expanded);
-        /// What Previous and Next match do while there is no result.
-        empty_navigation(empty_navigation: EmptyNavigation) = empty_navigation;
         /// Adds a Close button, which Escape anywhere in the pane also presses.
         closable(closable: bool) = closable;
     }
@@ -525,7 +521,6 @@ impl<'a> SearchPane<'a> {
                 current_index,
             )
             .pending(state == SearchPaneState::Pending)
-            .empty_navigation(self.empty_navigation)
             .closable(self.closable)
             .fit(BarFit::Pane)
             .landmark(false)

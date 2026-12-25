@@ -173,8 +173,8 @@ impl State {
     }
 }
 
-/// A queue of toasts that the host adds to whenever its logic decides, and a [`ToastRegion`] or
-/// [`ToastList`] shows (`createToastQueue`, RC-TOAST-1). Clones share the queue, and it can be
+/// A queue of toasts that the host adds to whenever its logic decides, and a [`ToastRegion`]
+/// shows (`createToastQueue`, RC-TOAST-1). Clones share the queue, and it can be
 /// added to from other threads.
 #[derive(Clone, Debug)]
 pub struct ToastQueue {
@@ -405,7 +405,7 @@ fn lifetime(content: &ToastContent, timeout: Option<u64>, default: u64) -> Optio
     (timeout > 0).then_some(timeout as f64)
 }
 
-/// What a region or list reports.
+/// What a region reports.
 #[derive(Debug, Default)]
 pub struct ToastRegionResponse {
     /// Toasts whose action the reader pressed this pass; they are closing.
@@ -516,7 +516,6 @@ impl<'q> ToastRegion<'q> {
                         &content,
                         closing,
                         rect,
-                        true,
                         &mut response,
                     );
                     focus_inside |= drawn.1;
@@ -614,19 +613,18 @@ fn draw_toast(
     content: &ToastContent,
     closing: bool,
     rect: Rect,
-    swipe: bool,
     response: &mut ToastRegionResponse,
 ) -> (Rect, bool) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    // Keyed under the region or list drawing it, so two queues' toasts never share an id.
+    // Keyed under the region drawing it, so two queues' toasts never share an id.
     let id = base.with(key.0);
     let drag_id = id.with("swipe");
     let travel = memory::load::<f32>(ui.ctx(), drag_id).unwrap_or(0.0);
     let rect = rect.translate(vec2(travel.max(0.0), 0.0));
-    let card = ui.interact(rect, id, if swipe { Sense::DRAG } else { Sense::hover() });
+    let card = ui.interact(rect, id, Sense::DRAG);
     let card = drag::primary(card);
-    if swipe && !closing {
+    if !closing {
         if card.dragged() {
             // `drag_delta` reads the context's input, so it is read before `data_mut` takes the
             // context's lock: reading it inside the closure would lock the context twice.
@@ -815,55 +813,5 @@ fn text_lines(ui: &mut Ui, content: &ToastContent, theme: &Theme) {
     );
     if let Some(description) = &content.description {
         crate::common::muted_text(ui, description, tokens.font_size_md);
-    }
-}
-
-/// Draws a queue's visible toasts in place, newest first, without the pile, the landmark or the
-/// pausing of a region, for previews (RC-TOAST-2.3).
-#[must_use = "show it with `.show(ui)`"]
-pub struct ToastList<'q> {
-    queue: &'q ToastQueue,
-}
-
-impl<'q> ToastList<'q> {
-    /// A list for `queue`.
-    pub fn new(queue: &'q ToastQueue) -> Self {
-        Self { queue }
-    }
-
-    /// Draws the list at `ui`'s width, 8 px apart, and counts down the lifetimes.
-    pub fn show(self, ui: &mut Ui) -> ToastRegionResponse {
-        let theme = Theme::of(ui);
-        let now = ui.input(|input| input.time);
-        let exit = f64::from(theme.tokens.duration_fast);
-        let keys = self.queue.tick(now, false, exit);
-        let mut response = ToastRegionResponse::default();
-        let width = ui.available_width();
-        let base = ui.scope_id().with("rusty-components/toast-list");
-        for key in keys {
-            let Some((content, closing, _)) = self.queue.entry(key) else {
-                continue;
-            };
-            let top = ui.cursor().min;
-            let rect = Rect::from_min_size(top, vec2(width, 56.0));
-            let (drawn, _) = draw_toast(
-                ui,
-                base,
-                self.queue,
-                key,
-                &content,
-                closing,
-                rect,
-                false,
-                &mut response,
-            );
-            ui.allocate_rect(
-                Rect::from_min_size(top, vec2(width, drawn.height())),
-                Sense::hover(),
-            );
-            ui.add_space(8.0);
-        }
-        repaint_after_seconds(ui.ctx(), self.queue.next_change(now, false, exit));
-        response
     }
 }

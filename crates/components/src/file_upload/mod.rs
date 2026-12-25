@@ -280,8 +280,6 @@ impl<'a> FileUpload<'a> {
             => rules.validate = Some(Box::new(validate));
         /// The files to list below the command.
         files(files: &'a [FileUploadItem]) = files;
-        /// Names the list of files; `Attachments` by default.
-        files_label(label: impl Into<String>) = Some(label.into());
         /// The files the owner's chooser returned this frame, checked like dropped files.
         offer(files: Vec<OfferedFile>) = files;
         /// Shows a remove button on each listed file; [`FileUploadResponse::removed`] reports it.
@@ -297,6 +295,12 @@ impl<'a> FileUpload<'a> {
         error(message: impl Into<String>) = Some(message.into());
         /// The upload's width; 360 pixels by default (`.ui-file-upload { width: 360px }`).
         width(width: f32) = crate::layout::bound(width);
+    }
+
+    /// Names the list of files, for a field that names it as itself.
+    pub(crate) fn files_label(mut self, label: impl Into<String>) -> Self {
+        self.files_label = Some(label.into());
+        self
     }
 
     /// Names the upload's kept state; its label by default.

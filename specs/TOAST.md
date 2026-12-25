@@ -31,7 +31,7 @@
   newest is one too, with its whole text and without its buttons.
 - **2.3** Piled, the newest toast shows whole and up to two older ones peek out behind it, each
   10 px higher and 5 % narrower. Hovering or focusing the region spreads them, newest at the
-  bottom, 8 px apart. A `ToastList` draws a queue in place, newest first, for previews.
+  bottom, 8 px apart.
 
 ## RC-TOAST-3 Toast
 

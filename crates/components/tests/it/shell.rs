@@ -16,7 +16,7 @@ use rusty_components::{
     LoadMore, NavigationRail, Orientation, PageItem, Pane, PropertyRow, RailItem, RatingField,
     Ratio, RelativeTime, ResizeHandle, ScrollRegion, ScrollbarMode, Skeleton, SnippetContext,
     Spinner, SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor,
-    Steps, TabMove, Tabs, Textarea, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion,
+    Steps, TabMove, Tabs, Textarea, ToastContent, ToastOptions, ToastQueue, ToastRegion,
     ToolbarRow, ZoomControl, build_search_snippet, describe_relative_time, fixed_split,
     move_grid_size, overview_segments, pagination_items,
 };
@@ -1414,19 +1414,6 @@ fn resting_widgets_ask_for_no_frames() {
         });
         let next = next_frame(&mut harness);
         assert!(least <= next && next <= most, "toast {timeout}: {next}");
-        let queue = ToastQueue::new();
-        queue.add(
-            ToastContent::new("Saved"),
-            ToastOptions::default().timeout(timeout),
-        );
-        let mut harness = app(500.0, 300.0, queue, |ui, queue| {
-            let _ = ToastList::new(queue).show(ui);
-        });
-        let next = next_frame(&mut harness);
-        assert!(
-            least <= next && next <= most,
-            "listed toast {timeout}: {next}"
-        );
     }
 }
 

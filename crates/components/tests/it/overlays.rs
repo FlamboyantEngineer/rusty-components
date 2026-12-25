@@ -9,8 +9,8 @@ use egui_kittest::{
 use rusty_components::{
     Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
     DialogActionKind, DialogSize, Disclosure, Drawer, HoverCard, LeaveCheck, LeaveDecision,
-    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastList, ToastOptions,
-    ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastOptions, ToastQueue,
+    ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
 use super::support::{Drive as _, focused_label, names_of, primary};
@@ -569,7 +569,7 @@ fn toasts_are_live_regions_newest_first() {
     );
     let shown = queue.clone();
     let harness = harness((), move |ui, ()| {
-        let _ = ToastList::new(&shown).show(ui);
+        let _ = ToastRegion::new(&shown).show(ui.ctx());
     });
     let _ = harness.get_by_role_and_label(Role::Status, "Saved");
     let _ = harness.get_by_role_and_label(Role::Alert, "Failed");
@@ -619,7 +619,7 @@ fn dismiss_closes_a_toast() {
     let key = queue.add(ToastContent::new("Saved"), ToastOptions::default());
     let shown = queue.clone();
     let mut harness = harness(Vec::new(), move |ui, dismissed| {
-        dismissed.extend(ToastList::new(&shown).show(ui).dismissed);
+        dismissed.extend(ToastRegion::new(&shown).show(ui.ctx()).dismissed);
     });
     harness.click(Role::Button, "Dismiss").run();
     assert_eq!(*harness.state(), [key]);
