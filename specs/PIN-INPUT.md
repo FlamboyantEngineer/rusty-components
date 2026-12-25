@@ -42,7 +42,8 @@ composition inside a cell, undo and redo chords, the field menu, cells wrapping 
 - **2.5** An edit that makes a full code commits it (`committed`) and, when it filled the last
   empty cell or brought a whole code at once (a paste of `length` characters or more, even over a
   full code), reports it in `completed`. Overwriting a cell of a full code commits without
-  completing; Enter on a full code completes it, a held one once. Focus leaving a changed code commits it.
+  completing; Enter on a full code completes it, a held one once. Focus leaving a changed code
+  commits it.
 - **2.6** A value is checked as it is: a character its cells do not take is a pattern mismatch,
   then more characters than `length` too long and fewer too short (an empty code is the field's
   to require), before the caller's `validate`.

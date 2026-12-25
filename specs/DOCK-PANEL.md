@@ -23,7 +23,7 @@ each pane's state in its own data.
 - **1.3** Collapsed, the panel is a 40 px rail: the expand toggle, then a toolbar of launchers,
   one per pane, 2 px apart, vertical beside a side edge and horizontal at the bottom. A launcher
   is 32 px across, `--ref-radius-sm`, muted small text that turns `--ref-text` on `--ref-hover`
-  while hovered, holding the pane's glyph, its label and, above zero, its count in a solid badge.
+  while hovered, holding the pane's glyph, its label and, above zero, its count, capped at `9+`, in a solid badge.
   Beside a side edge the launcher reads bottom to top: glyph at the bottom, the label turned a
   quarter, the count upright.
 - **1.4** `DockPaneUi` draws the selected pane: an optional row of actions at its top over a line

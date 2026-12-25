@@ -217,6 +217,10 @@ impl RailUi<'_> {
         let response = crate::common::press::once(self.ui.interact(rect, id, Sense::click()));
         self.order.push(id);
         let count_text = count.and_then(rail_count_text);
+        let badge = count
+            .filter(|count| *count > 0)
+            .and_then(|count| usize::try_from(count).ok())
+            .map(|count| Badge::count(count).max(99).size(Size::Sm));
         let name = match &count_text {
             Some(count) => format!("{label} {count}"),
             None => label.to_owned(),
@@ -260,8 +264,7 @@ impl RailUi<'_> {
                 painter.galley(lead_center - letters.size() / 2.0, letters, theme.text());
             }
             if self.collapsed {
-                if let Some(count) = &count_text {
-                    let badge = Badge::new(count.as_str()).size(Size::Sm);
+                if let Some(badge) = &badge {
                     let size = badge.desired_size(self.ui);
                     let badge_rect = Rect::from_min_size(
                         pos2(rect.max.x - 2.0 - size.x, rect.min.y), // inset-inline-end: 2px
@@ -288,8 +291,7 @@ impl RailUi<'_> {
                     glyph.paint(painter, indicator, theme.muted());
                     right -= 14.0 + 8.0;
                 }
-                if let Some(count) = &count_text {
-                    let badge = Badge::new(count.as_str()).size(Size::Sm);
+                if let Some(badge) = &badge {
                     let size = badge.desired_size(self.ui);
                     let badge_rect = Rect::from_min_size(
                         pos2(right - size.x, rect.center().y - size.y / 2.0),

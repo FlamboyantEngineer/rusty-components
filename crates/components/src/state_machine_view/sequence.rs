@@ -20,10 +20,7 @@ use super::sequence_layout::{
     layout_sequence,
 };
 use super::{StateCount, StateMachineState, StateMachineTransition, describe_state};
-use crate::{
-    Badge, BadgeVariant, Glyph, Size, Tone, common::paint_focus_halo, menu::context_menu_shortcut,
-    strings,
-};
+use crate::{Badge, Glyph, common::paint_focus_halo, menu::context_menu_shortcut, strings};
 
 /// `clip-path: polygon(… calc(100% - 12px) 0, 100% 50% …, 12px 50%)`: the chevron's point and
 /// notch.
@@ -537,21 +534,7 @@ fn content(
         .as_ref()
         .and_then(|adornment| adornment(state))
         .map(|glyph| (glyph, fonts.state.size));
-    let badge = StateCount::of(state).map(|count| {
-        let notification = matches!(count, StateCount::Notification(_));
-        Badge::new(count.text())
-            .tone(if notification {
-                Tone::Danger
-            } else {
-                Tone::Neutral
-            })
-            .variant(if notification {
-                BadgeVariant::Solid
-            } else {
-                BadgeVariant::Subtle
-            })
-            .size(Size::Sm)
-    });
+    let badge = StateCount::of(state).map(StateCount::badge);
     let badge_size = badge
         .as_ref()
         .map_or(Vec2::ZERO, |badge| badge.desired_size(ui));

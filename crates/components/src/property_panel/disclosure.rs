@@ -152,11 +152,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
         name.push(strings::CONTAINS_OVERRIDES.to_owned());
     }
     if let Some((count, variant)) = header.count {
-        child.add(
-            Badge::new(count.to_string())
-                .variant(variant)
-                .size(Size::Sm),
-        );
+        child.add(Badge::count(count).variant(variant).size(Size::Sm));
         name.push(count.to_string());
     }
     if let Some(meta) = header.meta {

@@ -699,7 +699,7 @@ fn row_button(
     if response.has_focus() && focus_visible(&response) {
         paint_focus_inset(ui.painter(), rect, corner, &theme);
     }
-    let icon = tokens.icon_size_md;
+    let icon = tokens.icon_size_lg;
     let glyph_rect = Rect::from_min_size(
         pos2(rect.min.x + BUTTON_PAD, rect.center().y - icon / 2.0),
         vec2(icon, icon),
