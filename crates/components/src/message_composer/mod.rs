@@ -1491,7 +1491,8 @@ impl<'a> MessageComposer<'a> {
     }
 
     /// The frame: the field's, accented while editing, dashed while files hover. In a chat the
-    /// composer is one rounded box (`border-radius: var(--ref-radius-xl)`).
+    /// composer is one rounded box (`border-radius: var(--ref-radius-xl)`) that keeps its border
+    /// while its text box has focus: the caret shows where typing goes.
     fn paint_frame(
         &self,
         ui: &Ui,
@@ -1505,12 +1506,13 @@ impl<'a> MessageComposer<'a> {
         } else {
             theme.tokens.radius
         });
+        let shows_focus = text_focused && !self.chat;
         let mut shapes = frame_shapes(
             root,
             corner,
             &theme,
             FrameState {
-                focused: text_focused,
+                focused: shows_focus,
                 status: ValidationStatus::Valid,
                 disabled: !pass.enabled,
                 ..FrameState::default()
@@ -1529,7 +1531,7 @@ impl<'a> MessageComposer<'a> {
                 4.0,
                 3.0,
             ));
-        } else if pass.editing && !text_focused {
+        } else if pass.editing && !shows_focus {
             shapes.push(Shape::rect_stroke(
                 root,
                 corner,

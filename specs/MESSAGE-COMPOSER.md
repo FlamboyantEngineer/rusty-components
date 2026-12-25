@@ -26,7 +26,7 @@ compact row wrapping its controls, IME key code
 ## RC-MESSAGE-COMPOSER-1 Composing
 
 - **1.1** Text box: a framed composer (6 px padding, the field's fill, border and focus ring
-  while its text box has focus) holding a multi-line text box named by `label` ("Message" by
+  while its text box has focus, except in a chat, RC-CHAT-4.1) holding a multi-line text box named by `label` ("Message" by
   default) with `placeholder`, controlled by `value` or starting at `default_value`, holding at
   most `max_length` characters (an insertion past them is cut between letters, or left out when
   none fits). It grows from `min_rows` (1) to `max_rows` (8) rows, then
