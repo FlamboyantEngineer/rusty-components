@@ -1315,3 +1315,14 @@ fn nodes_and_edges_out_of_view_draw_nothing() {
     assert_eq!(shapes(40, 5000.0), shapes(2, 5000.0), "out of view");
     assert!(shapes(5, 20.0) >= shapes(2, 20.0) + 6, "in view");
 }
+
+// RC-DIAGRAM-CANVAS-1: the fit button is as small as the toolbar's other buttons.
+#[test]
+fn the_fit_button_is_small() {
+    let mut harness = canvas(false);
+    harness.run();
+    let height = harness.get_by_label("Fit to view").rect().height();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let small = rusty_components::Size::Sm.control_height(theme.tokens);
+    assert!((height - small).abs() < 0.1, "{height} instead of {small}");
+}
