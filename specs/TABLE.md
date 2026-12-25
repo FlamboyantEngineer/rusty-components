@@ -123,6 +123,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   by assistive technology takes focus and becomes the tab stop. The focused row or cell is drawn with
   the inset focus ring when the keyboard moved there, follows its row through sorts and pages, and
   the row now at its place takes over when it goes.
+- **3.5** Assistive technology meets the headings first, in a row of their own (row 0), then the rows,
+  and reads a row's checkbox as `Select <row>`, the row by its row header.
 
 ## RC-TABLE-4 Column sizing
 

@@ -1512,6 +1512,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .max(1.0) as usize;
         self.view_rows = view_rows;
 
+        // Assistive technology meets the headings before the rows, which they are drawn over
+        // (RC-TABLE-3.5).
+        let header_rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
+        let header_id = self.id.with("header-row");
+        let header_row =
+            (!self.lanes.is_empty()).then(|| ui.interact(header_rect, header_id, Sense::hover()));
+        if let Some(row) = &header_row {
+            accesskit_node(ui.ctx(), header_id, &mut |node| {
+                node.set_role(accesskit::Role::Row);
+                node.set_row_index(0);
+            });
+            crate::common::access::placed(row);
+        }
+
         let body_end;
         if let Some(notice) = self.notice.clone() {
             let height = self.memory.notice_height.max(self.row_height);
@@ -1582,8 +1596,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             members.join_id(ui.ctx(), self.id.with("footer"));
         }
         // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
-        let rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
-        self.header_row(ui, rect);
+        let members = crate::common::access::Members::of(ui);
+        self.header_row(ui, header_rect);
+        if let Some(row) = &header_row {
+            members.join(row);
+        }
     }
 
     /// Answers [`Table::reveal`]: a row the page draws scrolls into view, with focus when asked;
@@ -2419,7 +2436,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if drags_by_row && touch::drag_started(ui, &response) {
                 self.start_drag(&key);
             }
-            self.cell_node(ui, &response, kind, row, spot_row, lane, selected, disabled);
+            self.cell_node(
+                ui,
+                &response,
+                kind,
+                (row, &name),
+                spot_row,
+                lane,
+                selected,
+                disabled,
+            );
             let members = crate::common::access::Members::of(ui);
             if let Some(last) = mark.last_cell
                 && Some(lane) == last_data
@@ -2542,7 +2568,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         ui: &Ui,
         response: &Response,
         kind: Lane,
-        row: &T,
+        (row, name): (&T, &str),
         spot_row: usize,
         lane: usize,
         selected: bool,
@@ -2556,7 +2582,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // The name is read only when egui asks for it (a screen reader or an event).
         response.describe(&|| {
             let label = match kind {
-                Lane::Select => strings::SELECT_ROW.to_owned(),
+                Lane::Select => strings::select_named(name),
                 Lane::Data(_) | Lane::Actions => self
                     .column_of(kind)
                     .and_then(|column| column.text_of(row))

@@ -200,7 +200,7 @@ pub(crate) fn row_check(
     };
     let check = ui.interact(mark.expand(2.0), id, sense);
     crate::common::access::widget_info(&check, &|| {
-        let name = format!("Select {title}");
+        let name = crate::strings::select_named(title);
         WidgetInfo::selected(Role::CheckBox, state.enabled, state.checked, name)
     });
     state.hovered = check.hovered();

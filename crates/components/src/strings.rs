@@ -1359,8 +1359,10 @@ pub const ROW_ACTIONS: &str = "Actions";
 /// `columns`: the table's columns menu.
 pub const COLUMNS: &str = "Columns";
 
-/// React Aria's row checkbox name.
-pub const SELECT_ROW: &str = "Select";
+/// The checkbox that selects the row, card or item `name`.
+pub fn select_named(name: &str) -> String {
+    format!("Select {name}")
+}
 
 /// React Aria's select-all checkbox name.
 pub const SELECT_ALL: &str = "Select All";
