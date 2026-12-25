@@ -74,6 +74,14 @@ fn avatar_group_counts_the_hidden_people() {
     );
     harness.get_by_role_and_label(Role::Image, "2 more people: Alan Turing, Edsger Dijkstra");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 3);
+    // Without a maximum everyone shows.
+    let mut everyone = Harness::new_ui(|ui| {
+        let people = (1..=7).map(|at| Avatar::new(format!("Person {at}")));
+        ui.add(AvatarGroup::new(people));
+    });
+    everyone.run();
+    assert_eq!(everyone.query_all_by_role(Role::Image).count(), 7);
+    assert!(everyone.query_by_label_contains("more people").is_none());
 }
 
 // RC-USER-IDENTITY-1.5, RC-USER-IDENTITY-1.7: the name identifies the person, the avatar is
@@ -607,7 +615,7 @@ fn avatar_variants_and_group() {
     assert_eq!(outlined.strokes.len(), 1);
     assert_eq!(outlined.fills.len(), 0);
     let mut harness = Harness::new_ui(|ui| {
-        ui.add(Avatar::new("Team").kind(AvatarKind::Group));
+        ui.add(Avatar::new("Team").initials("TM").kind(AvatarKind::Group));
     });
     harness.run();
     assert_eq!(drawn(&harness).text, Vec::<(String, egui::Color32)>::new());
