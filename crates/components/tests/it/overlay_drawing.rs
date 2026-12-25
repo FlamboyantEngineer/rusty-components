@@ -449,7 +449,8 @@ fn opening_overlays_fade_in() {
             alphas.first().is_some_and(|alpha| *alpha < 255),
             "{text} starts faded: {alphas:?}"
         );
-        assert_eq!(alphas.last(), Some(&255), "{text}: {alphas:?}");
+        // Opaque once the fast duration, 100 ms or five passes, is over.
+        assert_eq!(alphas.get(6), Some(&255), "{text}: {alphas:?}");
     }
 }
 
