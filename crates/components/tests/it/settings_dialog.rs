@@ -556,3 +556,23 @@ fn a_refusal_shows_for_a_branch_and_an_unknown_section() {
         assert_eq!(kept.map(|error| error.section.as_str()), Some(refused));
     }
 }
+
+// RC-SETTINGS-DIALOG-4.3: a refusal on a page scrolled down shows, and the page's heading takes
+// the focus.
+#[test]
+fn a_refusal_shows_on_a_scrolled_page() {
+    let harness = refusing("general");
+    let alert = harness.rect_of(Role::Alert, "Pick another value.");
+    assert!(alert.top() > 0.0 && alert.bottom() < 300.0, "{alert:?}");
+    assert!(harness.has_focus(Role::Heading, "General"));
+}
+
+// RC-SETTINGS-DIALOG-4.3: a change made on a custom page, which reports none, clears the message.
+#[test]
+fn a_change_on_a_custom_page_clears_the_refusal() {
+    let mut harness = refusing("display");
+    assert!(harness.shows(Role::Alert, "Pick another value."));
+    harness.click(Role::Switch, "Fewer animations").run();
+    assert!(!harness.shows(Role::Alert, "Pick another value."));
+    assert!(harness.state().state.refusal().is_none());
+}

@@ -216,6 +216,8 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
         };
         let sections = self.sections;
         let view_id = self.id.with("view");
+        // The draft a refusal speaks of, only while one shows: a custom page reports no change.
+        let refused = state.view.refusal.is_some().then(|| state.draft.clone());
         let shown = dialog.show(ctx, &mut state.open, |ui, _| {
             let target = match state.draft.as_mut() {
                 Some(draft) if save => draft,
@@ -233,7 +235,7 @@ impl<'a, V: Clone + PartialEq> SettingsDialog<'a, V> {
             response.changed
         });
         result.changed = shown.inner.flatten();
-        if result.changed.is_some() {
+        if result.changed.is_some() || refused.is_some_and(|refused| refused != state.draft) {
             // The reader is changing what was refused.
             state.view.refusal = None;
         }
