@@ -27,7 +27,9 @@ month and year selects, the previous value line, restore and undo, `getDateState
   and is invalid ("Enter a valid date.").
 - **1.3** Every complete change sets the value and reports `changed`. A change typed into the
   segments commits when the reader presses Enter or focus leaves the field (its calendar counts
-  as the field); a calendar pick, a preset and a quick action commit at once. Nothing commits
+  as the field); a calendar pick, a preset, a quick action and a time stepped by the wheel, the
+  later and earlier buttons (4.6) or assistive technology commit at once, and so does a date
+  assistive technology changes while the field has no focus. Nothing commits
   while the value is refused (1.4) or typed in part (5.3). A value the caller changes while the
   field has no focus (another record, a late load) is the committed one from then on.
 - **1.4** `min_value` and `max_value` are read by their meaning: a day bounds a date and time from
@@ -80,7 +82,7 @@ month and year selects, the previous value line, restore and undo, `getDateState
   limits its length.
 - **4.6** The wheel over a time segment steps it, one step a notch. A time field ends with later
   and earlier buttons (out of the tab order) that step the time segment focused last, else the
-  hour.
+  hour. Each step commits at once, each notch of the wheel too (1.3).
 
 ## RC-DATE-TIME-FIELD-5 Segments
 
