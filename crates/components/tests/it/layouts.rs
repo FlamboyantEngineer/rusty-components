@@ -1252,3 +1252,48 @@ fn a_collapsed_panel_that_does_not_resize_ignores_a_drag() {
     let expanded = harness.state().state.as_ref().map(|state| state.expanded);
     assert_eq!(expanded, Some(false));
 }
+
+// RC-DOCK-PANEL-2.4: along the launchers the arrow keys, Home and End move the focus past a
+// disabled one and activate none; Enter opens the pane of the one they reached.
+#[test]
+fn the_keys_move_along_the_launchers() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Option<DockState>| {
+                let shown = DockPanel::new("test-launchers", "Details")
+                    .position(DockPosition::End)
+                    .pane(DockPane::new("properties", "Properties"))
+                    .pane(DockPane::new("history", "History").disabled(true))
+                    .pane(DockPane::new("comments", "Comments"))
+                    .pane(DockPane::new("links", "Links"))
+                    .show(ui, |pane: DockPaneUi<'_>| {
+                        pane.content(|ui| {
+                            ui.label("Pane content");
+                        });
+                    });
+                *state = Some(shown.state);
+            },
+            None,
+        );
+    harness.run();
+    harness.click(Role::Button, "Collapse Details").run();
+    harness.focus(Role::Button, "Properties").run();
+    for (key, reached) in [
+        (Key::ArrowDown, "Comments"),
+        (Key::End, "Links"),
+        (Key::ArrowUp, "Comments"),
+        (Key::Home, "Properties"),
+        (Key::ArrowDown, "Comments"),
+    ] {
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, reached), "{key:?}");
+    }
+    let state = harness.state().clone().expect("the panel's state");
+    assert!(!state.expanded, "the keys open nothing");
+    assert_eq!(state.selected.as_deref(), Some("properties"));
+    harness.press(Key::Enter).run();
+    let state = harness.state().clone().expect("the panel's state");
+    assert!(state.expanded);
+    assert_eq!(state.selected.as_deref(), Some("comments"));
+}
