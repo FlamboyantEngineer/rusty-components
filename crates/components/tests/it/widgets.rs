@@ -1231,7 +1231,7 @@ fn a_picked_ring_thickens() {
         );
     }
     assert_eq!(*harness.state(), Some(0));
-    let rest = side / 2.0 - side * 0.3;
+    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner
             .last()
@@ -1566,4 +1566,37 @@ fn icon_only_segments_keep_their_padding() {
         let board = harness.rect_of(Role::RadioButton, "Board");
         assert!((board.width() - width).abs() < 0.5, "{size:?}: {board:?}");
     }
+}
+
+// RC-CHOICE-GROUP-1.3: a one-line description stands right under its choice, which is no taller
+// for it than the line.
+#[test]
+fn a_short_description_stands_right_under_its_choice() {
+    let tops = |description: Option<&'static str>| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let mut basic = Choice::new(1, "Basic");
+            if let Some(text) = description {
+                basic = basic.description(text);
+            }
+            let _ = ChoiceGroup::new("Plan", &mut Some(1))
+                .choices([basic, Choice::new(2, "Plus")])
+                .show(ui);
+        });
+        harness.run();
+        let text = description.map(|text| assert_painted(&harness, text));
+        let rect = |label: &str| harness.rect_of(Role::RadioButton, label);
+        (rect("Basic"), text, rect("Plus").top())
+    };
+    let (basic, text, under) = tops(Some("One workspace"));
+    let text = text.expect("the description is painted");
+    assert!(
+        (text.top() - basic.bottom()).abs() < 1.5,
+        "{text:?} under {basic:?}"
+    );
+    let (_, _, plain) = tops(None);
+    let taller = under - plain;
+    assert!(
+        (taller - text.height()).abs() < 1.5,
+        "{taller} for {text:?}"
+    );
 }

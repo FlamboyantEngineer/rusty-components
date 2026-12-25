@@ -716,6 +716,7 @@ fn choices(
                     if let Some(description) = &option.description {
                         // Right under the label's line, past the mark and its 6-pixel gap.
                         ui.add_space(-gap);
+                        ui.spacing_mut().interact_size.y = 0.0;
                         ui.horizontal(|ui| {
                             ui.add_space(indent);
                             ui.add(

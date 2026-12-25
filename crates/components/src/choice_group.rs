@@ -420,6 +420,8 @@ fn choice_row<K>(
                 paint_focus_outline(ui, mark_rect, corner, &theme);
             }
             if let Some(description) = &choice.description {
+                // A plain block, without the least height of a row of controls.
+                ui.spacing_mut().interact_size.y = 0.0;
                 ui.horizontal(|ui| {
                     // `margin-inline-start: calc(var(--ref-choice-group-size) + 6px)`.
                     ui.add_space(mark_side + 6.0);
