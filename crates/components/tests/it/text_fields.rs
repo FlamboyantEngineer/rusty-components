@@ -1537,11 +1537,6 @@ fn every_dense_field_is_as_tall_as_a_text_field() {
             ] {
                 let heights = DENSE_FIELDS.map(|kind| dense_height(kind, flavor, size, state));
                 for (kind, height) in DENSE_FIELDS.iter().zip(heights) {
-                    // The combobox's frame is as tall as its text edit, 28 px at the least.
-                    if matches!(size, Size::Xs | Size::Sm) && matches!(*kind, "combobox" | "people")
-                    {
-                        continue;
-                    }
                     assert!(
                         (height - heights[0]).abs() < 0.5,
                         "{kind} {flavor:?} {size:?} {state:?}: {height} for {}",
