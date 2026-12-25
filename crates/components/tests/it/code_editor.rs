@@ -784,10 +784,8 @@ fn the_grip_resizes_the_height() {
         egui::vec2(0.0, -400.0),
     );
     let least = editor_rect(&harness);
-    assert!(
-        least.height() < before.height() && least.height() >= 60.0,
-        "{least:?}"
-    );
+    // The text area is the surface less its 1 px border on both sides.
+    assert!((least.height() - 72.0).abs() < 2.5, "{least:?}");
     let mut harness = self::harness("let a = 1;", |editor| {
         editor.resize(rusty_components::CodeResize::None)
     });
@@ -1031,7 +1029,10 @@ fn scroll_marks_place_each_problem() {
     let [warning] = marks(tokens.warning_fill.color())[..] else {
         panic!("one warning mark");
     };
-    assert!(error.height() >= 2.0 && warning.height() >= 2.0);
+    // One line of a hundred would be under 2 px of the track.
+    for mark in [error, warning] {
+        assert!((mark.height() - 2.0).abs() < 0.8, "{mark:?}");
+    }
     let editor = harness.rect_of(Role::MultilineTextInput, "Source");
     assert!(error.top() < warning.top(), "in source order");
     assert!(
@@ -1372,4 +1373,86 @@ fn wrap_off_keeps_a_long_line_on_one_row() {
     };
     assert!(rows(rusty_components::CodeWrap::Soft) > 1);
     assert_eq!(rows(rusty_components::CodeWrap::Off), 1);
+}
+
+// RC-CODE-EDITOR-2.1, RC-CODE-EDITOR-3.3: the gutter is three digits and its padding wide, more for
+// longer numbers, each number at its end; the number of a line with problems takes the tone of
+// the worst.
+#[test]
+fn the_gutter_places_and_tones_its_numbers() {
+    static PROBLEMS: std::sync::LazyLock<[CodeDiagnostic; 3]> = std::sync::LazyLock::new(|| {
+        [
+            CodeDiagnostic::warning(2, "Unused").column(1),
+            CodeDiagnostic::warning(3, "Unused").column(1),
+            CodeDiagnostic::error(3, "Unknown name").column(1),
+        ]
+    });
+    for (first, digits) in [(1, 3.0), (99_996, 5.0)] {
+        let mut harness = self::harness("aa\nbb\ncc", move |editor| {
+            let editor = editor.line_numbers(true).first_line_number(first);
+            if first == 1 {
+                editor.diagnostics(&*PROBLEMS)
+            } else {
+                editor
+            }
+        });
+        harness.run();
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        // `calc(3ch + 2 * 8px)` in md type, whose digits are 0.6 em wide.
+        let width = digits * 0.6 * theme.tokens.font_size_md + 16.0;
+        // The source starts after the gutter and its own 8 px.
+        let left = editor_rect(&harness).left() - width;
+        let number =
+            |line: usize| crate::drawing::painted_text(&harness, &(first + line).to_string());
+        for line in 0..3 {
+            let end = number(line).rect.right();
+            assert!(
+                (end - (left + width - 8.0)).abs() < 1.5,
+                "{first}: {end} from {left}"
+            );
+        }
+        let rule = crate::drawing::dash_ends_in(&harness, theme.border());
+        assert!(
+            rule.iter().any(|end| (end.x - left - width).abs() < 1.5),
+            "{first}: a rule {width} in: {rule:?}"
+        );
+        // Its ground, inside the frame's 1 px border.
+        let ground = crate::drawing::fills_in(&harness, theme.surface());
+        assert!(
+            ground
+                .iter()
+                .any(|fill| (fill.width() - (width - 2.0)).abs() < 0.5),
+            "{first}: {width} wide: {ground:?}"
+        );
+        if first == 1 {
+            assert_eq!(number(0).color, theme.muted());
+            assert_eq!(number(1).color, theme.tokens.warning.color());
+            assert_eq!(number(2).color, theme.tokens.danger.color());
+        }
+    }
+}
+
+// RC-CODE-EDITOR-6.5: the boxes stand over the bracket and its own partner, and only while the
+// text area has the focus.
+#[test]
+fn matching_brackets_are_marked_in_place_while_focused() {
+    let mut harness = harness("f(a[1])", multiline());
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let boxes = |harness: &Harness<'_, Source>| {
+        let mut boxes = outlined_boxes(harness, theme.selected(), theme.border_strong());
+        boxes.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        boxes
+    };
+    let pair = boxes(&harness);
+    let [opener, closer] = pair[..] else {
+        panic!("two boxes: {pair:?}");
+    };
+    // `(` is the second character and `)` the seventh.
+    let char = 0.6 * theme.tokens.font_size_md;
+    let apart = (closer.center().x - opener.center().x) / char;
+    assert!((apart - 5.0).abs() < 0.3, "{apart} characters: {pair:?}");
+    harness.focus(Role::TextInput, "Other").run();
+    assert_eq!(boxes(&harness), [], "nothing once the focus left");
 }
