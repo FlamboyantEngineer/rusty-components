@@ -649,12 +649,12 @@ fn a_dialog_header_keeps_the_height_of_its_actions() {
     let mut harness = sized(true, |ui, open| {
         let _ = Dialog::new("Report")
             .header_actions(|ui| {
-                let _ = ui.button("Print");
+                ui.add(egui::Button::new("Print"));
                 ui.add(rusty_components::Separator::vertical());
-                let _ = ui.button("Share");
+                ui.add(egui::Button::new("Share"));
             })
             .show(ui.ctx(), open, |ui, _| {
-                let _ = ui.button("Inside");
+                ui.add(egui::Button::new("Inside"));
             });
     });
     harness.run_steps(12);
@@ -685,4 +685,29 @@ fn a_dialog_header_keeps_the_height_of_its_actions() {
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?} between {share:?} and {print:?}");
     assert!(lines[0].height() > 10.0, "{lines:?}");
+}
+
+// RC-DRAWER-1.4: a body scrolled to its end keeps 16 px under what it holds.
+#[test]
+fn a_scrolled_drawer_keeps_its_foot() {
+    let mut harness = sized(true, |ui, open: &mut bool| {
+        let _shown = Drawer::new("long")
+            .title("Long")
+            .show(ui.ctx(), open, |ui, _| {
+                for row in 0..60 {
+                    ui.label(format!("Row {row}"));
+                }
+                drop(ui.add(Button::new("Last")));
+            });
+    });
+    harness.run_steps(10);
+    let (panel, _) = raised_panel(&harness);
+    harness.hover_at(panel.center());
+    for _ in 0..6 {
+        harness.event(super::support::wheel_event(vec2(0.0, -2000.0)));
+        harness.run_steps(10);
+    }
+    let last = harness.rect_of(Role::Button, "Last");
+    let foot = panel.bottom() - last.bottom();
+    assert!((foot - 16.0).abs() < 1.5, "{foot}: {last:?} {panel:?}");
 }
