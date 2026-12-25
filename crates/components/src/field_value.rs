@@ -299,84 +299,40 @@ macro_rules! field_option_setters {
     () => {
         $crate::field_value::field_option_setters!(no_restore);
 
-        /// Shows a button that puts the committed value back while the value differs from it.
-        pub fn show_restore_button(mut self, show: bool) -> Self {
-            self.options.show_restore_button = show;
-            self
+        $crate::common::setters! {
+            /// Shows a button that puts the committed value back while the value differs from it.
+            show_restore_button(show: bool) => options.show_restore_button = show;
         }
     };
     (no_restore) => {
-        /// Help text under the control, which describes it.
-        pub fn description(mut self, description: impl Into<String>) -> Self {
-            self.options.description = Some(description.into());
-            self
-        }
-
-        /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-        /// button's tooltip (RC-FIELD-1.7).
-        pub fn help(mut self, help: impl Into<String>) -> Self {
-            self.options.help.text = Some(help.into());
-            self
-        }
-
-        /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-        pub fn help_button(mut self, show: bool) -> Self {
-            self.options.help.button = show;
-            self
-        }
-
-        /// Where the label sits.
-        pub fn label_layout(mut self, layout: $crate::LabelLayout) -> Self {
-            self.options.layout = layout;
-            self
-        }
-
-        /// Marks the field required.
-        pub fn required(mut self, required: bool) -> Self {
-            self.options.required = required;
-            self
-        }
-
-        /// Shows the value and keeps the control focusable, but refuses every pick.
-        pub fn read_only(mut self, read_only: bool) -> Self {
-            self.options.read_only = read_only;
-            self
-        }
-
-        /// Disables the field.
-        pub fn enabled(mut self, enabled: bool) -> Self {
-            self.options.enabled = enabled;
-            self
-        }
-
-        /// The control size, which also sets the field's type.
-        pub fn size(mut self, size: $crate::Size) -> Self {
-            self.options.size = size;
-            self
-        }
-
-        /// How much room the field keeps for its message.
-        pub fn density(mut self, density: $crate::Density) -> Self {
-            self.options.density = density;
-            self
-        }
-
-        /// The field's width; 280 pixels by default.
-        pub fn width(mut self, width: f32) -> Self {
-            self.options.width = $crate::layout::bound(width);
-            self
-        }
-
-        /// When the validation shows.
-        pub fn validation_mode(mut self, mode: $crate::ValidationMode) -> Self {
-            self.options.validation_mode = Some(mode);
-            self
-        }
-
-        /// Names the field's kept state; its label by default.
-        pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-            self.options.id_salt = Some(egui::IdSalt::new(id_salt));
-            self
+        $crate::common::setters! {
+            /// Help text under the control, which describes it.
+            description(description: impl Into<String>) => options.description =
+                Some(description.into());
+            /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+            /// button's tooltip (RC-FIELD-1.7).
+            help(help: impl Into<String>) => options.help.text = Some(help.into());
+            /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+            help_button(show: bool) => options.help.button = show;
+            /// Where the label sits.
+            label_layout(layout: $crate::LabelLayout) => options.layout = layout;
+            /// Marks the field required.
+            required(required: bool) => options.required = required;
+            /// Shows the value and keeps the control focusable, but refuses every pick.
+            read_only(read_only: bool) => options.read_only = read_only;
+            /// Disables the field.
+            enabled(enabled: bool) => options.enabled = enabled;
+            /// The control size, which also sets the field's type.
+            size(size: $crate::Size) => options.size = size;
+            /// How much room the field keeps for its message.
+            density(density: $crate::Density) => options.density = density;
+            /// The field's width; 280 pixels by default.
+            width(width: f32) => options.width = $crate::layout::bound(width);
+            /// When the validation shows.
+            validation_mode(mode: $crate::ValidationMode) => options.validation_mode = Some(mode);
+            /// Names the field's kept state; its label by default.
+            id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) => options.id_salt =
+                Some(egui::IdSalt::new(id_salt));
         }
     };
 }

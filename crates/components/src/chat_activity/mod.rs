@@ -210,23 +210,14 @@ impl Expansion<'_> {
 /// The builder options reasoning and steps share.
 macro_rules! expansion_options {
     () => {
-        /// Holds the reader's choice (`isExpanded`): `None` follows the progress, `Some` wins
-        /// over it, and the reader's presses write it. Without it the widget keeps the choice.
-        pub fn expanded(mut self, choice: &'a mut Option<bool>) -> Self {
-            self.choice = Some(choice);
-            self
-        }
-
-        /// Starts open or closed whatever the progress, as if the reader had chosen.
-        pub fn default_expanded(mut self, expanded: bool) -> Self {
-            self.default_expanded = Some(expanded);
-            self
-        }
-
-        /// Opens on its own while the work goes on (`expandsAutomatically`, the default).
-        pub fn expands_automatically(mut self, automatic: bool) -> Self {
-            self.automatic = automatic;
-            self
+        $crate::common::setters! {
+            /// Holds the reader's choice (`isExpanded`): `None` follows the progress, `Some` wins
+            /// over it, and the reader's presses write it. Without it the widget keeps the choice.
+            expanded(choice: &'a mut Option<bool>) => choice = Some(choice);
+            /// Starts open or closed whatever the progress, as if the reader had chosen.
+            default_expanded(expanded: bool) = Some(expanded);
+            /// Opens on its own while the work goes on (`expandsAutomatically`, the default).
+            expands_automatically(automatic: bool) => automatic = automatic;
         }
     };
 }

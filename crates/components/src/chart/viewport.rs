@@ -249,10 +249,9 @@ impl ViewOptions {
 /// Adds the viewport options to a chart builder.
 macro_rules! viewport_options {
     () => {
-        /// Spaces x linearly (the default) or logarithmically (RC-CHART-14.1).
-        pub fn x_scale(mut self, scale: AxisScale) -> Self {
-            self.view.scale = scale;
-            self
+        $crate::common::setters! {
+            /// Spaces x linearly (the default) or logarithmically (RC-CHART-14.1).
+            x_scale(scale: AxisScale) => view.scale = scale;
         }
 
         /// Shows `from..to` of x, held by the host: pass back
@@ -268,16 +267,12 @@ macro_rules! viewport_options {
             self
         }
 
-        /// Writes x values on the axis, in names and in tables.
-        pub fn format_x(mut self, format_x: impl Fn(f64) -> String + 'static) -> Self {
-            self.view.format_x = Some(Box::new(format_x));
-            self
-        }
-
-        /// Names the x axis under it, `x` by default.
-        pub fn x_label(mut self, label: impl Into<String>) -> Self {
-            self.view.x_label = Some(label.into());
-            self
+        $crate::common::setters! {
+            /// Writes x values on the axis, in names and in tables.
+            format_x(format_x: impl Fn(f64) -> String + 'static) => view.format_x =
+                Some(Box::new(format_x));
+            /// Names the x axis under it, `x` by default.
+            x_label(label: impl Into<String>) => view.x_label = Some(label.into());
         }
     };
 }
