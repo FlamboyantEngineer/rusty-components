@@ -1043,3 +1043,21 @@ fn a_value_of_the_host_keeps_its_name_through_a_search() {
     assert_eq!(names_of(&harness, Role::ListBoxOption), ["Mango"]);
     assert!(harness.shows(Role::Button, "Remove Pear"));
 }
+
+// RC-COMBOBOX-2.5: a value the host sets after the reader left custom text shows its label, and
+// stays when the reader passes through the field.
+#[test]
+fn a_value_the_host_sets_takes_the_place_of_custom_text() {
+    let mut harness = single(|combobox| combobox.allows_custom_value(true));
+    type_into(&mut harness, "zz");
+    harness.press(Key::Tab).run();
+    assert_eq!(harness.state().text, "zz");
+    harness.state_mut().value = Some("pear".to_owned());
+    harness.run();
+    assert_eq!(harness.state().text, "Pear");
+    harness.focus(Role::EditableComboBox, "Fruit").run();
+    harness.press(Key::Tab).run();
+    assert_eq!(harness.state().text, "Pear");
+    assert_eq!(harness.state().value.as_deref(), Some("pear"));
+    assert_eq!(harness.state().changes, []);
+}

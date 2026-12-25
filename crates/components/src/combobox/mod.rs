@@ -124,6 +124,8 @@ struct Memory {
     /// The text the reader typed, which filters the list; `None` while the input shows a label
     /// the combobox wrote.
     query: Option<String>,
+    /// A single value as the last pass left it, to tell when the host sets another.
+    left_value: Option<String>,
     open: bool,
     highlight: Option<RowKey>,
     scroll_to_highlight: bool,
@@ -618,6 +620,12 @@ impl Combobox<'_> {
         if !editable && run.memory.open {
             run.open(false, ComboboxOpenChangeReason::Lock);
         }
+        // A value the host sets takes the place of the text typed before it.
+        if let ComboboxValue::Single(Some(value)) = &self.value
+            && run.memory.left_value.as_ref() != Some(value)
+        {
+            run.memory.query = None;
+        }
         // The input shows the chosen label while the reader is not typing.
         if run.memory.query.is_none() && !(self.allows_custom_value && holds_own_text(&self.value))
         {
@@ -908,6 +916,10 @@ impl Combobox<'_> {
             Some(input) => input.clone_from(&run.text),
             None => run.memory.text = Some(run.text.clone()),
         }
+        run.memory.left_value = match &self.value {
+            ComboboxValue::Single(value) => (*value).clone(),
+            ComboboxValue::Multiple(_) => None,
+        };
         let result_open = run.memory.open;
         memory::store(ui.ctx(), id, run.memory);
         ComboboxResponse {
