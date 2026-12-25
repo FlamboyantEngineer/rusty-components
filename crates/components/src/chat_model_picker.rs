@@ -2,7 +2,7 @@
 //! and its reasoning effort, with a menu to choose them (`specs/CHAT-MODEL-PICKER.md`).
 
 use egui::{
-    Color32, FontId, Id, Popup, PopupCloseBehavior, RectAlign, Response, Ui,
+    Id, Popup, PopupCloseBehavior, RectAlign, Response, Ui,
     text::{LayoutJob, TextFormat},
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -863,27 +863,13 @@ impl HasId for ChatEffortOption {
     }
 }
 
-/// The trigger's label: the model (medium weight) and the effort (muted) as a meta line,
-/// "Balanced · High" (RC-CHAT-MODEL-PICKER-1.2).
+/// The trigger's label: the model and the effort as a meta line, "Balanced · High", muted and in
+/// the medium weight (`.ui-chat-model-picker__model`, RC-CHAT-MODEL-PICKER-1.2).
 fn trigger_text(theme: &Theme, model: &str, effort: Option<&str>) -> LayoutJob {
-    let size = Size::Sm;
-    let font = |weight| -> FontId { theme.control_font(size, weight) };
-    let mut job = LayoutJob::default();
-    let format = |font: FontId, color: Color32| TextFormat {
-        font_id: font,
-        color,
-        ..TextFormat::default()
+    let text = match effort {
+        Some(effort) => format!("{model} · {effort}"),
+        None => model.to_owned(),
     };
-    // `.ui-chat-model-picker__model { font-weight: medium }`; the button's color.
-    job.append(
-        model,
-        0.0,
-        format(font(Weight::Medium), Color32::PLACEHOLDER),
-    );
-    if let Some(effort) = effort {
-        // `.ui-meta-line` separates items with a muted middle dot.
-        job.append(" · ", 0.0, format(font(Weight::Regular), theme.muted()));
-        job.append(effort, 0.0, format(font(Weight::Regular), theme.muted()));
-    }
-    job
+    let font = theme.control_font(Size::Sm, Weight::Medium);
+    LayoutJob::single_section(text, TextFormat::simple(font, theme.muted()))
 }
