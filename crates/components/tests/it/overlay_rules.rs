@@ -2127,6 +2127,7 @@ fn tab_passes_an_open_hover_card_by() {
     press(&mut harness, Key::Tab);
     assert_eq!(focused_label(&harness).as_deref(), Some("Next"));
 }
+
 /// Two names with a card each, side by side.
 fn two_cards() -> Harness<'static, ()> {
     harness((), |ui, ()| {
@@ -2176,4 +2177,16 @@ fn a_hover_card_keeps_its_offset_with_an_arrow() {
     let after = top(|card| card.show_arrow(true).offset(24.0));
     assert_eq!(before, after);
     assert_eq!(top(|card| card.offset(f32::NAN)), top(|card| card));
+}
+
+// RC-TOAST-1.4: `clear` takes every toast out at once and reports none.
+#[test]
+fn clearing_the_toasts_reports_none() {
+    let queue = ToastQueue::new();
+    for text in ["One", "Two"] {
+        queue.add(ToastContent::new(text), ToastOptions::default());
+    }
+    queue.clear();
+    assert_eq!(queue.toasts().len(), 0);
+    assert_eq!(queue.take_closed(), Vec::new());
 }

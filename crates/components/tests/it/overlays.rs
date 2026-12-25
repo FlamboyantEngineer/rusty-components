@@ -2161,3 +2161,28 @@ fn escape_gives_up_a_drawers_swipe() {
         assert!(*harness.state(), "its release does nothing");
     }
 }
+// RC-TOUR-2.4: a tour the host closes starts over when it opens again.
+#[test]
+fn a_tour_the_host_closed_starts_over() {
+    let steps = ["One", "Two"].map(|name| rusty_components::TourStep::new(name, "Text"));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, (open, step): &mut (bool, usize)| {
+                let _ = rusty_components::Tour::new("t", &steps).show(ui.ctx(), open, step);
+            },
+            (true, 0),
+        );
+    harness.run_steps(4);
+    harness.click(Role::Button, "Next").run_steps(4);
+    assert_eq!(harness.state().1, 1);
+    harness.state_mut().0 = false;
+    harness.run_steps(4);
+    assert_eq!(harness.state().1, 0);
+    // The step a host sets while the tour is closed is where it opens.
+    harness.state_mut().1 = 1;
+    harness.run_steps(2);
+    harness.state_mut().0 = true;
+    harness.run_steps(4);
+    assert_eq!(*harness.state(), (true, 1));
+}

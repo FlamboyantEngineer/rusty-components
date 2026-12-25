@@ -159,7 +159,7 @@ impl State {
         let mut messages: Vec<u64> = passing.map(|entry| entry.message).collect();
         messages.sort_unstable();
         let beyond = messages.len().saturating_sub(MAX_PASSING);
-        let Some(&newest) = messages.iter().take(beyond).last() else {
+        let Some(&newest) = messages.iter().take(beyond).next_back() else {
             return;
         };
         let closed = &mut self.closed;
