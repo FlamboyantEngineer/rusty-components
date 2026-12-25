@@ -1753,3 +1753,73 @@ fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
 }
+
+// RC-OVERFLOW-LIST-1.3: an indicator that is wider for one hidden item than for two rests on the
+// row that fits both, instead of changing with every pass.
+#[test]
+fn an_indicator_that_changes_width_with_the_count_settles() {
+    let items = ["Kidney beans", "Peas", "Leek", "Pumpkin"];
+    for width in (225_u16..=300).step_by(3) {
+        let mut harness = Harness::builder()
+            .with_size(vec2(f32::from(width), 60.0))
+            .build_ui_state(
+                move |ui, seen: &mut Vec<usize>| {
+                    let response = OverflowList::new("vegetables").show(
+                        ui,
+                        &items,
+                        |item| *item,
+                        |ui, item, _| {
+                            ui.add(Badge::new(*item));
+                        },
+                        |ui, hidden| {
+                            ui.add(Badge::new(if hidden.len() == 1 {
+                                "Pumpkin only".to_owned()
+                            } else {
+                                format!("+{}", hidden.len())
+                            }));
+                        },
+                    );
+                    seen.push(response.hidden.len());
+                },
+                Vec::new(),
+            );
+        harness.run_steps(4);
+        harness.state_mut().clear();
+        harness.run_steps(6);
+        let seen = harness.state();
+        assert!(
+            seen.windows(2).all(|pair| pair[0] == pair[1]),
+            "{width} wide: {seen:?}"
+        );
+    }
+}
+
+// RC-OVERFLOW-LIST-1.3: an item that fills the room it gets is measured in a wide but finite one.
+#[test]
+fn an_item_that_fills_its_room_can_be_measured() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 200.0))
+        .build_ui_state(
+            |ui, hidden: &mut Vec<usize>| {
+                let response = OverflowList::new("wide").show(
+                    ui,
+                    &["fig", "code"],
+                    |item| *item,
+                    |ui, item, _| {
+                        if *item == "code" {
+                            let _ = rusty_components::CodeBlock::new("x = 1").show(ui);
+                        } else {
+                            ui.add(Badge::new(*item));
+                        }
+                    },
+                    |ui, hidden| {
+                        ui.add(Badge::new(format!("+{}", hidden.len())));
+                    },
+                );
+                *hidden = response.hidden;
+            },
+            Vec::new(),
+        );
+    harness.run();
+    assert_eq!(*harness.state(), [1], "the endless item is left out");
+}

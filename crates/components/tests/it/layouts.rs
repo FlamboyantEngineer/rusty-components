@@ -1276,3 +1276,101 @@ fn a_collapsed_panel_that_does_not_resize_ignores_a_drag() {
     let expanded = harness.state().state.as_ref().map(|state| state.expanded);
     assert_eq!(expanded, Some(false));
 }
+
+/// A toolbar of six tools, the first of the lowest priority.
+fn tools_row(ui: &mut egui::Ui, overflow: rusty_components::ToolbarOverflow, count: usize) {
+    let items: Vec<rusty_components::ToolbarItem> = (1..=count)
+        .map(|index| {
+            rusty_components::ToolbarItem::new(format!("tool-{index}"), format!("Tool {index}"))
+                .priority(i32::from(index > 1))
+        })
+        .collect();
+    rusty_components::ToolbarRow::new("tools")
+        .overflow(overflow)
+        .show(ui, |row| {
+            let _ = row.leading(|ui| ui.add(rusty_components::Button::new("Before")));
+            let _ = row.items(&items, |ui, item| {
+                let _ = ui.add(rusty_components::Button::new(item.label.as_str()));
+            });
+        });
+}
+
+// RC-LAYOUT-2.5: a tool that still shows keeps the focus when an earlier one goes to the more menu.
+#[test]
+fn a_tool_keeps_focus_while_the_toolbar_narrows() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(650.0, 200.0))
+        .build_ui(|ui| tools_row(ui, rusty_components::ToolbarOverflow::Menu, 6));
+    harness.run();
+    harness.focus(Role::Button, "Tool 2").run();
+    assert!(harness.has_focus(Role::Button, "Tool 2"));
+    for width in [330.0, 650.0] {
+        harness.set_size(vec2(width, 200.0));
+        harness.run();
+        assert_eq!(harness.shows(Role::Button, "Tool 1"), width > 600.0);
+        assert!(harness.has_focus(Role::Button, "Tool 2"), "{width} wide");
+    }
+}
+
+// RC-LAYOUT-2.5, RC-OVERFLOW-LIST-1.1: the tools of a menu row stand on its middle line with the
+// controls beside them, and the row is as tall as one that scrolls.
+#[test]
+fn a_more_menu_leaves_the_toolbar_its_height() {
+    use rusty_components::ToolbarOverflow;
+    let heights = [ToolbarOverflow::Menu, ToolbarOverflow::Scroll].map(|overflow| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(360.0, 200.0))
+            .build_ui_state(
+                move |ui, height: &mut f32| {
+                    *height = ui
+                        .scope(|ui| tools_row(ui, overflow, 6))
+                        .response
+                        .rect
+                        .height();
+                },
+                0.0,
+            );
+        harness.run();
+        let middle = |label: &str| harness.rect_of(Role::Button, label).center().y;
+        assert!(
+            (middle("Before") - middle("Tool 2")).abs() < 1.0,
+            "{overflow:?}: {} and {}",
+            middle("Before"),
+            middle("Tool 2")
+        );
+        *harness.state()
+    });
+    let [menu, scroll] = heights;
+    assert!((menu - scroll).abs() < 1.0, "{menu} and {scroll}");
+}
+
+// RC-OVERFLOW-LIST-1.1: an overflow list in a row of a host's own is centred in it, taller items
+// than a control too.
+#[test]
+fn an_overflow_list_is_centred_in_a_row() {
+    for tall in [20.0, 44.0] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(400.0, 200.0))
+            .build_ui(move |ui| {
+                ui.horizontal(|ui| {
+                    let _ = ui.add(rusty_components::Button::new("Before"));
+                    let _ = rusty_components::OverflowList::new("list").show(
+                        ui,
+                        &["One", "Two"],
+                        |item| *item,
+                        |ui, item, _| {
+                            let size = vec2(50.0, tall);
+                            let _ = ui.add_sized(size, egui::Button::new(*item));
+                        },
+                        |_, _| {},
+                    );
+                });
+            });
+        harness.run();
+        let middle = |label: &str| harness.rect_of(Role::Button, label).center().y;
+        assert!((middle("One") - middle("Two")).abs() < 1.0, "{tall} tall");
+        if tall < 28.0 {
+            assert!((middle("One") - middle("Before")).abs() < 1.0);
+        }
+    }
+}

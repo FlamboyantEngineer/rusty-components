@@ -91,6 +91,8 @@ pub(crate) fn kept_items(
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Widths {
     by_key: HashMap<Id, f32>,
+    /// The room, the gap and the items' widths the row was last solved with.
+    solved: (f32, f32, Vec<f32>),
 }
 
 impl Widths {
@@ -104,6 +106,20 @@ impl Widths {
 
     pub(crate) fn get(&self, key: Id) -> Option<f32> {
         self.by_key.get(&key).copied()
+    }
+
+    /// Notes what the row is solved with, and says whether it was solved with the same before.
+    pub(crate) fn solve(&mut self, available: f32, gap: f32, sizes: &[f32]) -> bool {
+        let near = |a: f32, b: f32| (a - b).abs() <= TOLERANCE;
+        let (room, space, before) = &self.solved;
+        let same = near(*room, available)
+            && near(*space, gap)
+            && before.len() == sizes.len()
+            && before.iter().zip(sizes).all(|(a, b)| near(*a, *b));
+        if !same {
+            self.solved = (available, gap, sizes.to_vec());
+        }
+        same
     }
 
     /// Records a width, and says whether it differs from the one known before.
