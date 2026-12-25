@@ -1319,3 +1319,32 @@ fn tab_walks_through_a_long_problem_list() {
     assert!(last.rect().bottom() <= 200.0, "{:?}", last.rect());
     assert!(!harness.shows_label("Error: Row 0 has no amount"));
 }
+
+// RC-PROBLEM-LIST-1: the strong label of a problem and its message stand on one baseline.
+#[test]
+fn a_problems_label_and_message_share_a_baseline() {
+    let problems = vec![Problem::new("a", "The title is empty.").label("Title")];
+    let harness = list_harness(problems, true);
+    let output = harness.output();
+    let galley = output.shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape
+            && shape.galley.text() == "Title:The title is empty."
+        {
+            Some(shape.galley.clone())
+        } else {
+            None
+        }
+    });
+    let galley = galley.expect("one text");
+    assert_eq!(galley.job.sections.len(), 2);
+    let baselines: Vec<f32> = galley
+        .rows
+        .iter()
+        .flat_map(|row| row.glyphs.iter().map(|glyph| glyph.pos.y))
+        .collect();
+    let first = baselines.first().copied().unwrap_or(f32::NAN);
+    assert!(
+        baselines.iter().all(|y| (y - first).abs() < 0.1),
+        "{baselines:?}"
+    );
+}

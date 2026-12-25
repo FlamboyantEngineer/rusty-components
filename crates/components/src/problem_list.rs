@@ -217,7 +217,7 @@ impl<'a> ProblemList<'a> {
         let text_width = (width - 8.0 - icon - 6.0).max(0.0);
         let item_id = id.with(("problem", problem.id()));
         // A row out of view takes the room its text took last, without laying it out again.
-        let text = Id::unique((
+        let key = Id::unique((
             problem.label_of(),
             problem.message(),
             &font,
@@ -226,7 +226,7 @@ impl<'a> ProblemList<'a> {
         ));
         let place = ui.cursor().min;
         let kept = recall_drawn::<(Id, Vec2)>(ui.ctx(), item_id)
-            .filter(|(of, _)| *of == text)
+            .filter(|(of, _)| *of == key)
             .map(|(_, size)| size);
         if windowed
             && let Some(size) = kept
@@ -241,33 +241,25 @@ impl<'a> ProblemList<'a> {
         let (size, texts) = if let Some(size) = hidden {
             (size, None)
         } else {
-            let label = problem
-                .label_of()
-                .map(|label| galley(ui, format!("{label}:"), strong.clone()));
-            let label_width = label.as_ref().map_or(0.0, |label| label.size().x + 6.0);
-            let message = ui.fonts_mut(|fonts| {
-                let mut job = egui::text::LayoutJob::default();
-                job.wrap.max_width = text_width;
-                if label_width > 0.0 {
-                    job.append(
-                        "",
-                        label_width,
-                        egui::TextFormat::simple(font.clone(), theme.text()),
-                    );
-                }
-                job.append(
-                    problem.message(),
-                    0.0,
-                    egui::TextFormat::simple(font.clone(), theme.text()),
-                );
-                fonts.layout_job(job)
-            });
-            let content_width = 8.0 + icon + 6.0 + label_width + message.size().x;
-            let size = vec2(content_width.min(width), message.size().y.max(icon) + 4.0);
-            if kept != Some(size) {
-                keep_drawn(ui.ctx(), item_id, (text, size));
+            // One text, so that the strong label and the message share their baseline.
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = text_width;
+            let mut gap = 0.0;
+            if let Some(label) = problem.label_of() {
+                let format = egui::TextFormat::simple(strong, theme.text());
+                job.append(&format!("{label}:"), 0.0, format);
+                gap = 6.0;
             }
-            (size, Some((label, label_width, message)))
+            let label_end = job.text.chars().count();
+            let format = egui::TextFormat::simple(font, theme.text());
+            job.append(problem.message(), gap, format);
+            let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let content_width = 8.0 + icon + 6.0 + text.size().x;
+            let size = vec2(content_width.min(width), text.size().y.max(icon) + 4.0);
+            if kept != Some(size) {
+                keep_drawn(ui.ctx(), item_id, (key, size));
+            }
+            (size, Some((text, label_end)))
         };
         let (rect, _) = ui.allocate_exact_size(vec2(width, size.y), Sense::hover());
         let target = problem.target_of();
@@ -298,7 +290,7 @@ impl<'a> ProblemList<'a> {
             }
             chosen = Some(problem.id().to_owned());
         }
-        let Some((label, label_width, message)) = texts else {
+        let Some((text, label_end)) = texts else {
             return chosen;
         };
         let painter = ui.painter();
@@ -309,30 +301,37 @@ impl<'a> ProblemList<'a> {
             Rect::from_min_size(
                 pos2(
                     rect.min.x + 4.0,
-                    top + (message.rows.first().map_or(icon, |row| row.height()) - icon) / 2.0,
+                    top + (text.rows.first().map_or(icon, |row| row.height()) - icon) / 2.0,
                 ),
                 vec2(icon, icon),
             ),
             tone,
         );
         let text_left = rect.min.x + 4.0 + icon + 6.0;
-        if let Some(label) = label {
-            painter.galley(pos2(text_left, top), label, theme.text());
-        }
         let underline = pressable && response.hovered();
-        let message_pos = pos2(text_left, top);
+        let text_pos = pos2(text_left, top);
         if underline {
-            for row in &message.rows {
-                let y = message_pos.y + row.max_y() - 1.0;
-                let left = message_pos.x + label_width;
+            // Under the message alone, which starts after the label in its row.
+            let start = text.pos_from_cursor(egui::text::CCursor::new(label_end));
+            for row in &text.rows {
+                if row.max_y() <= start.min.y {
+                    continue;
+                }
+                let first = row.min_y() <= start.min.y && label_end > 0;
+                let left = if first {
+                    start.max.x + 6.0
+                } else {
+                    row.rect().min.x
+                };
+                let y = text_pos.y + row.max_y() - 1.0;
                 painter.hline(
-                    left..=message_pos.x + row.rect().max.x,
+                    text_pos.x + left..=text_pos.x + row.rect().max.x,
                     y,
                     Stroke::new(1.0, theme.text()),
                 );
             }
         }
-        painter.galley(message_pos, message, theme.text());
+        painter.galley(text_pos, text, theme.text());
         if response.has_focus() && focus_visible(&response) {
             paint_focus_halo(painter, hit, rusty_theme::radius(tokens.radius), theme);
         }
