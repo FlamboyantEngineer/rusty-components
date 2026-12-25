@@ -10,8 +10,8 @@ use egui::{Context, Id, Ui};
 
 use super::model::{message_text_blocks, read_message_text};
 use crate::{
-    Button, ChatMessageData, FindBar, Glyph, MatchOptions, Variant, common::memory::memo,
-    split_match_terms, strings, text_match::terms_matcher,
+    Button, ChatMessageData, FindBar, Glyph, Variant, common::memory::memo, strings,
+    text_match::text_filter,
 };
 
 /// The search's state, kept with the chat's.
@@ -29,19 +29,12 @@ pub(super) struct Search {
     focus_button: bool,
 }
 
-pub(super) const OPTIONS: MatchOptions = MatchOptions {
-    match_words: false,
-    ignore_accents: true,
-};
-
 /// The ids of the messages whose text holds every term of `query`, oldest first; deleted
 /// messages never match (`findMessageMatches`).
 pub(super) fn find_matches(messages: &[ChatMessageData], query: &str) -> Vec<String> {
-    let terms = split_match_terms(query, OPTIONS);
-    if terms.is_empty() {
+    let Some(matches) = text_filter(query) else {
         return Vec::new();
-    }
-    let matches = terms_matcher(&terms, OPTIONS);
+    };
     messages
         .iter()
         .filter(|m| !m.deleted && matches(&read_message_text(m)))

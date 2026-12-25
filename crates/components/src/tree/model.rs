@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::common::flag;
 use crate::common::part::slice_part;
-use crate::text_match::{MatchOptions, split_match_terms, terms_matcher};
+use crate::text_match::text_filter;
 
 use super::TreeNode;
 
@@ -99,15 +99,7 @@ pub(crate) struct FilterMatch {
 
 /// What `filter` finds among the visits. `None` while the filter is blank.
 pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<FilterMatch> {
-    let options = MatchOptions {
-        ignore_accents: true,
-        ..MatchOptions::default()
-    };
-    let terms = split_match_terms(filter, options);
-    if terms.is_empty() {
-        return None;
-    }
-    let holds_terms = terms_matcher(&terms, options);
+    let holds_terms = text_filter(filter)?;
     let mut shown = BTreeSet::new();
     let mut ancestors = BTreeSet::new();
     // Each node is matched once; whether it or an ancestor matched passes down the preorder, where

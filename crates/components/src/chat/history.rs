@@ -7,12 +7,12 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use super::{Chat, search::OPTIONS};
+use super::Chat;
 use crate::common::text_edit::BareText;
 use crate::{
     ChatConversation, Glyph, InitialFocus, Placement, PlacementAlign, Popover,
-    chat_transcript::chat_timestamp, common::access, fit::one_line, split_match_terms, strings,
-    text_matches_terms,
+    chat_transcript::chat_timestamp, common::access, fit::one_line, strings,
+    text_match::text_filter,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -88,10 +88,10 @@ impl Menu {
         let theme = Theme::of(ui);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let field = search_field(ui, &theme, &mut self.query);
-        let terms = split_match_terms(&self.query, OPTIONS);
+        let filter = text_filter(&self.query);
         let rows: Vec<_> = chats
             .iter()
-            .filter(|row| terms.is_empty() || text_matches_terms(&row.title, &terms, OPTIONS))
+            .filter(|row| filter.as_ref().is_none_or(|holds| holds(&row.title)))
             .collect();
         let count = rows.len();
         let height = Size::Md.control_height(theme.tokens);
@@ -100,7 +100,7 @@ impl Menu {
         let viewport =
             (room - field.rect.height() - 2.0 * f32::from(padding)).clamp(height, 9.0 * height);
         if count == 0 {
-            let message = if terms.is_empty() {
+            let message = if filter.is_none() {
                 strings::NO_CONVERSATIONS
             } else {
                 strings::NO_MATCHING_CONVERSATIONS

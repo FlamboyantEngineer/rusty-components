@@ -18,7 +18,7 @@ use crate::common::{
 use crate::common::{focus_visible, memory};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::symbol_grid::{self, Vertical};
-use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
+use crate::text_match::text_filter;
 use crate::{SearchField, strings};
 
 /// A character a grid offers (`CharacterGridCharacter`).
@@ -113,12 +113,8 @@ pub fn filter_character_categories(
     if trimmed.is_empty() {
         return categories.to_vec();
     }
-    let options = MatchOptions {
-        ignore_accents: true,
-        ..MatchOptions::default()
-    };
     let code_point = query_code_point(trimmed);
-    let terms = split_match_terms(trimmed, options);
+    let filter = text_filter(trimmed);
     let matches = |character: &GridCharacter| {
         if character.char == trimmed {
             return true;
@@ -129,7 +125,7 @@ pub fn filter_character_categories(
         {
             return true;
         }
-        !terms.is_empty() && text_matches_terms(&character.name, &terms, options)
+        filter.as_ref().is_some_and(|holds| holds(&character.name))
     };
     categories
         .iter()

@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use crate::{
     Date,
     common::sort::positions,
-    text_match::{MatchOptions, TextMatchQuery, fold_base},
+    text_match::{fold_base, text_filter},
 };
 
 /// What a cell holds, read from its row by its column (`TableCellValue`).
@@ -335,19 +335,10 @@ pub fn filter_order(
     query: &str,
     mut text: impl FnMut(usize) -> String,
 ) -> Vec<usize> {
-    let query = TextMatchQuery::with_options(
-        query,
-        MatchOptions {
-            match_words: false,
-            ignore_accents: true,
-        },
-    );
-    if query.terms().is_empty() {
+    let Some(holds) = text_filter(query) else {
         return (0..count).collect();
-    }
-    (0..count)
-        .filter(|&row| query.matches(&text(row)))
-        .collect()
+    };
+    (0..count).filter(|&row| holds(&text(row))).collect()
 }
 
 /// The next sort after a press on `column`'s header: alone it steps that column from unsorted to

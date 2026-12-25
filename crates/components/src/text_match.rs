@@ -32,7 +32,6 @@ pub struct MatchOptions {
 }
 
 /// How the library's collection filters compare text: without case, composition or accents.
-#[cfg(any(feature = "data-views", feature = "conversation"))]
 pub(crate) const FILTER_MATCH: MatchOptions = MatchOptions {
     match_words: false,
     ignore_accents: true,
@@ -40,7 +39,6 @@ pub(crate) const FILTER_MATCH: MatchOptions = MatchOptions {
 
 /// The test a collection filter makes of its texts: they hold every word of `query`, in any order.
 /// `None` for a query without words, which filters nothing.
-#[cfg(any(feature = "data-views", feature = "conversation"))]
 pub(crate) fn text_filter(query: &str) -> Option<impl Fn(&str) -> bool + use<>> {
     let terms = split_match_terms(query, FILTER_MATCH);
     (!terms.is_empty()).then(|| terms_matcher(&terms, FILTER_MATCH))

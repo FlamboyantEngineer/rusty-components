@@ -17,7 +17,7 @@ use crate::list_view::{
 use crate::list_view::{SelectionBehavior, SelectionMode};
 use crate::overlay::announcer::{Announcer, Politeness};
 use crate::search_field::SearchField;
-use crate::text_match::{MatchOptions, TextMatchQuery};
+use crate::text_match::text_filter;
 use crate::{
     button::{Button, Variant},
     common::setters,
@@ -347,20 +347,13 @@ impl<'a> TransferList<'a> {
                     .collect()
             }
         };
-        let query = TextMatchQuery::with_options(
-            filter,
-            MatchOptions {
-                ignore_accents: true,
-                ..MatchOptions::default()
-            },
-        );
-        let shown: Vec<&TransferItem> = if query.terms().is_empty() {
-            all.clone()
-        } else {
-            all.iter()
+        let shown: Vec<&TransferItem> = match text_filter(filter) {
+            None => all.clone(),
+            Some(holds) => all
+                .iter()
                 .copied()
-                .filter(|item| query.matches(&item.label))
-                .collect()
+                .filter(|item| holds(&item.label))
+                .collect(),
         };
         let movable = shown
             .iter()

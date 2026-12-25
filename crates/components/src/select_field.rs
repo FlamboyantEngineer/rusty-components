@@ -25,7 +25,7 @@ use crate::{
         tree::{TreeIndex, TreeLook, ValueDisplay},
     },
     strings,
-    text_match::{MatchOptions, normalize_match_text},
+    text_match::{FILTER_MATCH, normalize_match_text},
 };
 
 /// Where a multiple select draws its chips (`chipPlacement`).
@@ -216,22 +216,15 @@ impl<'a> SelectField<'a> {
     }
 }
 
-/// `true` when the option's label or description holds `filter`, ignoring case and accents.
-const FILTER_MATCH: MatchOptions = MatchOptions {
-    match_words: false,
-    ignore_accents: true,
-};
-
 /// `true` when the option's label or description holds `needle` (already normalized), ignoring
 /// case and accents.
 fn matches_filter(option: &PickerOption, needle: &str) -> bool {
-    let options = FILTER_MATCH;
     needle.is_empty()
-        || normalize_match_text(&option.label, options).contains(needle)
+        || normalize_match_text(&option.label, FILTER_MATCH).contains(needle)
         || option
             .description
             .as_deref()
-            .is_some_and(|text| normalize_match_text(text, options).contains(needle))
+            .is_some_and(|text| normalize_match_text(text, FILTER_MATCH).contains(needle))
 }
 
 /// The entries left by `filter`; groups none of whose options match are hidden. Without a
