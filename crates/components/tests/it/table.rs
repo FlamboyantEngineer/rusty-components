@@ -2994,3 +2994,51 @@ fn a_column_wraps_on_its_own() {
     let wrapped = height(Some(rusty_components::CellWrap::Wrap));
     assert!(wrapped > one_line + 8.0, "{one_line} {wrapped}");
 }
+
+// RC-TABLE-2.8: a set filter of more than ten values folds them, the ticked ones first, and
+// searches them all; it opens folded and without the last search.
+#[test]
+fn a_set_filter_of_many_values_folds_and_searches_them() {
+    let rows: Vec<u32> = (0..3000).collect();
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 700.0))
+        .build_ui_state(
+            move |ui, state: &mut TableState| {
+                let name = |row: &u32| format!("Shelf {row:04}").into();
+                let columns =
+                    [TableColumn::new("shelf", "Shelf", name)
+                        .filter(ColumnFilter::Set(Vec::new()))];
+                let _ = Table::new("Shelves", &rows, &columns, ToString::to_string)
+                    .max_height(300.0)
+                    .revision(1)
+                    .show(ui, state);
+            },
+            TableState::default(),
+        );
+    harness.run();
+    harness.click(Role::Button, "Filter Shelf").run_steps(20);
+    let options = |harness: &Harness<'_, TableState>| names_of(harness, Role::CheckBox);
+    let first: Vec<String> = (0..10).map(|n| format!("Shelf {n:04}")).collect();
+    assert_eq!(options(&harness), first);
+    assert!(harness.shows(Role::Button, "Show 100 more"));
+    let search = Role::SearchInput;
+    harness.focus(search, "Filter Shelf").run();
+    harness.type_in(search, "Filter Shelf", "2987").run();
+    assert_eq!(options(&harness), ["Shelf 2987"]);
+    harness.click(Role::CheckBox, "Shelf 2987").run();
+    assert_eq!(
+        harness.state().filters.get("shelf"),
+        Some(&ColumnFilterValue::Set(vec!["Shelf 2987".to_owned()]))
+    );
+    harness.press(Key::Escape).run_steps(20);
+    assert!(harness.query_by_role(Role::Dialog).is_none());
+    harness.click(Role::Button, "Filter Shelf").run_steps(20);
+    let mut ticked_first = vec!["Shelf 2987".to_owned()];
+    ticked_first.extend(first.into_iter().take(9));
+    assert_eq!(options(&harness), ticked_first);
+    let field = harness.rect_of(search, "Filter Shelf");
+    assert!(
+        field.width() <= 216.5,
+        "as wide as the other filters: {field:?}"
+    );
+}

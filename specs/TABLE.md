@@ -75,9 +75,11 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **2.8** A column with `filter(ColumnFilter)` draws a funnel button after its header label, named
   `Filter <header>`, in accent ink while its column filters rows. It opens a dialog titled the
   same under the button with the field of the filter's type: `Text` a `Contains` text field,
-  `Number` `From` and `To` number fields, `Date` a date range field, `Set` a checkbox group of its
-  options or, without any, the column's distinct values in the table's order; then a Clear filter
-  button. With `now`, the clock, a date filter's calendar opens on today's month and offers
+  `Number` `From` and `To` number fields, `Date` a date range field, `Set` a
+  [facet list](FACET-LIST.md) of its options or, without any, the column's distinct values in the
+  table's order; then a Clear filter button. The list shows 10 values; more than 10 fold behind its
+  "Show more" button, which reveals 100 more at a press, with the ticked values first and a search
+  over all of them, and it starts folded without a search each time the dialog opens. With `now`, the clock, a date filter's calendar opens on today's month and offers
   today. Each change filters the rows at once and an emptied filter is dropped. The button is
   reached from its header with the right arrow while the header keeps Enter for sorting; closing
   the dialog returns focus to the button. A disabled table closes it, and one left open with its

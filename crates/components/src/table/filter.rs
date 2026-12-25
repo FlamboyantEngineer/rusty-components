@@ -9,7 +9,7 @@ use rusty_theme::Size;
 use super::rows::{CellValue, SortKey, compare_keys, sort_key};
 use crate::common::sort::OrderOnce as _;
 use crate::{
-    Button, Choice, Date, DateRange, DateTimeField, MatchOptions, MultiChoiceGroup, NumberBounds,
+    Button, Date, DateRange, DateTimeField, FacetList, FacetOption, MatchOptions, NumberBounds,
     NumberField, TextField, Variant, normalize_match_text, strings,
 };
 
@@ -137,14 +137,17 @@ pub(super) fn set_options(
 /// less the dialog's padding.
 pub(super) const FIELD_WIDTH: f32 = 216.0;
 
+/// How many values a `set` filter lists before "Show more"; above it the list has a search too.
+const SET_LIMIT: usize = 10;
+
 /// The field of the filter's type, then the Clear filter button; edits land in `value` at once.
-/// Says whether the value changed.
+/// `opened` while the dialog opens. Says whether the value changed.
 pub(super) fn filter_fields(
     ui: &mut Ui,
     header: &str,
     filter: &ColumnFilter,
-    options: &[String],
-    now: Option<f64>,
+    options: &[FacetOption],
+    (now, opened): (Option<f64>, bool),
     value: &mut Option<ColumnFilterValue>,
 ) -> bool {
     let before = value.clone();
@@ -204,13 +207,14 @@ pub(super) fn filter_fields(
                 _ => Vec::new(),
             };
             let shown = ticked.clone();
-            let _ = MultiChoiceGroup::new(header, &mut ticked)
-                .choices(
-                    options
-                        .iter()
-                        .map(|option| Choice::new(option.clone(), option.as_str())),
-                )
-                .show(ui);
+            ui.scope(|ui| {
+                ui.set_max_width(FIELD_WIDTH);
+                let _ = FacetList::new("values", header, options)
+                    .limit(SET_LIMIT)
+                    .selected_first(options.len() > SET_LIMIT)
+                    .starts_over(opened)
+                    .show(ui, &mut ticked);
+            });
             if ticked != shown {
                 *value = Some(ColumnFilterValue::Set(ticked));
             }
