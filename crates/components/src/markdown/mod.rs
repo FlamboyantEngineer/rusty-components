@@ -50,7 +50,7 @@ use crate::{
     inline_links::{InlineLink, interact_links_with},
     message_reference::{
         ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
-        paint_icons, paint_spans,
+        chip_room, paint_icons, paint_spans,
     },
     safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, is_safe_url, leaves_page},
 };
@@ -184,6 +184,19 @@ impl Context<'_, '_> {
     fn key(&mut self) -> Id {
         self.next += 1;
         self.id.with(self.next)
+    }
+
+    /// Whether each of the math tokens is typeset by now: its source stands in for it until then.
+    #[cfg(feature = "math")]
+    fn typeset_math(&self, ui: &Ui) -> Vec<bool> {
+        let tokens = self.math.tokens.iter().enumerate();
+        tokens
+            .filter_map(|(index, token)| Some((index, token.as_ref()?)))
+            .map(|(index, token)| {
+                let id = self.id.with(("math", index));
+                math::typeset(ui, id, token, self.math.renderer).is_some()
+            })
+            .collect()
     }
 }
 
@@ -789,8 +802,26 @@ impl MarkdownCells<'_, '_, '_> {
 }
 
 impl TableCells for MarkdownCells<'_, '_, '_> {
-    fn key(&self) -> u64 {
-        egui::util::hash((self.table, &self.context.pills))
+    #[cfg_attr(
+        not(feature = "math"),
+        expect(
+            unused_variables,
+            reason = "only math asks the ui whether it is typeset"
+        )
+    )]
+    fn key(&self, ui: &Ui) -> u64 {
+        let context = &*self.context;
+        // What the host's resolver and the math's renderer answered so far takes room too.
+        let chips: Vec<_> = context
+            .chips
+            .iter()
+            .map(|chip| chip.as_ref().map(|(label, shown)| chip_room(label, shown)))
+            .collect();
+        #[cfg(feature = "math")]
+        let math = context.typeset_math(ui);
+        #[cfg(not(feature = "math"))]
+        let math = [false; 0];
+        egui::util::hash((self.table, &context.pills, chips, math))
     }
 
     fn plain(&self, at: CellAt) -> String {

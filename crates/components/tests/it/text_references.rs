@@ -309,3 +309,43 @@ fn a_record_trigger_sends_references_the_transcript_resolves() {
     );
     harness.get_by_role_and_label(Role::Link, "Open Bonfim");
 }
+
+// RC-MARKDOWN-2.19: a table makes room for a chip that gets its name after the table was measured.
+#[test]
+fn a_chip_named_later_stays_in_its_cell() {
+    let text = "| Item | Record |\n| --- | --- |\n| Soft bolts | NOTE-4 |\n| Nuts | none |\n";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(260.0, 300.0))
+        .build_ui_state(
+            move |ui, loaded: &mut bool| {
+                let resolve = |_: &MessageReferenceData| {
+                    loaded.then(|| MessageReferencePresentation {
+                        name: Some("for the spring trip to the coast".into()),
+                        ..MessageReferencePresentation::default()
+                    })
+                };
+                Markdown::new("doc", text)
+                    .tokens(&note(text))
+                    .references(&resolve)
+                    .show(ui);
+            },
+            false,
+        );
+    harness.run_steps(3);
+    *harness.state_mut() = true;
+    harness.run_steps(5);
+    let cell = harness.get_by_role_and_label(Role::Cell, "NOTE-4").rect();
+    let chip = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape {
+            shape
+                .galley
+                .text()
+                .contains("spring trip")
+                .then(|| shape.galley.rect.translate(shape.pos.to_vec2()))
+        } else {
+            None
+        }
+    });
+    let chip = chip.unwrap_or_else(|| panic!("the chip has no name"));
+    assert!(cell.contains_rect(chip), "{chip:?} leaves {cell:?}");
+}

@@ -96,7 +96,7 @@ pub struct MessageReferencePresentation {
 }
 
 /// How a reference draws in text (ui-components' `variant`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MessageReferenceVariant {
     /// Boxed: a pill in a message, a framed chip alone. The default.
     #[default]
@@ -241,6 +241,20 @@ pub(crate) fn chip_text(label: &str, presentation: &MessageReferencePresentation
         text.push_str(part);
     }
     text
+}
+
+/// What of a chip takes room in its text: its words, icon and links, and how it draws.
+pub(crate) fn chip_room(
+    label: &str,
+    presentation: &MessageReferencePresentation,
+) -> impl std::hash::Hash + use<> {
+    (
+        chip_text(label, presentation),
+        presentation.icon.is_some(),
+        presentation.links.len(),
+        presentation.links_menu.is_some(),
+        presentation.variant,
+    )
 }
 
 /// An icon in a chip's text: the character after its reserved room, its button's side, its glyph
