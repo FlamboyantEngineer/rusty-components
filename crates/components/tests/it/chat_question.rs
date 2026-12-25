@@ -538,3 +538,24 @@ fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
         "the card holds focus"
     );
 }
+
+// RC-QUESTIONNAIRE-1.1: a question passed over with Skip tells so by the name the host gave the
+// questionnaire.
+#[test]
+fn a_skipped_question_has_its_status() {
+    use rusty_components::{Answers, Question, QuestionStatus, Questionnaire};
+    let mut harness = Harness::new_ui_state(
+        |ui, (answers, status): &mut (Answers, Option<QuestionStatus>)| {
+            let questions = [Question::input("one", "One"), Question::input("two", "Two")];
+            let _ = Questionnaire::new("survey", &questions, answers)
+                .stepping(true)
+                .show(ui);
+            *status = Some(Questionnaire::status(ui, "survey", &questions[0], answers));
+        },
+        (Answers::default(), None),
+    );
+    harness.run();
+    assert_eq!(harness.state().1, Some(QuestionStatus::Unanswered));
+    harness.click_label("Skip").run();
+    assert_eq!(harness.state().1, Some(QuestionStatus::Skipped));
+}

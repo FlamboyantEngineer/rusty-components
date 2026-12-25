@@ -260,7 +260,7 @@ impl<'a> Questionnaire<'a> {
         if answered(answers.get(&question.name)) {
             return QuestionStatus::Answered;
         }
-        let id = ui.make_persistent_id(id_salt);
+        let id = ui.make_persistent_id(egui::IdSalt::new(id_salt));
         let memory: QuestionnaireMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         if memory.skipped.contains(&question.name) {
             QuestionStatus::Skipped
