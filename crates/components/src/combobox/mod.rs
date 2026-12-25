@@ -128,9 +128,20 @@ struct Memory {
     highlight: Option<RowKey>,
     scroll_to_highlight: bool,
     focused: bool,
-    /// The options of the current value, remembered from picks (RC-COMBOBOX-3.7).
+    /// The options of the current value, as they were last listed (RC-COMBOBOX-3.7).
     known: Vec<PickerOption>,
     frame_height: Option<f32>,
+}
+
+impl Memory {
+    /// Remembers `option` as it is listed now, for when a search no longer lists it.
+    fn remember(&mut self, option: &PickerOption) {
+        match self.known.iter_mut().find(|known| known.id == option.id) {
+            Some(known) if known == option => {}
+            Some(known) => known.clone_from(option),
+            None => self.known.push(option.clone()),
+        }
+    }
 }
 
 /// The source of the suggestions.
@@ -517,10 +528,7 @@ impl Run {
         let Some(option) = picker_options(all).find(|option| option.id == picked) else {
             return;
         };
-        let known = &mut self.memory.known;
-        if !known.iter().any(|known| known.id == option.id) {
-            known.push(option.clone());
-        }
+        self.memory.remember(option);
         match value {
             ComboboxValue::Single(value) => {
                 if value.as_deref() != Some(picked.as_str()) {
@@ -590,9 +598,14 @@ impl Combobox<'_> {
         };
         let creates = self.allows_create;
         let creatable = |create_text: &str| creates && creatable(create_text, all);
-        // Keep only the remembered options of the current value.
+        // Remember the options of the current value, and only those.
         let ids = self.value.ids();
         run.memory.known.retain(|option| ids.contains(&option.id));
+        for id in &ids {
+            if let Some(option) = picker_options(all).find(|option| option.id == *id) {
+                run.memory.remember(option);
+            }
+        }
         let chosen_label = |memory: &Memory, ids: &[String]| -> String {
             match ids.first() {
                 Some(id) if !multiple => name_of(id, all, &self.known_options, &memory.known)

@@ -993,3 +993,53 @@ fn custom_text_of_the_host_stays_when_the_reader_passes_through() {
         }
     }
 }
+
+// RC-COMBOBOX-3.7: a value that came from the host keeps its name once its option was listed, as
+// a pick does, when a search no longer lists it.
+#[test]
+fn a_value_of_the_host_keeps_its_name_through_a_search() {
+    let list = |text: &str| {
+        let text = text.to_lowercase();
+        let mut listed = fruits();
+        listed.retain(|option| option.label.to_lowercase().contains(&text));
+        listed
+    };
+    let mut harness = Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response = Combobox::single("fruit", &mut picks.value)
+                .label("Fruit")
+                .items(list(&picks.text))
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            value: Some("pear".to_owned()),
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    assert_eq!(harness.state().text, "Pear");
+    retype(&mut harness, "ma");
+    assert_eq!(names_of(&harness, Role::ListBoxOption), ["Mango"]);
+    harness.press(Key::Escape).run();
+    assert_eq!(harness.state().text, "Pear");
+    assert_eq!(harness.state().value.as_deref(), Some("pear"));
+
+    let mut harness = Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response = Combobox::multiple("fruit", &mut picks.values)
+                .label("Fruit")
+                .items(list(&picks.text))
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: vec!["pear".to_owned()],
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    type_into(&mut harness, "ma");
+    assert_eq!(names_of(&harness, Role::ListBoxOption), ["Mango"]);
+    assert!(harness.shows(Role::Button, "Remove Pear"));
+}

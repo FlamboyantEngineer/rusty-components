@@ -73,7 +73,8 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   longer one is left. Every insertion completes, also one typed over the added part; deleting
   never does, and text being composed waits for its commit.
 - **3.5** A chip draws its option's icon before its label.
-- **3.7** The combobox remembers the option of every id it picked, and `known_options` names
+- **3.7** The combobox remembers the option of every chosen id it listed or picked, as it was last
+  listed, and `known_options` names
   chosen ids the suggestions do not list; a listed option names an id first.
 
 ## RC-COMBOBOX-4 Option content
