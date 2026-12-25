@@ -368,7 +368,7 @@ impl Strip<'_> {
     }
 
     fn is_disabled(&self, index: usize) -> bool {
-        crate::common::flag(&self.disabled, index)
+        crate::common::flag(self.disabled, index)
     }
 
     /// The badge after the tab's label, if it shows a count.
@@ -382,7 +382,7 @@ impl Strip<'_> {
     }
 
     fn closes(&self, index: usize) -> bool {
-        self.closable && !crate::common::flag(&self.pinned, index)
+        self.closable && !crate::common::flag(self.pinned, index)
     }
 
     fn has_menu(&self) -> bool {

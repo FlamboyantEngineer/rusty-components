@@ -620,6 +620,7 @@ impl<'a> Attachment<'a> {
 }
 
 /// A loaded, or still loading, picture and the size its tile wants.
+#[derive(Clone, Copy)]
 struct Picture {
     texture: Option<egui::load::SizedTexture>,
     size: Vec2,

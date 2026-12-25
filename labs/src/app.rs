@@ -602,6 +602,7 @@ mod tests {
                 unit: egui::MouseWheelUnit::Point,
                 delta: delta / 10.0,
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 modifiers: egui::Modifiers::NONE,
             });
             harness.step();

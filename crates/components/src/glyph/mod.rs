@@ -235,32 +235,28 @@ mod tests {
     }
 
     // RC-RATING-FIELD-1.2: a filled glyph covers its whole shape and nothing beside it, where its
-    // path is open and where it has dents too.
+    // path is open and where it has dents too: what a browser's `isPointInFill` says of the same
+    // paths, which leaves a gap between the thumb and the fingers.
     #[test]
     fn filled_glyphs_cover_their_shapes() {
         let twice = |[a, b, c]: [Pos2; 3]| (b - a).rot90().dot(c - a).abs();
-        for glyph in [
-            Glyph::Star,
-            Glyph::HandThumbUp,
-            Glyph::HandThumbDown,
-            Glyph::FaceSmile,
+        let middle = Pos2::new(12.0, 12.0);
+        for (glyph, inside, outside) in [
+            (Glyph::Star, middle, Pos2::new(12.0, 19.0)),
+            (Glyph::HandThumbUp, Pos2::new(17.5, 13.0), middle),
+            (Glyph::HandThumbDown, Pos2::new(6.5, 13.0), middle),
+            (Glyph::FaceSmile, middle, Pos2::new(2.0, 2.0)),
         ] {
-            let mut covers_middle = false;
+            let mut covered = Vec::new();
             for stroke in glyph.strokes() {
                 let subpaths = path::flattened(stroke.d);
                 for (subpath, triangles) in subpaths.iter().zip(path::filled(stroke.d).iter()) {
                     let points = &subpath.points;
-                    let mut filled = 0.0;
-                    for corners in triangles {
-                        let corners = corners.map(|at| points[at as usize]);
-                        let whole = twice(corners);
-                        filled += whole;
-                        let middle = Pos2::new(12.0, 12.0);
-                        let [a, b, c] = corners;
-                        let parts =
-                            twice([middle, b, c]) + twice([a, middle, c]) + twice([a, b, middle]);
-                        covers_middle |= whole > 0.0 && (parts - whole).abs() < 1e-3;
-                    }
+                    let corners = triangles
+                        .iter()
+                        .map(|corners| corners.map(|at| points[at as usize]));
+                    covered.extend(corners.clone());
+                    let filled: f32 = corners.map(twice).sum();
                     let next = points.iter().cycle().skip(1);
                     let outline: f32 = points
                         .iter()
@@ -270,12 +266,19 @@ mod tests {
                     let name = glyph.name();
                     // The thumb's outline touches itself, where two triangles share a sliver.
                     assert!(
-                        (filled - outline.abs()).abs() < 0.005 * outline.abs(),
+                        (filled - outline.abs()).abs() <= 0.005 * outline.abs() + 1e-4,
                         "{name}: {filled} of {outline}"
                     );
                 }
             }
-            assert!(covers_middle, "{} has a hole in its middle", glyph.name());
+            let covers = |point: Pos2| {
+                covered.iter().any(|&[a, b, c]| {
+                    let parts = twice([point, b, c]) + twice([a, point, c]) + twice([a, b, point]);
+                    parts - twice([a, b, c]) < 1e-3
+                })
+            };
+            assert!(covers(inside), "{} at {inside:?}", glyph.name());
+            assert!(!covers(outside), "{} at {outside:?}", glyph.name());
         }
     }
 

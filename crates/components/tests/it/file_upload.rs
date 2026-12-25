@@ -1319,7 +1319,7 @@ fn a_removed_row_keeps_its_commands_at_its_end() {
         );
         let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
         let danger = theme.tokens.danger.color();
-        assert!(!crate::drawing::dash_ends_in(&harness, danger).is_empty());
+        assert_ne!(crate::drawing::dash_ends_in(&harness, danger), []);
         let struck = crate::drawing::painted_texts(&harness)
             .into_iter()
             .any(|text| text.color == danger && text.rect.right() <= size.left());

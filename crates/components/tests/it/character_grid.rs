@@ -408,7 +408,7 @@ fn the_search_is_small_and_says_what_it_searches() {
     harness.run();
     let search = harness.get_by_role(Role::SearchInput);
     assert_eq!(
-        search.accesskit_node().placeholder().as_deref(),
+        search.accesskit_node().placeholder(),
         Some("Search characters")
     );
     assert!(search.rect().width() <= 240.0, "{:?}", search.rect());
