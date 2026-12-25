@@ -1858,3 +1858,35 @@ fn a_navigation_panel_is_at_most_560_wide() {
     let room = harness.state().1;
     assert!(room > 500.0 && room <= 560.0 - 32.0, "{room}");
 }
+
+// RC-OVERFLOW-LIST-1.3: a hidden item keeps the size it had: it is not measured again each frame.
+#[test]
+fn overflow_list_measures_a_hidden_item_once() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(200.0, 60.0))
+        .build_ui_state(
+            |ui, drawn: &mut Vec<&'static str>| {
+                let fruit = ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"];
+                let _ = OverflowList::new("measured").show(
+                    ui,
+                    &fruit,
+                    |fruit| (*fruit).to_owned(),
+                    |ui, fruit, _| {
+                        drawn.push(fruit);
+                        ui.add(Badge::new(*fruit));
+                    },
+                    |ui, rest| {
+                        ui.add(Badge::new(format!("+{}", rest.len())));
+                    },
+                );
+            },
+            Vec::new(),
+        );
+    harness.run();
+    assert!(!harness.shows_label("Fig"), "it is hidden");
+    assert!(harness.state().contains(&"Fig"), "measured at first");
+    harness.state_mut().clear();
+    harness.run_steps(3);
+    let again = harness.state().iter().filter(|name| **name == "Fig");
+    assert_eq!(again.count(), 0, "and not again");
+}
