@@ -916,12 +916,18 @@ fn segmented_core(
         .iter()
         .map(|label| label.size().x)
         .fold(0.0, f32::max);
-    let own = |label: f32| label + padding * 2.0;
+    let own = |content: f32| content + padding * 2.0;
+    // `<Icon size={size === 'xs' ? 'sm' : size}>`, 16 px unless `sm` or `lg` (icon.css).
+    let icon_side = match size {
+        Size::Xs | Size::Sm => tokens.icon_size_sm,
+        Size::Md => tokens.icon_size_lg,
+        Size::Lg => tokens.icon_size_xl,
+    };
     let mut widths: Vec<f32> = galleys
         .iter()
         .map(|label| {
             if icons.is_some() {
-                height - 2.0
+                own(icon_side)
             } else {
                 own(if equal { widest } else { label.size().x })
             }
@@ -1043,7 +1049,6 @@ fn segmented_core(
             );
         }
         if let Some(glyph) = icons.and_then(|icons| icons.get(index)) {
-            let icon_side = size.icon_size(tokens);
             glyph.paint(
                 painter,
                 Rect::from_center_size(rect.center(), vec2(icon_side, icon_side)),

@@ -52,8 +52,8 @@
   `equal(false)` sizes each segment to its label, in a narrower column in proportion. A label
   longer than its share ends in an ellipsis; the segment is still named by all of it.
 - **1.7** The group is one Tab stop: the focused segment, else the selected one, else the first.
-- **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
-  label, which shows in a tooltip on hover and keyboard focus.
+- **1.5** Icon-only segments (`icon_only`) hold their glyph between their size's padding, named by
+  their label, which shows in a tooltip on hover and keyboard focus.
 - **1.8** The group is a radio group named by `.label` (`aria-label`), and its segments are inside
   it for assistive technology.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over

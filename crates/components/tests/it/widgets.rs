@@ -889,7 +889,8 @@ fn tabs_descriptions_and_counts() {
     );
 }
 
-// RC-SEGMENTED-1.5: icon-only segments are squares named by their label, shown in a tooltip.
+// RC-SEGMENTED-1.5: icon-only segments keep their size's padding and are named by their label, shown in
+// a tooltip.
 #[test]
 fn icon_only_segments() {
     let mut harness = Harness::new_ui_state(
@@ -905,7 +906,7 @@ fn icon_only_segments() {
     );
     harness.run();
     let board = harness.rect_of(Role::RadioButton, "Board");
-    assert!((board.width() - board.height()).abs() < 0.5, "{board:?}");
+    assert!((board.width() - 36.0).abs() < 0.5, "{board:?}");
     harness
         .get_by_role_and_label(Role::RadioButton, "Board")
         .hover();
@@ -1541,5 +1542,28 @@ fn an_accent_bar_marks_the_current_thumbnail() {
         assert_eq!(bars.len(), 1, "{slide}: {bars:?}");
         assert_eq!(bars[0].x_range(), picture.x_range(), "{slide}");
         assert!(bars[0].top() > picture.bottom(), "{slide}: under it");
+    }
+}
+
+// RC-SEGMENTED-1.5: an icon-only segment is as wide as its icon and its size's padding.
+#[test]
+fn icon_only_segments_keep_their_padding() {
+    use rusty_components::{Glyph, Size};
+    for (size, width) in [
+        (Size::Xs, 24.0),
+        (Size::Sm, 28.0),
+        (Size::Md, 36.0),
+        (Size::Lg, 44.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(
+                SegmentedChoice::new(&mut 0, [(0, "List"), (1, "Board")])
+                    .icon_only(vec![Glyph::Bars3, Glyph::ViewColumns])
+                    .size(size),
+            );
+        });
+        harness.run();
+        let board = harness.rect_of(Role::RadioButton, "Board");
+        assert!((board.width() - width).abs() < 0.5, "{size:?}: {board:?}");
     }
 }
