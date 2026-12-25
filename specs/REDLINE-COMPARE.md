@@ -3,8 +3,8 @@
 Reference: ui-components `specs/REDLINE-COMPARE.md`, `labs/reference/redline-compare.css`.
 
 Not ported: chunks standing in as their text (rows out of view of a comparison of more than 100
-rows are skipped by last frame's height instead, their nodes left out of the accessibility
-tree), document equality by fields (a comparison is kept while the hash of both block lists is
+rows are skipped by last frame's height instead, but for those 2.5 names, their nodes left out of
+the accessibility tree), document equality by fields (a comparison is kept while the hash of both block lists is
 unchanged), compare-owned default decisions (the caller owns them through `.decisions`), the
 marker's description of the decision buttons, caller attributes and hook classes. Text offsets
 are bytes, not UTF-16 units, and similarity counts bytes.
@@ -65,8 +65,10 @@ are bytes, not UTF-16 units, and similarity counts bytes.
   text. Under the cells come "• {old kind} became {new kind}", "• Formatting changed", and on a
   moved block's rows the "Go to new position" or "Go to old position" link button, which focuses
   the other position.
-- **2.5** A comparison of more than 100 rows draws only the rows in view, the current one and
-  the one being focused; the others keep last frame's height. Another layout, or another width once
+- **2.5** A comparison of more than 100 rows draws only the rows in view, the current one, the one
+  being focused and the one that holds the focus, itself or in a button. So that Tab goes through
+  every button in turn, it also draws the first and the last row with buttons and the nearest ones
+  before and after the view and the focus. The others keep last frame's height. Another layout, or another width once
   it is the same for a frame, measures every row again.
 
 ## RC-REDLINE-COMPARE-3 Navigation and decisions

@@ -219,9 +219,12 @@ fn scrolled(host: Host) -> Harness<'static, Host> {
                 egui::ScrollArea::vertical()
                     .max_height(400.0)
                     .show(ui, |ui| {
-                        let response = RedlineCompare::new("long", &host.old, &host.new)
-                            .label("Long changes")
-                            .show(ui);
+                        let mut compare =
+                            RedlineCompare::new("long", &host.old, &host.new).label("Long changes");
+                        if host.decide {
+                            compare = compare.decisions(&mut host.decisions);
+                        }
+                        let response = compare.show(ui);
                         host.current = response.current;
                     });
             },
@@ -313,4 +316,40 @@ fn rows_out_of_view_take_their_new_heights() {
         resized.run_steps(4);
         assert_eq!(below(&mut resized), expected);
     }
+}
+
+// RC-REDLINE-COMPARE-2.5, 4.1: Tab goes through the decisions of a long comparison one by one, also
+// those out of view, and a button keeps the focus while its row is scrolled out of view.
+#[test]
+fn tab_reaches_every_decision_of_a_long_comparison() {
+    let mut host = paragraphs(140, 20);
+    for n in [60, 100, 130] {
+        host.new[n].text = format!("Paragraph {n} reworded.");
+    }
+    host.decide = true;
+    let mut long = scrolled(host);
+    long.focus(Role::Button, "Next change").run();
+    let mut seen = Vec::new();
+    for _ in 0..8 {
+        long.press(Key::Tab).run();
+        long.run();
+        let node = long.get_by(|node| node.is_focused());
+        let rect = node.rect();
+        assert!(rect.top() > 0.0 && rect.bottom() < 402.0, "{rect:?}");
+        seen.push(node.label().unwrap_or_default());
+    }
+    assert_eq!(seen, ["Accept", "Reject"].repeat(4));
+    let focused = |long: &Harness<'_, Host>| {
+        let node = long.query_by(|node| node.is_focused());
+        node.and_then(|node| node.label())
+    };
+    long.hover_at(egui::pos2(100.0, 200.0));
+    for _ in 0..6 {
+        long.event(wheel_event(egui::vec2(0.0, 600.0)));
+        long.run();
+    }
+    assert_eq!(focused(&long).as_deref(), Some("Reject"));
+    long.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    long.run();
+    assert_eq!(focused(&long).as_deref(), Some("Accept"));
 }
