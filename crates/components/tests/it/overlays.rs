@@ -1404,6 +1404,8 @@ fn the_toast_region_shows_the_newest_five() {
     assert_eq!(titles.len(), 5, "{titles:?}");
     assert!(!titles.iter().any(|title| title == "Note 1"), "{titles:?}");
     let newest = harness.rect_of(Role::Status, "Note 6");
+    assert!((newest.bottom() - (700.0 - 16.0)).abs() < 1.0, "{newest:?}");
+    assert!((newest.width() - 400.0).abs() < 1.0, "{newest:?}");
     assert!(newest.right() <= 900.0 - 16.0 + 0.5, "{newest:?}");
     assert!(newest.left() >= 900.0 - 16.0 - 400.0 - 0.5, "{newest:?}");
 }
