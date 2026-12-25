@@ -300,7 +300,7 @@ fn empty_state_illustration_sits_over_an_italic_title() {
 // start in `Sm`.
 #[test]
 fn empty_state_actions_follow_the_description() {
-    for (size, below) in [(Size::Md, 8.0), (Size::Sm, 4.0)] {
+    for (size, below) in [(Size::Md, 12.0), (Size::Sm, 8.0)] {
         let harness = empty_harness(size, false);
         let at = *harness.state();
         let description = painted_text(&harness, EMPTY_DESCRIPTION).rect;

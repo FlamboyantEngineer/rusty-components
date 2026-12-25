@@ -852,8 +852,8 @@ impl EmptyState {
                         quiet(ui, &words);
                     }
                 }
-                // margin-top: 8px (sm 4px); gap: 8px.
-                ui.add_space(if self.small { 0.0 } else { 4.0 });
+                // margin-top: 8px (sm 4px), beside the flex gap of 4px.
+                ui.add_space(if self.small { 4.0 } else { 8.0 });
                 // Centred actions start where last frame's width centres them.
                 let id = ui.unique_id().with("actions-width");
                 let last: f32 = memory::load(ui.ctx(), id).unwrap_or(0.0);
