@@ -42,3 +42,6 @@ search), result pages, restore, undo and the field menu, form values and an owne
   "(you)" that their option's name includes, wherever they are listed.
 - **3.3** Before a search, `known_people` follow without a heading and then `recent` people under
   "Recent", each person once at their first place.
+- **3.6** The picker draws one copy of each person by id in every place, the row, the chip and the
+  input: the one a search returned while the person is chosen or among its results, as the newest;
+  otherwise the caller's, the current user over a known person over a recent one.

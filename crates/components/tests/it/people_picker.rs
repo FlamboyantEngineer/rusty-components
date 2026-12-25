@@ -259,3 +259,25 @@ fn groups_draw_their_glyph_and_italic_name() {
     );
     assert_group_glyph(&harness, row, 24.0 * 0.6, "the row");
 }
+
+// RC-PEOPLE-PICKER-3.6: the copy of a person a search returned names them everywhere.
+#[test]
+fn a_searched_person_shows_the_newest_name() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (chosen, results): &mut (Vec<String>, Vec<PickerPerson>)| {
+            let _ = PeoplePicker::multiple("People", chosen)
+                .known_people([PickerPerson::new("u3", "Old name")])
+                .results(results.clone())
+                .show(ui);
+        },
+        (vec!["u3".to_owned()], Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_all_by_label_contains("Old name").count() > 0);
+    harness.state_mut().1 = vec![PickerPerson::new("u3", "New name")];
+    harness.run();
+    harness.focus(Role::EditableComboBox, "People").run();
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.query_all_by_label_contains("New name").count() > 1);
+    assert_eq!(harness.query_all_by_label_contains("Old name").count(), 0);
+}
