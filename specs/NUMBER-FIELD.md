@@ -97,6 +97,8 @@ serves every use.
 - **4.4** `enabled(false)` dims the field and refuses typing, steps and focus but keeps the
   draft; `read_only` keeps the text selectable and copyable, refuses edits and steps and dashes
   the frame. Neither is ever dirty.
+- **4.5** The input stays inside the frame at every size, so a small field in a dense row takes
+  no more height than it shows.
 
 ## RC-NUMBER-FIELD-5 Increments
 

@@ -414,6 +414,9 @@ impl<'a> NumberField<'a> {
             ..BareText::new(control_id, &font, text_rect.width())
         };
         let mut response = ui.put(text_rect, |ui: &mut Ui| {
+            // egui makes an input at least a control's height, which would reach out of a small
+            // field's frame.
+            ui.spacing_mut().interact_size.y = row_height;
             look.show(ui, &mut draft.text).response.response
         });
         let parsed = if draft.edited || draft.text != before {

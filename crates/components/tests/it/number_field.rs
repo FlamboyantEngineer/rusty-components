@@ -6,7 +6,9 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{CommitBehavior, Decimal, NumberField, Rounding, Stepper, ValidationStatus};
+use rusty_components::{
+    CommitBehavior, Decimal, NumberField, Rounding, Size, Stepper, ValidationStatus,
+};
 
 use super::drawing::painted_rects;
 use super::support::Drive as _;
@@ -862,4 +864,23 @@ fn assert_says(mut harness: Harness<'_, One>, label: &str, hint: &str) {
     harness.get_by_role_and_label(Role::Button, label).hover();
     harness.run_steps(60);
     assert!(harness.query_by_label(hint).is_some(), "{hint}");
+}
+
+// RC-NUMBER-FIELD-4.5: the text input stays inside the frame of a small field, so a dense row
+// takes no more height than the field shows.
+#[test]
+fn a_small_field_is_no_taller_than_its_control() {
+    let harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value)
+            .size(Size::Sm)
+            .show_stepper(true)
+    });
+    let input = harness.get_by_role_and_label(Role::TextInput, "Offset");
+    let button = harness.get_by_role_and_label(Role::Button, "Increase Offset");
+    assert!(
+        input.rect().max.y <= button.rect().max.y,
+        "{:?} reaches out of {:?}",
+        input.rect(),
+        button.rect()
+    );
 }
