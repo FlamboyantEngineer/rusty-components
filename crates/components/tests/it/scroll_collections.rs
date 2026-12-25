@@ -1198,3 +1198,43 @@ fn a_table_and_a_matrix_keep_their_height_down_a_page() {
         RelationMatrix::new("Coverage", &rows, &rows, &[]).show(ui);
     });
 }
+
+// RC-SCROLL-REGION-4.3, RC-SCROLL-REGION-4.4: a region that follows added content down was never
+// away from its end, so it reports no end reached; a reader who scrolls back to it does.
+#[test]
+fn content_added_at_the_end_is_no_end_reached() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, (rows, reached, offset): &mut (usize, u32, f32)| {
+                let response = ScrollRegion::new("log")
+                    .stick_to_bottom(true)
+                    .max_height(100.0)
+                    .show(ui, |ui| {
+                        for row in 0..*rows {
+                            ui.label(format!("Row {row}"));
+                        }
+                    });
+                *reached += u32::from(response.bottom_reached);
+                *offset = response.offset.y;
+            },
+            (5, 0, 0.0),
+        );
+    harness.run_steps(3);
+    let mut offset = harness.state().2;
+    for rows in [20, 30, 31, 60] {
+        harness.state_mut().0 = rows;
+        harness.run_steps(4);
+        assert!(harness.state().2 > offset, "{rows} rows are followed");
+        offset = harness.state().2;
+        assert_eq!(harness.state().1, 0, "{rows} rows");
+    }
+    let middle = harness.get_by_label("Row 59").rect().center();
+    harness.event(egui::Event::PointerMoved(middle));
+    harness.event(wheel_event(egui::vec2(0.0, 60.0)));
+    harness.run_steps(20);
+    assert!(harness.state().2 < offset);
+    harness.event(wheel_event(egui::vec2(0.0, -90.0)));
+    harness.run_steps(20);
+    assert_eq!(harness.state().1, 1);
+}

@@ -339,8 +339,12 @@ impl ScrollRegion {
             && state.offset.is_some_and(|last| last.y > 0.5)
             && offset.y <= 0.5
             && overflow[1];
+        // Away from the end as it was: content added to a region that rests at its end moves the
+        // end, not the reader.
         let bottom_reached = moved
-            && state.offset.is_some_and(|last| last.y < range.y - 0.5)
+            && state
+                .offset
+                .is_some_and(|last| last.y < state.range.y - 0.5)
             && offset.y >= range.y - 0.5
             && overflow[1];
         state.offset = Some(offset);
