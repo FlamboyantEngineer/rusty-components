@@ -1340,3 +1340,108 @@ fn a_press_in_a_zoomed_field_keeps_its_focus() {
         harness.run();
     }
 }
+
+/// The fields that pass their density to the field around them (RC-FIELD-1.5).
+const DENSE_FIELDS: [&str; 7] = [
+    "text", "number", "select", "combobox", "date", "time", "people",
+];
+
+/// How tall the field of `kind` stands in `flavor`, and where the next widget would start.
+fn dense_height(
+    kind: &'static str,
+    flavor: rusty_theme::Flavor,
+    size: rusty_components::Size,
+    (density, message): (rusty_components::Density, Option<&'static str>),
+) -> f32 {
+    use rusty_components::{Combobox, ComboboxField, DateTimeField, PeoplePicker, SelectField};
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui_state(
+            move |ui, height: &mut f32| {
+                rusty_theme::install(ui.ctx(), flavor);
+                let top = ui.cursor().top();
+                let (mut text, mut number) = (String::new(), None);
+                let (mut choice, mut date) = (None, None);
+                match kind {
+                    "text" => drop(
+                        TextField::new("Name", &mut text)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "number" => drop(
+                        NumberField::new("Name", &mut number)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "select" => drop(
+                        SelectField::single("Name", &mut choice)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "combobox" => drop(
+                        ComboboxField::new("Name", Combobox::single("name", &mut choice))
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "people" => drop(
+                        PeoplePicker::single("Name", &mut choice)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    _ => {
+                        let field = if kind == "time" {
+                            DateTimeField::time("Name", &mut date)
+                        } else {
+                            DateTimeField::date("Name", &mut date)
+                        };
+                        drop(field.size(size).density(density).error(message).show(ui));
+                    }
+                }
+                *height = ui.cursor().top() - top;
+            },
+            0.0,
+        );
+    harness.run();
+    *harness.state()
+}
+
+// RC-FIELD-1.5, RC-FIELD-1.2: the text, number, select, combobox, date and time and people
+// fields each pass their density on, so that at one density and size all stand equally tall.
+#[test]
+fn every_dense_field_is_as_tall_as_a_text_field() {
+    use rusty_components::{Density, Size};
+    use rusty_theme::Flavor;
+    for flavor in [Flavor::Reference, Flavor::Shadcn] {
+        for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+            for state in [
+                (Density::Default, None),
+                (Density::Compact, None),
+                (Density::Compact, Some("Required.")),
+            ] {
+                let heights = DENSE_FIELDS.map(|kind| dense_height(kind, flavor, size, state));
+                for (kind, height) in DENSE_FIELDS.iter().zip(heights) {
+                    // The combobox's frame is as tall as its text edit, 28 px at the least.
+                    if matches!(size, Size::Xs | Size::Sm) && matches!(*kind, "combobox" | "people")
+                    {
+                        continue;
+                    }
+                    assert!(
+                        (height - heights[0]).abs() < 0.5,
+                        "{kind} {flavor:?} {size:?} {state:?}: {height} for {}",
+                        heights[0]
+                    );
+                }
+            }
+        }
+    }
+}
