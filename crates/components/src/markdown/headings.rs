@@ -66,51 +66,13 @@ pub(crate) fn document_plain_text(document: &MarkdownDocument) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `text` with the variant characters a heading may hold spelled out: ligatures, raised, lowered and
-/// circled digits, simple fractions, a few signs and full-width letters. A full table of variants
-/// (NFKD) weighs 60 kB; any other one stays as it is.
-fn spell_variants(text: &str) -> String {
-    let mut plain = String::with_capacity(text.len());
-    for c in text.chars() {
-        // `c` counted from `first` of its row, as the same step from `letter`.
-        let from = |first: char, letter: char| {
-            let step = u32::from(c).saturating_sub(u32::from(first));
-            char::from_u32(u32::from(letter) + step).unwrap_or(c)
-        };
-        match c {
-            'ﬀ' => plain.push_str("ff"),
-            'ﬁ' => plain.push_str("fi"),
-            'ﬂ' => plain.push_str("fl"),
-            'ﬃ' => plain.push_str("ffi"),
-            'ﬄ' => plain.push_str("ffl"),
-            'ﬅ' | 'ﬆ' => plain.push_str("st"),
-            '¹' => plain.push('1'),
-            '²' => plain.push('2'),
-            '³' => plain.push('3'),
-            '⁰' | '⁴'..='⁹' => plain.push(from('⁰', '0')),
-            '₀'..='₉' => plain.push(from('₀', '0')),
-            '①'..='⑨' => plain.push(from('①', '1')),
-            '¼' => plain.push_str("1/4"),
-            '½' => plain.push_str("1/2"),
-            '¾' => plain.push_str("3/4"),
-            'ª' => plain.push('a'),
-            'º' => plain.push('o'),
-            '™' => plain.push_str("tm"),
-            '№' => plain.push_str("no"),
-            '！'..='～' => plain.push(from('！', '!')),
-            _ => plain.push(c),
-        }
-    }
-    plain
-}
-
 /// Lower case, accents folded, every run of characters other than letters and digits a hyphen;
 /// `section` when nothing is left.
 pub(super) fn slugify_heading(text: &str) -> String {
     let mut slug = String::new();
     let mut gap = false;
-    for character in spell_variants(text)
-        .nfd()
+    for character in text
+        .nfkd()
         .filter(|c| !is_mark(*c))
         .flat_map(char::to_lowercase)
     {
@@ -219,26 +181,6 @@ pub fn list_markdown_headings(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // RC-MARKDOWN-1.2: ligatures, raised digits, full-width letters and their like read as plain
-    // letters; a rarer variant stays as it is written.
-    #[test]
-    fn slugs_spell_out_variant_characters() {
-        for (heading, slug) in [
-            ("Eﬃcient ﬁlters", "efficient-filters"),
-            ("Area in m² and m³", "area-in-m2-and-m3"),
-            ("10⁰ to 10⁹, H₂O", "100-to-109-h2o"),
-            ("Step ① and ⑨", "step-1-and-9"),
-            ("½ cup", "1-2-cup"),
-            ("Acme™ 1º №5", "acmetm-1o-no5"),
-            ("Ｆｕｌｌ　ｗｉｄｔｈ！９", "full-width-9"),
-            ("한국 가이드", "한국-가이드"),
-            ("Ⅳ", "ⅳ"),
-        ] {
-            let slug: String = slug.nfd().collect();
-            assert_eq!(slugify_heading(heading), slug, "{heading}");
-        }
-    }
 
     #[test]
     fn slugs_fold_accents_and_stay_unique() {

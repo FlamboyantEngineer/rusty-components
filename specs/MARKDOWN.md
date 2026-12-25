@@ -20,9 +20,7 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   `LineBreak`. Every construct the parser does not recognise is text.
 - **1.2** Headings carry their level and an `id`: a slug of their plain text (accents folded,
   lower case, every run of characters other than letters and digits one hyphen, `section` when
-  nothing is left), suffixed `-2`, `-3`, … after an earlier heading with the same slug. Latin
-  ligatures, raised, lowered and circled digits, `¼ ½ ¾`, `ª º ™ №` and full-width letters read as
-  the plain ones; a rarer variant character stays as it is written, where ui-components folds it.
+  nothing is left), suffixed `-2`, `-3`, … after an earlier heading with the same slug.
 - **1.3** to **1.9** Paragraphs and hard breaks, fenced and indented code (`language` the first
   word of the info string), block quotes, lists (`ordered`, `start`, `tight` when no paragraph of
   an item stands apart), task items (`checked`), tables (`align` per column, header, rows) and
