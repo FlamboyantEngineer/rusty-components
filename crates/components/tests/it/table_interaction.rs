@@ -949,3 +949,27 @@ fn select_all_takes_nothing_while_no_row_shows() {
     ready.click(Role::CheckBox, "Select All").run();
     assert_eq!(selected(&ready), Vec::<&str>::new());
 }
+
+// RC-LIST-ROW-3.3: a table in single selection shows one row of a set that holds more.
+#[test]
+fn a_single_selection_shows_one_row_of_a_table() {
+    let rows = [1_usize, 2, 3];
+    let mut harness = Harness::new_ui(move |ui| {
+        let columns = [TableColumn::new("n", "Number", |row: &usize| {
+            row.to_string().into()
+        })];
+        let mut state = TableState {
+            selected: rows.iter().map(ToString::to_string).collect(),
+            ..TableState::default()
+        };
+        let _ = Table::new("Orders", &rows, &columns, ToString::to_string)
+            .selection_mode(SelectionMode::Single)
+            .show(ui, &mut state);
+    });
+    harness.run();
+    let selected = harness
+        .query_all_by_role(Role::Row)
+        .filter(|node| node.accesskit_node().is_selected() == Some(true))
+        .count();
+    assert_eq!(selected, 1);
+}

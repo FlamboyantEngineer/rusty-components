@@ -921,7 +921,7 @@ impl<'a> Tree<'a> {
         };
         let row = ui.interact(rect, row_id, sense);
         pass.follow_row_focus(ui, &row, node, is_stop, index);
-        let selected = pass.state.selected.contains(&node.id);
+        let selected = self.selection_mode.holds(&pass.state.selected, &node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();
         let name = node.text();
@@ -934,6 +934,11 @@ impl<'a> Tree<'a> {
         let link = node.link;
         crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
             builder.set_level(level);
+            // Its place among its siblings, and how many children it holds itself (RC-FOCUS-2.3).
+            builder.set_position_in_set(visit.place);
+            if !node.children.is_empty() {
+                builder.set_size_of_set(node.children.len());
+            }
             if selects {
                 builder.set_selected(selected);
             }

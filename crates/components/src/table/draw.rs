@@ -1898,15 +1898,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The rows a drag of `key` moves: the selected movable rows when it is selected, else it.
     fn drag_keys(&self, key: &str) -> Vec<String> {
-        if self.state.selected.contains(key) {
+        if self.holds(key) {
             self.order
                 .iter()
-                .filter(|known| self.state.selected.contains(*known) && self.movable(known))
+                .filter(|known| self.holds(known) && self.movable(known))
                 .cloned()
                 .collect()
         } else {
             vec![key.to_owned()]
         }
+    }
+
+    /// Whether the row of `key` is selected.
+    fn holds(&self, key: &str) -> bool {
+        self.table.selection_mode.holds(&self.state.selected, key)
     }
 
     fn start_drag(&mut self, key: &str) {
@@ -2283,7 +2288,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let row: &'a T = node.row;
         let key = node.key.clone();
         let spot_row = at + 1;
-        let selected = self.state.selected.contains(&key);
+        let selected = self.holds(&key);
         let disabled = self.is_disabled(&key);
         let mark = self.row_mark(row);
         let theme = self.theme;

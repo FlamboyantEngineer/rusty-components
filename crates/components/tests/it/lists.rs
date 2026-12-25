@@ -1327,3 +1327,65 @@ fn escape_keeps_the_last_row_of_a_list_that_needs_one() {
     harness.press(Key::Escape).run();
     assert_eq!(chosen(&harness), ["1"]);
 }
+
+// RC-LIST-ROW-3.3: with single selection a set that holds more, as one kept from several, shows its
+// first key, reports nothing, and the next pick is the whole selection.
+#[test]
+fn a_single_selection_shows_one_row_of_a_larger_set() {
+    let names = ["Apples", "Beans", "Corn"];
+    let all: BTreeSet<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 700.0))
+        .build_ui_state(
+            move |ui, sets: &mut [BTreeSet<String>; 4]| {
+                let [list, tree, cards, tags] = sets;
+                let entries: Vec<ListViewEntry<'_>> = names
+                    .iter()
+                    .map(|name| ListViewItem::new(*name, *name).into())
+                    .collect();
+                let _ = ListView::new("list")
+                    .label("List")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &entries, list, |_, _| {});
+                let nodes: Vec<rusty_components::TreeNode> = names
+                    .iter()
+                    .map(|name| rusty_components::TreeNode::new(*name, *name))
+                    .collect();
+                let mut state = rusty_components::TreeState {
+                    selected: tree.clone(),
+                    ..rusty_components::TreeState::default()
+                };
+                let _ = rusty_components::Tree::new("tree", "Tree")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &nodes, &mut state, |_, _| {});
+                *tree = state.selected;
+                let items = names.map(|name| rusty_components::CardGridItem::new(name, name));
+                let _ = rusty_components::CardGrid::new("cards")
+                    .label("Cards")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &items, cards, |ui, _, _| {
+                        ui.label("bed");
+                    });
+                let shown = names.map(|name| rusty_components::Tag::new(name, name));
+                let _ = rusty_components::TagGroup::new("Tags")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &shown, tags);
+            },
+            [all.clone(), all.clone(), all.clone(), all.clone()],
+        );
+    harness.run();
+    let selected = |harness: &Harness<'_, _>, role| {
+        harness
+            .query_all_by_role(role)
+            .filter(|node| node.accesskit_node().is_selected() == Some(true))
+            .count()
+    };
+    assert_eq!(selected(&harness, Role::Row), 3, "a list, a grid, tags");
+    assert_eq!(selected(&harness, Role::TreeItem), 1);
+    assert_eq!(
+        *harness.state(),
+        [all.clone(), all.clone(), all.clone(), all]
+    );
+    harness.click(Role::TreeItem, "Beans").run();
+    assert_eq!(harness.state()[1], BTreeSet::from(["Beans".to_owned()]));
+}

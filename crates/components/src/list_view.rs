@@ -50,12 +50,21 @@ pub enum SelectionMode {
 }
 
 impl SelectionMode {
+    /// Whether `key` is selected: with `Single` only the first key of a selection that holds more,
+    /// as one kept from `Multiple` does (RC-LIST-ROW-3.3).
+    pub(crate) fn holds(self, selection: &BTreeSet<String>, key: &str) -> bool {
+        match self {
+            Self::Single => selection.first().is_some_and(|first| first == key),
+            Self::None | Self::Multiple => selection.contains(key),
+        }
+    }
+
     /// Selects or deselects `key`; whether the selection changed.
     pub(crate) fn toggle(self, selection: &mut BTreeSet<String>, key: &str) -> bool {
         match self {
             Self::None => return false,
             Self::Single => {
-                let was = selection.contains(key);
+                let was = self.holds(selection, key);
                 selection.clear();
                 if !was {
                     selection.insert(key.to_owned());
@@ -789,7 +798,7 @@ impl ListView {
         let tokens = theme.tokens;
         let row_id = pass.id.with(("row", &item.key));
         let disabled = self.is_disabled(&item.key);
-        let selected = pass.selection.contains(&*item.key);
+        let selected = self.selection_mode.holds(pass.selection, &item.key);
         let is_stop = !disabled && pass.memory.stop.as_deref() == Some(&*item.key);
         let dragging = pass
             .memory
@@ -1051,10 +1060,11 @@ impl ListView {
 
     /// The rows a drag of `key` moves: the selection when the row is in it, else the row.
     fn drag_keys(&self, pass: &Pass<'_>, key: &str) -> Vec<String> {
-        if pass.selection.contains(key) {
+        let mode = self.selection_mode;
+        if mode.holds(pass.selection, key) {
             pass.selection
                 .iter()
-                .filter(|selected| !self.is_disabled(selected))
+                .filter(|other| mode.holds(pass.selection, other) && !self.is_disabled(other))
                 .cloned()
                 .collect()
         } else {
