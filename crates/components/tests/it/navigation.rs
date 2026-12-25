@@ -579,7 +579,7 @@ fn a_leaving_reaction_hands_focus_to_the_next_one() {
         let focused = focused_label(&harness).unwrap_or_default();
         assert!(focused.contains(next), "{focused:?} has focus, not {next}");
     }
-    assert!(harness.state().is_empty());
+    assert_eq!(harness.state().len(), 0);
 }
 
 /// A menu of a home link, two items and a disabled one, its open item held by the caller.

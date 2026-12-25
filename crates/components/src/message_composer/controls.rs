@@ -484,7 +484,7 @@ impl ComposerControls<'_> {
             .enabled(enabled)
             .selected(open)
         };
-        let response = self.add_shortening(ui, button, |ui, button| ui.add(button));
+        let response = self.add_shortening(ui, button, Ui::add);
         if !enabled {
             Popup::close_id(ui.ctx(), popup_id);
             return Some(response);

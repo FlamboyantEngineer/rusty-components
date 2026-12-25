@@ -227,12 +227,14 @@ const WIDGETS: &[(&str, Show)] = &[
 /// egui's warnings that two widgets share an id, which a debug build paints over them.
 fn id_clashes(harness: &Harness<'_>) -> Vec<String> {
     fn texts(shape: &Shape, found: &mut Vec<String>) {
-        match shape {
-            Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, found)),
-            Shape::Text(text) if text.galley.text().contains(" use of ") => {
-                found.push(text.galley.text().to_owned());
+        if let Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                texts(shape, found);
             }
-            _ => {}
+        } else if let Shape::Text(text) = shape
+            && text.galley.text().contains(" use of ")
+        {
+            found.push(text.galley.text().to_owned());
         }
     }
     let mut found = Vec::new();
