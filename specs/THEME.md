@@ -12,7 +12,11 @@
   by hand. `npm run check-sync` in `tools/` fails when either is stale against a ui-components
   checkout.
 - **1.3** Two flavors, each light and dark: `Reference` (the reference stylesheet, the labs'
-  default) and `Shadcn` (shadcn/ui's neutral theme through the bridge).
+  default) and `Shadcn` (shadcn/ui's neutral theme through the bridge). In `Shadcn` buttons,
+  badges, banners, tabs, segmented choices and switches draw the look of their stylesheets in
+  ui-components' `labs/shadcn/` (RC-BUTTON-1.12, RC-BADGE-1.2, RC-BANNER-1.7, RC-TABS-1.12,
+  RC-SEGMENTED-1.9, RC-SWITCH-1.4), as text fields and the PIN field do; every other widget follows
+  the tokens only and keeps the shapes of the reference look.
 
 ## RC-THEME-2 Styles
 
