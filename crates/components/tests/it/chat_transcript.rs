@@ -1105,7 +1105,7 @@ fn rc_chat_transcript_2_1_message_layout() {
         .expect("the text");
     let (bubble, _) = fill_around(&long, text.rect.center()).expect("its bubble");
     assert!(
-        bubble.right() <= row.left() + row.width() * 0.85 + 0.5,
+        (0.0..60.0).contains(&(row.left() + row.width() * 0.85 + 0.5 - bubble.right())),
         "{bubble:?} in {row:?}"
     );
 }
