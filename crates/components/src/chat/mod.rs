@@ -23,7 +23,7 @@ pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
     ChatQueuedMessage, ParticipantKind, ThinkingUntil, chat_prompts,
 };
-use model::{complete_files, editable_text, has_written_text, read_message_text, to_excerpt};
+use model::{complete_files, editable_text, has_written_text, message_excerpt, read_message_text};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;
@@ -986,8 +986,8 @@ impl<'a> Chat<'a> {
     /// author and excerpt.
     fn banner(
         &self,
-        editing_queued: bool,
-        editing: bool,
+        ctx: &egui::Context,
+        (editing_queued, editing): (bool, bool),
         replied: Option<&ChatMessageData>,
     ) -> Option<(&'static str, Option<(String, String)>)> {
         if editing_queued {
@@ -1003,7 +1003,7 @@ impl<'a> Chat<'a> {
                     .unwrap_or_default();
                 (
                     strings::CHAT_REPLYING_TO,
-                    Some((author, to_excerpt(&read_message_text(message)))),
+                    Some((author, message_excerpt(ctx, message, self.text_format))),
                 )
             })
         }
@@ -1825,7 +1825,11 @@ impl<'a> Chat<'a> {
         if let Some((key, text)) = edit_session(editing_queued, editing) {
             composer = composer.edit(key, text);
         }
-        let banner = self.banner(editing_queued.is_some(), editing.is_some(), replied);
+        let banner = self.banner(
+            ui.ctx(),
+            (editing_queued.is_some(), editing.is_some()),
+            replied,
+        );
         if let Some((label, quote)) = banner {
             let cancel = &mut cancel_reply;
             composer = composer.banner(move |ui| banner_view(ui, label, quote.as_ref(), cancel));

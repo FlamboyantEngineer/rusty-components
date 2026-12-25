@@ -2267,3 +2267,39 @@ fn boxes(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
         found.push(frame.clone());
     }
 }
+// RC-CHAT-2.3: a quote gives a message's words: Markdown without its marks, plain text and code as
+// written, and the names of its files when it says nothing.
+#[test]
+fn a_quote_gives_the_words_of_the_message() {
+    let marked = "**Bring** the [map](https://x.test/a) and `rope`\n\n- one\n- two";
+    let file = |id: &str, name: &str| AttachmentData::new(id, name, "application/pdf");
+    let files = ChatPart::Files(rusty_components::ChatFilesPart {
+        id: None,
+        attachments: vec![file("f1", "map.pdf"), file("f2", "route.pdf")],
+    });
+    let plain = ChatPart::Text(ChatTextPart {
+        text: "2 * 3 * 4".to_owned(),
+        format: Some(rusty_components::ChatTextFormat::Plain),
+        ..ChatTextPart::default()
+    });
+    for (parts, words) in [
+        (vec![text(marked)], "Bring the map and rope one two"),
+        (vec![plain], "2 * 3 * 4"),
+        (vec![files.clone()], "map.pdf, route.pdf"),
+        (vec![text("**Two** files"), files], "Two files"),
+    ] {
+        let quoted = ChatMessageData::new("m1", Some("ana"), "2026-03-02T09:00:00Z", parts);
+        let mut answer = message("m2", Some("me"), "2026-03-02T09:05:00Z", "Will do");
+        answer.reply_to = Some("m1".to_owned());
+        let mut harness = harness(host(vec![quoted, answer], ChatPreset::Assistant));
+        harness.run();
+        let shown: Vec<_> = crate::drawing::painted_texts(&harness)
+            .into_iter()
+            .map(|painted| painted.text)
+            .collect();
+        assert!(
+            shown.iter().any(|shown| shown == words),
+            "{words}: {shown:?}"
+        );
+    }
+}
