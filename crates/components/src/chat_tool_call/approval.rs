@@ -3,7 +3,7 @@
 
 use egui::{
     Frame, Id, Key, Margin, Modifiers, Rect, RichText, Sense, Stroke, Ui, WidgetInfo,
-    accesskit::Role,
+    accesskit::Role, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -164,8 +164,11 @@ pub(super) fn show(
             }
         } else if buttons {
             // One id whatever stands above, so a button keeps its focus once the prompt goes.
+            // One row's height: a row centred across it would take all the room below.
+            let room = vec2(ui.available_width(), Size::Sm.control_height(tokens));
             let row = egui::UiBuilder::new()
                 .scope_id(id.with("approval-buttons"))
+                .max_rect(Rect::from_min_size(ui.cursor().min, room))
                 .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true));
             ui.scope_builder(row, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;

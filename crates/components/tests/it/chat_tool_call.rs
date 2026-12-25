@@ -290,3 +290,33 @@ fn asks_without_approval_data() {
     harness.click(Role::Button, "Approve").run_steps(2);
     assert_eq!(harness.state().approved, 1);
 }
+
+// RC-CHAT-TOOL-CALL-4.1: the buttons keep one row's height, in a tall window and in a message,
+// whose content has no height of its own to give.
+#[test]
+fn the_approval_buttons_take_one_row() {
+    for in_message in [false, true] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 900.0))
+            .build_ui(move |ui| {
+                let call = asking();
+                let card = |ui: &mut egui::Ui| {
+                    let _ = ChatToolCall::new(&call)
+                        .approvable(true)
+                        .deniable(true)
+                        .show(ui);
+                    ui.label("After the call");
+                };
+                if in_message {
+                    let _ = rusty_components::ChatMessage::new("m").show(ui, card);
+                } else {
+                    card(ui);
+                }
+            });
+        harness.run_steps(3);
+        let approve = harness.rect_of(Role::Button, "Approve");
+        let after = harness.rect_of_label("After the call");
+        let gap = after.top() - approve.bottom();
+        assert!((0.0..40.0).contains(&gap), "{in_message} {approve} {after}");
+    }
+}
