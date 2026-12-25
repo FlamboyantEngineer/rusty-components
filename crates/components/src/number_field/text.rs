@@ -22,23 +22,15 @@ impl Default for Format {
 /// The decimal's text: the whole part grouped by threes, then every fraction digit, padded with
 /// zeros to the minimum. Nothing is rounded.
 pub(crate) fn write(value: Decimal, format: Format) -> String {
-    let canonical = value.to_string();
-    let (sign, unsigned) = canonical
-        .strip_prefix('-')
-        .map_or(("", canonical.as_str()), |rest| ("-", rest));
-    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    let mut text = String::from(sign);
-    for (index, digit) in whole.chars().enumerate() {
-        if format.grouping && index > 0 && (whole.len() - index) % 3 == 0 {
-            text.push(',');
-        }
-        text.push(digit);
+    let mut text = value.to_string();
+    if format.grouping {
+        text = crate::format::group_whole(&text);
     }
-    let shown = fraction.len().max(format.min_fraction_digits as usize);
-    if shown > 0 {
+    let digits = value.fraction_digits();
+    if digits == 0 && format.min_fraction_digits > 0 {
         text.push('.');
-        crate::common::append(&mut text, format_args!("{fraction:0<shown$}"));
     }
+    text.extend((digits..format.min_fraction_digits).map(|_| '0'));
     text
 }
 

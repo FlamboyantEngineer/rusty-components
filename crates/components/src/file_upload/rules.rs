@@ -462,17 +462,7 @@ pub(crate) fn name_file_kinds(types: &[String]) -> String {
             kinds.push(kind);
         }
     }
-    item_list(&kinds, "or")
-}
-
-/// Items as a sentence list: `A`, `A and B`, `A, B, and C` (or `or`).
-pub(crate) fn item_list(items: &[String], word: &str) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} {word} {second}"),
-        [rest @ .., last] => format!("{}, {word} {last}", rest.join(", ")),
-    }
+    strings::item_list(&kinds, "or")
 }
 
 /// The most refused files the message names; more are counted by reason.
@@ -501,7 +491,7 @@ pub(crate) fn rejection_message(rejections: &[FileRejection]) -> String {
             continue;
         }
         parts.push(if by_name && reason != RejectionReason::Count {
-            strings::rejected_files_named(key, &item_list(&names, "and"), names.len())
+            strings::rejected_files_named(key, &strings::item_list(&names, "and"), names.len())
         } else {
             strings::rejected_files(key, names.len())
         });

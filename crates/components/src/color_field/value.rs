@@ -3,6 +3,7 @@
 //! `color-values.ts` and React Aria's color classes).
 
 use crate::color::Rgba;
+use crate::swatch_color::{number, turn};
 
 /// How a color is written and edited (RC-COLOR-FIELD-3): hex, RGB, HSL or HSB; alpha follows
 /// from the color and transparency, not from the format.
@@ -262,22 +263,6 @@ impl Hsba {
     }
 }
 
-/// A JavaScript `Number()` of trimmed decimal text, never empty.
-fn number(text: &str) -> Option<f64> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let text = match text.strip_prefix('.') {
-        Some(rest) => format!("0.{rest}"),
-        None => match text.strip_prefix("-.") {
-            Some(rest) => format!("-0.{rest}"),
-            None => text.to_owned(),
-        },
-    };
-    text.parse::<f64>().ok().filter(|value| value.is_finite())
-}
-
 /// A number with at most `digits` fraction digits and no trailing zeros, as JavaScript prints a
 /// rounded number.
 pub(super) fn number_text(value: f64, digits: i32) -> String {
@@ -359,11 +344,7 @@ fn parse_function(text: &str) -> Option<Rgba> {
         });
     }
     let hue = number(a.strip_suffix("deg").unwrap_or(a))?;
-    let hue = if (hue - 360.0).abs() < f64::EPSILON {
-        hue
-    } else {
-        hue.rem_euclid(360.0)
-    };
+    let hue = turn(hue);
     let percent = |text: &str| {
         number(text.strip_suffix('%').unwrap_or(text)).map(|value| value.clamp(0.0, 100.0))
     };
@@ -389,11 +370,7 @@ pub(super) fn parse_hsba(text: &str) -> Option<Hsba> {
             .find(|part| !part.is_empty())
             .and_then(|part| number(part.strip_suffix("deg").unwrap_or(part)))
     {
-        hsba.hue = if (hue - 360.0).abs() < f64::EPSILON {
-            hue
-        } else {
-            hue.rem_euclid(360.0)
-        };
+        hsba.hue = turn(hue);
     }
     Some(hsba)
 }

@@ -3,8 +3,8 @@
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use super::{FilterCondition, FilterField, FilterOperator, FilterValue, ValueKind, value_kind};
-use crate::Date;
 use crate::common::part::str_part;
+use crate::{Date, Decimal};
 
 /// A record's value for one field (`FilterRecordValue`).
 #[derive(Clone, Debug, PartialEq)]
@@ -96,10 +96,6 @@ fn record_day(text: &str, zone: &jiff::tz::TimeZone) -> Option<Date> {
     Some(Date::of_seconds(seconds))
 }
 
-fn decimal(value: crate::Decimal) -> f64 {
-    value.to_string().parse().unwrap_or(f64::NAN)
-}
-
 /// What a number or a day is held against.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Bounds<T> {
@@ -157,11 +153,14 @@ impl ScalarTest {
             (ValueKind::List, FilterValue::List(values)) => Self::List(values.clone()),
             (ValueKind::Boolean, FilterValue::Boolean(value)) => Self::Boolean(*value),
             (ValueKind::Number, FilterValue::Number(value)) => {
-                Self::Number(Bounds::Compare(operator, decimal(*value)))
+                Self::Number(Bounds::Compare(operator, value.to_f64()))
             }
-            (ValueKind::NumberRange, FilterValue::NumberRange(bounds)) => Self::Number(
-                Bounds::Within(bounds.min.map(decimal), bounds.max.map(decimal)),
-            ),
+            (ValueKind::NumberRange, FilterValue::NumberRange(bounds)) => {
+                Self::Number(Bounds::Within(
+                    bounds.min.map(Decimal::to_f64),
+                    bounds.max.map(Decimal::to_f64),
+                ))
+            }
             (ValueKind::Date, FilterValue::Date(day)) => {
                 Self::Date(Date::real(day).map(|day| Bounds::Compare(operator, day)))
             }

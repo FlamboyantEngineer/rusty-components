@@ -647,11 +647,19 @@ pub fn value_range(start: &str, end: &str) -> String {
 /// `itemList` with the `or` type: "A, B, or C", as `Intl.ListFormat` joins a disjunction.
 #[must_use]
 pub fn item_list_or(items: &[&str]) -> String {
+    item_list(items, "or")
+}
+
+/// Items as a sentence list: `A`, `A and B`, `A, B, and C` for the word `and`.
+pub(crate) fn item_list(items: &[impl AsRef<str>], word: &str) -> String {
     match items {
         [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} or {second}"),
-        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+        [one] => one.as_ref().to_owned(),
+        [first, second] => format!("{} {word} {}", first.as_ref(), second.as_ref()),
+        [rest @ .., last] => {
+            let rest: Vec<&str> = rest.iter().map(AsRef::as_ref).collect();
+            format!("{}, {word} {}", rest.join(", "), last.as_ref())
+        }
     }
 }
 
@@ -1543,12 +1551,7 @@ pub fn show_more_replies(count: usize) -> String {
 /// `itemList` with the `and` type: "A, B, and C", as `Intl.ListFormat` joins a conjunction.
 #[must_use]
 pub fn item_list_and(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
+    item_list(items, "and")
 }
 
 /// `conversation`: names a chat transcript's feed.
@@ -1766,24 +1769,22 @@ pub fn chat_composer_hint(action: crate::ChatHintAction, shortcut: &str) -> Stri
 /// `chatPlan`: names a plan without a title.
 pub const CHAT_PLAN: &str = "Plan";
 
-/// A duration in whole seconds as `4 s`, `1 min 5 s` or `2 min`; `None` for no time at all.
-fn whole_duration(seconds: Option<u64>) -> Option<String> {
-    let seconds = seconds.filter(|seconds| *seconds > 0)?;
-    let (minutes, seconds) = (seconds / 60, seconds % 60);
-    Some(match (minutes, seconds) {
+/// A duration in whole seconds as `4 s`, `1 min 5 s` or `2 min`.
+pub(crate) fn whole_duration(seconds: u64) -> String {
+    match (seconds / 60, seconds % 60) {
         (0, seconds) => format!("{seconds} s"),
         (minutes, 0) => format!("{minutes} min"),
         (minutes, seconds) => format!("{minutes} min {seconds} s"),
-    })
+    }
 }
 
 /// `chatReasoningComplete`: labels finished reasoning by how long it took in whole seconds.
 #[must_use]
 pub fn chat_reasoning_complete(seconds: Option<u64>) -> String {
-    whole_duration(seconds).map_or_else(
-        || "Thought for a moment".to_owned(),
-        |duration| format!("Thought for {duration}"),
-    )
+    match seconds {
+        None | Some(0) => "Thought for a moment".to_owned(),
+        Some(seconds) => format!("Thought for {}", whole_duration(seconds)),
+    }
 }
 
 /// `chatStepsComplete`: sums up a group of steps from its action phrases, the first capitalized
@@ -1791,10 +1792,10 @@ pub fn chat_reasoning_complete(seconds: Option<u64>) -> String {
 #[must_use]
 pub fn chat_steps_complete(actions: &[String], seconds: Option<u64>) -> String {
     if actions.is_empty() {
-        return whole_duration(seconds).map_or_else(
-            || "Worked for a moment".to_owned(),
-            |duration| format!("Worked for {duration}"),
-        );
+        return match seconds {
+            None | Some(0) => "Worked for a moment".to_owned(),
+            Some(seconds) => format!("Worked for {}", whole_duration(seconds)),
+        };
     }
     let joined = actions.join(", ");
     let mut chars = joined.chars();
