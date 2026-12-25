@@ -2048,3 +2048,23 @@ fn a_loading_card_without_a_measure_shows_no_percentage() {
         assert_eq!(bar.accesskit_node().numeric_value(), None, "{value}");
     }
 }
+
+// RC-TOAST-1.7: the oldest is the one whose last message is oldest: an update brings a new one, so
+// the outcome of a long task stays while older notices go.
+#[test]
+fn an_updated_toast_is_a_new_message() {
+    let queue = ToastQueue::new();
+    let add = |text: &str| queue.add(ToastContent::new(text), ToastOptions::default());
+    let task = queue.add(
+        ToastContent::new("Exporting").pending(true),
+        ToastOptions::default(),
+    );
+    let notes: Vec<_> = (0..20).map(|n| add(&format!("Note {n}"))).collect();
+    queue.update(task, ToastContent::new("Exported"), None);
+    assert_eq!(queue.take_closed(), notes[..1], "twenty stay at an update");
+    add("One more");
+    assert_eq!(queue.take_closed(), notes[1..2]);
+    let open = queue.toasts();
+    assert_eq!(open.len(), 20);
+    assert_eq!(open.last().map(|(key, _)| *key), Some(task), "in its place");
+}
