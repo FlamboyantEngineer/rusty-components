@@ -516,3 +516,23 @@ fn a_long_page_scrolls_without_gaps() {
         assert!((0.5..=11.5).contains(&gap), "{rows:?}");
     }
 }
+
+// RC-COMMAND-PALETTE-2.8: a page whose command goes away is left for good: Escape then closes the
+// palette, and the command's return does not open the page again.
+#[test]
+fn a_page_that_goes_away_leaves_nothing_behind() {
+    let mut harness = harness();
+    open_from_notes(&mut harness);
+    harness.event(egui::Event::Text("theme".to_owned()));
+    harness.run();
+    harness.press(Key::Enter).run();
+    assert!(harness.shows(Role::MenuItem, "Dark"));
+    harness.state_mut().entries.truncate(1);
+    harness.run();
+    assert!(harness.shows(Role::MenuItem, "New file"));
+    harness.state_mut().entries = entries();
+    harness.run();
+    assert!(!harness.shows(Role::MenuItem, "Dark"));
+    harness.press(Key::Escape).run();
+    assert!(!harness.state().open);
+}

@@ -202,6 +202,9 @@ impl<'a> CommandPalette<'a> {
             close = Some(CloseReason::Trigger);
         }
         let (page, titles) = resolve_page(self.entries, &state.path);
+        // A page whose command went away is no way back (RC-COMMAND-PALETTE-2.8).
+        state.path.truncate(titles.len());
+        state.saved.truncate(titles.len());
         let windowed = commands_in(page).len() > WINDOWED_COMMANDS;
         let ranked = matches!(self.filter, Filter::Rank)
             .then(|| Ranked::of(&mut state.ranked, page, &state.query));
