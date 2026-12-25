@@ -247,6 +247,11 @@ fn opens_a_citation_card_on_press() {
     // The pointer still rests on the marker: the card stays closed all the same.
     harness.press(egui::Key::Escape).run_steps(6);
     assert!(!harness.shows(Role::Dialog, "Field journal"));
+    // Another press opens it again.
+    harness
+        .click(Role::Button, "Source 1: Field journal")
+        .run_steps(6);
+    assert!(harness.shows(Role::Dialog, "Field journal"));
 }
 
 fn mention(range: std::ops::Range<usize>, label: &str) -> MessageToken {

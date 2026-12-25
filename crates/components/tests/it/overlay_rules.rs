@@ -2127,3 +2127,53 @@ fn tab_passes_an_open_hover_card_by() {
     press(&mut harness, Key::Tab);
     assert_eq!(focused_label(&harness).as_deref(), Some("Next"));
 }
+/// Two names with a card each, side by side.
+fn two_cards() -> Harness<'static, ()> {
+    harness((), |ui, ()| {
+        // Side by side, the first name's card under it stays clear of the second.
+        ui.horizontal(|ui| {
+            for name in ["Ana", "Ben"] {
+                let trigger = ui.add(Button::new(name));
+                let _ = rusty_components::HoverCard::new("c")
+                    .delay(0)
+                    .show(&trigger, |ui| ui.label(format!("About {name}")));
+                ui.add_space(100.0);
+            }
+        });
+    })
+}
+
+// RC-HOVER-CARD-1.2: with the keyboard on one name and the pointer on another, one card is open.
+#[test]
+fn a_second_card_closes_the_first() {
+    let mut harness = two_cards();
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "About Ana"));
+    let ben = harness.rect_of(Role::Button, "Ben").center();
+    harness.event(egui::Event::PointerMoved(ben));
+    for _ in 0..20 {
+        harness.step();
+    }
+    assert!(shown(&harness, "About Ben"));
+    assert!(!shown(&harness, "About Ana"), "the first gave way");
+}
+
+// RC-HOVER-CARD-2.2: an offset counts whether it is set before or after the arrow.
+#[test]
+fn a_hover_card_keeps_its_offset_with_an_arrow() {
+    let top = |build: fn(rusty_components::HoverCard) -> rusty_components::HoverCard| {
+        let mut harness = harness((), move |ui, ()| {
+            let trigger = ui.add(Button::new("Ada"));
+            let _ = build(rusty_components::HoverCard::new("c").held(true))
+                .show(&trigger, |ui| ui.label("About Ada"));
+        });
+        harness.run_steps(3);
+        crate::drawing::painted_text(&harness, "About Ada")
+            .rect
+            .top()
+    };
+    let before = top(|card| card.offset(24.0).show_arrow(true));
+    let after = top(|card| card.show_arrow(true).offset(24.0));
+    assert_eq!(before, after);
+    assert_eq!(top(|card| card.offset(f32::NAN)), top(|card| card));
+}
