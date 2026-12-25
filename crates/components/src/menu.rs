@@ -34,6 +34,8 @@ pub struct MenuItem {
     glyph: Option<Glyph>,
     shortcut: Option<String>,
     checked: Option<bool>,
+    /// An option of a list one is chosen from, whose check says which: not a checkbox of a menu.
+    option: bool,
     tone: Tone,
     submenu: bool,
     inset: bool,
@@ -67,6 +69,7 @@ impl MenuItem {
             end_badge: None,
             focusable_disabled: false,
             check_at_end: false,
+            option: false,
         }
     }
 
@@ -125,6 +128,12 @@ impl MenuItem {
     fn submenu(mut self) -> Self {
         self.submenu = true;
         self
+    }
+
+    /// The row of a [`Select`]'s list, whose current one is `chosen`.
+    fn option(mut self, chosen: bool) -> Self {
+        self.option = true;
+        self.checked(chosen)
     }
 }
 
@@ -242,13 +251,19 @@ impl MenuItem {
         let rect = response.rect;
         widget_info(&response, &|| {
             let role = match self.checked {
+                Some(_) if self.option => Role::ListBoxOption,
                 Some(_) => Role::MenuItemCheckBox,
                 None => Role::MenuItem,
             };
             let mut info = WidgetInfo::labeled(role, enabled, self.label.text());
-            info.selected = self.checked;
+            info.selected = self.checked.filter(|_| !self.option);
             info
         });
+        if self.option {
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_selected(self.checked == Some(true));
+            });
+        }
         let described: Vec<&str> = self
             .description
             .iter()
@@ -1503,6 +1518,9 @@ impl Menubar {
         let bar_id = ui.next_auto_id().with("menubar");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                node.set_role(Role::MenuBar);
+            });
             let roves = rove::begin(ui, bar_id, rove::Rove { wraps: true });
             let mut bar = MenubarUi {
                 ui,
@@ -1595,6 +1613,9 @@ impl MenubarUi<'_> {
         }
         let inner = show_menu(ui, trigger, popup, Size::Md, 180.0, content);
         trigger.describe(popup_id);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_role(Role::MenuItem);
+        });
         if inner.is_some() {
             memory::store(ui.ctx(), self.bar_id, popup_id);
         }
@@ -1751,8 +1772,15 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
         let popup = Popup::menu(&response);
         let picked = show_menu(ui, trigger, popup, size, rect.width(), |menu| {
             let mut picked = None;
+            let mut around = menu.ui.stack().iter();
+            if let Some(list) = around.find(|ui| ui.kind() == Some(UiKind::Menu)) {
+                accesskit_node(menu.ui.ctx(), list.id, &mut |node| {
+                    node.set_role(Role::ListBox);
+                    node.set_label(self.label.as_deref().unwrap_or(shown));
+                });
+            }
             for (value, label) in &self.options {
-                let row = menu.add(MenuItem::new(label.as_str()).checked(value == self.current));
+                let row = menu.add(MenuItem::new(label.as_str()).option(value == self.current));
                 if row.clicked() {
                     picked = Some(value.clone());
                 }
@@ -1761,6 +1789,9 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
         })
         .and_then(|inner| inner.inner);
         trigger.describe(popup_id);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_has_popup(egui::accesskit::HasPopup::Listbox);
+        });
         if let Some(value) = picked
             && *self.current != value
         {

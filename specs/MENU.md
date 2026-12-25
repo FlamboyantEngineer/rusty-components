@@ -82,7 +82,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 
 ## RC-MENU-5 Menubar
 
-- **5.1** Menu titles are small ghost buttons in a row; while one menu is open, hovering another
+- **5.1** Menu titles are small ghost buttons in a row, the menu items of a menu bar for assistive
+  technology; while one menu is open, hovering another
   title opens that menu instead.
 - **5.2** Arrow Right and Arrow Left in an open menu open the next and previous title's menu, wrapping,
   with focus on its first row; on a submenu row Arrow Right opens the submenu.
@@ -96,7 +97,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   matches) and a chevron; it keeps the widest option's width so picking never resizes it. Role
   combo box, valued with the current label.
 - **1.2** Its list opens under it, at least as wide as the button, with a check on the current
-  option; choosing one sets the bound value and reports a change.
+  option; choosing one sets the bound value and reports a change. Assistive technology reads it as
+  a list box named like the select, whose options say which is selected.
 - **1.3** The list opens with focus on the current option, scrolled into view; without one, a key
   opens it on the first. Its keys are a menu's (RC-MENU-3.6).
 - **1.4** Closing gives focus back to the button (RC-MENU-3.8); a disabled one closes its list
