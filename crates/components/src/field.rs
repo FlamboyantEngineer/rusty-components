@@ -850,9 +850,10 @@ pub(crate) fn frame_parts(
             StrokeKind::Inside,
         ));
     };
-    if theme.flavor == Flavor::Shadcn && invalid && !state.disabled {
+    if theme.flavor == Flavor::Shadcn && invalid && !state.focused && !state.disabled {
         // `box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent)`, 40%
-        // in the dark.
+        // in the dark. With the focus its ring takes this one's place, or the field would look the
+        // same with and without the keyboard (RC-FIELD-2.1).
         let amount = if theme.dark { 0.4 } else { 0.2 };
         ring(&mut rings, 3.0, 3.0, danger.gamma_multiply(amount));
     } else if state.focused && !state.disabled {

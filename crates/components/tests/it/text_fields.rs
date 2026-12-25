@@ -1340,3 +1340,42 @@ fn a_press_in_a_zoomed_field_keeps_its_focus() {
         harness.run();
     }
 }
+
+// RC-FIELD-2.1: an invalid control that takes the keyboard shows it in both flavors: its border
+// keeps the danger color and the focus ring stands outside it.
+#[test]
+fn an_invalid_control_shows_the_focus() {
+    use rusty_components::{FrameState, control_frame_shapes};
+    use rusty_theme::{Flavor, Theme};
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, 28.0));
+    for flavor in [Flavor::Reference, Flavor::Shadcn] {
+        for dark in [false, true] {
+            let theme = Theme::new(flavor, dark);
+            let strokes = |focused, status| -> Vec<(egui::Rect, egui::Color32)> {
+                let state = FrameState {
+                    focused,
+                    status,
+                    ..FrameState::default()
+                };
+                control_frame_shapes(rect, &theme, state)
+                    .into_iter()
+                    .filter_map(|shape| match shape {
+                        egui::Shape::Rect(shape) if shape.stroke.width > 0.0 => {
+                            Some((shape.rect, shape.stroke.color))
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            };
+            let invalid = strokes(false, ValidationStatus::Invalid);
+            let both = strokes(true, ValidationStatus::Invalid);
+            let focused = strokes(true, ValidationStatus::Valid);
+            assert_eq!(both.last(), invalid.last(), "{flavor:?} the danger border");
+            assert_eq!(
+                both[..both.len() - 1],
+                focused[..focused.len() - 1],
+                "{flavor:?} the focus ring"
+            );
+        }
+    }
+}

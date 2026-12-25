@@ -45,8 +45,9 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **2.1** `paint_control_frame` and `control_frame_shapes` draw a text control's frame: the
   field fill and border at the base radius; the border in the dirty color while dirty (never while
   read-only or disabled, which offer no restore either), danger while invalid, warning while warning, and the focus color while focused; a 1 px focus outline
-  outside the border while focused (shadcn: the focus halo, and a 3 px danger ring while
-  invalid); a dashed border, which follows the corners as every dashed frame does, and the
+  outside the border while focused (shadcn: the focus halo, and while invalid without
+  the focus a 3 px danger ring; an invalid control with the focus keeps its danger border under the
+  focus halo, where ui-components' shadcn look keeps the danger ring and shows no focus); a dashed border, which follows the corners as every dashed frame does, and the
   inactive fill while read-only; the inactive fill, dimmed to
   the disabled opacity, while disabled.
 
