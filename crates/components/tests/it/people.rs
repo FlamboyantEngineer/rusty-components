@@ -894,6 +894,13 @@ fn description_columns_split_rows_and_spans_take_room() {
         narrow.iter().all(|place| place.1 == narrow[0].1),
         "{narrow:?}"
     );
+    // The width at which the columns start, whatever margin the page has around the list.
+    let margin = 1000.0 - list_width(1000.0);
+    let lines = |width: f32| {
+        let places = description_places(width + margin, rows(), &values);
+        places.iter().filter(|place| place.0 == places[0].0).count()
+    };
+    assert_eq!((lines(703.0), lines(704.0)), (1, 4));
     let spans = description_places(
         1000.0,
         vec![
@@ -1035,4 +1042,13 @@ fn compact_steps_say_where_they_are() {
         assert!(down.contains(&text.to_owned()), "{down:?}");
     }
     assert!(!down.contains(&"Review".to_owned()), "{down:?}");
+}
+
+/// The width a widget has on a page `page` wide.
+fn list_width(page: f32) -> f32 {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(page, 400.0))
+        .build_ui_state(|ui, width: &mut f32| *width = ui.available_width(), 0.0);
+    harness.run();
+    *harness.state()
 }
