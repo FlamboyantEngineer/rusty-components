@@ -43,6 +43,11 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   changed in the frames its own `changed` tells of, as egui's widgets do.
 - **1.12** `size` sets the height of a control's frame (20, 24, 28 or 32 px), and a row of small
   controls or avatars is no taller than they are.
+- **1.13** A disabled field leaves its label, description and message at full strength, and so its
+  text control (RC-FIELD-2.1). A color field's swatch keeps its color. What dims by itself
+  while disabled (a check box, a switch, a button, a code editor's source) still does. In a
+  disabled `Ui` a field looks the same: it takes egui's fade off itself, and a control of a host's
+  own in it draws its disabled look from `Theme`.
 
 ## RC-FIELD-2 Control frame
 
@@ -52,8 +57,10 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   outside the border while focused (shadcn: the focus halo, and while invalid without
   the focus a 3 px danger ring; an invalid control with the focus keeps its danger border under the
   focus halo, where ui-components' shadcn look keeps the danger ring and shows no focus); a dashed border, which follows the corners as every dashed frame does, and the
-  inactive fill while read-only; the inactive fill, dimmed to
-  the disabled opacity, while disabled.
+  inactive fill while read-only or disabled. A disabled control keeps its border at full strength
+  and draws its text and icons muted; the shadcn look of the text field, input, textarea, input
+  group, select and combobox fades the control as a whole to the disabled opacity instead, as its
+  stylesheets do.
 
 ## RC-FIELD-3 Validation
 

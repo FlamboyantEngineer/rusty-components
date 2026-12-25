@@ -299,7 +299,13 @@ impl<'a> CodeEditor<'a> {
     pub fn show(self, ui: &mut Ui) -> CodeEditorResponse {
         let enabled = self.enabled && ui.is_enabled();
         crate::common::wrap_for(ui, self.width.unwrap_or_else(|| ui.available_width()));
-        crate::common::enabled_ui(ui, enabled, |ui| self.show_inner(ui, enabled)).inner
+        crate::common::enabled_ui(ui, enabled, |ui| {
+            if !enabled {
+                crate::common::undim(ui);
+            }
+            self.show_inner(ui, enabled)
+        })
+        .inner
     }
 
     fn show_inner(self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
@@ -761,8 +767,7 @@ impl<'a> CodeEditor<'a> {
             reveal,
         } = plan;
         let font = theme.mono(metrics.font_size);
-        let color = theme.faded(theme.text(), ui.is_enabled());
-        let colors = TokenColors::in_editor(theme, color);
+        let colors = TokenColors::in_editor(theme, theme.text());
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;
         let tokens = tokens.clone();
@@ -807,6 +812,10 @@ impl<'a> CodeEditor<'a> {
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
         );
+        if !ui.is_enabled() {
+            // `.ui-code-editor[data-disabled] .ui-code-editor__highlight { opacity }`.
+            child.multiply_opacity(theme.disabled_opacity());
+        }
         let before = crate::common::typing::before_edit(ui, text_id, self.value);
         if !self.multiline {
             let mut output = if self.read_only {

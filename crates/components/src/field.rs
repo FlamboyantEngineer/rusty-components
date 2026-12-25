@@ -357,8 +357,8 @@ impl Field {
         size(size: Size) = size;
     }
 
-    /// `false` draws the whole field, its label and messages too, in a disabled `Ui` and keeps it
-    /// from blocking its form (RC-FORM-1.2).
+    /// `false` draws the field's control disabled, under a label and messages of full strength
+    /// (RC-FIELD-1.13), and keeps it from blocking its form (RC-FORM-1.2).
     pub(crate) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -433,7 +433,8 @@ impl Field {
         let width = self.width.unwrap_or(280.0).min(ui.available_width());
         let enabled = self.enabled && ui.is_enabled();
         let inner = column(ui, width, |ui| {
-            if !enabled && ui.is_enabled() {
+            if !enabled {
+                crate::common::undim(ui);
                 ui.disable();
             }
             let theme = Theme::of(ui);
@@ -563,11 +564,7 @@ impl Field {
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = interact;
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
-            let text = if ui.is_enabled() {
-                self.label_text(theme)
-            } else {
-                self.label_text(theme).color(theme.disabled(theme.text()))
-            };
+            let text = self.label_text(theme);
             // Pressable, but no Tab stop (RC-FIELD-1.10).
             let label = egui::Label::new(text).selectable(false).sense(Sense::CLICK);
             let mut pressed = ui.add(label).clicked();
@@ -629,8 +626,6 @@ impl Field {
             (None, Some(note)) => Some(note.clone()),
             (None, None) => None,
         };
-        let enabled = ui.is_enabled();
-        let fade = |color| theme.faded(color, enabled);
         // Help without a button shows inline on its own line before the description, as
         // ui-components draws it, and describes the control too.
         let inline_help = self.help.as_ref().filter(|_| !self.help_button);
@@ -640,7 +635,7 @@ impl Field {
                 egui::Label::new(
                     RichText::new(text)
                         .font(font.clone())
-                        .color(fade(theme.muted()))
+                        .color(theme.muted())
                         .line_height(Some(line)),
                 )
                 .wrap(),
@@ -662,7 +657,7 @@ impl Field {
                 ui.add_space(gap);
                 let mut text = RichText::new(message)
                     .font(font)
-                    .color(fade(message_color))
+                    .color(message_color)
                     .line_height(Some(line));
                 if validation.status == ValidationStatus::Pending {
                     text = text.italics();
@@ -842,7 +837,6 @@ pub(crate) fn frame_parts(
         _ if state.focused => theme.focus(),
         ValidationStatus::Valid | ValidationStatus::Pending => tokens.field_border.color(),
     };
-    let fade = |color| theme.faded(color, !state.disabled);
     let mut rings = Vec::new();
     let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
         shapes.push(Shape::rect_stroke(
@@ -869,8 +863,8 @@ pub(crate) fn frame_parts(
             }
         }
     }
-    let mut body = vec![Shape::rect_filled(rect, corner, fade(fill))];
-    let stroke = Stroke::new(1.0, fade(border));
+    let mut body = vec![Shape::rect_filled(rect, corner, fill)];
+    let stroke = Stroke::new(1.0, border);
     if state.read_only {
         dashed_frame(&mut body, rect, corner, stroke);
     } else {

@@ -143,7 +143,10 @@ const ADDON_PAD: f32 = 4.0;
 
 impl Widget for InputGroup<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        crate::common::upright(ui, |ui| self.show_upright(ui))
+        let enabled = self.enabled;
+        crate::common::upright(ui, |ui| {
+            crate::common::text_control(ui, enabled, |ui| self.show_upright(ui))
+        })
     }
 }
 

@@ -344,7 +344,12 @@ impl<'a> NumberField<'a> {
 
         // The adornments, in the number's type (`margin-inline: 8px`).
         let font = theme.control_font(self.size, Weight::Regular);
-        let text_color = theme.faded(theme.text(), ui.is_enabled());
+        // `.ui-number-field[data-disabled] .ui-number-field__group { color: var(--ref-muted) }`.
+        let text_color = if ui.is_enabled() {
+            theme.text()
+        } else {
+            theme.muted()
+        };
         let mut adornment = |ui: &mut Ui, text: &Option<String>, start: bool| {
             let Some(text) = text else { return };
             let galley = crate::common::galley(ui, text.as_str(), font.clone());
@@ -693,7 +698,6 @@ fn paint_stepper(
     } else {
         theme.surface()
     };
-    let fill = theme.faded(fill, ui.is_enabled());
     let corner = rusty_theme::radius(theme.tokens.radius - 1.0);
     let rounding = if up {
         egui::CornerRadius {
@@ -726,7 +730,6 @@ fn paint_stepper(
         Size::Lg => theme.tokens.icon_size_lg,
     };
     let color = if active { theme.text() } else { theme.muted() };
-    let color = theme.faded(color, ui.is_enabled());
     let glyph = if up { Glyph::Plus } else { Glyph::Minus };
     glyph.paint(
         painter,

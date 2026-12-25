@@ -884,6 +884,64 @@ pub(crate) fn enabled_ui<R>(
     ui.add_enabled_ui(!disables, content)
 }
 
+/// Sets how strong egui paints a disabled `ui`, from now on: at `alpha` in place of the opacity
+/// `Ui::disable` gave it.
+fn set_dim(ui: &mut Ui, alpha: f32) {
+    let old = ui.visuals().disabled_alpha();
+    if !ui.is_enabled() && old > 0.0 {
+        ui.set_opacity(ui.opacity() / old * alpha);
+    }
+    ui.visuals_mut().disabled_alpha = alpha;
+}
+
+/// Takes egui's fade off a disabled `ui`: what it holds draws its own disabled look, a text
+/// control the inactive fill and muted text, a button or a check box its colors dimmed
+/// (RC-FIELD-1.13).
+pub(crate) fn undim(ui: &mut Ui) {
+    set_dim(ui, 1.0);
+}
+
+/// Draws a text control, which while disabled keeps its frame and its muted text at full strength
+/// (`labs/reference/base.css`); the shadcn stylesheets of an input, a select and a combobox fade
+/// it as a whole instead (`opacity: 0.5`, RC-FIELD-2.1).
+pub(crate) fn text_control<R>(ui: &mut Ui, enabled: bool, content: impl FnOnce(&mut Ui) -> R) -> R {
+    if enabled && ui.is_enabled() {
+        return content(ui);
+    }
+    let theme = Theme::of(ui);
+    let alpha = match theme.flavor {
+        rusty_theme::Flavor::Reference => 1.0,
+        rusty_theme::Flavor::Shadcn => theme.tokens.disabled_opacity,
+    };
+    undimmed(ui, |ui| {
+        if ui.is_enabled() {
+            ui.multiply_opacity(alpha);
+        } else {
+            set_dim(ui, alpha);
+        }
+        content(ui)
+    })
+}
+
+/// Draws `content` with egui's fade [taken off](undim) `ui`, and puts the fade back after it.
+pub(crate) fn undimmed<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let kept = (ui.opacity(), ui.visuals().disabled_alpha());
+    undim(ui);
+    let out = content(ui);
+    ui.set_opacity(kept.0);
+    ui.visuals_mut().disabled_alpha = kept.1;
+    out
+}
+
+/// The text color of a [`text_control`]: muted while disabled, but the text's own where the shadcn
+/// stylesheet fades the control (`color: inherit`).
+pub(crate) fn control_ink(theme: &Theme, enabled: bool) -> egui::Color32 {
+    match theme.flavor {
+        rusty_theme::Flavor::Reference if !enabled => theme.muted(),
+        rusty_theme::Flavor::Reference | rusty_theme::Flavor::Shadcn => theme.text(),
+    }
+}
+
 /// Draws `content` top down in a block at most `width` wide. In a row or a grid cell the block
 /// starts at the top of the row, where egui would start it at the row's middle and let it grow
 /// down from there, and in a wrapping row it goes to the next line when this one has no room.

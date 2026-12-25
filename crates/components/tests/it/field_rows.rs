@@ -189,8 +189,25 @@ fn faintest(harness: &Harness<'_>) -> f32 {
         .fold(1.0, f32::min)
 }
 
-// RC-THEME-2.5: a widget is dimmed to the disabled opacity once, whether it is disabled itself, in
-// a disabled `Ui`, or both.
+/// The controls that dim their own drawing while disabled, as `.ui-button`, `.ui-checkbox` and a
+/// code editor's highlight do; the others are text controls, which are muted.
+const DIMMED: [&str; 11] = [
+    "button",
+    "checkbox",
+    "switch",
+    "boolean",
+    "rating",
+    "choice",
+    "choices",
+    "tags",
+    "code field",
+    "expression",
+    // Its choice of modes.
+    "signature",
+];
+
+// RC-THEME-2.5, RC-FIELD-1.13: a widget is dimmed to the disabled opacity once, whether it is
+// disabled itself, in a disabled `Ui`, or both; a text control is not dimmed at all.
 #[test]
 fn a_disabled_widget_is_dimmed_once() {
     let widgets: [(&str, Draw); 3] = [
@@ -206,23 +223,100 @@ fn a_disabled_widget_is_dimmed_once() {
     ];
     for (name, draw) in fields().into_iter().chain(widgets) {
         let look = |region: bool, own: bool| {
-            let mut harness = Harness::new_ui(move |ui| {
-                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
-                ui.add_enabled_ui(region, |ui| draw(ui, own));
-            });
-            harness.run_steps(4);
+            let harness = disabled_look(rusty_theme::Flavor::Reference, draw, region, own);
             let opacity = Theme::of_ctx(&harness.ctx).tokens.disabled_opacity;
             (faintest(&harness), opacity)
         };
         // Some parts are translucent while enabled too, such as a signature's line.
         let (enabled, opacity) = look(true, true);
+        let expected = if DIMMED.contains(&name) {
+            enabled * opacity
+        } else {
+            enabled
+        };
         for (region, own) in [(true, false), (false, true), (false, false)] {
-            let (dimmed, _) = look(region, own);
+            let (drawn, _) = look(region, own);
             assert!(
-                (dimmed - enabled * opacity).abs() < 0.02,
-                "{name}, region {region}, own {own}: {dimmed} for {enabled} at {opacity}"
+                (drawn - expected).abs() < 0.02,
+                "{name}, region {region}, own {own}: {drawn} for {expected}"
             );
         }
+    }
+}
+
+/// `draw` in `flavor`, in a region that is enabled or not and enabled itself or not.
+fn disabled_look(
+    flavor: rusty_theme::Flavor,
+    draw: Draw,
+    region: bool,
+    own: bool,
+) -> Harness<'static> {
+    let mut harness = Harness::new_ui(move |ui| {
+        rusty_theme::install(ui.ctx(), flavor);
+        ui.add_enabled_ui(region, |ui| draw(ui, own));
+    });
+    harness.run_steps(4);
+    harness
+}
+
+// RC-FIELD-1.13, 2.1: a disabled field keeps its label at full strength, and its text control the
+// border over the inactive fill, with muted text; the shadcn look of an input fades the control as
+// a whole and leaves the label.
+#[test]
+fn a_disabled_field_keeps_its_label_and_frame() {
+    use rusty_theme::Flavor;
+    let labels = [
+        "Name", "Count", "Pin", "Tree", "Color", "Tags", "Kind", "Rating",
+    ];
+    let framed = [
+        "text", "number", "search", "color", "select", "input", "group",
+    ];
+    for (name, draw) in fields() {
+        for (region, own) in [(true, false), (false, true)] {
+            let harness = disabled_look(Flavor::Reference, draw, region, own);
+            let theme = Theme::of_ctx(&harness.ctx);
+            let texts = painted_texts(&harness);
+            for text in texts
+                .iter()
+                .filter(|run| labels.contains(&run.text.as_str()))
+            {
+                assert_eq!(text.color, theme.text(), "{name}: the label");
+            }
+            for text in texts.iter().filter(|run| run.text == "Oak") {
+                if !DIMMED.contains(&name) {
+                    assert_eq!(text.color, theme.muted(), "{name}: the text");
+                }
+            }
+            if framed.contains(&name) {
+                let (fills, borders) = painted(&harness);
+                let fill = theme.tokens.field_fill_inactive.color();
+                assert!(fills.contains(&fill), "{name}: the inactive fill");
+                let edge = theme.tokens.field_border.color();
+                assert!(borders.contains(&edge), "{name}: the whole border");
+            }
+        }
+    }
+    let text = fields()[0].1;
+    for (region, own) in [(true, false), (false, true), (false, false)] {
+        let harness = disabled_look(Flavor::Shadcn, text, region, own);
+        let theme = Theme::of_ctx(&harness.ctx);
+        let color = |wanted: &str| {
+            let texts = painted_texts(&harness);
+            let run = texts.into_iter().find(|run| run.text == wanted);
+            run.map(|run| run.color)
+        };
+        assert_eq!(color("Name"), Some(theme.text()), "the label");
+        let ink = color("Oak").expect("the text");
+        let faded = theme.disabled(theme.text());
+        assert!(ink.a().abs_diff(faded.a()) <= 1, "{ink:?} for {faded:?}");
+        let (_, borders) = painted(&harness);
+        let edge = theme.disabled(theme.tokens.field_border.color());
+        assert!(
+            borders
+                .iter()
+                .any(|color| color.a().abs_diff(edge.a()) <= 1),
+            "{borders:?}"
+        );
     }
 }
 

@@ -26,7 +26,7 @@ pub(crate) struct EditorLook {
     pub border_strong: Color32,
     pub link: Color32,
     pub selection: Color32,
-    /// The text is dimmed, as a disabled field's is.
+    /// The text is muted, as a disabled field's is.
     pub disabled: bool,
     /// The weight faces are installed, so bold text draws with the strong face.
     pub weights: bool,
@@ -35,7 +35,8 @@ pub(crate) struct EditorLook {
 impl EditorLook {
     /// The look of an editor in `theme`; `selection` is egui's text selection color.
     pub(crate) fn new(theme: &Tokens, selection: Color32, disabled: bool) -> Self {
-        let tone = |color| theme.faded(color, !disabled);
+        // `.ui-rich-text-editor[data-disabled] .ui-rich-text-editor__frame { color: muted }`.
+        let tone = |color| if disabled { theme.muted() } else { color };
         Self {
             font_size: theme.tokens.font_size,
             text: tone(theme.text()),
@@ -43,7 +44,7 @@ impl EditorLook {
             surface: theme.surface(),
             border: theme.border(),
             border_strong: theme.border_strong(),
-            link: tone(theme.accent_ink()),
+            link: theme.accent_ink(),
             selection,
             disabled,
             weights: theme.weights,

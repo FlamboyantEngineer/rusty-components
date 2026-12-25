@@ -378,12 +378,10 @@ impl<'a> ColorField<'a> {
             vec2(side, side),
         );
         {
-            let mut painter = ui.painter().clone();
-            if disabled {
-                painter.multiply_opacity(theme.disabled_opacity());
-            }
+            // A disabled field keeps its swatch as it is: it shows the color itself.
+            let painter = ui.painter();
             paint_swatch(
-                &painter,
+                painter,
                 swatch_rect,
                 fill,
                 (tokens.radius_sm, 8.0),

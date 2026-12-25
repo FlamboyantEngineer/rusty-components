@@ -193,7 +193,9 @@ pub(crate) fn text_box(
     end: Option<&mut dyn FnMut(&mut Ui)>,
 ) -> Response {
     crate::common::upright(ui, |ui| {
-        text_box_upright(ui, value, width, options, start, end)
+        crate::common::text_control(ui, !options.frame.disabled, |ui| {
+            text_box_upright(ui, value, width, options, start, end)
+        })
     })
 }
 
@@ -271,14 +273,7 @@ fn text_box_upright(
     } else {
         theme.control_font(options.size, Weight::Regular)
     };
-    let text_color = if options.frame.disabled {
-        match theme.flavor {
-            Flavor::Reference => theme.muted(),
-            Flavor::Shadcn => theme.disabled(theme.text()),
-        }
-    } else {
-        theme.text()
-    };
+    let text_color = crate::common::control_ink(&theme, !options.frame.disabled);
     let text_left = row.min.x + pad + start_width;
     let text_width = (row.max.x - pad_end - end_width - text_left).max(0.0);
     // `.ui-text-field[data-multiline] .ui-text-field__input { min-height: 64px; padding: 6px 8px }`.
@@ -298,10 +293,9 @@ fn text_box_upright(
             .max_rect(text_rect)
             .layout(Layout::top_down(Align::Min)),
     );
-    let placeholder = options.placeholder.map(|text| {
-        let color = theme.faded(theme.muted(), !options.frame.disabled);
-        crate::common::placeholder(ui, text, &font, color)
-    });
+    let placeholder = options
+        .placeholder
+        .map(|text| crate::common::placeholder(ui, text, &font, theme.muted()));
     let look = (&font, text_color, (text_width, height), placeholder);
     let mut highlighter = options.highlight.map(|highlight| {
         let font = font.clone();
