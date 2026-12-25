@@ -1499,3 +1499,31 @@ fn radios_and_switches_draw_the_outline_too() {
         assert!(ring.expand(4.0).intersects(control), "{ring:?} {control:?}");
     }
 }
+
+// RC-FOCUS-1.8: the emoji picker's tabs, an accordion, a sequence's states and a chat list leave an
+// arrow held with a modifier alone.
+#[test]
+fn tabs_titles_states_and_chats_move_with_a_bare_arrow_only() {
+    assert_only_a_bare_key_moves("an accordion", 1, Key::ArrowDown, |ui| {
+        Accordion::new("sections").show(ui, |group| {
+            for title in ["One", "Two"] {
+                let _ = group.item(title, title, |ui| ui.label("Body"));
+            }
+        });
+    });
+    assert_only_a_bare_key_moves("the emoji tabs", 2, Key::ArrowRight, |ui| {
+        let _ = rusty_components::EmojiPicker::new("emoji").show(ui);
+    });
+    #[cfg(feature = "canvas")]
+    assert_only_a_bare_key_moves("states", 1, Key::ArrowRight, |ui| {
+        use rusty_components::{StateMachineSequence, StateMachineState};
+        let states = ["Draft", "Ready"].map(|name| StateMachineState::new(name, name));
+        let _ = StateMachineSequence::new(&states, &[]).show(ui);
+    });
+    #[cfg(feature = "conversation")]
+    assert_only_a_bare_key_moves("a chat list", 2, Key::ArrowDown, |ui| {
+        let chats =
+            ["Fruit", "Pears"].map(|name| rusty_components::ChatConversation::new(name, name));
+        let _ = rusty_components::ChatList::new("chats", &chats).show(ui);
+    });
+}

@@ -733,3 +733,22 @@ fn the_picker_draws_in_unbounded_containers() {
         assert!((40..=80).contains(&rows), "{rows} emoji drawn");
     }
 }
+
+// RC-EMOJI-PICKER-2.4: an arrow moves the choice of tone by one and round at the ends.
+#[cfg(feature = "color-emoji")]
+#[test]
+fn an_arrow_moves_the_skin_tone_by_one() {
+    let mut harness = harness_drawn(&[], false, EmojiArt::Twemoji);
+    harness.run();
+    harness.focus(Role::RadioButton, "Default").run();
+    for (key, tone, name) in [
+        (Key::ArrowRight, SkinTone::Light, "Light"),
+        (Key::ArrowLeft, SkinTone::Default, "Default"),
+        (Key::ArrowLeft, SkinTone::Dark, "Dark"),
+        (Key::ArrowDown, SkinTone::Default, "Default"),
+    ] {
+        harness.press(key).run();
+        assert_eq!(harness.state().tone, tone, "{key:?}");
+        assert!(harness.has_focus(Role::RadioButton, name), "{key:?}");
+    }
+}

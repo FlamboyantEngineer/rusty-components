@@ -4,7 +4,7 @@
 //! grid's rows end with their section, the picker's are all as long.
 
 use egui::{
-    Align2, CornerRadius, Frame, Galley, Id, Key, Rect, Response, Sense, Stroke, Ui,
+    Align2, CornerRadius, Frame, Galley, Id, Rect, Response, Sense, Stroke, Ui,
     accesskit::{self, Role},
     text::LayoutJob,
     vec2,
@@ -14,7 +14,7 @@ use rusty_theme::{Theme, Weight};
 use crate::common::access::accesskit_node;
 use crate::common::{memory, paint_focus_inset};
 use crate::fit::one_line_job;
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
+use crate::fit::{Arrows, Step, TYPEAHEAD_PAUSE, Typeahead, step_pressed, step_target};
 use crate::{SearchField, SearchFieldResponse};
 
 /// The message's room around its text: `padding: 16px` in both reference partials.
@@ -91,25 +91,15 @@ pub(crate) fn key_target(
     vertical: impl FnOnce(Vertical) -> Option<usize>,
     name: impl Fn(usize) -> Option<String>,
 ) -> Option<usize> {
-    let bare = !ui.input(|input| input.modifiers.any());
-    let pressed = |key| bare && ui.input(|input| input.key_pressed(key));
-    if pressed(Key::ArrowLeft) {
-        return at.checked_sub(1);
+    if let Some(step) = step_pressed(ui, Arrows::Horizontal, false) {
+        return step_target(step, at, count, |_| true);
     }
-    if pressed(Key::ArrowRight) {
-        return (at + 1 < count).then_some(at + 1);
-    }
-    if pressed(Key::ArrowUp) {
-        return vertical(Vertical::Up);
-    }
-    if pressed(Key::ArrowDown) {
-        return vertical(Vertical::Down);
-    }
-    if pressed(Key::Home) {
-        return Some(0);
-    }
-    if pressed(Key::End) {
-        return count.checked_sub(1);
+    if let Some(step) = step_pressed(ui, Arrows::Vertical, false) {
+        return vertical(if step == Step::Next {
+            Vertical::Down
+        } else {
+            Vertical::Up
+        });
     }
     // Names are put together only on a pass with typed text.
     if !ui.input(|input| (input.events.iter()).any(|event| matches!(event, egui::Event::Text(_)))) {

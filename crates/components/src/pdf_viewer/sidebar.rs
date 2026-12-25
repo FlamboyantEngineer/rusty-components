@@ -4,8 +4,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
-    Align, Align2, Color32, Id, Key, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, Id, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -13,8 +13,9 @@ use super::engine::RenderKey;
 use super::navigation::{PdfLinkTarget, PdfOutlineItem};
 use super::{Inner, PageTexture, PdfViewer, Report, Target, bitmap_size, strings};
 use crate::common::access::Describe as _;
-use crate::common::keys::take_exact;
+use crate::common::rove::Group;
 use crate::common::{access::info_chosen, focus_visible, paint_focus_inset};
+use crate::fit::Arrows;
 use crate::split::{Orientation, ResizeHandle};
 use crate::theme::radius;
 use crate::{Tabs, Tree, TreeNode, TreeState};
@@ -392,37 +393,24 @@ impl PdfViewer<'_> {
             // `outline-offset: -2px`
             paint_focus_inset(ui.painter(), rect, corner, &theme);
         }
-        if moving_here {
-            response.request_focus();
-            inner.sidebar.focus_thumb = None;
-        }
         if response.clicked() && !selected {
             inner.target = Some(Target::Page(index));
         }
         if response.has_focus() {
-            let last = inner.sizes.len().saturating_sub(1);
-            let moved = ui.input_mut(|input| {
-                let none = egui::Modifiers::NONE;
-                if take_exact(input, none, Key::ArrowDown) {
-                    Some((index + 1).min(last))
-                } else if take_exact(input, none, Key::ArrowUp) {
-                    Some(index.saturating_sub(1))
-                } else if take_exact(input, none, Key::Home) {
-                    Some(0)
-                } else if take_exact(input, none, Key::End) {
-                    Some(last)
-                } else {
-                    None
-                }
-            });
-            if let Some(page) = moved {
-                ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
-                if page != index {
-                    inner.target = Some(Target::Page(page));
-                    inner.sidebar.focus_thumb = Some(page);
-                    ui.ctx().request_repaint();
-                }
+            let count = inner.sizes.len();
+            let keys = Group::line(Arrows::Vertical);
+            if let Some(page) = keys.target(ui, response.id, index, count, |_| true)
+                && page != index
+            {
+                inner.target = Some(Target::Page(page));
+                inner.sidebar.focus_thumb = Some(page);
+                ui.ctx().request_repaint();
             }
+        }
+        // Last, so that the key that led here moves on from no other option in this pass.
+        if moving_here {
+            response.request_focus();
+            inner.sidebar.focus_thumb = None;
         }
     }
 
