@@ -1359,3 +1359,40 @@ fn a_loading_list_changes_the_cursor_over_itself_only() {
     let over = harness.output().platform_output.cursor_icon;
     assert_eq!(over, egui::CursorIcon::Progress, "over a plain row");
 }
+
+// RC-LIST-ROW-2.10: an outlined row stands in a bordered box, a muted one on a faint fill, a plain
+// one on neither.
+#[test]
+fn row_variants_draw_their_box() {
+    use rusty_components::RowVariant;
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = List::new("variants").show(ui, |list| {
+            for (key, variant) in [
+                ("Plain", RowVariant::Default),
+                ("Outlined", RowVariant::Outline),
+                ("Muted", RowVariant::Muted),
+            ] {
+                list.row(ListRow::new(key, key).variant(variant));
+            }
+        });
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let faint =
+        rusty_components::Theme::mix(theme.surface(), theme.text(), theme.tokens.tint_subtle);
+    let rects = crate::drawing::painted_rects(&harness.output().shapes);
+    let around = |name: &str| {
+        let text = crate::drawing::assert_painted(&harness, name).center();
+        let boxes = rects.iter().filter(|rect| rect.rect.height() < 60.0);
+        let boxes = boxes.filter(|rect| rect.rect.contains(text));
+        (
+            boxes
+                .clone()
+                .any(|rect| rect.stroke == egui::Stroke::new(1.0, theme.border())),
+            boxes.clone().any(|rect| rect.fill == faint),
+        )
+    };
+    assert_eq!(around("Plain"), (false, false));
+    assert_eq!(around("Outlined"), (true, false));
+    assert_eq!(around("Muted"), (false, true));
+}
