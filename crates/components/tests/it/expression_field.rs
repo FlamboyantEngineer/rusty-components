@@ -303,7 +303,7 @@ fn the_source_is_as_high_as_a_control() {
         let mut harness = Harness::new_ui(move |ui| {
             let _ = ExpressionField::new("Area", &mut "2 * 3".to_owned())
                 .size(size)
-                .result(ExpressionResult::Ready {
+                .result(&ExpressionResult::Ready {
                     source: "2 * 3".to_owned(),
                     value: "6".to_owned(),
                 })

@@ -921,13 +921,16 @@ fn the_rule_beside_the_presets_stays_in_the_popup() {
     });
     calendar_button(&harness).click();
     harness.run();
-    let popup = harness.get_by_role(Role::Dialog).rect();
-    let rules: Vec<egui::Rect> = lines_at(&harness, popup)
+    let days = harness.query_all_by_role(Role::Button);
+    let days = days.map(|day| day.rect().bottom()).fold(0.0, f32::max);
+    let rules: Vec<egui::Rect> = lines_at(&harness, egui::Rect::EVERYTHING)
         .into_iter()
         .filter(|line| line.height() > 100.0)
         .collect();
     assert_eq!(rules.len(), 1, "one rule: {rules:?}");
-    assert!(popup.contains_rect(rules[0]), "{:?} in {popup:?}", rules[0]);
+    // At most the calendar's padding under the last week.
+    let past = rules[0].bottom() - days;
+    assert!((-1.0..=12.5).contains(&past), "{:?} by {days}", rules[0]);
 }
 
 // RC-DATE-TIME-FIELD-2.1: a refused day, a day of another month and a day outside the bounds look

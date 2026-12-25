@@ -698,7 +698,7 @@ pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
 /// The marker of a list item `level` lists deep, counted from 0: a disc, a circle, then squares, as
 /// a browser's `list-style`. No interface font has a glyph for all three.
 #[cfg(any(feature = "compare", feature = "rich-text"))]
-pub(crate) fn list_bullet(center: Pos2, level: usize, color: egui::Color32) -> egui::Shape {
+pub(crate) fn list_bullet(center: egui::Pos2, level: usize, color: egui::Color32) -> egui::Shape {
     match level {
         0 => egui::Shape::circle_filled(center, 2.5, color),
         1 => egui::Shape::circle_stroke(center, 2.5, Stroke::new(1.0, color)),

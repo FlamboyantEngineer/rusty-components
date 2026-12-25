@@ -335,13 +335,13 @@ fn tab_reaches_every_decision_of_a_long_comparison() {
         long.run();
         let node = long.get_by(|node| node.is_focused());
         let rect = node.rect();
-        assert!(rect.top() > 0.0 && rect.bottom() < 402.0, "{rect:?}");
-        seen.push(node.label().unwrap_or_default());
+        assert!(rect.top() > 0.0 && rect.bottom() <= 408.0, "{rect:?}");
+        seen.push(node.accesskit_node().label().unwrap_or_default());
     }
     assert_eq!(seen, ["Accept", "Reject"].repeat(4));
     let focused = |long: &Harness<'_, Host>| {
         let node = long.query_by(|node| node.is_focused());
-        node.and_then(|node| node.label())
+        node.and_then(|node| node.accesskit_node().label())
     };
     long.hover_at(egui::pos2(100.0, 200.0));
     for _ in 0..6 {

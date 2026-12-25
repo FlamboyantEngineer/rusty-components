@@ -236,18 +236,18 @@ fn the_keyboard_reaches_the_rich_text_restore_button() {
 // edit; the reader's pick is one until the host commits it.
 #[test]
 fn select_and_combobox_fields_take_a_loaded_value_as_committed() {
-    let draws: [(&str, Role, fn(&mut egui::Ui, &mut Option<String>)); 2] = [
-        ("select", Role::ComboBox, |ui, value| {
+    let draws: [(&str, Role, &str, fn(&mut egui::Ui, &mut Option<String>)); 2] = [
+        ("select", Role::ComboBox, "Fruit", |ui, value| {
             let _ = SelectField::single("Fruit", value)
                 .options(fruits())
                 .show(ui);
         }),
-        ("combobox", Role::EditableComboBox, |ui, value| {
+        ("combobox", Role::Button, "Show suggestions", |ui, value| {
             let combobox = Combobox::single("fruit", value).default_items(fruits());
             let _ = ComboboxField::new("Fruit", combobox).show(ui);
         }),
     ];
-    for (name, role, draw) in draws {
+    for (name, role, opener, draw) in draws {
         let mut harness = Harness::new_ui_state(draw, None);
         harness.run();
         let edited = |harness: &Harness<'_, Option<String>>| {
@@ -263,7 +263,7 @@ fn select_and_combobox_fields_take_a_loaded_value_as_committed() {
             harness.run();
             assert!(!edited(&harness), "{name}: {value} was loaded");
         }
-        harness.click(role, "Fruit").run();
+        harness.click(role, opener).run();
         harness.click(Role::ListBoxOption, "Cherry").run();
         assert!(edited(&harness), "{name}: Cherry was picked");
     }

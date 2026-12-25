@@ -617,10 +617,12 @@ fn fields_in_a_row_stay_level() {
         harness.run();
         let tops: Vec<f32> = (0..4)
             .map(|index| {
-                harness
-                    .rect_of(Role::TextInput, &format!("Field {index}"))
-                    .min
-                    .y
+                let role = if index == 3 {
+                    Role::SpinButton
+                } else {
+                    Role::TextInput
+                };
+                harness.rect_of(role, &format!("Field {index}")).min.y
             })
             .collect();
         assert!(

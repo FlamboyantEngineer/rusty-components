@@ -6,7 +6,7 @@ use egui::{
     Align2, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::rove::{Group, focus_clicked};
 use crate::common::{part::slice_part, setters};
