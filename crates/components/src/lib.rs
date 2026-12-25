@@ -448,8 +448,8 @@ pub use chat_reactions::{
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
 #[cfg(feature = "conversation")]
 pub use chat_stream::{
-    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ElapsedFn,
-    ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
+    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ToolCallEvent,
+    cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
 };
 #[cfg(feature = "conversation")]
 pub use chat_tool_call::{

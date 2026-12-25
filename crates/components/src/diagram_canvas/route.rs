@@ -135,14 +135,6 @@ impl DiagramRoute {
         }
         points
     }
-
-    /// The last point of the path, the target end.
-    pub fn end(&self) -> Pos2 {
-        match self.segments.last() {
-            Some(RouteSegment::Line(to) | RouteSegment::Cubic(_, _, to)) => *to,
-            None => self.start,
-        }
-    }
 }
 
 const ARROW_LENGTH: f32 = 8.0;

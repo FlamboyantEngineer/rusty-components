@@ -907,9 +907,6 @@ pub const ASSET_THUMBNAIL_UNAVAILABLE: &str = "No preview";
 /// `insert`: places the chosen item.
 pub const INSERT: &str = "Insert";
 
-/// `timeline`: names a timeline without a label.
-pub const TIMELINE: &str = "Timeline";
-
 /// `timelineItemColumn`: the table view's item column.
 pub const TIMELINE_ITEM_COLUMN: &str = "Item";
 
@@ -2075,8 +2072,6 @@ pub const NO_MATCHING_CONVERSATIONS: &str = "No matching conversations";
 pub const LOADING_CONVERSATIONS: &str = "Loading conversations";
 /// `loadingMoreConversations`: announces that more conversations are loading.
 pub const LOADING_MORE_CONVERSATIONS: &str = "Loading more conversations";
-/// `conversationMuted`: marks a conversation whose notifications are off.
-pub const CONVERSATION_MUTED: &str = "Muted";
 
 /// `unreadMessages`: reads a conversation's unread count.
 #[must_use]
@@ -2144,9 +2139,6 @@ pub const ANNOTATIONS: &str = "Annotations";
 pub fn annotation_marker(index: usize, total: usize) -> String {
     format!("Annotation {} of {}", grouped(index), grouped(total))
 }
-
-/// `diagram`: names a diagram canvas.
-pub const DIAGRAM: &str = "Diagram";
 
 /// `diagramView`: names the switch between the canvas and the outline.
 pub const DIAGRAM_VIEW: &str = "View";
@@ -2252,9 +2244,6 @@ pub fn item_count(count: impl std::fmt::Display) -> String {
 
 /// `format`: names a code field's Format button.
 pub const FORMAT: &str = "Format";
-
-/// `invalidJson`: text that does not parse as JSON, where the place is unknown.
-pub const INVALID_JSON: &str = "Enter valid JSON.";
 
 /// `invalidJsonAt`: text that does not parse as JSON, at a line and column.
 pub fn invalid_json_at(line: usize, column: usize) -> String {
