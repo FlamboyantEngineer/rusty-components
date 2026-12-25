@@ -8,6 +8,7 @@ use crate::common::flag;
 use crate::common::sort::OrderOnce as _;
 pub(crate) use crate::date::{SpanPart as Part, format_time};
 use crate::date::{drag_span, twelve};
+use crate::text_match::fold_base;
 
 use super::{CalendarEvent, CalendarTime, CalendarWhen};
 
@@ -150,12 +151,11 @@ fn title_of<'e>(events: &'e [CalendarEvent], placed: &Placed) -> &'e str {
         .map_or("", |event| event.title.as_str())
 }
 
-/// Titles in reading order, ignoring case, as a collator for English does.
+/// Titles in reading order, ignoring case and accents, as a collator for English does.
 fn compare_titles(first: &str, second: &str) -> std::cmp::Ordering {
-    first
-        .to_lowercase()
-        .cmp(&second.to_lowercase())
-        .then(first.cmp(second))
+    fold_base(first)
+        .cmp(&fold_base(second))
+        .then_with(|| first.cmp(second))
 }
 
 /// A bar of an event in a week: the columns it covers and its lane (`WeekSegment`).
