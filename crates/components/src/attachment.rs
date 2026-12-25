@@ -376,9 +376,15 @@ impl<'a> Attachment<'a> {
                                     );
                                     if let Some(size) = data.size {
                                         ui.label(
-                                            egui::RichText::new(format_bytes(size))
-                                                .size(tokens.font_size_sm)
-                                                .color(theme.muted()),
+                                            crate::common::rich(
+                                                &theme,
+                                                format_bytes(size),
+                                                theme.font(
+                                                    tokens.font_size_sm,
+                                                    rusty_theme::Weight::Regular,
+                                                ),
+                                            )
+                                            .color(theme.muted()),
                                         );
                                     }
                                 },
@@ -1103,13 +1109,19 @@ impl AttachmentParts {
                             if let Some(description) = &self.description {
                                 ui.add(
                                     egui::Label::new(
-                                        egui::RichText::new(description)
-                                            .size(tokens.font_size_sm)
-                                            .color(if error {
-                                                tokens.danger.color()
-                                            } else {
-                                                theme.muted()
-                                            }),
+                                        crate::common::rich(
+                                            &theme,
+                                            description,
+                                            theme.font(
+                                                tokens.font_size_sm,
+                                                rusty_theme::Weight::Regular,
+                                            ),
+                                        )
+                                        .color(if error {
+                                            tokens.danger.color()
+                                        } else {
+                                            theme.muted()
+                                        }),
                                     )
                                     .truncate(),
                                 );

@@ -625,9 +625,12 @@ impl SaveStatus {
                     glyph.paint(ui.painter(), rect, glyph_color);
                 }
                 ui.label(
-                    RichText::new(&label)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(color),
+                    crate::common::rich(
+                        &theme,
+                        &label,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
+                    .color(color),
                 );
             });
             if self.phase == SavePhase::Error && self.retry {

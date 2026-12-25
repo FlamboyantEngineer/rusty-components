@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    IdSalt, Key, Modifiers, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetInfo, vec2,
+    IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    WidgetInfo, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -297,9 +297,11 @@ impl<'a> InlineEdit<'a> {
             self.value.to_owned()
         };
         let text = if empty {
-            RichText::new(&shown).italics().color(theme.muted())
+            crate::common::rich(&theme, &shown, font.clone())
+                .italics()
+                .color(theme.muted())
         } else {
-            RichText::new(&shown).color(theme.text())
+            crate::common::rich(&theme, &shown, font.clone()).color(theme.text())
         };
         let max_text = (ui.available_width() - pad * 2.0 - gap - icon).max(0.0);
         let text_galley = {

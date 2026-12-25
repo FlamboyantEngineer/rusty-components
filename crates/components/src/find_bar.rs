@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense, Shape, Ui,
-    UiBuilder, WidgetInfo, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, Sense, Shape, Ui, UiBuilder,
+    WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -565,9 +565,8 @@ impl<'a> FindBar<'a> {
         let has_matches = self.match_count.unwrap_or(0) > 0;
         let shows_steps = has_matches || self.empty_navigation == EmptyNavigation::Disabled;
         let status = describe_status(self.match_count, self.current, self.pending);
-        let mut status_text = RichText::new(&status)
-            .font(font.clone())
-            .color(theme.muted());
+        let mut status_text =
+            crate::common::rich(&theme, &status, font.clone()).color(theme.muted());
         if self.pending {
             status_text = status_text.italics();
         }

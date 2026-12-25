@@ -146,16 +146,22 @@ pub(super) fn show(
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new("Cursor readings")
-                .font(theme.font(tokens.font_size, Weight::Strong))
-                .color(theme.text()),
+            crate::common::rich(
+                &theme,
+                "Cursor readings",
+                theme.font(tokens.font_size, Weight::Strong),
+            )
+            .color(theme.text()),
         );
         if let Some((a, b)) = linked.pair() {
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(format!("|Δx| = {}", chart.view.write((b - a).abs())))
-                    .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                    .color(theme.muted()),
+                crate::common::rich(
+                    &theme,
+                    format!("|Δx| = {}", chart.view.write((b - a).abs())),
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
         }
     });

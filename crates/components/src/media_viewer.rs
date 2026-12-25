@@ -519,9 +519,12 @@ fn header_actions(
     if count > 1 {
         let text = strings::step_of_total(index + 1, count);
         let label = ui.label(
-            egui::RichText::new(&text)
-                .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                &text,
+                theme.font(theme.tokens.font_size_sm, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         live_region(ui, label.id, AkRole::Status, Live::Polite);
         access::accesskit_node(ui.ctx(), label.id, &mut |node| node.set_label(text.clone()));
@@ -722,9 +725,12 @@ fn notice(
     let (glyph_rect, _) = child.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
     glyph.paint(child.painter(), glyph_rect, theme.muted());
     let text = child.label(
-        egui::RichText::new(text)
-            .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
-            .color(theme.muted()),
+        crate::common::rich(
+            theme,
+            text,
+            theme.font(theme.tokens.font_size_md, Weight::Regular),
+        )
+        .color(theme.muted()),
     );
     (child, text)
 }

@@ -266,9 +266,12 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             let before = ui.cursor().min.x;
             if let Some(size) = file.size {
                 ui.label(
-                    egui::RichText::new(super::format_bytes(size))
-                        .size(tokens.font_size_sm)
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        &theme,
+                        super::format_bytes(size),
+                        theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             }
             if let Some(actions) = options.actions {

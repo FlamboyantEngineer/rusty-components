@@ -2,8 +2,7 @@
 //! allow while it waits, the decision once made (RC-CHAT-TOOL-CALL-4).
 
 use egui::{
-    Frame, Id, Key, Margin, Modifiers, Rect, RichText, Sense, Stroke, Ui, WidgetInfo,
-    accesskit::Role,
+    Frame, Id, Key, Margin, Modifiers, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit::Role,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -110,9 +109,12 @@ pub(super) fn show(
         };
         if pending {
             ui.label(
-                RichText::new(&prompt)
-                    .font(theme.font(tokens.font_size_md, Weight::Medium))
-                    .color(theme.text()),
+                crate::common::rich(
+                    &theme,
+                    &prompt,
+                    theme.font(tokens.font_size_md, Weight::Medium),
+                )
+                .color(theme.text()),
             );
         }
         let buttons = pending || held;
@@ -229,9 +231,12 @@ pub(super) fn show(
             };
             let text = decision_text(decision, approval.reason.as_deref());
             let response = ui.label(
-                RichText::new(&text)
-                    .font(theme.font(tokens.font_size_sm, Weight::Medium))
-                    .color(color),
+                crate::common::rich(
+                    &theme,
+                    &text,
+                    theme.font(tokens.font_size_sm, Weight::Medium),
+                )
+                .color(color),
             );
             crate::common::access::widget_info(&response, &|| {
                 let mut info = WidgetInfo::labeled(Role::Status, true, &text);

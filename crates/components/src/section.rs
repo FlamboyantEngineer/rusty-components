@@ -1,8 +1,8 @@
 //! Section headers, sections and the expand toggle (`specs/SECTION.md`).
 
 use egui::{
-    Align, CursorIcon, Id, InnerResponse, Rect, Response, RichText, Role, Sense, Ui, UiBuilder,
-    Vec2, Widget, WidgetInfo, pos2, vec2,
+    Align, CursorIcon, Id, InnerResponse, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -196,9 +196,12 @@ fn header(
         }
         if !parts.description.is_empty() {
             ui.label(
-                RichText::new(&parts.description)
-                    .font(theme.font(tokens.font_size_md, Weight::Regular))
-                    .color(theme.muted()),
+                crate::common::rich(
+                    &theme,
+                    &parts.description,
+                    theme.font(tokens.font_size_md, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
         }
     };

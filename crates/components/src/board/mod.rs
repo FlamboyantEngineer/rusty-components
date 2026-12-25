@@ -938,9 +938,12 @@ impl<T> Board<'_, T> {
                 }
                 count_pill(ui, theme, &count_text, &count_name, over);
                 let title = egui::Label::new(
-                    egui::RichText::new(&column.title)
-                        .font(theme.font(tokens.font_size_md, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        &column.title,
+                        theme.font(tokens.font_size_md, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 )
                 .truncate();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(title));

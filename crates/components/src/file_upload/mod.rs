@@ -651,9 +651,12 @@ fn hint(ui: &mut Ui, text: &str, whole: bool) {
     let theme = Theme::of(ui);
     ui.add(
         egui::Label::new(
-            egui::RichText::new(text)
-                .size(theme.tokens.font_size_sm)
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                text,
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         )
         .wrap_mode(if whole {
             egui::TextWrapMode::Extend

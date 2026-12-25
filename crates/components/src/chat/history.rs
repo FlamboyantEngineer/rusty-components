@@ -107,7 +107,7 @@ impl Menu {
             };
             ui.vertical_centered(|ui| {
                 ui.add_space(f32::from(padding));
-                ui.label(egui::RichText::new(message).color(theme.muted()));
+                ui.label(crate::common::rich_body(ui, message).color(theme.muted()));
                 ui.add_space(f32::from(padding));
             });
             return None;

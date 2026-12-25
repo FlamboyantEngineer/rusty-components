@@ -938,9 +938,12 @@ impl<'a> PdfViewer<'a> {
         // `.ui-pdf-viewer__page-field { gap: 6px }`
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.label(
-            egui::RichText::new(strings::PAGE)
-                .color(theme.muted())
-                .size(theme.tokens.font_size_sm),
+            crate::common::rich(
+                &theme,
+                strings::PAGE,
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         let shown = Decimal::from(u32::try_from(current + 1).unwrap_or(u32::MAX));
         let field_id = ui.make_persistent_id("pdf-page-field");
@@ -979,9 +982,12 @@ impl<'a> PdfViewer<'a> {
             inner.target = Some(Target::Page(page.clamp(1, count.max(1)) - 1));
         }
         ui.label(
-            egui::RichText::new(strings::of_total(count))
-                .color(theme.muted())
-                .size(theme.tokens.font_size_sm),
+            crate::common::rich(
+                &theme,
+                strings::of_total(count),
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         ui.spacing_mut().item_spacing.x = 8.0;
         let next = Button::icon(Glyph::ChevronDown, strings::NEXT_PAGE)

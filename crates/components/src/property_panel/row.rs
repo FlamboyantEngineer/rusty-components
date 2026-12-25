@@ -492,16 +492,12 @@ impl<'a> PropertyRow<'a> {
             },
             |ui| {
                 if let Some(unit) = &unit {
-                    ui.label(
-                        egui::RichText::new(unit)
-                            .font(small.clone())
-                            .color(theme.muted()),
-                    );
+                    ui.label(crate::common::rich(&theme, unit, small.clone()).color(theme.muted()));
                 }
             },
         );
         if let Some(hint) = &self.hint {
-            ui.label(egui::RichText::new(hint).font(small).color(theme.muted()));
+            ui.label(crate::common::rich(&theme, hint, small).color(theme.muted()));
         }
     }
 }

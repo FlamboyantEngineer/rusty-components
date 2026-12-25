@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use egui::{
-    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, RichText, Ui,
-    UiBuilder, accesskit, pos2, text::CCursor, vec2,
+    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, Ui, UiBuilder,
+    accesskit, pos2, text::CCursor, vec2,
 };
 use rusty_theme::Theme;
 
@@ -263,7 +263,15 @@ impl CodeEditor<'_> {
                             ui.spacing_mut().item_spacing.y = 4.0;
                             for (text, color) in content {
                                 ui.label(
-                                    RichText::new(text).size(tokens.font_size_sm).color(color),
+                                    crate::common::rich(
+                                        theme,
+                                        text,
+                                        theme.font(
+                                            tokens.font_size_sm,
+                                            rusty_theme::Weight::Regular,
+                                        ),
+                                    )
+                                    .color(color),
                                 );
                             }
                         });
@@ -356,9 +364,12 @@ impl CodeEditor<'_> {
         });
         for diagnostic in self.diagnostics {
             list.label(
-                RichText::new(diagnostic.text())
-                    .size(theme.tokens.font_size_sm)
-                    .color(severity_color(theme, diagnostic.severity)),
+                crate::common::rich(
+                    theme,
+                    diagnostic.text(),
+                    theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+                )
+                .color(severity_color(theme, diagnostic.severity)),
             );
         }
         list.min_rect().bottom() + 4.0

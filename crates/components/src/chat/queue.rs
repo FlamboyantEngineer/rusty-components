@@ -56,9 +56,12 @@ pub(super) fn show(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.label(
-                egui::RichText::new(&label)
-                    .font(theme.font(tokens.font_size_xs, Weight::Regular))
-                    .color(theme.muted()),
+                crate::common::rich(
+                    &theme,
+                    &label,
+                    theme.font(tokens.font_size_xs, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
             for (index, message) in queue.iter().enumerate() {
                 row(

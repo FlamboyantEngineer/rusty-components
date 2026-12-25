@@ -496,17 +496,23 @@ impl<'a> MergeView<'a> {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    egui::RichText::new(&title)
-                        .font(theme.font(tokens.font_size_md, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        &title,
+                        theme.font(tokens.font_size_md, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 );
                 ui.label(
-                    egui::RichText::new(if resolved {
-                        strings::MERGE_VIEW_RESOLVED
-                    } else {
-                        strings::MERGE_VIEW_UNRESOLVED
-                    })
-                    .font(theme.font(tokens.font_size_sm, Weight::Regular))
+                    crate::common::rich(
+                        theme,
+                        if resolved {
+                            strings::MERGE_VIEW_RESOLVED
+                        } else {
+                            strings::MERGE_VIEW_UNRESOLVED
+                        },
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
                     .color(theme.muted()),
                 );
                 ui.spacing_mut().item_spacing.x = 4.0;

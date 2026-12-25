@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Layout, Rect, Response, RichText, Sense, Shape, Ui, UiBuilder, Widget,
-    WidgetText, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Layout, Rect, Response, Sense, Shape, Ui, UiBuilder, Widget, WidgetText,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -368,9 +368,7 @@ impl Widget for InputGroupText {
         let theme = Theme::of(ui);
         // `.ui-input-group__text { color: var(--ref-muted); font-size: 0.875em }`.
         let font = theme.font(theme.tokens.font_size_md * 0.875, Weight::Regular);
-        let text = RichText::new(self.text.text())
-            .font(font)
-            .color(theme.muted());
+        let text = crate::common::rich(&theme, self.text.text(), font).color(theme.muted());
         ui.add(egui::Label::new(text).selectable(false))
     }
 }

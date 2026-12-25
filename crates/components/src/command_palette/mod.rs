@@ -654,7 +654,7 @@ fn empty_row(ui: &mut Ui, theme: &Theme, text: &str) {
         .inner_margin(Margin::symmetric(8, 16))
         .show(ui, |ui| {
             ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new(text).color(theme.muted()));
+                ui.label(crate::common::rich_body(ui, text).color(theme.muted()));
             });
         });
 }
@@ -667,7 +667,7 @@ fn loading_row(ui: &mut Ui, theme: &Theme) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.add(Spinner::new().size(14.0));
-                ui.label(egui::RichText::new(strings::LOADING).color(theme.muted()));
+                ui.label(crate::common::rich_body(ui, strings::LOADING).color(theme.muted()));
             });
         });
 }

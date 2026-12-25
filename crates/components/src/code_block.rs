@@ -4,8 +4,8 @@
 use std::{borrow::Cow, collections::BTreeMap, ops::Range, sync::Arc};
 
 use egui::{
-    Color32, CornerRadius, FontId, Galley, Id, IdSalt, Margin, Rect, Response, RichText, Sense,
-    Stroke, Ui, Vec2, WidgetInfo,
+    Color32, CornerRadius, FontId, Galley, Id, IdSalt, Margin, Rect, Response, Sense, Stroke, Ui,
+    Vec2, WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -331,9 +331,11 @@ impl<'a> CodeBlock<'a> {
                                 (theme.mono(size), theme.muted())
                             };
                             ui.add(
-                                egui::Label::new(RichText::new(&title).font(font).color(color))
-                                    .truncate()
-                                    .selectable(false),
+                                egui::Label::new(
+                                    crate::common::rich(&theme, &title, font).color(color),
+                                )
+                                .truncate()
+                                .selectable(false),
                             );
                         },
                         |ui| {
@@ -386,8 +388,7 @@ impl<'a> CodeBlock<'a> {
                             tokens_theme.font_size_sm
                         };
                         ui.label(
-                            RichText::new(footer)
-                                .font(theme.font(size, Weight::Regular))
+                            crate::common::rich(&theme, footer, theme.font(size, Weight::Regular))
                                 .color(theme.muted()),
                         );
                     });

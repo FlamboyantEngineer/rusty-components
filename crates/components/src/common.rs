@@ -818,14 +818,30 @@ pub(crate) fn column<R>(
     egui::InnerResponse { inner, response }
 }
 
+/// `text` in `font`, its lines as tall as the theme's (RC-THEME-3.2): egui gives the style's extra
+/// line spacing to plain strings only.
+pub(crate) fn rich(theme: &Theme, text: impl Into<String>, font: FontId) -> RichText {
+    RichText::new(text)
+        .line_height(Some(theme.line_height(font.size)))
+        .font(font)
+}
+
+/// [`rich`] in the font of the text around it.
+pub(crate) fn rich_body(ui: &Ui, text: impl Into<String>) -> RichText {
+    let font = egui::FontSelection::Default.resolve(ui.style());
+    RichText::new(text).line_height(Some(Theme::of(ui).line_height(font.size)))
+}
+
 /// Adds `text` in `font` and `color`, wrapped to the width.
 pub(crate) fn text(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
-    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).wrap())
+    let text = rich(&Theme::of(ui), text, font).color(color);
+    ui.add(egui::Label::new(text).wrap())
 }
 
 /// [`text`] cut to one line at the width.
 pub(crate) fn text_cut(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
-    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).truncate())
+    let text = rich(&Theme::of(ui), text, font).color(color);
+    ui.add(egui::Label::new(text).truncate())
 }
 
 /// [`text`] at `size` in the muted color.

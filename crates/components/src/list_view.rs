@@ -730,10 +730,13 @@ impl ListView {
                 .inner_margin(egui::Margin::symmetric(8, 12))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new(&self.empty)
-                            .italics()
-                            .color(theme.muted())
-                            .font(theme.font(theme.tokens.font_size_md, Weight::Regular)),
+                        crate::common::rich(
+                            theme,
+                            &self.empty,
+                            theme.font(theme.tokens.font_size_md, Weight::Regular),
+                        )
+                        .italics()
+                        .color(theme.muted()),
                     );
                 });
         }

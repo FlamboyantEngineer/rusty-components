@@ -2,9 +2,7 @@
 //! the numbered citation markers that cite one of them with a preview card
 //! (`specs/CHAT-SOURCES.md`).
 
-use egui::{
-    Align2, Frame, Margin, Pos2, Rect, Response, RichText, Sense, Ui, Vec2, accesskit::Role, vec2,
-};
+use egui::{Align2, Frame, Margin, Pos2, Rect, Response, Sense, Ui, Vec2, accesskit::Role, vec2};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::accesskit_node;
@@ -103,9 +101,12 @@ fn summary(ui: &mut Ui, source: &ChatSource) {
     }
     if let Some(site) = source.site() {
         ui.label(
-            RichText::new(site)
-                .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                site,
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
     }
     if let Some(snippet) = source.snippet.as_deref().filter(|text| !text.is_empty()) {

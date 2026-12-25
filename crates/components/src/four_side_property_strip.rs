@@ -361,11 +361,9 @@ impl Strip<'_> {
             }
         }
         if let Some(unit) = self.unit {
-            let text = galley(
-                ui,
-                egui::RichText::new(unit).color(theme.muted()),
-                theme.font(tokens.font_size_sm, Weight::Regular),
-            );
+            let font = theme.font(tokens.font_size_sm, Weight::Regular);
+            let text = crate::common::rich(&theme, unit, font.clone());
+            let text = galley(ui, text.color(theme.muted()), font);
             let at = pos2(x + 4.0, origin.y + (height - text.size().y) / 2.0);
             x = at.x + text.size().x;
             ui.painter().galley(at, text, theme.muted());
@@ -415,9 +413,12 @@ impl Strip<'_> {
             ui.set_max_width(width);
             for message in &messages {
                 ui.label(
-                    egui::RichText::new(message)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(tokens.danger.color()),
+                    crate::common::rich(
+                        &theme,
+                        message,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
+                    .color(tokens.danger.color()),
                 );
             }
         });

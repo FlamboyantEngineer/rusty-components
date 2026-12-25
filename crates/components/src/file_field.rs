@@ -522,9 +522,12 @@ fn removed_files<'r>(
             ui.spacing_mut().item_spacing.y = 4.0;
             if !options.hide_label {
                 ui.label(
-                    egui::RichText::new(strings::REMOVED_FILES)
-                        .size(tokens.font_size_sm)
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        &theme,
+                        strings::REMOVED_FILES,
+                        theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             }
             for item in removed {
@@ -551,7 +554,7 @@ fn removed_files<'r>(
                         );
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(item.name.as_str())
+                                crate::common::rich_body(ui, item.name.as_str())
                                     .strikethrough()
                                     .color(theme.muted()),
                             )
@@ -576,9 +579,12 @@ fn removed_files<'r>(
                         }
                         if let Some(size) = item.size {
                             ui.label(
-                                egui::RichText::new(format_bytes(size))
-                                    .size(tokens.font_size_sm)
-                                    .color(theme.muted()),
+                                crate::common::rich(
+                                    &theme,
+                                    format_bytes(size),
+                                    theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                                )
+                                .color(theme.muted()),
                             );
                         }
                         if let Some(url) = &item.download_url {

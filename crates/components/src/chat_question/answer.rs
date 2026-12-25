@@ -138,9 +138,12 @@ fn answer_field(
     }
     if invalid {
         ui.label(
-            egui::RichText::new(strings::VALUE_REQUIRED)
-                .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                .color(Tone::Danger.color(&theme)),
+            crate::common::rich(
+                &theme,
+                strings::VALUE_REQUIRED,
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            )
+            .color(Tone::Danger.color(&theme)),
         );
     }
     // The Enter that ends an input method composition is the input method's.
@@ -321,9 +324,12 @@ fn rows(
                     ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            egui::RichText::new(label)
-                                .font(theme.font(tokens.font_size_md, Weight::Medium))
-                                .color(theme.text()),
+                            crate::common::rich(
+                                &theme,
+                                label,
+                                theme.font(tokens.font_size_md, Weight::Medium),
+                            )
+                            .color(theme.text()),
                         );
                         if option.is_some_and(|option| option.recommended) {
                             ui.add(

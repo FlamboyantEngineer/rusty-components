@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use egui::{Id, Key, Modifiers, Response, RichText, Ui, WidgetInfo, vec2};
+use egui::{Id, Key, Modifiers, Response, Ui, WidgetInfo, vec2};
 use rusty_theme::Theme;
 
 use crate::common::memory;
@@ -272,7 +272,7 @@ impl<'a> ExpressionField<'a> {
                 let start = ui.cursor().min.x;
                 if let Some(unit) = &unit {
                     // `.ui-expression-field__unit`: muted.
-                    ui.label(RichText::new(unit).color(theme.muted()));
+                    ui.label(crate::common::rich_body(ui, unit).color(theme.muted()));
                 }
                 if let Some(actions) = actions {
                     // `.ui-expression-field__actions`: `gap: 4px`.
@@ -394,9 +394,8 @@ fn show_result(
     };
     let text = result.text();
     // `.ui-expression-field__result`: monospace, `--ref-font-size-sm`, wrapping anywhere.
-    let mut rich = RichText::new(text)
-        .font(theme.mono(theme.tokens.font_size_sm))
-        .color(color);
+    let mut rich =
+        crate::common::rich(theme, text, theme.mono(theme.tokens.font_size_sm)).color(color);
     if stale {
         rich = rich.strikethrough();
     }

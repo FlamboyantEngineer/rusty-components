@@ -10,7 +10,7 @@ mod markup;
 use std::{fmt, sync::Arc};
 
 use egui::{
-    Align, FontFamily, Galley, Id, IdSalt, Layout, Response, RichText, Sense, Ui, WidgetInfo,
+    Align, FontFamily, Galley, Id, IdSalt, Layout, Response, Sense, Ui, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -250,7 +250,7 @@ impl<'a> MathPreview<'a> {
             }
             (_, Some(math)) => self.math(ui, &theme, id, math, stale),
             _ if status == MathStatus::Pending => ui.label(
-                RichText::new(strings::MATH_PENDING)
+                crate::common::rich_body(ui, strings::MATH_PENDING)
                     .italics()
                     .color(theme.muted()),
             ),
@@ -384,16 +384,21 @@ impl<'a> MathPreview<'a> {
         } else {
             strings::MATH_INVALID.to_owned()
         };
-        let error = RichText::new(error)
-            .color(tokens.danger.color())
-            .font(theme.font(tokens.font_size_md, Weight::Strong));
+        let error = crate::common::rich(
+            theme,
+            error,
+            theme.font(tokens.font_size_md, Weight::Strong),
+        )
+        .color(tokens.danger.color());
         let detail = (!too_long && !message.is_empty()).then(|| {
-            RichText::new(message)
-                .size(tokens.font_size_sm)
-                .color(theme.muted())
+            crate::common::rich(
+                theme,
+                message,
+                theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted())
         });
-        let source = RichText::new(self.source)
-            .font(theme.mono(tokens.font_size_sm))
+        let source = crate::common::rich(theme, self.source, theme.mono(tokens.font_size_sm))
             .color(theme.muted());
         let layout = match self.display {
             MathDisplay::Inline => Layout::left_to_right(Align::Min).with_main_wrap(true),

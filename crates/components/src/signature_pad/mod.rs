@@ -773,9 +773,12 @@ fn type_mode(
         .id(id.with("name"))
         .frame(egui::Frame::NONE)
         .hint_text(
-            egui::RichText::new(strings::SIGNATURE_TYPE_PLACEHOLDER)
-                .size(tokens.font_size_md)
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                strings::SIGNATURE_TYPE_PLACEHOLDER,
+                theme.font(tokens.font_size_md, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         )
         .desired_width(rect.width() - 20.0)
         .align(egui::Align2::LEFT_CENTER)
@@ -885,9 +888,12 @@ fn image_mode(
     });
     if let Some(message) = &memory.message {
         let status = ui.label(
-            egui::RichText::new(message.as_str())
-                .size(tokens.font_size_sm)
-                .color(tokens.danger.color()),
+            crate::common::rich(
+                &theme,
+                message.as_str(),
+                theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(tokens.danger.color()),
         );
         let text = message.clone();
         status.describe(&|| WidgetInfo::labeled(Role::Status, true, &text));

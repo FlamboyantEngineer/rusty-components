@@ -7,8 +7,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use egui::{
-    CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, RichText, Sense,
-    Shape, Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
+    CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, Sense, Shape,
+    Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -449,11 +449,8 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
                 ui.set_width(ui.available_width());
                 ui.set_min_height(3.0 * tokens.font_size);
                 if empty {
-                    let note = galley(
-                        ui,
-                        RichText::new(strings::FORM_LAYOUT_EMPTY).color(theme.muted()),
-                        theme.font(tokens.font_size_md, Weight::Regular),
-                    );
+                    let font = theme.font(tokens.font_size_md, Weight::Regular);
+                    let note = galley(ui, strings::FORM_LAYOUT_EMPTY, font);
                     let (rect, _) = ui.allocate_exact_size(note.size(), Sense::hover());
                     ui.painter().galley(rect.min, note, theme.muted());
                 }

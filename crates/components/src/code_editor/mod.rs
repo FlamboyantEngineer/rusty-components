@@ -771,9 +771,7 @@ impl<'a> CodeEditor<'a> {
             bottom: pad,
         };
         let placeholder = self.placeholder.clone().map(|text| {
-            egui::RichText::new(text)
-                .font(theme.mono(metrics.font_size))
-                .color(theme.muted())
+            crate::common::rich(theme, text, theme.mono(metrics.font_size)).color(theme.muted())
         });
         let filter = egui::EventFilter {
             tab: false,

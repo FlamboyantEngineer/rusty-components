@@ -634,16 +634,22 @@ impl<'a> Card<'a> {
         let tokens = theme.tokens;
         if !self.description.is_empty() {
             ui.label(
-                egui::RichText::new(&self.description)
-                    .color(theme.muted())
-                    .font(theme.font(tokens.font_size_md, Weight::Regular)),
+                crate::common::rich(
+                    theme,
+                    &self.description,
+                    theme.font(tokens.font_size_md, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
         }
         if !self.meta.is_empty() {
             ui.label(
-                egui::RichText::new(&self.meta)
-                    .color(theme.muted())
-                    .font(theme.font(tokens.font_size_sm, Weight::Regular)),
+                crate::common::rich(
+                    theme,
+                    &self.meta,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
         }
     }

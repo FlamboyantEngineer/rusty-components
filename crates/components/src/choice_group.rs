@@ -5,8 +5,8 @@
 use std::hash::Hash;
 
 use egui::{
-    CursorIcon, Id, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
-    WidgetText, accesskit, vec2,
+    CursorIcon, Id, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText,
+    accesskit, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -426,9 +426,12 @@ fn choice_row<K>(
                     // `margin-inline-start: calc(var(--ref-choice-group-size) + 6px)`.
                     ui.add_space(mark_side + 6.0);
                     let text = egui::Label::new(
-                        RichText::new(description)
-                            .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            &theme,
+                            description,
+                            theme.font(tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     );
                     // A choice in a row is as wide as its content; in a column it wraps.
                     ui.add(if wrap { text.wrap() } else { text.extend() });
@@ -600,7 +603,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
         // The parent box sits above the group, outside its value (RC-CHOICE-GROUP-4.4).
         let box_enabled = state.enabled && !enabled.is_empty();
         let all_id = id.with("select-all");
-        let parent = Choice::new((), RichText::new(label).strong());
+        let parent = Choice::new((), crate::common::rich_body(ui, label).strong());
         let response = choice_row(
             ui,
             all_id,

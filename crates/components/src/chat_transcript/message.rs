@@ -667,7 +667,7 @@ impl<'a> ChatMessage<'a> {
                     let draw = |ui: &mut Ui| {
                         if self.deleted {
                             ui.label(
-                                egui::RichText::new(strings::CHAT_MESSAGE_DELETED)
+                                crate::common::rich_body(ui, strings::CHAT_MESSAGE_DELETED)
                                     .italics()
                                     .color(theme.muted()),
                             );
@@ -868,9 +868,12 @@ impl<'a> ChatMessage<'a> {
                 let name = name.to_owned();
                 parts.push(Box::new(move |ui: &mut Ui| {
                     ui.label(
-                        egui::RichText::new(name)
-                            .font(theme.font(tokens.font_size_sm, Weight::Strong))
-                            .color(theme.text()),
+                        crate::common::rich(
+                            theme,
+                            name,
+                            theme.font(tokens.font_size_sm, Weight::Strong),
+                        )
+                        .color(theme.text()),
                     );
                 }));
             }
@@ -968,7 +971,7 @@ impl<'a> ChatMessage<'a> {
                 if on {
                     let font = font.clone();
                     parts.push(Box::new(move |ui: &mut Ui| {
-                        ui.label(egui::RichText::new(words).font(font).italics());
+                        ui.label(crate::common::rich(theme, words, font).italics());
                         false
                     }));
                 }

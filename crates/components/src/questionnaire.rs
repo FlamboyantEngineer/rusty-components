@@ -3,9 +3,7 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use egui::{
-    Align, Frame, Id, IdSalt, Margin, Response, RichText, Stroke, Ui, UiBuilder, WidgetInfo,
-};
+use egui::{Align, Frame, Id, IdSalt, Margin, Response, Stroke, Ui, UiBuilder, WidgetInfo};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::keys::{CommitRule, commit_keys};
@@ -494,9 +492,12 @@ fn progress(ui: &mut Ui, theme: &Theme, position: usize, count: usize) {
     let text = strings::question_progress(position, count);
     let response = ui.add(
         egui::Label::new(
-            RichText::new(&text)
-                .font(theme.font(tokens.font_size_sm, Weight::Medium))
-                .color(theme.muted()),
+            crate::common::rich(
+                theme,
+                &text,
+                theme.font(tokens.font_size_sm, Weight::Medium),
+            )
+            .color(theme.muted()),
         )
         .selectable(false),
     );
@@ -566,16 +567,21 @@ fn item(
         ui.add_enabled_ui(enabled, |ui| {
             ui.add(
                 egui::Label::new(
-                    RichText::new(&question.title)
-                        .font(theme.font(tokens.font_size, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        &question.title,
+                        theme.font(tokens.font_size, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 )
                 .selectable(false),
             );
             if let Some(description) = &question.description {
                 ui.add(
-                    egui::Label::new(RichText::new(description).color(theme.muted()))
-                        .selectable(false),
+                    egui::Label::new(
+                        crate::common::rich_body(ui, description).color(theme.muted()),
+                    )
+                    .selectable(false),
                 );
             }
             match &question.answer {
@@ -613,9 +619,12 @@ fn item(
             // `.ui-questionnaire__error`: danger, small.
             ui.add(
                 egui::Label::new(
-                    RichText::new(strings::QUESTION_ANSWER_TO_CONTINUE)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(tokens.danger.color()),
+                    crate::common::rich(
+                        theme,
+                        strings::QUESTION_ANSWER_TO_CONTINUE,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
+                    .color(tokens.danger.color()),
                 )
                 .selectable(false),
             );
@@ -718,9 +727,12 @@ fn choices(
                             ui.add_space(indent);
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(description)
-                                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                                        .color(theme.muted()),
+                                    crate::common::rich(
+                                        theme,
+                                        description,
+                                        theme.font(tokens.font_size_sm, Weight::Regular),
+                                    )
+                                    .color(theme.muted()),
                                 )
                                 .selectable(false),
                             );

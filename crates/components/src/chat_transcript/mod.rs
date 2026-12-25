@@ -1330,9 +1330,12 @@ impl<'a> ChatTranscript<'a> {
         child.spacing_mut().item_spacing.x = 8.0;
         child.add_space(12.0);
         child.label(
-            egui::RichText::new(&words)
-                .font(theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular))
-                .color(theme.text()),
+            crate::common::rich(
+                &theme,
+                &words,
+                theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.text()),
         );
         let jump = child
             .push_id(self.id.with("unread-jump"), |ui| {

@@ -575,9 +575,12 @@ impl Field {
             if self.required {
                 let star = ui.add(
                     egui::Label::new(
-                        RichText::new("*")
-                            .font(theme.control_font(self.size, Weight::Regular))
-                            .color(theme.tokens.danger.color()),
+                        crate::common::rich(
+                            theme,
+                            "*",
+                            theme.control_font(self.size, Weight::Regular),
+                        )
+                        .color(theme.tokens.danger.color()),
                     )
                     .selectable(false)
                     .sense(Sense::CLICK),

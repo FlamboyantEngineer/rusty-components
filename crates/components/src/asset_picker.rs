@@ -275,9 +275,12 @@ impl<'a> AssetPicker<'a> {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let theme = Theme::of(ui);
                         let status = ui.label(
-                            egui::RichText::new(strings::SEARCH_FAILED)
-                                .font(theme.font(theme.tokens.font_size, Weight::Regular))
-                                .color(theme.muted()),
+                            crate::common::rich(
+                                &theme,
+                                strings::SEARCH_FAILED,
+                                theme.font(theme.tokens.font_size, Weight::Regular),
+                            )
+                            .color(theme.muted()),
                         );
                         status.describe(&|| {
                             WidgetInfo::labeled(Role::Status, true, strings::SEARCH_FAILED)

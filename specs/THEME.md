@@ -47,4 +47,5 @@
 - **3.2** Lines of text are `line-height: 1.5` tall, as the reference document sets on its root:
   `Theme::line_height(size)` rounds 1.5 × the size (21 px at 14 px), and the style's
   `extra_text_line_spacing` adds what Geist's own line lacks at the body size, so plain labels
-  and text edits take it, glyphs centred in the line.
+  and text edits take it, glyphs centred in the line. egui leaves the spacing out of a `RichText`:
+  the widgets set the line height of theirs, and an application sets it on its own.

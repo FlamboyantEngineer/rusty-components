@@ -1065,7 +1065,7 @@ impl TriggerText {
             theme.text()
         };
         // `.ui-select-field__value[data-missing] { font-style: italic }`.
-        let text = egui::RichText::new(self.text.as_str());
+        let text = crate::common::rich(&theme, self.text.as_str(), font.clone());
         let text = galley(ui, if self.missing { text.italics() } else { text }, font);
         let clip = Rect::from_min_max(
             pos2(x, line.top()),

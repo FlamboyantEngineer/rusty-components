@@ -407,9 +407,12 @@ impl<'a> CompletionList<'a> {
             .inner_margin(egui::Margin::symmetric(9, 6))
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(text)
-                        .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        theme,
+                        text,
+                        theme.font(theme.tokens.font_size_md, Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             })
             .response;

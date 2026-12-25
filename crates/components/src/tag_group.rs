@@ -178,10 +178,13 @@ impl TagGroup {
                 Some(text) => {
                     // `.ui-tag-group__empty { color: muted; font-size: sm; font-style: italic }`.
                     ui.label(
-                        egui::RichText::new(text)
-                            .italics()
-                            .color(theme.muted())
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular)),
+                        crate::common::rich(
+                            &theme,
+                            text,
+                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                        )
+                        .italics()
+                        .color(theme.muted()),
                     )
                 }
                 None => ui.allocate_exact_size(vec2(0.0, 0.0), Sense::hover()).1,

@@ -7,8 +7,7 @@ mod text;
 use std::{collections::BTreeMap, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, Id, IdSalt, Layout, Rect, Response, RichText, Sense, Shape, Stroke, Ui,
-    UiBuilder,
+    Align, CornerRadius, Id, IdSalt, Layout, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -305,9 +304,12 @@ impl<'a> RedlineCompare<'a> {
             );
             ui.add(
                 egui::Label::new(
-                    RichText::new(summary)
-                        .font(theme.font(tokens.font_size_md, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        summary,
+                        theme.font(tokens.font_size_md, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 )
                 .selectable(false),
             );
@@ -519,9 +521,12 @@ impl<'a> RedlineCompare<'a> {
             for note in notes {
                 notes_ui.add(
                     egui::Label::new(
-                        RichText::new(format!("\u{2022} {note}"))
-                            .size(tokens.font_size_sm)
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            &theme,
+                            format!("\u{2022} {note}"),
+                            theme.font(tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     )
                     .selectable(false),
                 );
