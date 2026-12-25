@@ -38,7 +38,7 @@ pub(crate) fn drag(ui: &Ui, response: &Response, room: [bool; 2]) -> Option<Vec2
         // What the finger went before it had a direction counts too.
         (travel, axis)
     };
-    if room.get(axis).copied().unwrap_or(false) {
+    if crate::common::flag(&room, axis) {
         return Some(delta);
     }
     let mut page = Vec2::ZERO;
