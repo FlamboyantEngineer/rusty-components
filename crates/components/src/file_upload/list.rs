@@ -243,8 +243,10 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             ui.set_opacity(tokens.dragging_opacity);
         }
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 4.0;
+        // `column-gap: 8px`, none between the rows.
+        ui.spacing_mut().item_spacing.y = 0.0;
         let line = Size::Sm.control_height(tokens);
+        ui.spacing_mut().interact_size.y = line;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
             ui.set_min_height(line);
@@ -299,7 +301,9 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             accesskit_node(ui.ctx(), bar.id, &mut |node| node.set_label(name.as_str()));
         }
         if let Some(error) = &file.error {
-            InlineError::new(error.clone()).show(ui);
+            InlineError::new(error.clone())
+                .font_size(tokens.font_size_md)
+                .show(ui);
         }
     });
     let rect = shown.response.rect;
