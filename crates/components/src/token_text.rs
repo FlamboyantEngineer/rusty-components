@@ -190,11 +190,9 @@ pub(crate) fn token_job(
         // The last character pads the pill's end; the rest before it is hidden.
         if let Some((last, c)) = rest.char_indices().last() {
             job.append(str_part(rest, ..last), 0.0, hidden.clone());
-            job.append(
-                str_part(rest, last..),
-                0.0,
-                spacer(look, measure, c, PILL_PAD),
-            );
+            let (mut pad, short) = spacer(look, measure, c, PILL_PAD);
+            pad.extra_letter_spacing = short;
+            job.append(str_part(rest, last..), 0.0, pad);
         }
         at = token.range.end;
     }
@@ -215,47 +213,41 @@ fn pad_run(
     let Some((_, first)) = chars.next() else {
         return;
     };
-    if lead > 0.0
-        && let Some((at, second)) = chars.next()
-    {
-        // The first character is the start padding. A picture's room rides on the second, in
-        // the box's face so the row keeps its height: egui adds a section's letter spacing
-        // before each of its characters, so the room lands between the two, inside the pill.
-        let split = at + second.len_utf8();
-        job.append(
-            str_part(run, ..at),
-            0.0,
-            spacer(look, measure, first, PILL_PAD),
-        );
-        let mut format = TextFormat::simple(look.font.clone(), Color32::TRANSPARENT);
-        format.extra_letter_spacing = (lead - measure(&look.font, second)).max(0.0);
-        job.append(str_part(run, at..split), 0.0, format);
-        job.append(str_part(run, split..), 0.0, hidden.clone());
+    let (pad, short) = spacer(look, measure, first, PILL_PAD);
+    let at = first.len_utf8();
+    job.append(str_part(run, ..at), 0.0, pad);
+    let Some((_, second)) = chars.next() else {
         return;
-    }
-    let split = first.len_utf8();
-    job.append(
-        str_part(run, ..split),
-        0.0,
-        spacer(look, measure, first, PILL_PAD + lead),
-    );
+    };
+    // The first character is the start padding. What it lacks and a picture's room ride on the
+    // second, beside a picture in the box's face so the row keeps its height: egui adds a
+    // section's letter spacing before each of its characters, so the room lands between the two,
+    // inside the pill.
+    let split = at + second.len_utf8();
+    let face = if lead > 0.0 {
+        &look.font
+    } else {
+        &hidden.font_id
+    };
+    let mut format = TextFormat::simple(face.clone(), Color32::TRANSPARENT);
+    format.extra_letter_spacing = (lead + short - measure(face, second)).max(0.0);
+    job.append(str_part(run, at..split), 0.0, format);
     job.append(str_part(run, split..), 0.0, hidden.clone());
 }
 
-/// A transparent character sized so its advance is `advance`: the pill's padding, and its
-/// picture's room.
+/// A transparent character `c` sized so its advance is `advance`, a pill's padding, but no larger
+/// than the text, whose row it would make taller, and the width it then lacks.
 fn spacer(
     look: &TokenLook,
     measure: &dyn Fn(&FontId, char) -> f32,
     c: char,
     advance: f32,
-) -> TextFormat {
+) -> (TextFormat, f32) {
     let width = measure(&look.font, c).max(0.1);
-    let size = (look.font.size * advance / width).max(HIDDEN_SIZE);
-    TextFormat::simple(
-        FontId::new(size, look.font.family.clone()),
-        Color32::TRANSPARENT,
-    )
+    let size = (look.font.size * advance / width).clamp(HIDDEN_SIZE, look.font.size);
+    let short = (advance - width * size / look.font.size).max(0.0);
+    let face = FontId::new(size, look.font.family.clone());
+    (TextFormat::simple(face, Color32::TRANSPARENT), short)
 }
 
 /// The pills behind the tokens of a galley laid out by [`token_job`] at `origin`.
@@ -585,6 +577,22 @@ mod tests {
         let room = label.pos.x - pills[0].left();
         let want = PILL_PAD + picture_side(14.0) + PICTURE_GAP;
         assert!((room - want).abs() < 0.5, "room before the label: {room}");
+    }
+
+    // RC-COMMENT-COMPOSER-3.4: the narrow marks that pad a picture's pill leave its row as high as
+    // any other, so the pill, its picture and its label stand on one middle.
+    #[test]
+    fn a_picture_pill_leaves_its_row_as_high() {
+        let text = "The badge ![Badge|small](badge:1) sits";
+        let mut badge = token(text, "![Badge|small](badge:1)");
+        badge.shown = std::iter::once(badge.range.start + 2..badge.range.start + 7).collect();
+        badge.picture = Some("badge:1".to_owned());
+        let (plain, _) = pills_at("The badge sits", &[], 2000.0);
+        let (galley, pills) = pills_at(text, std::slice::from_ref(&badge), 2000.0);
+        assert!((galley.rows[0].height() - plain.rows[0].height()).abs() < 0.01);
+        let last = &galley.rows[0].glyphs[16];
+        let end = pills[0].right() - (last.pos.x + last.advance_width);
+        assert!((end - PILL_PAD).abs() < 0.5, "end padding: {end}");
     }
 
     #[test]
