@@ -657,3 +657,29 @@ fn vertical_steps_stand_beside_the_panel() {
         "{steps:?} above {panel:?}"
     );
 }
+
+// RC-QUESTIONNAIRE-1.4, RC-CHECKBOX-1.6: the boxes of a read-only question are edged in dashes, the
+// ticked one too, and a press leaves them; those of one that can be answered are not.
+#[test]
+fn a_read_only_questionnaire_edges_its_boxes_in_dashes() {
+    for read_only in [true, false] {
+        let mut host = SurveyHost {
+            stepping: false,
+            read_only,
+            ..SurveyHost::default()
+        };
+        host.questions.retain(|question| question.name == "tools");
+        host.answers
+            .insert("tools".to_owned(), vec!["notes".to_owned()]);
+        let mut harness = survey(host);
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        for color in [theme.accent(), theme.border_strong()] {
+            let dashes = dash_ends_in(&harness, color);
+            assert_eq!(dashes.len() >= 16, read_only, "{color:?}: {dashes:?}");
+        }
+        harness.click(Role::CheckBox, "Boards").run();
+        let answers = harness.state().answers["tools"].len();
+        assert_eq!(answers, if read_only { 1 } else { 2 });
+    }
+}

@@ -689,7 +689,9 @@ fn choices(
                         .add_enabled_ui(!option.disabled, |ui| {
                             if multiple {
                                 let mut on = selected;
-                                let response = ui.add(Checkbox::new(&mut on, option.label.clone()));
+                                let checkbox = Checkbox::new(&mut on, option.label.clone())
+                                    .read_only(look.read_only);
+                                let response = ui.add(checkbox);
                                 if on != selected {
                                     if on {
                                         next.push(option.value.clone());

@@ -216,6 +216,7 @@ pub struct Checkbox<'a> {
     size: Size,
     indeterminate: bool,
     invalid: bool,
+    read_only: bool,
 }
 
 impl<'a> Checkbox<'a> {
@@ -227,7 +228,14 @@ impl<'a> Checkbox<'a> {
             size: Size::Md,
             indeterminate: false,
             invalid: false,
+            read_only: false,
         }
+    }
+
+    /// Edges the box in dashes and leaves `checked` alone, for a set of answers shown again.
+    pub(crate) fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
     }
 
     setters! {
@@ -263,7 +271,7 @@ impl Checkbox<'_> {
             &self.label,
             &theme,
         );
-        if crate::form::flips(ui, &response) {
+        if !self.read_only && crate::form::flips(ui, &response) {
             *self.checked = !*self.checked;
             response.mark_changed();
         }
@@ -289,9 +297,12 @@ impl Checkbox<'_> {
                 invalid: self.invalid,
                 hovered: response.hovered(),
                 enabled,
-                read_only: false,
+                read_only: self.read_only,
             };
             paint_focused_mark(ui, &response, mark, state, &theme);
+        }
+        if self.read_only {
+            return response;
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
     }
