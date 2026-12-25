@@ -355,7 +355,7 @@ fn preview(ui: &mut Ui, file: &FileUploadItem, custom: Option<Drawing<'_>>) {
             return;
         }
     }
-    let side = theme.tokens.icon_size_md;
+    let side = theme.tokens.icon_size_lg;
     let (rect, _) = ui.allocate_exact_size(vec2(side, PREVIEW), Sense::hover());
     let glyph = file_glyph(file.mime.as_deref().unwrap_or_default());
     glyph.paint(

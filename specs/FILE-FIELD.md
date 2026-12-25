@@ -42,7 +42,8 @@ Not ported: form values, undo and the field menu, focus on restore.
 
 - **3.1** While the value differs from `committed`, each held file not in it is marked added.
 - **3.2** The committed files the value no longer holds follow the list in a group named `Removed
-  files` (its title hidden with `hide_removed_label`): each with its glyph, its struck name, a
-  restore button `Restore <name>` (with `show_restore_button`) that puts it back in its committed
-  place (`restore_file_item`) and commits, its size and its download link. The restore buttons are
+  files` (its title hidden with `hide_removed_label`): each a row dashed in the danger color, with
+  its glyph, its name struck in that color and cut to the room the rest leaves, and at the row's end
+  its size, its download link and a restore button `Restore <name>` (with `show_restore_button`)
+  that puts it back in its committed place (`restore_file_item`) and commits. The restore buttons are
   disabled while the field is full or locked.
