@@ -38,11 +38,11 @@ use crate::{
     choice::{CheckMark, paint_checkbox_mark},
     common::{
         auto_scroll::{auto_scroll, auto_scroll_around},
-        drag_abandoned, drag_dropped, drop_spot, focus_visible, lay_out_again,
+        drag_abandoned, drag_dropped, drop_spot, focus_is_free, focus_visible, lay_out_again,
         memory::{keep_drawn, recall_drawn},
         paint_focus_inset, press,
         selection::{Range, Select, Selecting, between, clear, toggles},
-        touch,
+        take_escape_key, touch,
     },
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_row_keys, one_line},
     strings,
@@ -1299,7 +1299,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    /// Ends a keyboard drag whose handle lost focus (RC-TABLE-5.1).
+    /// Ends a keyboard drag whose handle lost focus, also to an Escape (RC-TABLE-5.1).
     fn end_key_drag(&mut self, ui: &Ui) {
         let Some(drag) = &self.memory.key_drag else {
             return;
@@ -1312,6 +1312,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let focused = self.refocus || ui.memory(|memory| memory.has_focus(id));
         if !(on_handle && focused) {
             self.memory.key_drag = None;
+            // egui drops focus on Escape before the pass: the handle takes it back.
+            if on_handle && focus_is_free(ui, id) && take_escape_key(ui) {
+                self.refocus = true;
+            }
         }
     }
 
@@ -1976,14 +1980,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if response.drag_started() {
                 self.start_drag(&key);
             }
-        }
-        let key_dragging = self.memory.key_drag.is_some();
-        if is_current && key_dragging && ui.input(|input| input.key_pressed(Key::Escape)) {
-            // Escape cancels a keyboard drag; egui drops focus on Escape, so the handle takes
-            // it back.
-            self.memory.key_drag = None;
-            self.memory.refocus = true;
-            self.refocus = true;
         }
         if is_current {
             self.focus_spot(ui, &response, rect, spot);
@@ -3325,10 +3321,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 });
             }
         }
-        if is_current
-            && self.key_resizing(&column_id)
-            && ui.input(|input| input.key_pressed(Key::Escape))
-        {
+        if is_current && self.key_resizing(&column_id) && take_escape_key(ui) {
             // Escape returns to the width the resize began at. egui drops focus on Escape
             // before the pass, so the resizer takes it back.
             self.memory.resize = None;

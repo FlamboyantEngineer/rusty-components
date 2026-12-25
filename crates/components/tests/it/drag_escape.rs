@@ -1,7 +1,7 @@
 //! Escape abandons a pointer drag in every widget that reorders or moves things by pointer: the
 //! same drag, let go, moves the item, so each test proves both.
 
-use std::collections::BTreeSet;
+use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 
 use egui::{Event, Key, Modifiers, Pos2, Rect, Ui, vec2};
 use egui_kittest::{
@@ -9,13 +9,13 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    DashboardGrid, DashboardItem, Date, DragTrigger, EditorStep, FileUpload, FileUploadItem,
-    ListView, ListViewEntry, ListViewItem, Orientation, SplitTabs, SplitTabsNode, StepColumn,
-    StepListEditor, Table, TableColumn, TableState, Tabs, Timeline, TimelineItem, TimelineRow,
-    TimelineScale,
+    DashboardGrid, DashboardItem, Date, Dialog, DialogSize, DragTrigger, EditorStep, FileUpload,
+    FileUploadItem, ListView, ListViewEntry, ListViewItem, Orientation, SplitTabs, SplitTabsNode,
+    StepColumn, StepListEditor, Table, TableColumn, TableState, Tabs, Timeline, TimelineItem,
+    TimelineRow, TimelineScale,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, focused_label, primary};
 
 /// How often `show` reports a move (it returns whether it did) when what `ends` finds first is
 /// dragged onto what it finds second, pressing Escape before letting go when `escape` is set.
@@ -30,8 +30,18 @@ fn moves(
             move |ui, count: &mut usize| *count += usize::from(show(ui)),
             0,
         );
-    harness.run_steps(2);
-    let (from, to) = ends(&harness);
+    drag(&mut harness, escape, ends);
+    *harness.state()
+}
+
+/// The drag of [`moves`].
+fn drag(
+    harness: &mut Harness<'_, usize>,
+    escape: bool,
+    ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
+) {
+    harness.run_steps(6);
+    let (from, to) = ends(harness);
     harness.event(Event::PointerMoved(from));
     harness.run_steps(2);
     harness.event(primary(from, true));
@@ -47,18 +57,48 @@ fn moves(
         harness.run_steps(2);
     }
     harness.event(primary(to, false));
-    harness.run_steps(2);
-    harness.run_steps(2);
-    *harness.state()
+    harness.run_steps(4);
 }
 
-/// Asserts that the drag moves something once, and nothing when Escape ends it.
+/// Asserts that the drag moves something once, and nothing when Escape ends it; in a dialog that
+/// Escape is the drag's alone, and the next one closes the dialog (RC-OVERLAY-2.1).
 fn assert_escape_abandons(
     show: impl FnMut(&mut Ui) -> bool + Clone,
     ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
 ) {
     assert_eq!(moves(false, show.clone(), &ends), 1, "the drag moves");
-    assert_eq!(moves(true, show, &ends), 0, "Escape abandons it");
+    assert_eq!(moves(true, show.clone(), &ends), 0, "Escape abandons it");
+    let (mut in_dialog, open) = in_dialog(show);
+    drag(&mut in_dialog, true, &ends);
+    assert_eq!(*in_dialog.state(), 0, "Escape abandons it in a dialog");
+    assert!(open.get(), "the dialog stays open");
+    in_dialog.press(Key::Escape).run_steps(3);
+    assert!(!open.get(), "the next Escape is the dialog's");
+}
+
+/// `show` in a dialog, counting its moves, and whether the dialog is open.
+fn in_dialog<'a>(
+    mut show: impl FnMut(&mut Ui) -> bool + 'a,
+) -> (Harness<'a, usize>, Rc<Cell<bool>>) {
+    let open = Rc::new(Cell::new(true));
+    let shared = Rc::clone(&open);
+    let harness = Harness::builder()
+        .with_size(vec2(1000.0, 800.0))
+        .build_ui_state(
+            move |ui, count: &mut usize| {
+                let mut open = shared.get();
+                let _ = Dialog::new("host").title("Host").size(DialogSize::Xl).show(
+                    ui.ctx(),
+                    &mut open,
+                    |ui, _| {
+                        *count += usize::from(show(ui));
+                    },
+                );
+                shared.set(open);
+            },
+            0,
+        );
+    (harness, open)
 }
 
 /// The far corner of `rect`, inside it.
@@ -366,6 +406,16 @@ mod diagram {
         });
     }
 
+    // RC-DIAGRAM-CANVAS-5.1, RC-OVERLAY-2.1: the port keeps the keyboard.
+    #[test]
+    fn escape_gives_up_a_connection_begun_by_keyboard_and_no_dialog() {
+        assert_keys_keep_the_dialog(
+            canvas(|shown| shown.connected.is_some()),
+            "Inlet, Port",
+            &[Key::Enter, Key::Escape],
+        );
+    }
+
     // RC-DIAGRAM-CANVAS-5.3, RC-FOCUS-3.2
     #[test]
     fn escape_abandons_a_palette_drag() {
@@ -435,4 +485,54 @@ fn escape_abandons_a_swipe() {
             (from, from - vec2(200.0, 0.0))
         },
     );
+}
+
+/// Presses `keys` one after another on what `show` draws in a dialog, from the widget called
+/// `start`, then asserts that the last, an Escape, was taken by what was under way: focus is back
+/// on `start`, the dialog stays open and the next Escape closes it.
+fn assert_keys_keep_the_dialog(show: impl FnMut(&mut Ui) -> bool, start: &str, keys: &[Key]) {
+    let (mut harness, open) = in_dialog(show);
+    harness.run_steps(6);
+    harness.focus_label(start).run_steps(2);
+    for key in keys {
+        harness.press(*key).run_steps(3);
+    }
+    assert_eq!(*harness.state(), 0, "{start}: nothing moved");
+    assert!(open.get(), "{start}: the dialog stays open");
+    assert_eq!(focused_label(&harness).as_deref(), Some(start));
+    harness.press(Key::Escape).run_steps(3);
+    assert!(!open.get(), "{start}: the next Escape is the dialog's");
+}
+
+// RC-OVERLAY-2.1, RC-TABLE-4.3, RC-TABLE-5.1, RC-TABLE-11.3, RC-LIST-ROW-3.5: the Escape that ends
+// a keyboard move, a column resize or a cell edit leaves the dialog around it open.
+#[test]
+fn escape_ends_a_keyboard_edit_and_no_dialog() {
+    let mut state = TableState::default();
+    let table = move |ui: &mut Ui| {
+        let rows = ["a", "b", "c"].map(str::to_owned);
+        let columns: Vec<_> = columns()
+            .into_iter()
+            .map(|column| column.editable(true).resizable(true))
+            .collect();
+        Table::new("table", &rows, &columns, String::clone)
+            .reorder(Some(DragTrigger::Handle))
+            .show(ui, &mut state)
+            .row_move
+            .is_some()
+    };
+    let moving = [Key::Enter, Key::ArrowDown, Key::Escape];
+    assert_keys_keep_the_dialog(table.clone(), "Drag a Name", &moving);
+    assert_keys_keep_the_dialog(table.clone(), "a Name", &[Key::F2, Key::Escape]);
+    let resizing = [Key::Enter, Key::ArrowRight, Key::Escape];
+    assert_keys_keep_the_dialog(table, "Resize Name", &resizing);
+    let list = |ui: &mut Ui| {
+        let rows = ["Apples", "Pears"].map(|name| ListViewItem::new(name, name).into());
+        ListView::new("list")
+            .reorder(Some(DragTrigger::Handle))
+            .show(ui, &rows, &mut BTreeSet::new(), |_, _| ())
+            .moved
+            .is_some()
+    };
+    assert_keys_keep_the_dialog(list, "Drag Apples", &moving);
 }

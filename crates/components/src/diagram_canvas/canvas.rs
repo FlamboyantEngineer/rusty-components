@@ -29,7 +29,7 @@ use crate::{
     common::{
         access, drag, drag_abandoned, focus_visible,
         layer::{in_layer, latest_pos, painter_over, pointer_over},
-        paint_focus_halo,
+        paint_focus_halo, take_escape_key,
     },
     strings,
     zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level, zoom_key},
@@ -201,7 +201,6 @@ enum NodeKey {
     Remove,
     Toggle(bool),
     Finish,
-    Cancel,
     Zoom(bool),
 }
 
@@ -243,8 +242,12 @@ pub(super) fn show(
 
     // A press on the background or an edge (RC-DIAGRAM-CANVAS-4.1, 4.2, 5.2).
     let mut found = Found::default();
-    if state.memory.focus_inside && ui.input(|input| input.key_pressed(Key::Escape)) {
+    if let Some(focused) = state.memory.focus_inside
+        && state.memory.connecting.is_some()
+        && take_escape_key(ui)
+    {
         cancel_connection(state.memory, &mut found.announce);
+        ui.memory_mut(|memory| memory.request_focus(focused));
     }
     if background.clicked() {
         press_background(ui, state, &view, (&background, &drawn_edges), &mut found);
@@ -324,7 +327,7 @@ impl View {
 #[derive(Default)]
 struct Found {
     announce: Vec<String>,
-    focus_inside: bool,
+    focus_inside: Option<Id>,
     focus_node: Option<(String, Pos2)>,
     keyed: Option<(String, NodeKey)>,
     /// The node being moved was let go.
@@ -629,7 +632,7 @@ fn draw_node(
         response.request_focus();
     }
     if response.has_focus() {
-        found.focus_inside = true;
+        found.focus_inside = Some(response.id);
         found.focus_node = Some((node.id.clone(), screen.center()));
         state.memory.viewport_active = false;
         if response.gained_focus() {
@@ -905,7 +908,9 @@ fn draw_port(
         port: port.id.clone(),
         rect: port_rect,
     });
-    found.focus_inside |= response.has_focus();
+    if response.has_focus() {
+        found.focus_inside = Some(response.id);
+    }
     if response.clicked() {
         press_port(state, (node, port), &name, found);
     }
@@ -1219,9 +1224,6 @@ fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
         if crate::common::press::take(input, Modifiers::NONE, Key::Enter) {
             return Some(NodeKey::Finish);
         }
-        if input.consume_key(Modifiers::NONE, Key::Escape) {
-            return Some(NodeKey::Cancel);
-        }
         zoom_key(input, Modifiers::NONE).map(NodeKey::Zoom)
     })
 }
@@ -1260,7 +1262,6 @@ fn node_action(
         NodeKey::Remove => remove(state, nodes, edges, shown, Some(key), announce),
         NodeKey::Toggle(toggle) => select(state.selection, shown, state.mode, key, toggle),
         NodeKey::Finish => connect(state, nodes, (key.to_owned(), None), announce),
-        NodeKey::Cancel => cancel_connection(state.memory, announce),
         NodeKey::Zoom(up) => {
             let next =
                 find_next_zoom_level(&DEFAULT_ZOOM_LEVELS, f64::from(state.viewport.zoom), up);

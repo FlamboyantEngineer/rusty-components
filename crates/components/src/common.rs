@@ -439,6 +439,12 @@ pub(crate) fn drag_dropped(response: &Response) -> bool {
     response.drag_stopped() && !drag_abandoned(&response.ctx)
 }
 
+/// Takes an Escape pressed this pass for what the widget had under way, so that an overlay around
+/// it does not close on it too (RC-OVERLAY-2.1). Ask it last: it takes the key.
+pub(crate) fn take_escape_key(ui: &Ui) -> bool {
+    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+}
+
 /// Whether Escape was pressed this pass, which abandons a drag that runs.
 pub(crate) fn drag_abandoned(ctx: &egui::Context) -> bool {
     ctx.input(|input| input.key_pressed(egui::Key::Escape))

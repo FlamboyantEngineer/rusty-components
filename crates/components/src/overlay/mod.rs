@@ -369,10 +369,11 @@ pub(crate) fn stack_touch(ctx: &Context, id: Id) -> bool {
 }
 
 /// Takes an Escape pressed this pass for the overlay `id`: only when it is the newest open overlay,
-/// no menu or select of egui is open in it, and no widget drawn before took the key
-/// (RC-OVERLAY-2.1).
+/// no menu or select of egui is open in it, no widget drawn before took the key, and it ended no
+/// drag: egui stops the dragged widget on the pass of the Escape (RC-OVERLAY-2.1).
 pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
     is_newest(ctx, id)
+        && ctx.drag_stopped_id().or(ctx.dragged_id()).is_none()
         && !egui::Popup::is_any_open(ctx)
         && !ctx.input(|input| {
             input

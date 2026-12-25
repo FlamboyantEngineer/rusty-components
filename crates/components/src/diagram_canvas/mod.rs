@@ -181,9 +181,9 @@ struct Memory {
     focus_node: Option<(String, Pos2)>,
     /// A node to focus this pass.
     refocus: Option<String>,
-    /// A node or port held focus last pass: Escape, which egui takes focus away with before the
-    /// pass, still gives up a connection.
-    focus_inside: bool,
+    /// The node or port that held focus last pass: Escape, which egui takes focus away with before
+    /// the pass, still gives up a connection.
+    focus_inside: Option<Id>,
     /// An outline link to focus this pass, by its edge.
     focus_link: Option<String>,
 }
