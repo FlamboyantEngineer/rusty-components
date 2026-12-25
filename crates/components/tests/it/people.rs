@@ -989,3 +989,29 @@ fn initials_grow_with_the_avatar() {
         assert!((drawn - expected).abs() < 0.01, "{size:?}: {drawn}");
     }
 }
+
+// RC-AVATAR-GROUP-1.1: grouped avatars overlap by 6, 6, 10 and 12 px by size, each with a 2 px ring
+// in the canvas color around it.
+#[test]
+fn grouped_avatars_overlap_by_their_size() {
+    for (size, overlap) in [
+        (Size::Xs, 6.0),
+        (Size::Sm, 6.0),
+        (Size::Md, 10.0),
+        (Size::Lg, 12.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(AvatarGroup::new(["Ada Lovelace", "Grace Hopper"].map(Avatar::new)).size(size));
+        });
+        harness.run();
+        let ada = harness.rect_of(Role::Image, "Ada Lovelace");
+        let grace = harness.rect_of(Role::Image, "Grace Hopper");
+        let apart = grace.left() - ada.right();
+        assert!((apart + overlap).abs() < 0.5, "{size:?}: {apart}");
+        let canvas = rusty_components::Theme::of_ctx(&harness.ctx).canvas();
+        let rings = super::drawing::fills_in(&harness, canvas);
+        for avatar in [ada, grace] {
+            assert!(rings.contains(&avatar.expand(2.0)), "{avatar:?} {rings:?}");
+        }
+    }
+}
