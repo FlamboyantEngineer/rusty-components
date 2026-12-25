@@ -1309,14 +1309,15 @@ fn rc_chat_transcript_2_14_bar_and_time_fade_in() {
     let is_time = |text: &str| !before.iter().any(|seen| seen == text) && text != "Copy";
     let mut copy = Vec::new();
     let mut time = Vec::new();
-    let steps = (tokens.duration / 0.01).ceil() as usize + 4;
+    // Twice the longer fade, so that a slower one is still seen running at its end.
+    let steps = (2.0 * tokens.duration / 0.01).ceil() as usize + 4;
     for _ in 0..steps {
         harness.step();
         copy.push(alpha(&harness, &is_copy));
         time.push(alpha(&harness, &is_time));
     }
     let full_copy = *copy.last().unwrap_or(&0);
-    let full_time = *time.last().unwrap_or(&0);
+    let full_time = rusty_theme::Theme::of_ctx(&harness.ctx).muted().a();
     assert!(
         full_copy > 0 && full_time > 0,
         "both show: {copy:?} {time:?}"
@@ -1341,12 +1342,18 @@ fn rc_chat_transcript_2_14_bar_and_time_fade_in() {
         "the time over the duration: {time_at} {time:?}"
     );
     // Eased out: past halfway in value before halfway in time.
-    let half = (tokens.duration_fast / 0.01 / 2.0) as usize;
-    assert!(
-        copy.get(half)
-            .is_some_and(|alpha| f32::from(*alpha) > f32::from(full_copy) / 2.0),
-        "{copy:?}"
-    );
+    for (series, full, duration) in [
+        (&copy, full_copy, tokens.duration_fast),
+        (&time, full_time, tokens.duration),
+    ] {
+        let half = (duration / 0.01 / 2.0) as usize;
+        assert!(
+            series
+                .get(half)
+                .is_some_and(|alpha| f32::from(*alpha) > f32::from(full) / 2.0),
+            "{series:?}"
+        );
+    }
 }
 
 // RC-CHAT-TRANSCRIPT-4.2: away from the bottom with nothing anchored, the first message in view
