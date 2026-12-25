@@ -4,14 +4,13 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use egui::load::{
     BytesLoadResult, BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint,
 };
 use egui::{ColorImage, Context, ViewportId};
-use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
 /// The most decoded bytes a picture may state; a larger one is refused before it is decoded, or in
 /// a web page once the browser decoded it.
@@ -20,6 +19,9 @@ pub const PICTURE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 /// The longest side a texture holds on any renderer: a longer picture is scaled down to it, and by
 /// the loader to what the renderer in use holds.
 pub const PICTURE_MAX_SIDE: u32 = 16_384;
+
+/// How many pictures decode at a time; the rest start as these end.
+const DECODED_AT_ONCE: usize = 4;
 
 /// The loader's id, as [`Context::is_loader_installed`] reads it.
 const ID: &str = "rusty-components-picture-loader";
@@ -86,9 +88,9 @@ pub fn decode_picture(bytes: &[u8]) -> Result<ColorImage, PictureError> {
     decode_within(bytes, PICTURE_MAX_SIDE)
 }
 
-/// Refuses a picture without pixels, or whose pixels would take more than [`PICTURE_MAX_BYTES`]
-/// with `decoded` bytes from the decoder.
-fn accept(width: u32, height: u32, decoded: u64) -> Result<(), PictureError> {
+/// The bytes a picture takes with `decoded` bytes from the decoder; refuses one without pixels, or
+/// that takes more than [`PICTURE_MAX_BYTES`].
+fn accept(width: u32, height: u32, decoded: u64) -> Result<u64, PictureError> {
     // A GIF may state a screen of nothing; a renderer refuses a texture without pixels.
     if width == 0 || height == 0 {
         return Err(PictureError::Damaged(
@@ -96,19 +98,25 @@ fn accept(width: u32, height: u32, decoded: u64) -> Result<(), PictureError> {
         ));
     }
     // What the decoder writes, or the RGBA copy a texture takes when that is larger.
-    let rgba = u64::from(width) * u64::from(height) * 4;
-    if decoded.max(rgba) > PICTURE_MAX_BYTES {
+    let taken = decoded.max(u64::from(width) * u64::from(height) * 4);
+    if taken > PICTURE_MAX_BYTES {
         return Err(PictureError::TooLarge { width, height });
     }
-    Ok(())
+    Ok(taken)
+}
+
+/// The decoder of `bytes`, which read only their header, and the bytes the picture takes.
+fn open(bytes: &[u8]) -> Result<(impl ImageDecoder + '_, u64), PictureError> {
+    let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
+    let decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    let taken = accept(width, height, decoder.total_bytes())?;
+    Ok((decoder, taken))
 }
 
 /// [`decode_picture`] scaled down to `max_side`.
 fn decode_within(bytes: &[u8], max_side: u32) -> Result<ColorImage, PictureError> {
-    let format = format_of(bytes).ok_or(PictureError::Unsupported)?;
-    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format).into_decoder()?;
-    let (width, height) = decoder.dimensions();
-    accept(width, height, decoder.total_bytes())?;
+    let (mut decoder, _taken) = open(bytes)?;
     let orientation = decoder.orientation()?;
     let mut picture = DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
@@ -180,68 +188,128 @@ enum Entry {
     Failed(String),
 }
 
+/// What the loader and its running decodings share.
+#[derive(Default)]
+struct State {
+    entries: HashMap<String, Entry>,
+    /// The decodings running, an address forgotten since among them: each one's number and the
+    /// bytes its picture takes.
+    running: Vec<(u64, u64)>,
+    /// How many decodings have started.
+    started: u64,
+    /// The windows whose pictures wait for a running decoding to end.
+    held_back: Vec<ViewportId>,
+}
+
+impl State {
+    /// Whether a picture that takes `bytes` may start decoding now: fewer than
+    /// [`DECODED_AT_ONCE`] run, and with it they take at most [`PICTURE_MAX_BYTES`] together. One
+    /// alone may always start.
+    fn admits(&self, bytes: u64) -> bool {
+        let taken: u64 = self.running.iter().map(|(_, taken)| taken).sum();
+        self.running.is_empty()
+            || (self.running.len() < DECODED_AT_ONCE
+                && taken.saturating_add(bytes) <= PICTURE_MAX_BYTES)
+    }
+}
+
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One running decoding. Its end, a panic of the decoder too, writes the outcome, makes room for
+/// the next picture and wakes the windows that wait.
+struct Decoding {
+    state: Arc<Mutex<State>>,
+    ctx: Context,
+    uri: String,
+    number: u64,
+    outcome: Entry,
+}
+
+impl Decoding {
+    fn finish(mut self, picture: Result<ColorImage, PictureError>) {
+        self.outcome = match picture {
+            Ok(picture) => Entry::Ready(Arc::new(picture)),
+            Err(error) => Entry::Failed(error.to_string()),
+        };
+    }
+}
+
+impl Drop for Decoding {
+    fn drop(&mut self) {
+        let mut state = lock(&self.state);
+        state.running.retain(|(number, _)| *number != self.number);
+        let mut waiting = std::mem::take(&mut state.held_back);
+        // An address forgotten while it decoded stays forgotten, or waits for its new bytes.
+        if let Some(slot) = state.entries.get_mut(&self.uri)
+            && let Entry::Pending(pending, windows) = slot
+            && *pending == self.number
+        {
+            waiting.append(windows);
+            *slot = std::mem::replace(&mut self.outcome, Entry::Failed(String::new()));
+        }
+        drop(state);
+        // Apart from the UI thread egui knows no window but the first.
+        for window in waiting {
+            self.ctx.request_repaint_of(window);
+        }
+    }
+}
+
 #[derive(Default)]
 struct PictureLoader {
-    entries: Arc<Mutex<HashMap<String, Entry>>>,
-    /// How many decodings have started.
-    started: AtomicU64,
+    state: Arc<Mutex<State>>,
 }
 
 impl PictureLoader {
-    fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// Decodes `bytes` for `uri`, on a thread of its own on the desktop and in the browser on the
-    /// web, and wakes the windows that asked when it is done.
+    /// web, and wakes the windows that asked when it is done. While as many pictures decode as
+    /// may, it only notes that the window waits: the window asks again when one of them ends.
     fn decode(&self, ctx: &Context, uri: &str, bytes: egui::load::Bytes) {
-        let number = self.started.fetch_add(1, Ordering::Relaxed);
-        self.entries().insert(
-            uri.to_owned(),
-            Entry::Pending(number, vec![ctx.viewport_id()]),
-        );
-        let entries = Arc::clone(&self.entries);
-        let ctx = ctx.clone();
-        let key = uri.to_owned();
+        // In a web page the browser alone knows the size; a refused picture takes nothing.
+        #[cfg(not(target_arch = "wasm32"))]
+        let taken = open(&bytes).map_or(0, |(_, taken)| taken);
+        #[cfg(target_arch = "wasm32")]
+        let taken = 0;
+        let window = ctx.viewport_id();
+        let mut state = lock(&self.state);
+        if !state.admits(taken) {
+            if !state.held_back.contains(&window) {
+                state.held_back.push(window);
+            }
+            return;
+        }
+        let number = state.started;
+        state.started += 1;
+        state.running.push((number, taken));
+        let entry = Entry::Pending(number, vec![window]);
+        state.entries.insert(uri.to_owned(), entry);
+        drop(state);
+        let decoding = Decoding {
+            state: Arc::clone(&self.state),
+            ctx: ctx.clone(),
+            uri: uri.to_owned(),
+            number,
+            outcome: Entry::Failed("the decoder stopped".to_owned()),
+        };
         // A larger texture stops the application.
         let holds = ctx.input(|input| input.max_texture_side);
         let max_side =
             u32::try_from(holds).map_or(PICTURE_MAX_SIDE, |side| side.clamp(1, PICTURE_MAX_SIDE));
-        let finish = move |picture: Result<ColorImage, PictureError>| {
-            let entry = match picture {
-                Ok(picture) => Entry::Ready(Arc::new(picture)),
-                Err(error) => Entry::Failed(error.to_string()),
-            };
-            let mut entries = entries.lock().unwrap_or_else(PoisonError::into_inner);
-            // An address forgotten while it decoded stays forgotten, or waits for its new bytes.
-            let mut waiting = Vec::new();
-            if let Some(slot) = entries.get_mut(&key)
-                && let Entry::Pending(pending, windows) = slot
-                && *pending == number
-            {
-                waiting = std::mem::take(windows);
-                *slot = entry;
-            }
-            drop(entries);
-            // Apart from the UI thread egui knows no window but the first.
-            for window in waiting {
-                ctx.request_repaint_of(window);
-            }
-        };
         #[cfg(not(target_arch = "wasm32"))]
         {
             let spawned = std::thread::Builder::new()
                 .name("rusty-components picture decoding".to_owned())
-                .spawn(move || finish(decode_within(&bytes, max_side)));
-            if let Err(error) = spawned
-                && let Some(slot) = self.entries().get_mut(uri)
-            {
-                *slot = Entry::Failed(error.to_string());
+                .spawn(move || decoding.finish(decode_within(&bytes, max_side)));
+            if let Err(error) = spawned {
+                let failed = Entry::Failed(error.to_string());
+                lock(&self.state).entries.insert(uri.to_owned(), failed);
             }
         }
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
-            finish(web::decode(&bytes, max_side).await);
+            decoding.finish(web::decode(&bytes, max_side).await);
         });
     }
 }
@@ -276,7 +344,7 @@ impl ImageLoader for PictureLoader {
     fn load(&self, ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
         let window = ctx.viewport_id();
         {
-            let mut entries = self.entries();
+            let entries = &mut lock(&self.state).entries;
             match entries.remove(uri) {
                 Some(Entry::Pending(number, mut windows)) => {
                     if !windows.contains(&window) {
@@ -309,15 +377,18 @@ impl ImageLoader for PictureLoader {
 
     fn forget(&self, uri: &str) {
         let is_picture = |kept: &str| [Some(kept), without_frame(kept)].contains(&Some(uri));
-        self.entries().retain(|kept, _| !is_picture(kept));
+        lock(&self.state)
+            .entries
+            .retain(|kept, _| !is_picture(kept));
     }
 
     fn forget_all(&self) {
-        self.entries().clear();
+        lock(&self.state).entries.clear();
     }
 
     fn byte_size(&self) -> usize {
-        self.entries()
+        lock(&self.state)
+            .entries
             .values()
             .map(|entry| match entry {
                 Entry::Ready(image) => size_of_val(image.pixels()),
@@ -327,7 +398,8 @@ impl ImageLoader for PictureLoader {
     }
 
     fn has_pending(&self) -> bool {
-        self.entries()
+        lock(&self.state)
+            .entries
             .values()
             .any(|entry| matches!(entry, Entry::Pending(..)))
     }
@@ -651,5 +723,82 @@ mod tests {
             panic!("the picture never decoded");
         };
         assert_eq!(image.resolution(), [3, 3]);
+    }
+
+    // RC-PICTURE-LOADER-1.3: a page of pictures decodes at most four at a time, and every picture
+    // comes.
+    #[test]
+    fn at_most_four_pictures_decode_at_a_time() {
+        let ctx = Context::default();
+        let loader = PictureLoader::default();
+        let mut left: Vec<String> = (0..20).map(|n| format!("bytes://photo-{n}")).collect();
+        for uri in &left {
+            ctx.include_bytes(uri.clone(), png(300, 300));
+        }
+        let started = std::time::Instant::now();
+        let mut most = 0;
+        while !left.is_empty() && started.elapsed().as_secs() < 30 {
+            left.retain(|uri| {
+                let poll = loader.load(&ctx, uri, SizeHint::default());
+                assert!(poll.is_ok(), "{uri} fails");
+                most = most.max(lock(&loader.state).running.len());
+                !matches!(poll, Ok(ImagePoll::Ready { .. }))
+            });
+            std::thread::yield_now();
+        }
+        assert!(left.is_empty(), "{left:?} never decoded");
+        assert!((1..=4).contains(&most), "{most} decoded at once");
+    }
+
+    // RC-PICTURE-LOADER-1.3: the pictures decoding together take no more than one picture may;
+    // one alone always starts.
+    #[test]
+    fn pictures_decode_together_within_the_bound_of_one() {
+        let half = PICTURE_MAX_BYTES / 2;
+        let mut state = State::default();
+        assert!(state.admits(PICTURE_MAX_BYTES), "one alone starts");
+        state.running.push((0, half));
+        assert!(state.admits(half));
+        assert!(!state.admits(half + 1));
+        state.running.extend([(1, 0), (2, 0), (3, 0)]);
+        assert!(!state.admits(0), "a fifth waits");
+        // What a picture takes is read from its header alone.
+        let taken = |bytes: &[u8]| open(bytes).map(|(_, taken)| taken);
+        assert_eq!(taken(&bmp_header(5_000, 5_000)), Ok(100_000_000));
+    }
+
+    // RC-PICTURE-LOADER-1.3: a decoder that stops without a result fails its picture, makes room
+    // for the next one and wakes the window that waits for its turn.
+    #[test]
+    fn a_decoder_that_stops_fails_its_picture() {
+        let ctx = Context::default();
+        let loader = PictureLoader::default();
+        let uri = "bytes://photo";
+        {
+            let mut state = lock(&loader.state);
+            state.running.push((7, PICTURE_MAX_BYTES));
+            let entry = Entry::Pending(7, vec![ViewportId::ROOT]);
+            state.entries.insert(uri.to_owned(), entry);
+        }
+        ctx.include_bytes("bytes://next", png(4, 4));
+        let next = loader.load(&ctx, "bytes://next", SizeHint::default());
+        assert!(matches!(next, Ok(ImagePoll::Pending { .. })));
+        assert_eq!(lock(&loader.state).held_back, [ViewportId::ROOT]);
+        assert_eq!(lock(&loader.state).started, 0, "the next one waits");
+        drop(Decoding {
+            state: Arc::clone(&loader.state),
+            ctx: ctx.clone(),
+            uri: uri.to_owned(),
+            number: 7,
+            outcome: Entry::Failed("the decoder stopped".to_owned()),
+        });
+        assert_eq!(lock(&loader.state).held_back, Vec::<ViewportId>::new());
+        assert!(matches!(
+            loader.load(&ctx, uri, SizeHint::default()),
+            Err(LoadError::Loading(reason)) if reason == "the decoder stopped"
+        ));
+        let next = loader.load(&ctx, "bytes://next", SizeHint::default());
+        assert!(matches!(next, Ok(ImagePoll::Pending { .. })));
+        assert_eq!(lock(&loader.state).started, 1, "now it decodes");
     }
 }

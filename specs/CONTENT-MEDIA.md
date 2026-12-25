@@ -71,7 +71,10 @@ feature (off by default):
 - **1.3** `install_picture_loader(&Context)` installs an egui image loader, once however often it
   is called. It decodes the bytes any bytes loader serves, on a thread of its own on the desktop
   and with the browser's own decoder in a web page (whose reason a damaged picture then gives), and
-  wakes every window that asked for the picture when done. An
+  wakes every window that asked for the picture when done. At most four pictures decode at a
+  time, and on the desktop those decoding together take no more than `PICTURE_MAX_BYTES` (one
+  alone always starts): on a page of many pictures the later ones appear one after another. A
+  decoder that stops without a result fails its picture. An
   address that ends in `#` and a number is the host's own picture when there is one, else the first
   frame of the animation before it. It hands the pixels to the texture made of them and keeps no
   copy; bytes in another format are left to the other loaders.
