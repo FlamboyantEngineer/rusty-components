@@ -51,6 +51,9 @@ pub enum Presentation {
     Minimal,
 }
 
+/// How far past a breakpoint a card grows before it takes the larger presentation, in points.
+const BAND: f32 = 8.0;
+
 /// A presentation breakpoint: the card takes the presentation below either size.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PresentationStep {
@@ -68,11 +71,14 @@ impl PresentationStep {
             height: None,
         }
     }
+}
 
-    fn below(self, size: Vec2) -> bool {
-        self.width.is_some_and(|width| size.x < width)
-            || self.height.is_some_and(|height| size.y < height)
-    }
+/// The smaller of what a card's two sides call for.
+fn smaller(called_for: [Presentation; 2]) -> Presentation {
+    [Presentation::Minimal, Presentation::Compact]
+        .into_iter()
+        .find(|presentation| called_for.contains(presentation))
+        .unwrap_or_default()
 }
 
 /// The breakpoints of an adaptive card (`presentationSteps`); the library has no defaults.
@@ -85,14 +91,28 @@ pub struct PresentationSteps {
 }
 
 impl PresentationSteps {
-    fn presentation(self, size: Vec2) -> Presentation {
-        if self.minimal.is_some_and(|step| step.below(size)) {
-            Presentation::Minimal
-        } else if self.compact.is_some_and(|step| step.below(size)) {
-            Presentation::Compact
-        } else {
-            Presentation::Full
-        }
+    /// What each side of `size` calls for, the width and the height, after what it called for
+    /// `last`: a side leaves a smaller presentation only [`BAND`] past its breakpoint, so a size
+    /// that settles near one never swings between two (RC-CARD-7.1).
+    fn called_for(self, size: Vec2, last: [Presentation; 2]) -> [Presentation; 2] {
+        let step_of = |size: f32, limit: fn(PresentationStep) -> Option<f32>, last| {
+            let below = |step: Option<PresentationStep>, held: bool| {
+                let band = if held { BAND } else { 0.0 };
+                (step.and_then(limit)).is_some_and(|limit| size < limit + band)
+            };
+            if below(self.minimal, last == Presentation::Minimal) {
+                Presentation::Minimal
+            } else if below(self.compact, last != Presentation::Full) {
+                Presentation::Compact
+            } else {
+                Presentation::Full
+            }
+        };
+        let [wide, tall] = last;
+        [
+            step_of(size.x, |step| step.width, wide),
+            step_of(size.y, |step| step.height, tall),
+        ]
     }
 }
 
@@ -128,6 +148,8 @@ impl Default for CardMemory {
             rect: Rect::NOTHING,
             expanded: None,
             more_open: false,
+            closed_height: 0.0,
+            called_for: [Presentation::Full; 2],
         }
     }
 }
@@ -138,6 +160,11 @@ struct CardMemory {
     rect: Rect,
     expanded: Option<bool>,
     more_open: bool,
+    /// The height with More closed, which the presentation goes by: what More shows never changes
+    /// it (RC-CARD-7.1).
+    closed_height: f32,
+    /// What the width and the height called for in the last pass.
+    called_for: [Presentation; 2],
 }
 
 type Part<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
@@ -336,12 +363,14 @@ impl<'a> Card<'a> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: CardMemory = memory::load(ui.ctx(), id).unwrap_or_default();
-        let presentation =
-            if self.steps == PresentationSteps::default() || !memory.rect.is_positive() {
-                Presentation::Full
-            } else {
-                self.steps.presentation(memory.rect.size())
-            };
+        if memory.rect.is_positive() {
+            let size = vec2(memory.rect.width(), memory.closed_height);
+            let called_for = self.steps.called_for(size, memory.called_for);
+            // A change of presentation closes More (RC-CARD-7.2).
+            memory.more_open &= smaller(called_for) == smaller(memory.called_for);
+            memory.called_for = called_for;
+        }
+        let presentation = smaller(memory.called_for);
         let held = memory.expanded.unwrap_or(self.default_expanded);
         let expanded = !self.collapsible || self.expanded.unwrap_or(held);
         // A press anywhere on the card that no inner control takes runs its action (RC-CARD-3.2):
@@ -597,6 +626,9 @@ impl<'a> Card<'a> {
             ui.ctx().request_repaint();
         }
         memory.rect = rect;
+        if !more_open {
+            memory.closed_height = rect.height();
+        }
         memory::store(ui.ctx(), id, memory);
         let expanded_now = !self.collapsible
             || self
