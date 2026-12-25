@@ -1151,6 +1151,8 @@ impl<'a> CommentThread<'a> {
                 ui.add(author.avatar(Size::Sm));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    // The time's row is as tall as its text, not as a control.
+                    ui.spacing_mut().interact_size.y = 0.0;
                     ui.add(
                         crate::Label::new(author.name.clone())
                             .font_size(tokens.font_size_md)

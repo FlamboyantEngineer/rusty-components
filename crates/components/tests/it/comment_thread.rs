@@ -961,3 +961,23 @@ fn a_reaction_is_recorded_on_its_own_comment() {
     harness.click(Role::Button, "Like 2").run();
     assert_eq!(*harness.state(), ["1", "2"]);
 }
+// RC-COMMENT-THREAD-2.1: the time stands on the line below the name, as close as its text.
+#[test]
+fn the_time_follows_the_name_closely() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    let texts = crate::drawing::painted_texts(&harness);
+    let name = texts
+        .iter()
+        .position(|painted| painted.text == "Ben Okafor");
+    let mut from_name = texts.iter().skip(name.expect("the author"));
+    let (name, time) = (from_name.next(), from_name.next());
+    let (name, time) = (name.expect("a name"), time.expect("a time"));
+    assert!(
+        time.rect.top() - name.rect.bottom() < 1.5 && time.rect.top() > name.rect.top(),
+        "{} at {:?} under {:?}",
+        time.text,
+        time.rect,
+        name.rect
+    );
+}
