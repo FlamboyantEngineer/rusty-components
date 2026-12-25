@@ -3,9 +3,9 @@
 use egui::{Rect, Role, Ui, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Avatar, AvatarGroup, BooleanField, Button, ButtonGroup, Checkbox, Choice, ChoiceGroup,
-    CodeField, ColorField, Combobox, CopyButton, Decimal, ExpressionField, Input,
-    InputGroup, MaskedTextField, MultiChoiceGroup, NumberField, PinInput, RatingField,
+    Avatar, AvatarGroup, BooleanField, BooleanVariant, Button, ButtonGroup, Checkbox, Choice,
+    ChoiceGroup, CodeField, ColorField, Combobox, CopyButton, Decimal, ExpressionField, Input,
+    InputGroup, Issue, MaskedTextField, MultiChoiceGroup, NumberField, PinInput, RatingField,
     RichTextDocument, RichTextEditor, SearchField, SelectField, SignaturePad, Size, Switch,
     TagsInput, TextField, Textarea, Theme, UserIdentity, ZoomControl,
 };
@@ -316,4 +316,50 @@ fn a_chip_keeps_the_height_of_a_combobox() {
         (chip.center().y - text.center().y).abs() <= 1.0,
         "{chip:?} {text:?}"
     );
+}
+
+/// The borders a boolean field paints, saved as `false`, over `value` and with `issue`.
+fn boolean_borders(
+    variant: BooleanVariant,
+    value: bool,
+    issue: Option<Issue>,
+) -> (Vec<egui::Color32>, &'static rusty_theme::Tokens) {
+    let mut harness = Harness::new_ui(move |ui| {
+        let issue = issue.clone();
+        let _ = BooleanField::new("Ready", &mut Some(value))
+            .variant(variant)
+            .committed(Some(false))
+            .validate(move |_| issue.clone().into_iter().collect())
+            .show(ui);
+    });
+    harness.run_steps(4);
+    let borders = painted(&harness).1;
+    (borders, Theme::of_ctx(&harness.ctx).tokens)
+}
+
+// RC-BOOLEAN-FIELD-2.3: an unsaved value borders the control in the dirty tone, a warning the
+// button and the dropdown in its own, and an error comes before both.
+#[test]
+fn a_boolean_field_shows_its_state_in_its_border() {
+    for (variant, warns) in [
+        (BooleanVariant::Checkbox, false),
+        (BooleanVariant::Switch, false),
+        (BooleanVariant::Dropdown, true),
+        (BooleanVariant::ToggleButton, true),
+    ] {
+        let (clean, tokens) = boolean_borders(variant, false, None);
+        let [dirty, warning, danger] =
+            [&tokens.dirty, &tokens.warning, &tokens.danger].map(|token| token.color());
+        assert!(!clean.contains(&dirty), "{variant:?}");
+        let borders = |issue| boolean_borders(variant, true, issue).0;
+        assert!(borders(None).contains(&dirty), "{variant:?}");
+        let warned = borders(Some(Issue::warning("Check this")));
+        assert_eq!(warned.contains(&warning), warns, "{variant:?}");
+        assert_eq!(warned.contains(&dirty), !warns, "{variant:?}");
+        let failed = borders(Some(Issue::error("Wrong")));
+        assert!(failed.contains(&danger), "{variant:?}");
+        assert!(!failed.contains(&dirty), "{variant:?}");
+    }
+    let segments = boolean_borders(BooleanVariant::Segmented, true, None);
+    assert!(!segments.0.contains(&segments.1.dirty.color()));
 }

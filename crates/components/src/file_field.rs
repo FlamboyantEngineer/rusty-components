@@ -364,7 +364,7 @@ impl<'a> FileField<'a> {
                     };
                     upload.name_prefix = Some(label.clone());
                     upload.dashed = !state.enabled;
-                    upload.invalid = state.invalid;
+                    upload.invalid = state.invalid();
                     if let Some(max) = max_files {
                         upload = upload.max_files(max);
                     }

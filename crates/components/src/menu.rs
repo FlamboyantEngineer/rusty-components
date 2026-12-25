@@ -6,8 +6,9 @@ use crate::common::{
     setters,
 };
 use egui::{
-    Align2, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior,
-    Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
+    Align2, Color32, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup,
+    PopupCloseBehavior, Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget,
+    WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, MenuState, SubMenu},
     pos2,
     text::LayoutJob,
@@ -1601,7 +1602,7 @@ pub struct Select<'a, T: PartialEq + Clone> {
     width: Option<f32>,
     placeholder: String,
     label: Option<String>,
-    invalid: bool,
+    edge: Option<Color32>,
     read_only: bool,
 }
 
@@ -1621,7 +1622,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             width: None,
             placeholder: "Select…".to_owned(),
             label: None,
-            invalid: false,
+            edge: None,
             read_only: false,
         }
     }
@@ -1638,9 +1639,9 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         placeholder(placeholder: impl Into<String>) = placeholder.into();
     }
 
-    /// Borders the button in danger, as the field around it shows an error.
-    pub(crate) fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
+    /// Borders the button in the tone of the field around it, instead of its own.
+    pub(crate) fn edge(mut self, edge: Option<Color32>) -> Self {
+        self.edge = edge;
         self
     }
 
@@ -1695,8 +1696,8 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
                 theme.surface()
             };
             let fade = |color| theme.faded(color, enabled);
-            let border = if self.invalid {
-                tokens.danger.color()
+            let border = if let Some(edge) = self.edge {
+                edge
             } else if open {
                 theme.focus()
             } else {

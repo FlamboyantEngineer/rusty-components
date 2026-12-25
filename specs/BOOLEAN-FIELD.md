@@ -37,7 +37,9 @@ the dropdown and toggle button (UIC-BOOLEAN-FIELD-3.4).
 - **2.3** Read-only and disabled fields refuse every press and pick; a read-only
   checkbox, switch, dropdown or toggle button stays focusable with a dashed edge, without the hover
   border or the pointing hand, and a read-only dropdown does not open. Given `committed`, the field is dirty while the value
-  differs and `show_restore_button` shows a button that puts it back (`restored`).
+  differs and `show_restore_button` shows a button that puts it back (`restored`). A dirty field
+  has the dirty border, except the segments; a warning gives the dropdown and the toggle button the
+  warning border, and an error comes before both.
 
 ## RC-BOOLEAN-FIELD-3 Toggle button
 

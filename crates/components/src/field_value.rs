@@ -1,11 +1,14 @@
 //! What the fields that commit on every pick share: when their validation shows, their restore
 //! button and their accessibility node (RC-FIELD-3.3, after ui-components' `useFieldControl`).
 
-use egui::{Id, Response, Ui};
-use rusty_theme::Size;
+use egui::{Color32, Id, Response, Ui};
+use rusty_theme::{Size, Theme};
 
 use crate::common::access::accesskit_node;
-use crate::{Button, Glyph, Issue, Validation, Validity, Variant, field::ValidationMode, strings};
+use crate::{
+    Button, Glyph, Issue, Validation, ValidationStatus, Validity, Variant, field::ValidationMode,
+    strings,
+};
 
 /// Whether a field's validation shows yet, by its mode: from the start, once a pick changed the
 /// value, or once focus left the field. Keeps what it needs under `id`.
@@ -401,9 +404,36 @@ pub(crate) struct Control<T> {
 pub(crate) struct ControlState {
     /// Read-only or disabled: picks are refused.
     pub locked: bool,
-    /// The field shows an error.
-    pub invalid: bool,
+    /// What the field shows of its checks.
+    pub status: ValidationStatus,
+    /// The value differs from the committed one, in a field that offers edits.
+    pub dirty: bool,
     pub enabled: bool,
+}
+
+impl ControlState {
+    /// The field shows an error.
+    pub fn invalid(self) -> bool {
+        self.status == ValidationStatus::Invalid
+    }
+
+    /// The border the state gives a control in place of its own: danger, then the unsaved tone.
+    pub fn edge(self, theme: &Theme) -> Option<Color32> {
+        if self.invalid() {
+            Some(theme.tokens.danger.color())
+        } else {
+            self.dirty.then(|| theme.tokens.dirty.color())
+        }
+    }
+
+    /// [`Self::edge`] of a control that also shows a warning.
+    pub fn warned_edge(self, theme: &Theme) -> Option<Color32> {
+        if self.status == ValidationStatus::Warning {
+            Some(theme.tokens.warning.color())
+        } else {
+            self.edge(theme)
+        }
+    }
 }
 
 /// How a pick field checks its value.
@@ -445,18 +475,18 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                 }
             };
             let was_shown = validation_was_shown(ui, context.id, options.validation_mode);
+            let locked = options.read_only || !enabled;
             let state = ControlState {
-                locked: options.read_only || !enabled,
-                invalid: decide(value, was_shown).is_invalid(),
+                locked,
+                status: decide(value, was_shown).status,
+                dirty: !locked && committed.is_some_and(|committed| committed != value),
                 enabled,
             };
-            let dirty_before =
-                !state.locked && committed.is_some_and(|committed| committed != value);
             let (control, restore) = ui
                 .horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     let control = draw(ui, context, value, state);
-                    let restore = (options.show_restore_button && dirty_before)
+                    let restore = (options.show_restore_button && state.dirty)
                         .then(|| restore_button(ui, context.id, &options.label, options.size));
                     (control, restore)
                 })
