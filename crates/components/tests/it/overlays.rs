@@ -1403,7 +1403,14 @@ fn the_toast_region_shows_the_newest_five() {
     let titles: Vec<String> = names_of(&harness, Role::Status);
     assert_eq!(titles.len(), 5, "{titles:?}");
     assert!(!titles.iter().any(|title| title == "Note 1"), "{titles:?}");
-    let newest = harness.rect_of(Role::Status, "Note 6");
+    let title = harness.rect_of(Role::Status, "Note 6");
+    let newest = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .rev() // The card over its shadows.
+        .map(|card| card.rect)
+        .filter(|card| card.contains_rect(title) && card.width() > 100.0)
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .expect("the newest toast's card");
     assert!((newest.bottom() - (700.0 - 16.0)).abs() < 1.0, "{newest:?}");
     assert!((newest.width() - 400.0).abs() < 1.0, "{newest:?}");
     assert!(newest.right() <= 900.0 - 16.0 + 0.5, "{newest:?}");
@@ -2149,6 +2156,33 @@ fn a_dialogs_tone_draws_its_glyph() {
             side,
             color,
             "the tone",
+        );
+    }
+}
+
+// RC-POPOVER-1.3: a popover without room under its trigger flips above it, unless
+// `should_flip(false)`.
+#[test]
+fn a_popover_flips_only_when_it_may() {
+    for flip in [true, false] {
+        let mut harness = harness((), move |ui, ()| {
+            ui.add_space(650.0);
+            let trigger = ui.add(Button::new("Filters"));
+            let _ = Popover::new("low")
+                .title("Filter results")
+                .should_flip(flip)
+                .show(&trigger, |ui, _| {
+                    ui.set_min_height(80.0);
+                    ui.label("Columns");
+                });
+        });
+        harness.click(Role::Button, "Filters").run_steps(PASSES);
+        let trigger = harness.rect_of(Role::Button, "Filters");
+        let panel = raised_frame(&harness).expect("the open panel");
+        assert_eq!(
+            panel.bottom() <= trigger.top(),
+            flip,
+            "{trigger:?} {panel:?}"
         );
     }
 }
