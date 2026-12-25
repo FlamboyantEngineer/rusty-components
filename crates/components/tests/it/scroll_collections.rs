@@ -1103,3 +1103,27 @@ fn an_outline_draws_the_entries_in_view() {
     assert!(all > 400, "a reader meets every entry: {all}");
     assert!(few < all / 4, "{few} of {all} widgets");
 }
+
+// RC-OUTLINE-2.2: a key pressed outside the outline, as one that scrolls the page, ends the hold of
+// a followed entry; one that moves along the outline does not.
+#[test]
+fn a_key_outside_the_outline_ends_the_hold() {
+    let mut harness = outline_harness();
+    harness.state_mut().tracked = Some("intro");
+    harness.run();
+    harness.click(Role::Link, "Testing").run();
+    harness.press(Key::ArrowUp).run();
+    harness.state_mut().tracked = Some("design");
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("testing"));
+    harness.ctx.memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
+    harness.run();
+    harness.press(Key::PageDown).run();
+    harness.state_mut().tracked = Some("model");
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("model"));
+}

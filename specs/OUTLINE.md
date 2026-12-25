@@ -28,7 +28,7 @@ outline numbers. `format_outline_number` follows Outline Number.
   shown only when nothing gave a start.
 - **2.2** `tracked(id)` passes the heading scroll tracking finds this frame (from `scroll_spy` over
   the headings' tops); a change makes it current. After a followed entry, tracking is held until
-  the reader's next wheel turn, touch or press.
+  the reader's next wheel turn, touch, press or key, but for the keys pressed in the outline itself.
 
 ## RC-OUTLINE-3 Navigation
 

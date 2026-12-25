@@ -347,7 +347,8 @@ impl<'a> Outline<'a> {
             }
         } else if self.tracking {
             let tracked = self.tracked.clone();
-            if state.hold_tracking && reader_scrolled(ui) {
+            let area = ui.ctx().read_response(id).map(|outline| outline.rect);
+            if state.hold_tracking && reader_scrolled(ui, crate::focus::inside(ui, area)) {
                 state.hold_tracking = false;
             }
             if tracked != state.last_tracked && !state.hold_tracking {
@@ -677,14 +678,15 @@ impl<'a> Outline<'a> {
     }
 }
 
-/// Whether the reader scrolled this frame: a wheel turn, a touch or a press (RC-OUTLINE-2.2).
-fn reader_scrolled(ui: &Ui) -> bool {
+/// Whether the reader scrolled this frame: a wheel turn, a touch, a press or a key, which is the
+/// outline's own while it has the focus (RC-OUTLINE-2.2).
+fn reader_scrolled(ui: &Ui, focused: bool) -> bool {
     ui.input(|input| {
         input.events.iter().any(|event| {
             matches!(
                 event,
                 egui::Event::MouseWheel { .. } | egui::Event::Touch { .. }
-            )
+            ) || (!focused && matches!(event, egui::Event::Key { pressed: true, .. }))
         }) || input.pointer.any_pressed()
     })
 }
