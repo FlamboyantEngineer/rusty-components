@@ -503,7 +503,7 @@ fn separators_rule_the_width_with_a_centred_label() {
 }
 
 /// How far two colors stand apart, as WCAG counts contrast.
-fn contrast(a: Color32, b: Color32) -> f32 {
+pub(crate) fn contrast(a: Color32, b: Color32) -> f32 {
     let luminance = |color: Color32| {
         let [r, g, b, _] = egui::Rgba::from(color).to_array();
         0.2126 * r + 0.7152 * g + 0.0722 * b

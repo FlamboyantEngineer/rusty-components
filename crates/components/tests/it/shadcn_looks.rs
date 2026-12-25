@@ -1,17 +1,20 @@
 //! What the six widgets that follow their own shadcn stylesheets draw in the shadcn look
 //! (RC-THEME-1.3), checked against `labs/shadcn/*.css` of ui-components.
 
+use std::collections::BTreeSet;
+
 use egui::{Color32, Rect, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Badge, BadgeVariant, Banner, BooleanField, BooleanVariant, Button, Glyph, Issue,
-    SegmentedChoice, Size, Switch, Tabs, ToggleButton, Tone, Variant,
+    SegmentedChoice, SelectionMode, Size, Switch, Tabs, Tag, TagGroup, ToggleButton, Tone, Variant,
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
 use super::{
     drawing::{circles_in, frame_over, painted_rects, painted_text, points_in, rings_in},
     support::Drive as _,
+    widget_drawing::contrast,
 };
 
 /// `show` in the shadcn look, light and dark, with the look's theme.
@@ -407,5 +410,32 @@ fn invalid_choices_have_a_ring() {
             let edged = edges.iter().any(|(rect, _)| *rect == rings[0].0);
             assert_eq!(edged, variant == BooleanVariant::Switch, "{edges:?}");
         }
+    }
+}
+
+// RC-TAG-GROUP-1.4: a selected tag stands out from the others in every shadcn look.
+#[test]
+fn a_selected_tag_stands_out() {
+    for (harness, theme) in shadcn(|ui| {
+        let tags = [Tag::new("a", "Alpha"), Tag::new("b", "Beta")];
+        let _ = TagGroup::new("Labels")
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &tags, &mut BTreeSet::from(["a".to_owned()]));
+    }) {
+        let fill = |name: &str| {
+            let rect = harness.rect_of(Role::Row, name);
+            let drawn = painted_rects(&harness.output().shapes);
+            let tag = drawn.iter().find(|drawn| same_place(drawn.rect, rect));
+            tag.map(|tag| tag.fill).expect("a tag")
+        };
+        let (on, off) = (fill("Alpha"), fill("Beta"));
+        assert_eq!(off, theme.surface());
+        let least = if theme.dark { 1.7 } else { 1.25 };
+        let seen = contrast(on, off);
+        assert!(
+            seen >= least,
+            "dark {}: {on:?} on {off:?}: {seen}",
+            theme.dark
+        );
     }
 }

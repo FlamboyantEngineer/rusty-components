@@ -23,6 +23,7 @@ arrows.
   focused tag. A tag with keyboard focus in a removable
   group is described by `strings::REMOVE_TAG_DESCRIPTION`.
 - **1.4** With a `selection_mode`, a press (or Enter and Space) selects a tag: single replaces the
-  selection, multiple toggles. A selected tag is filled with the accent tint over the canvas, a selectable
+  selection, multiple toggles. A selected tag is filled with the accent tint over the canvas
+  (the strong tint in dark shadcn, whose accent is a grey), a selectable
   tag the strong border on hover; `selection_changed` reports a change.
 - **1.5** Keyboard focus draws the focus ring 1 pixel outside the tag.
