@@ -400,3 +400,17 @@ fn a_long_grid_draws_the_cells_near_the_view() {
     long.press(Key::Enter).run();
     assert_eq!(long.state().chosen.len(), 1);
 }
+
+// RC-CHARACTER-GRID-2.1: the search is a small field, 240 px wide at most, with its own hint.
+#[test]
+fn the_search_is_small_and_says_what_it_searches() {
+    let mut harness = harness(8, &[]);
+    harness.run();
+    let search = harness.get_by_role(Role::SearchInput);
+    assert_eq!(
+        search.accesskit_node().placeholder().as_deref(),
+        Some("Search characters")
+    );
+    assert!(search.rect().width() <= 240.0, "{:?}", search.rect());
+    assert!(search.rect().height() <= 24.0, "{:?}", search.rect());
+}

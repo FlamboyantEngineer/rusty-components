@@ -8,7 +8,7 @@ use egui::{
     Align2, Color32, EventFilter, FontFamily, FontId, Id, IdSalt, Key, Rect, Response, ScrollArea,
     Sense, Stroke, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Theme, Weight};
+use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{
@@ -387,7 +387,9 @@ impl<'a> CharacterGrid<'a> {
         let search = symbol_grid::search(
             ui,
             id,
-            SearchField::new(strings::SEARCH_CHARACTERS, &mut memory.query),
+            SearchField::new(strings::SEARCH_CHARACTERS, &mut memory.query)
+                .size(Size::Sm)
+                .placeholder(strings::SEARCH_CHARACTERS),
             self.auto_focus,
             &mut memory.focused_once,
         );
