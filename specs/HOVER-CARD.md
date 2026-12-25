@@ -22,3 +22,6 @@
   arrow unless `offset` says otherwise, placed as RC-OVERLAY-1.1 says.
 
 Differences from ui-components: Tab cannot move from the trigger into the card's content.
+
+Not ported: `PreviewTrigger`, content that opens its card on a press with focus moved into it
+(UIC-HOVER-CARD-4), and hover card triggers inside tags (3.1).

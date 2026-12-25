@@ -1,5 +1,9 @@
 # Link, badge, shortcut, separator
 
+Not ported for the link: options of its own for an action and for the disabled state
+(UIC-LINK-2.3, 2.4). A `Link` without a URL only reports its press, so the caller runs the action,
+and `ui.add_enabled` disables a link.
+
 ## RC-LINK-1 Link
 
 - **1.1** Accent-ink text (secondary: the text color) that reports clicks and, with a URL, opens

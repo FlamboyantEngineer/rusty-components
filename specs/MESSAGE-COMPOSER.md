@@ -20,7 +20,8 @@ label), the handle's selection and range edits (insertions from outside go throu
 4.10), host triggers, a separate
 pill look for commands (all pills share the mention look), the
 system file chooser (the host opens its own on `attach`), the "+" menu's search field, the
-compact row wrapping its controls, IME key code
+compact row wrapping its controls, a reference's links as a menu and a reference drawn as a link
+(UIC-MESSAGE-COMPOSER-10.6, 10.7: a reference draws icon links only), IME key code
 229, `Activity` hiding, hook classes and caller attributes.
 
 ## RC-MESSAGE-COMPOSER-1 Composing

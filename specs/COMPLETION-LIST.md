@@ -11,7 +11,8 @@ inserts it. The code editor runs the engine (section 2) itself (RC-CODE-EDITOR-4
 Not ported: option icons and custom option content (`renderItem`), the text field's and message
 composer's use of this list (the message composer keeps its own mention list), sources that
 answer later (a source answers at once), trigger-character sources (`createTriggerCompletions`),
-enter animations, hook classes and caller attributes.
+enter animations, drawing a list of more than 100 matches in chunks (UIC-COMPLETION-LIST-1.7: every
+match is laid out), hook classes and caller attributes.
 
 ## RC-COMPLETION-LIST-1 List
 

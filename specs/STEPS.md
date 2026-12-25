@@ -1,5 +1,8 @@
 # Steps, description list, relative time
 
+Not ported: the description list formatting numbers, dates and ranges itself
+(UIC-DESCRIPTION-LIST-1.5); a caller passes the text of each value.
+
 ## RC-STEPS-1 Statuses
 
 - **1.1** Steps are a `List` named by `name` (default "Steps") of `ListItem`s, in order,
