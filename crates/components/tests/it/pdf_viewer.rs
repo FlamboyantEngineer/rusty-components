@@ -1736,3 +1736,38 @@ fn a_position_moved_by_a_hair_is_not_reported() {
     let moved = harness.state().position.map(|position| position.top);
     assert!(moved.is_some_and(|top| top > before), "{moved:?}");
 }
+
+// RC-PDF-VIEWER-2.8: each drawn page is a region of the document that tells its text by lines,
+// placed on the page, also turned.
+#[test]
+fn a_page_tells_its_text_by_lines() {
+    let mut harness = open_with_room(Host::new(Some(long_pdf(3))));
+    let line = |harness: &Harness<'static, Host>| {
+        let line = harness
+            .query_all_by_role(Role::Label)
+            .find(|node| node.accesskit_node().value().as_deref() == Some("Page 1"))?;
+        let region = line.accesskit_node().parent()?;
+        // Past the scrolled area's own boxes, which say nothing.
+        let document = std::iter::successors(region.parent(), |node| node.parent())
+            .find(|node| node.role() != Role::GenericContainer)?;
+        assert_eq!(region.role(), Role::Region);
+        assert_eq!(region.label().as_deref(), Some("Page 1"));
+        assert_eq!(document.role(), Role::Document);
+        assert_eq!(document.label().as_deref(), Some("Report"));
+        let page = harness.rect_of(Role::Region, "Page 1");
+        assert!(page.contains_rect(line.rect()), "the line is on its page");
+        Some(line.rect())
+    };
+    let wakes = Wakes::of(&harness.ctx);
+    harness.step();
+    while line(&harness).is_none() {
+        wakes.next("the page's text did not come");
+        harness.step();
+    }
+    let upright = line(&harness).expect("the page's line");
+    assert!(upright.width() > upright.height());
+    choose_command(&mut harness, "Rotate clockwise");
+    wait(&mut harness, |host| host.rotation == 90 && !host.drawing);
+    let turned = line(&harness).expect("the turned page's line");
+    assert!(turned.height() > turned.width());
+}

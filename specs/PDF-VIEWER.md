@@ -96,6 +96,9 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
+- **2.8** For assistive technology each drawn page is a region named "Page {n}" inside the document,
+  which tells the page's text by lines, each where it stands on the page, then holds the page's
+  links and the caller's overlay.
 
 ## RC-PDF-VIEWER-3 Zoom
 
