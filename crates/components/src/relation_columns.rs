@@ -159,6 +159,7 @@ pub fn choose_relation(
 
 /// `relatedCount`: how an item's count of further items is read.
 pub fn related_count_text(count: usize, direction: RelationDirection) -> String {
+    let count = crate::strings::grouped(count);
     match direction {
         RelationDirection::Upstream => format!("{count} upstream"),
         RelationDirection::Downstream => format!("{count} downstream"),
@@ -470,7 +471,7 @@ fn draw_column(
             let count = column.items.len();
             let count_galley = galley(
                 ui,
-                count.to_string(),
+                crate::strings::grouped(count),
                 theme.font(tokens.font_size_sm, Weight::Regular),
             );
             let job = egui::text::LayoutJob::simple_singleline(title.clone(), font, theme.text());

@@ -65,8 +65,9 @@ fn shown_operator(condition: &FilterCondition) -> FilterOperator {
     }
 }
 
+/// A number with its thousands grouped, as a number field shows it.
 fn number(value: Decimal) -> String {
-    value.to_string()
+    crate::number_field::text::write(value, crate::number_field::text::Format::default())
 }
 
 fn day(text: &str) -> String {
@@ -85,7 +86,10 @@ fn value_text(condition: &FilterCondition, field: &FilterField) -> String {
         }
         (ValueKind::Date, FilterValue::Date(text)) => day(text),
         (ValueKind::DateRange, FilterValue::DateRange(range)) => {
-            strings::value_range(&day(&range.start), &day(&range.end))
+            match (Date::parse(&range.start), Date::parse(&range.end)) {
+                (Some(start), Some(end)) if start <= end => start.medium_range(end),
+                _ => strings::value_range(&day(&range.start), &day(&range.end)),
+            }
         }
         (ValueKind::List, FilterValue::List(values)) => {
             let labels: Vec<&str> = values
@@ -125,6 +129,35 @@ mod tests {
             filter_condition_text(&condition, &field).joined(),
             "Count is at least 2"
         );
+    }
+
+    // RC-FILTER-BAR-2.1: thousands are grouped, and the ends of a range say once what they share.
+    #[test]
+    fn numbers_group_and_ranges_of_days_read_as_one() {
+        let field = FilterField::new("pages", "Pages", FilterFieldType::Number);
+        let condition = FilterCondition {
+            field: "pages".to_owned(),
+            operator: FilterOperator::AtLeast,
+            value: FilterValue::Number(Decimal::from(1200)),
+        };
+        let text = filter_condition_text(&condition, &field).joined();
+        assert_eq!(text, "Pages is at least 1,200");
+        let field = FilterField::new("published", "Published", FilterFieldType::Date);
+        for (start, end, shown) in [
+            ("2024-03-02", "2024-03-09", "Mar 2 – 9, 2024"),
+            ("2024-03-02", "2024-04-05", "Mar 2 – Apr 5, 2024"),
+            ("2024-12-30", "2025-01-02", "Dec 30, 2024 – Jan 2, 2025"),
+            ("2024-03-02", "2024-03-02", "Mar 2, 2024"),
+            ("2024-03-09", "2024-03-02", "Mar 9, 2024 – Mar 2, 2024"),
+        ] {
+            let condition = FilterCondition {
+                field: "published".to_owned(),
+                operator: FilterOperator::Between,
+                value: FilterValue::DateRange(crate::DateRange::new(start, end)),
+            };
+            let text = filter_condition_text(&condition, &field).joined();
+            assert_eq!(text, format!("Published is between {shown}"));
+        }
     }
 
     #[test]

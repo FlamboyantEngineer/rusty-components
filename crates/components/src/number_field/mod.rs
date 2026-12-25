@@ -4,7 +4,7 @@
 
 mod decimal;
 mod rules;
-mod text;
+pub(crate) mod text;
 
 use egui::{
     CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, Vec2,

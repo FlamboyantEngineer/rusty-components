@@ -107,14 +107,15 @@ impl<'a> Pagination<'a> {
             for item in pagination_items(current, count) {
                 match item {
                     PageItem::Page(page) => {
+                        let shown = crate::strings::grouped(page);
                         let button = ui.add(
-                            Button::new(page.to_string())
+                            Button::new(shown.as_str())
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
                                 // .ui-pagination__page { min-width: 28px }
                                 .min_width(28.0)
                                 .current(page == current)
-                                .name(format!("Page {page}"))
+                                .name(format!("Page {shown}"))
                                 .enabled(enabled),
                         );
                         if page == current {

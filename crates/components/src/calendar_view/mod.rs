@@ -531,7 +531,7 @@ impl<'a> CalendarView<'a> {
 fn period_title(view: CalendarViewKind, focus: Date, first_day: u32, range: AgendaRange) -> String {
     let week = || {
         let days = layout::week_days(focus, first_day);
-        layout::format_week(days[0], days[6])
+        days[0].medium_range(days[6])
     };
     match view {
         CalendarViewKind::Month => crate::date_time_field::month_heading(focus),

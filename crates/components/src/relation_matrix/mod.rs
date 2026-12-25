@@ -829,7 +829,7 @@ impl Run<'_, '_> {
                 }
                 // `.ui-relation-matrix__column { padding: 6px 2px; gap: 4px }`.
                 let count_galley = painter.layout_no_wrap(
-                    count.to_string(),
+                    strings::grouped(count),
                     theme.font(tokens.font_size_xs, Weight::Regular),
                     if count == 0 { color } else { theme.muted() },
                 );
@@ -882,7 +882,7 @@ impl Run<'_, '_> {
                 let (color, weight) = Self::coverage(theme, count);
                 // `.ui-relation-matrix__row-header { padding: 0 8px; gap: 8px }`.
                 let count_galley = painter.layout_no_wrap(
-                    count.to_string(),
+                    strings::grouped(count),
                     theme.font(tokens.font_size_xs, Weight::Regular),
                     if count == 0 { color } else { theme.muted() },
                 );

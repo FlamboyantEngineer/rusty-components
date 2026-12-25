@@ -75,7 +75,7 @@ impl<T> Run<'_, '_, T> {
                 Sense::CLICK
             },
         );
-        let count_words = strings::item_count(u32::try_from(count).unwrap_or(u32::MAX));
+        let count_words = strings::item_count(count);
         let name = format!("{heading} {count_words}");
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         accesskit_node(ui.ctx(), row_id, &mut |node| {
@@ -159,9 +159,9 @@ impl<T> Run<'_, '_, T> {
         let theme = self.theme;
         let tokens = theme.tokens;
         let font = theme.font(tokens.font_size_sm, Weight::Medium);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(count.to_string(), font, theme.text());
+        let galley =
+            ui.painter()
+                .layout_no_wrap(crate::strings::grouped(count), font, theme.text());
         let width = (galley.size().x + 2.0 * COUNT_PADDING).max(COUNT_MIN_WIDTH);
         let pill = Rect::from_min_size(
             pos2(left_center.x, left_center.y - COUNT_HEIGHT / 2.0),

@@ -169,7 +169,7 @@ impl EventChart {
                 .collect(),
         };
         let parts = Parts {
-            summary: format!("{count} {}", if count == 1 { "item" } else { "items" }),
+            summary: crate::strings::item_count(count),
             empty: extent.is_none(),
             legend: None,
             table: &table,

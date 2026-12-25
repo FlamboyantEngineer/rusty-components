@@ -164,6 +164,24 @@ impl Date {
         format!("{} {day}, {year}", short_month(month))
     }
 
+    /// `Mar 1 – 7, 2026`, `Feb 22 – Mar 7, 2026` or `Dec 28, 2025 – Jan 3, 2026`: the days from this
+    /// one to `last`; one day reads as [`Self::medium`].
+    #[cfg(feature = "data-views")]
+    pub(crate) fn medium_range(self, last: Self) -> String {
+        let (first_year, first_month, _) = self.ymd();
+        let (last_year, last_month, last_number) = last.ymd();
+        if self == last {
+            return self.medium();
+        }
+        if first_year != last_year {
+            return format!("{} – {}", self.medium(), last.medium());
+        }
+        if first_month == last_month {
+            return format!("{} – {last_number}, {last_year}", self.month_day());
+        }
+        format!("{} – {}, {last_year}", self.month_day(), last.month_day())
+    }
+
     /// `Mar 5`.
     pub fn month_day(self) -> String {
         let (_, month, day) = self.ymd();

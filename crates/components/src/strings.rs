@@ -2238,7 +2238,7 @@ pub const STATE_MACHINE_ADD_TRANSITION: &str = "new transition";
 pub const STATE_MACHINE_EMPTY: &str = "No states";
 
 /// `itemCount`: how many items a count stands for.
-pub fn item_count(count: u32) -> String {
+pub fn item_count(count: impl std::fmt::Display) -> String {
     counted(count, "item", "items")
 }
 

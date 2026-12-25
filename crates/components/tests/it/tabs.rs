@@ -391,3 +391,21 @@ fn disabled_tabs_are_skipped_and_refused() {
     harness.press(Key::End).run();
     assert_eq!(*harness.state(), "Ideas");
 }
+
+// RC-TABS-1.7: a count is written with its thousands grouped, also in its largest.
+#[test]
+fn counts_group_their_thousands() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut &'static str| {
+            Tabs::new(current, [("new", "New"), ("old", "Old")])
+                .counts(vec![1_234, 12_345])
+                .count_max(9_999)
+                .show(ui);
+        },
+        "new",
+    );
+    harness.run();
+    for count in ["1,234", "9,999+"] {
+        super::drawing::assert_painted(&harness, count);
+    }
+}

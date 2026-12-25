@@ -28,7 +28,8 @@ key.
 
 - **2.1** Each condition on a known field draws a pill chip whose button reads the field (strong),
   the operator (muted) and the value (`filter_condition_text`): a one-sided range reads as its
-  comparison, lists by their option labels joined with "or", booleans as True or False, and an
+  comparison, a range of days once for what its ends share (`Mar 2 – 9, 2024`), numbers with their
+  thousands grouped, lists by their option labels joined with "or", booleans as True or False, and an
   incomplete condition only its field and operator, with a dashed border. A condition on an
   unknown field draws "<id> is no longer available" with its remove button only.
 - **2.2** Pressing a chip's button opens a popover titled by the field (the chip's border turns
