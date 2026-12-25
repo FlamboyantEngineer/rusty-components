@@ -143,13 +143,13 @@ fn set_range_focuses_the_minimum_and_applies_on_control_enter() {
     for _ in 0..6 {
         harness.run();
     }
-    let minimum = harness.get_by_role_and_label(Role::TextInput, "Minimum");
+    let minimum = harness.get_by_role_and_label(Role::SpinButton, "Minimum");
     assert!(minimum.is_focused(), "the minimum takes focus");
     minimum.type_text("-2");
     harness.run();
     harness.press(Key::Enter).run();
     assert_eq!(
-        harness.value_of(Role::TextInput, "Minimum").as_deref(),
+        harness.value_of(Role::SpinButton, "Minimum").as_deref(),
         Some("-2"),
         "typing replaced the selected bound"
     );
@@ -157,11 +157,11 @@ fn set_range_focuses_the_minimum_and_applies_on_control_enter() {
         harness.shows(Role::Dialog, "Set range"),
         "Enter keeps the dialog"
     );
-    let maximum = harness.get_by_role_and_label(Role::TextInput, "Maximum");
+    let maximum = harness.get_by_role_and_label(Role::SpinButton, "Maximum");
     maximum.focus();
     harness.run();
     harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
-    harness.type_in(Role::TextInput, "Maximum", "9").run();
+    harness.type_in(Role::SpinButton, "Maximum", "9").run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
     for _ in 0..3 {
         harness.run();
@@ -307,7 +307,7 @@ fn removing_a_row_keeps_the_others_state() {
     for _ in 0..6 {
         harness.run();
     }
-    harness.type_in(Role::TextInput, "Minimum", "-1").run();
+    harness.type_in(Role::SpinButton, "Minimum", "-1").run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
     for _ in 0..3 {
         harness.run();
@@ -363,7 +363,7 @@ fn set_range_tells_narrow_bounds_apart() {
     ] {
         let mut harness = range_dialog(range);
         let field = |harness: &Harness<'_, _>, name: &str| {
-            harness.value_of(Role::TextInput, name).unwrap_or_default()
+            harness.value_of(Role::SpinButton, name).unwrap_or_default()
         };
         assert_eq!(field(&harness, "Minimum"), minimum);
         assert_eq!(field(&harness, "Maximum"), maximum);

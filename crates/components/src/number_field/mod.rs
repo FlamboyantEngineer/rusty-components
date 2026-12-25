@@ -8,7 +8,9 @@ mod text;
 
 use egui::{
     CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    WidgetInfo,
+    accesskit::{Action, Role},
+    pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -16,7 +18,10 @@ pub use decimal::{Decimal, DecimalError, Rounding};
 pub use rules::CommitBehavior;
 
 use crate::common::text_edit::{BareText, set_caret};
-use crate::common::{access::Describe as _, setters};
+use crate::common::{
+    access::{self, Describe as _},
+    setters,
+};
 use crate::{
     Glyph,
     field::{
@@ -27,6 +32,9 @@ use crate::{
 };
 use rules::{Breach, Rules};
 use text::Format;
+
+/// The most steps taken for one frame's requests of assistive technology.
+const MOST_STEPS: u64 = 100;
 
 /// The input's text and whether the reader edited it since it last showed the value, kept in
 /// egui memory under the field's id so the draft lives across frames.
@@ -446,12 +454,28 @@ impl<'a> NumberField<'a> {
             crate::form::request_submit(ui);
         }
 
+        // Assistive technology sets a number, or steps, with or without focus
+        // (RC-NUMBER-FIELD-2.7).
+        let asked = if editable {
+            access::asked_steps(&response)
+        } else {
+            0
+        };
+        if editable
+            && let Some(number) = access::asked_number(&response)
+            && let Ok(number) = number.to_string().parse::<Decimal>()
+        {
+            changed |= self.settle_draft(&mut draft, Some(number));
+            commit(*self.value, &mut draft, &mut out_committed);
+        }
+
         // Steps the decimal the input shows, or the value while its text spells none.
         let shown = parsed.unwrap_or(*self.value);
         let (rules, format) = (self.rules, self.format);
         // Where no step is left the draft and its issue stay (RC-NUMBER-FIELD-3.5).
         let mut step = |up: bool, draft: &mut Draft, value: &mut Option<Decimal>| {
-            let next = Some(rules.step_from(shown, up)?);
+            let from = if draft.edited { shown } else { *value };
+            let next = Some(rules.step_from(from, up)?);
             if next != *value {
                 *value = next;
                 changed = true;
@@ -462,9 +486,13 @@ impl<'a> NumberField<'a> {
             draft.edited = false;
             next
         };
-        if let Some(up) = step_key
-            && let Some(next) = step(up, &mut draft, self.value)
-        {
+        let asked = (0..asked.unsigned_abs().min(MOST_STEPS)).map(|_| asked > 0);
+        let stepped = step_key
+            .into_iter()
+            .chain(asked)
+            .map_while(|up| step(up, &mut draft, self.value))
+            .last();
+        if let Some(next) = stepped {
             commit(Some(next), &mut draft, &mut out_committed);
         }
         if self.show_stepper {
@@ -478,7 +506,7 @@ impl<'a> NumberField<'a> {
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
-                button.describe(&|| WidgetInfo::labeled(egui::Role::Button, active, &name));
+                button.describe(&|| WidgetInfo::labeled(Role::Button, active, &name));
                 paint_stepper(ui, &theme, &button, rect, up, active, self.size);
                 if button.clicked() {
                     if let Some(next) = step(up, &mut draft, self.value) {
@@ -492,6 +520,11 @@ impl<'a> NumberField<'a> {
         if draft.text != typed_text {
             caret_to_end(ui, control_id, &draft.text);
         }
+        let told = if draft.edited { shown } else { *self.value };
+        access::accesskit_node(ui.ctx(), control_id, &mut |node| {
+            node.set_role(Role::SpinButton);
+            describe_number(node, told, &rules, editable);
+        });
         let committed = committed_of(&draft);
         let dirty = editable && *self.value != committed;
 
@@ -612,6 +645,33 @@ impl FieldKeys {
                 },
             }
         })
+    }
+}
+
+/// The number, bounds and step assistive technology reads beside the text, which stays exact, and
+/// the steps it may ask for (RC-NUMBER-FIELD-2.7).
+fn describe_number(
+    node: &mut egui::accesskit::Node,
+    value: Option<Decimal>,
+    rules: &Rules,
+    editable: bool,
+) {
+    let told = |value: Decimal| value.to_string().parse::<f64>().ok();
+    if let Some(value) = value.and_then(told) {
+        node.set_numeric_value(value);
+    }
+    if let Some(min) = rules.min.and_then(told) {
+        node.set_min_numeric_value(min);
+    }
+    if let Some(max) = rules.max.and_then(told) {
+        node.set_max_numeric_value(max);
+    }
+    if let Some(step) = rules.step.and_then(told) {
+        node.set_numeric_value_step(step);
+    }
+    if editable {
+        node.add_action(Action::Increment);
+        node.add_action(Action::Decrement);
     }
 }
 

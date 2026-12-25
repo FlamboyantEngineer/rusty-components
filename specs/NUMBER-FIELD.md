@@ -57,6 +57,10 @@ serves every use.
   when pressed, and are disabled when no step is left their way.
 - **2.6** Text the field writes itself while it has focus (a read draft, a step, Escape, a value
   from outside) leaves the caret at its end, so typing goes on after the last digit.
+- **2.7** Assistive technology finds a spin button: the exact text, and beside it the number the
+  input shows and the `min`, `max` and `step` that are set. While the field can be edited it offers
+  Increment and Decrement, which step and commit as Arrow Up and Arrow Down do, and takes a number
+  as if it were typed, also without focus.
 
 ## RC-NUMBER-FIELD-3 Rules
 

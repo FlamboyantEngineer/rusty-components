@@ -159,7 +159,7 @@ fn a_date_field_takes_another_records_date_as_committed() {
 fn a_number_field_takes_another_records_number_as_committed() {
     assert_another_record_is_no_edit(
         &[1, 2].map(|number| Some(Decimal::from(number))),
-        (Role::TextInput, "Field"),
+        (Role::SpinButton, "Field"),
         |ui, value| {
             let shown = NumberField::new("Field", value).show(ui);
             (shown.response.changed(), shown.committed)
