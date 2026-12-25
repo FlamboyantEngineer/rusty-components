@@ -193,8 +193,8 @@ impl ChatMessageActions<'_> {
                     .show(ui, |ui| emoji_row(ui, quick))
                     .inner;
             }
-            let picked = picker.show(ui).chosen.map(|selection| selection.text());
-            let chosen = chosen.or(picked);
+            let searched = picker.show(ui).chosen.map(|selection| selection.text());
+            let chosen = chosen.or(searched);
             if chosen.is_some() {
                 close.close();
             }

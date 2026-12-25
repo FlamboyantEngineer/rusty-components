@@ -1748,8 +1748,11 @@ fn a_page_tells_its_text_by_lines() {
             .find(|node| node.accesskit_node().value().as_deref() == Some("Page 1"))?;
         let region = line.accesskit_node().parent()?;
         // Past the scrolled area's own boxes, which say nothing.
-        let document = std::iter::successors(region.parent(), |node| node.parent())
-            .find(|node| node.role() != Role::GenericContainer)?;
+        let document = std::iter::successors(
+            region.parent(),
+            egui_kittest::kittest::AccessKitNode::parent,
+        )
+        .find(|node| node.role() != Role::GenericContainer)?;
         assert_eq!(region.role(), Role::Region);
         assert_eq!(region.label().as_deref(), Some("Page 1"));
         assert_eq!(document.role(), Role::Document);

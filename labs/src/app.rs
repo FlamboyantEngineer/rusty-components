@@ -417,9 +417,12 @@ mod tests {
                 .values()
                 .flat_map(|viewport| &viewport.commands);
             commands
-                .filter_map(|command| match command {
-                    egui::ViewportCommand::Title(title) => Some(title.clone()),
-                    _ => None,
+                .filter_map(|command| {
+                    if let egui::ViewportCommand::Title(title) = command {
+                        Some(title.clone())
+                    } else {
+                        None
+                    }
                 })
                 .collect()
         };
