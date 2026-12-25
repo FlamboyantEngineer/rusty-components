@@ -694,3 +694,114 @@ fn a_filled_card_insets_nothing() {
     let inset = body_inset(|card| card.fill(true));
     assert!((inset - egui::vec2(1.0, 1.0)).length() < 0.01, "{inset:?}");
 }
+
+/// A grid of numbered cards in a scroll area 400 px high.
+struct Many {
+    count: usize,
+    virtualized: Option<bool>,
+    /// The cards drawn in the last frame.
+    drawn: usize,
+}
+
+fn many(count: usize, virtualized: Option<bool>) -> Harness<'static, Many> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(340.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Many| {
+                state.drawn = 0;
+                let items: Vec<CardGridItem> = (0..state.count)
+                    .map(|n| CardGridItem::new(format!("c{n}"), format!("Card {n}")))
+                    .collect();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let _ = CardGrid::new("many")
+                        .label("Many")
+                        .min_item_width(150.0)
+                        .virtualized(state.virtualized)
+                        .show(ui, &items, &mut BTreeSet::new(), |ui, item, _| {
+                            state.drawn += 1;
+                            // Rows differ in height.
+                            let lines = if item.key().ends_with('7') { 4 } else { 1 };
+                            Card::new(item.key()).title(item.key()).show(ui, |ui| {
+                                for _ in 0..lines {
+                                    ui.label("Line");
+                                }
+                                let _ = ui.add(Button::new(format!("Open {}", item.key())));
+                            });
+                        });
+                });
+            },
+            Many {
+                count,
+                virtualized,
+                drawn: 0,
+            },
+        );
+    harness.run();
+    harness.step();
+    harness
+}
+
+// RC-CARD-5.5: past 100 cards only the rows near the view draw; `virtualized` says otherwise.
+#[test]
+fn a_long_grid_draws_the_rows_near_the_view() {
+    let cases = [
+        (100, None, 100..=100),
+        (101, None, 2..=20),
+        (1000, None, 2..=20),
+        (1000, Some(false), 1000..=1000),
+        (40, Some(true), 2..=20),
+    ];
+    for (count, virtualized, expected) in cases {
+        let harness = many(count, virtualized);
+        let drawn = harness.state().drawn;
+        assert!(expected.contains(&drawn), "{count}: {drawn} drawn");
+        let grid = harness.get_by_role_and_label(Role::Grid, "Many");
+        assert_eq!(grid.accesskit_node().data().size_of_set(), Some(count));
+    }
+}
+
+// RC-CARD-5.5: End, an arrow and typed text move to cards out of view and scroll them in; the
+// place of each card among all is told.
+#[test]
+fn focus_moves_scroll_a_card_of_a_long_grid_in() {
+    let mut harness = many(1000, None);
+    harness.focus(Role::Row, "Card 0").run();
+    let expect_shown = |harness: &Harness<'_, Many>, name: &str, place: usize| {
+        assert_eq!(focused_label(harness).as_deref(), Some(name));
+        let card = harness.get_by_role_and_label(Role::Row, name);
+        let rect = card.rect();
+        assert!(
+            rect.min.y >= -1.0 && rect.max.y <= 401.0,
+            "{name} at {rect:?}"
+        );
+        assert_eq!(card.accesskit_node().data().position_in_set(), Some(place));
+    };
+    harness.press(Key::End).run();
+    expect_shown(&harness, "Card 999", 999);
+    assert!(harness.state().drawn <= 24, "{}", harness.state().drawn);
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::ArrowUp).run();
+    expect_shown(&harness, "Card 991", 991);
+    harness.press(Key::Home).run();
+    expect_shown(&harness, "Card 0", 0);
+    harness.event(egui::Event::Text("Card 5".to_owned()));
+    harness.run();
+    expect_shown(&harness, "Card 5", 5);
+}
+
+// RC-CARD-5.5: a card whose control has the focus stays drawn while the reader scrolls on.
+#[test]
+fn a_card_with_the_focus_inside_stays_drawn() {
+    let mut harness = many(1000, None);
+    harness.focus(Role::Button, "Open c3").run();
+    harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
+    for _ in 0..10 {
+        harness.event(super::support::wheel_event(egui::vec2(0.0, -400.0)));
+        harness.run();
+    }
+    assert_eq!(focused_label(&harness).as_deref(), Some("Open c3"));
+    let card = harness.get_by_role_and_label(Role::Row, "Card 3");
+    assert!(card.rect().max.y < 0.0, "scrolled away: {:?}", card.rect());
+}
