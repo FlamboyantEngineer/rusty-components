@@ -550,6 +550,7 @@ fn toolbar_row_moves_tools_into_a_more_menu() {
     assert!(!harness.shows_label("Tool 7"));
     harness.get_by_label_contains("more items").click();
     harness.run();
+    assert_eq!(*harness.state(), None, "opening the menu chooses nothing");
     harness.click(Role::MenuItem, "Tool 7").run();
     assert_eq!(harness.state().as_deref(), Some("tool-7"));
 }

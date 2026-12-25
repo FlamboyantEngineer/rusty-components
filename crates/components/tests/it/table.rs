@@ -2703,3 +2703,20 @@ fn assistive_technology_focuses_any_row() {
         assert!(harness.has_focus(role, name), "{name}");
     }
 }
+
+// RC-TABLE-17.3: an edit made while an earlier one still waits for the owner reaches the undo
+// history too.
+#[test]
+fn undo_reverts_every_edit_the_owner_still_holds() {
+    let mut harness = editing_table(fruit());
+    harness.run();
+    harness.state_mut().saves_first = true;
+    rename(&mut harness, "Apple", "Pear");
+    rename(&mut harness, "Banana", "Plantain");
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(
+        reported_names(&harness),
+        ["Pear", "Plantain", "Banana", "Apple"]
+    );
+}

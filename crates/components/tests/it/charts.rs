@@ -1507,3 +1507,21 @@ fn a_lines_active_index_is_the_hosts() {
         assert_eq!(*harness.state(), Some(("a".to_owned(), index)), "{name}");
     }
 }
+
+// RC-CHART-6.4: the table's rows stand in the order of x, whichever series has the point.
+#[test]
+fn line_table_orders_its_rows_by_x() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 360.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("samples", "Samples")
+                .series(LineSeries::new("a", "First", [(1.0, 10.0), (3.0, 30.0)]))
+                .series(LineSeries::new("b", "Second", [(2.0, 20.0)]))
+                .default_table_view(true)
+                .show(ui);
+        });
+    harness.run();
+    let headers = super::support::names_of(&harness, Role::RowHeader);
+    assert_eq!(headers, ["1", "2", "3"]);
+    let _ = harness.get_by_role_and_label(Role::Cell, "30");
+}

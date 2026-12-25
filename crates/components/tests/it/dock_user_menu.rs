@@ -16,12 +16,14 @@ struct Person {
     expanded: bool,
     mode: AppearanceMode,
     picked: Vec<String>,
+    appearance_changes: usize,
 }
 
 /// A start panel named Navigation with the person's menu at its foot.
 fn show(ui: &mut egui::Ui, person: &mut Person, id: &str, expanded: bool, overlay_below: f32) {
     let mut mode = person.mode;
     let mut picked = Vec::new();
+    let mut changes = 0;
     let response = DockPanel::new(id, "Navigation")
         .position(DockPosition::Start)
         .default_expanded(expanded)
@@ -30,7 +32,8 @@ fn show(ui: &mut egui::Ui, person: &mut Person, id: &str, expanded: bool, overla
         .user_menu(
             DockUserMenu::new("Maria Santos", |menu| {
                 menu.section("Maria Santos");
-                let _ = menu.ui().add(DockUserAppearance::new(&mut mode));
+                let appearance = menu.ui().add(DockUserAppearance::new(&mut mode));
+                changes += usize::from(appearance.changed());
                 if menu.add(MenuItem::new("Logout")).clicked() {
                     picked.push("Logout".to_owned());
                 }
@@ -42,6 +45,7 @@ fn show(ui: &mut egui::Ui, person: &mut Person, id: &str, expanded: bool, overla
     person.expanded = response.state.expanded;
     person.mode = mode;
     person.picked.extend(picked);
+    person.appearance_changes += changes;
 }
 
 fn harness(
@@ -120,6 +124,7 @@ fn user_appearance_picks_a_mode_and_keeps_the_menu_open() {
     harness.get_by_role_and_label(Role::Group, "Theme");
     harness.click(Role::MenuItemRadio, "Dark appearance").run();
     assert_eq!(harness.state().mode, AppearanceMode::Dark);
+    assert_eq!(harness.state().appearance_changes, 1);
     assert!(harness.shows_label("Logout"));
 }
 

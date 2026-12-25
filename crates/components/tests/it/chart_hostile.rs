@@ -540,3 +540,13 @@ fn date_axes_reach_the_ends_of_the_calendar() {
         assert_eq!(harness.query_all_by_role(Role::Image).count(), 2);
     }
 }
+
+// RC-CHART-4.6: a chart takes the height, a donut the diameter, it is told.
+#[test]
+fn charts_take_the_height_they_are_told() {
+    let harness = drawn(vec2(900.0, 3000.0), |ui| sized_charts(ui, 400.0));
+    for label in ["Line", "Scatter", "Bars", "Donut"] {
+        let height = harness.rect_of_label(label).height();
+        assert!((400.0..=500.0).contains(&height), "{label} {height}");
+    }
+}

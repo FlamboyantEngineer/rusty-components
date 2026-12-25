@@ -246,6 +246,7 @@ fn multiple_combobox_shows_chips() {
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().values, ["pear", "cherry"]);
     assert!(harness.state().open);
+    assert_eq!(harness.state().changes, [ComboboxChangeReason::Select]);
     harness.click(Role::Button, "Remove Pear").run();
     assert_eq!(harness.state().values, ["cherry"]);
     assert_eq!(

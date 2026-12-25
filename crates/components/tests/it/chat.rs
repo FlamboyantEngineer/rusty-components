@@ -2267,3 +2267,109 @@ fn boxes(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
         found.push(frame.clone());
     }
 }
+
+/// A chat with the assistant that shows `part` in a reply and logs what the reader answers it.
+fn asking(part: ChatPart) -> Harness<'static, Vec<String>> {
+    let messages = vec![
+        message("q1", Some("me"), "2026-03-02T10:00:00Z", "Find a route."),
+        ChatMessageData::new("r1", Some("bot"), "2026-03-02T10:00:05Z", vec![part]),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui_state(
+            move |ui, log: &mut Vec<String>| {
+                let participants = people();
+                let out = Chat::new("chat", &messages, &participants, "me")
+                    .preset(ChatPreset::Assistant)
+                    .approvals(true, true, true)
+                    .questions(true, true)
+                    .now(NOW)
+                    .show(ui);
+                let name = |target: &rusty_components::ChatRequestTarget| {
+                    format!("{} {}", target.message_id, target.part_id)
+                };
+                if let Some((target, denial)) = &out.denied {
+                    let reason = denial.reason.as_deref().unwrap_or("-");
+                    log.push(format!("denied {} {reason}", name(target)));
+                }
+                if let Some(target) = &out.always_allowed {
+                    log.push(format!("always {}", name(target)));
+                }
+                if let Some((target, answers)) = &out.answered {
+                    log.push(format!("answered {} {}", name(target), answers.len()));
+                }
+                if let Some(target) = &out.dismissed_question {
+                    log.push(format!("dismissed {}", name(target)));
+                }
+            },
+            Vec::new(),
+        );
+    harness.run_steps(4);
+    harness
+}
+
+// RC-CHAT-PARTS-3.5: in a chat, an answered and a dismissed question reach the owner by their
+// message and part.
+#[test]
+fn a_chat_reports_answered_and_dismissed_questions() {
+    let question = || {
+        ChatPart::Question(rusty_components::ChatQuestionData {
+            id: "ask".to_owned(),
+            questions: vec![rusty_components::ChatQuestionItem {
+                options: vec![rusty_components::ChatQuestionOption::new("yes", "Yes")],
+                ..rusty_components::ChatQuestionItem::new(
+                    "go",
+                    "Go ahead?",
+                    rusty_components::QuestionSelection::Single,
+                )
+            }],
+            status: rusty_components::ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        })
+    };
+    let mut harness = asking(question());
+    harness.click(Role::RadioButton, "Yes").run_steps(3);
+    harness.click(Role::Button, "Submit").run_steps(3);
+    assert_eq!(*harness.state(), ["answered r1 ask 1"]);
+
+    let mut harness = asking(question());
+    harness.click(Role::Button, "Dismiss").run_steps(3);
+    assert_eq!(*harness.state(), ["dismissed r1 ask"]);
+}
+
+// RC-CHAT-PARTS-3.5, RC-CHAT-TOOL-CALL-4.2: in a chat, a denied and an always allowed call reach
+// the owner.
+#[test]
+fn a_chat_reports_denied_and_always_allowed_calls() {
+    let call = || {
+        let mut call = ToolCallData::new("c1", "send_mail");
+        call.status = ToolCallStatus::ApprovalRequested;
+        call.approval = Some(ToolApproval::default());
+        ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+            call,
+            grouping: rusty_components::ToolGrouping::Standalone,
+            default_expanded: None,
+        })
+    };
+    let mut harness = asking(call());
+    harness.click(Role::Button, "Deny").run_steps(4);
+    harness.click(Role::Button, "Send").run_steps(4);
+    assert_eq!(*harness.state(), ["denied r1 c1 -"]);
+
+    let mut harness = asking(call());
+    harness.click(Role::Button, "Always allow").run_steps(4);
+    assert_eq!(*harness.state(), ["always r1 c1"]);
+}
+
+// RC-CHAT-4.3: a chat between people has an emoji button in its composer; one with the
+// assistant has none.
+#[test]
+fn a_chat_between_people_has_an_emoji_button() {
+    for (preset, count) in [(ChatPreset::Standard, 1), (ChatPreset::Assistant, 0)] {
+        let mut harness = harness(host(Vec::new(), preset));
+        harness.run_steps(4);
+        let buttons = names_of(&harness, Role::Button);
+        let emoji = buttons.iter().filter(|name| name.contains("moji"));
+        assert_eq!(emoji.count(), count, "{preset:?}: {buttons:?}");
+    }
+}

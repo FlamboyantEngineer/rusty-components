@@ -914,3 +914,20 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
     harness.event(primary(edge, false));
     harness.run();
 }
+
+// RC-TABLE-2.5: a change of the search is reported once, in `query_changed`.
+#[test]
+fn typing_in_the_search_is_reported() {
+    let rows = vec![item("apple", "Red"), item("fig", "Green")];
+    let mut harness = show(sheet(rows, |table| table.filterable(true)));
+    let changes = |harness: &Harness<'_, Sheet>| {
+        let seen = harness.state().seen.iter();
+        seen.filter(|response| response.query_changed).count()
+    };
+    assert_eq!(changes(&harness), 0);
+    harness.focus_label("Filter rows").run();
+    harness.event(Event::Text("e".to_owned()));
+    harness.run();
+    assert_eq!(changes(&harness), 1);
+    assert_eq!(harness.state().state.query, "e");
+}

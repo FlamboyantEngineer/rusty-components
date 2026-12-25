@@ -496,6 +496,12 @@ fn rc_diagram_canvas_5_2_escape_gives_up_a_started_connection() {
     harness.click_label("Inlet, out").run();
     focus_node(&mut harness, "Outlet");
     press_key(&mut harness, Key::Escape, Modifiers::NONE);
+    assert!(
+        harness
+            .query_by_label_contains("Connection cancelled")
+            .is_some(),
+        "assistive technology hears it"
+    );
     focus_node(&mut harness, "Outlet");
     press_key(&mut harness, Key::Enter, Modifiers::NONE);
     assert_eq!(harness.state().connected, None);

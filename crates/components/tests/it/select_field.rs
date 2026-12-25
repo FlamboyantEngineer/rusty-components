@@ -268,6 +268,10 @@ fn the_search_box_filters_the_options() {
         names_of(&harness, Role::ListBoxOption),
         ["Apple", "Apricot"]
     );
+    harness.event(egui::Event::Text("zz".into()));
+    harness.run();
+    assert_eq!(names_of(&harness, Role::ListBoxOption), [""; 0]);
+    harness.get_by_label("No results");
     let mut harness = single(|select| select);
     open(&mut harness);
     assert!(!harness.shows_label("Filter Fruit"));
@@ -312,6 +316,7 @@ fn multiple_toggles_options_and_shows_chips() {
     assert_eq!(trigger_text(&harness), "2 selected");
     harness.click(Role::ListBoxOption, "Apple").run();
     assert_eq!(harness.state().values, ["pear"]);
+    assert_eq!(harness.state().changes, 3, "one for each press");
     assert!(harness.shows_label("Remove Pear"));
 }
 
@@ -604,9 +609,11 @@ fn tree_multiple_propagates_through_branches() {
     open(&mut harness);
     press_row(&mut harness, "Europe");
     press_row(&mut harness, "Norway");
+    assert_eq!(harness.state().changes, 0, "expanding chooses nothing");
     press_row(&mut harness, "Oslo");
     press_row(&mut harness, "Bergen");
     assert_eq!(harness.state().values, ["oslo", "bergen"]);
+    assert_eq!(harness.state().changes, 2);
     assert_eq!(trigger_text(&harness), "1 selected");
     let norway = harness.get_by_role_and_label(Role::TreeItem, "Norway");
     assert_eq!(norway.accesskit_node().is_selected(), Some(true));
