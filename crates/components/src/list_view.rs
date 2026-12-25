@@ -741,7 +741,8 @@ impl ListView {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                EmptyState::new("Loading")
+                EmptyState::new("")
+                    .description("Loading")
                     .variant(EmptyVariant::Loading)
                     .size(Size::Sm)
                     .show(ui, |_| ());

@@ -595,7 +595,10 @@ impl<T> Board<'_, T> {
                         if open && cell.is_empty() {
                             let text = self.empty_text.as_deref().unwrap_or(strings::NO_CARDS);
                             cell_ui.vertical_centered(|ui| {
-                                EmptyState::new(text).size(Size::Sm).show(ui, |_| {});
+                                EmptyState::new("")
+                                    .description(text)
+                                    .size(Size::Sm)
+                                    .show(ui, |_| {});
                             });
                         }
                         if open && self.add_card {

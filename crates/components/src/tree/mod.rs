@@ -1015,7 +1015,7 @@ impl<'a> Tree<'a> {
         if let Some(icon) = node.icon
             && custom.is_none()
         {
-            let side = tokens.icon_size_sm;
+            let side = tokens.icon_size_lg;
             icon.paint(
                 &painter,
                 Rect::from_min_size(pos2(x, center - side / 2.0), vec2(side, side)),
