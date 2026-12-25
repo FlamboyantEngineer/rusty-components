@@ -927,3 +927,20 @@ fn every_reply_shows_when_the_limit_is_the_largest() {
         assert_eq!(articles(&harness), 6, "{limit}");
     }
 }
+
+// RC-COMMENT-THREAD-1.11: resting on the status icon shows its name.
+#[test]
+fn the_status_icon_has_a_tooltip() {
+    let mut harness = built(two_comments(), |thread| {
+        thread.resolved(true).status_icon_only(true)
+    });
+    let icon = harness.rect_of(Role::Image, "Resolved").center();
+    let shown = |harness: &Harness<'_, Reported>| {
+        let texts = super::drawing::painted_texts(harness);
+        texts.iter().any(|text| text.text == "Resolved")
+    };
+    assert!(!shown(&harness), "the icon alone");
+    harness.event(egui::Event::PointerMoved(icon));
+    harness.run_steps(10);
+    assert!(shown(&harness));
+}
