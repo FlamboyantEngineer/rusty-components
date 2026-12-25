@@ -12,7 +12,11 @@
   by hand. `npm run check-sync` in `tools/` fails when either is stale against a ui-components
   checkout.
 - **1.3** Two flavors, each light and dark: `Reference` (the reference stylesheet, the labs'
-  default) and `Shadcn` (shadcn/ui's neutral theme through the bridge).
+  default) and `Shadcn` (shadcn/ui's neutral theme through the bridge). In `Shadcn` buttons,
+  badges, banners, tabs, segmented choices and switches draw the look of their stylesheets in
+  ui-components' `labs/shadcn/` (RC-BUTTON-1.12, RC-BADGE-1.2, RC-BANNER-1.7, RC-TABS-1.12,
+  RC-SEGMENTED-1.9, RC-SWITCH-1.4), as text fields and the PIN field do; every other widget follows
+  the tokens only and keeps the shapes of the reference look.
 
 ## RC-THEME-2 Styles
 
@@ -27,7 +31,8 @@
 - **2.4** `Theme::mix` is CSS `color-mix(in srgb, …)`, alpha included, for the tints the
   stylesheets compute per component.
 - **2.5** A disabled widget is dimmed to the disabled opacity once: by its own colors when it is
-  disabled itself, by egui when the `Ui` around it is, and once when both are.
+  disabled itself, by egui when the `Ui` around it is, and once when both are. A text
+  control is not dimmed (RC-FIELD-2.1).
 - **2.6** A disabled control fades as one picture, as CSS `opacity` does: its fill is see-through at
   the disabled opacity, and a mark on that fill is `Theme::disabled_on`, the mark mixed with the
   canvas, so white text on the accent stays readable.

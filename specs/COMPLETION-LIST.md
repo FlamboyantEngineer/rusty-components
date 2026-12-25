@@ -24,7 +24,8 @@ match is laid out), hook classes and caller attributes.
 - **1.2** Each item is an option in a listbox named "Suggestions" (or `label`), named by its
   label and description separated by a space. Options line up in content-sized kind, label and
   description columns (`min-height: var(--ref-control-height-xs); padding: 2px 6px`; the listbox
-  `max-height: 240px; padding: 3px`, scrolling): a kind is a small tag tinted by what it names
+  `max-height: 240px; padding: 3px`, scrolling): a kind is a small tag in the text color tinted by what it
+  names
   (keywords and operators, functions, methods and snippets, fields, properties and columns,
   values, variables and constants, people and mentions each in their own category color, others
   muted); the description is quieter, at most 12em, truncated. The option at `active` is

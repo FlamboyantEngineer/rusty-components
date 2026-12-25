@@ -43,6 +43,11 @@
   its rounded ends. While it is on, one pixel of the ground shows between the dashes and the fill,
   since both are in the accent color; ui-components draws the dashes on the fill, where they cannot
   be seen.
+- **1.4** The shadcn flavor draws `labs/shadcn/switch.css`: tracks of 24×14, 28×16, 32×18.4 and
+  36×20 px without an edge, thumbs of 12, 14, 16 and 18 px, the label in medium type. An off track is
+  the input color (80% of it in dark). The thumb is the page's color, in dark the text color while
+  off and the ink of the accent while on. An invalid track is edged in danger within a 3 px ring of
+  20% danger; the focused one has the ring of a control; a read-only thumb is 4 px smaller.
 
 ## RC-SEGMENTED-1 Segmented choice
 
@@ -60,6 +65,10 @@
   it for assistive technology.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over
   `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)).
+- **1.9** The shadcn flavor draws `labs/shadcn/segmented-choice.css`: no frame and no lines between
+  the segments, which are as tall as the control, 8 px padded (6 at `Xs`) in medium type. An invalid
+  group has a 3 px ring of 20% danger round it. In dark the segments lie on the field fill, so the
+  chosen one, the selected color over it, is lighter than any ground the group stands on.
 
 ## RC-TABS-1 Tabs
 
@@ -94,6 +103,11 @@
   selected one, else the first that is not disabled. Assistive technology can focus any tab.
 - **1.11** The tab list is named by `.label` (`TabsList`'s `aria-label`) and holds its tabs for
   assistive technology, which hears the current one as selected (`aria-selected`).
+- **1.12** The shadcn flavor draws `labs/shadcn/tabs.css`: the list is a pill on the surface, as tall
+  as a control and as wide as its tabs with 3 px of padding, without a rule or accent bar. Its tabs
+  are 7 px lower than the control, 6 px padded (8 at `Lg`) in medium type, the text color at 60%, in
+  full while hovered or selected; the selected one is a raised chip of the page's color, in dark 30%
+  of the input color in its border. The focused one has the ring of a control.
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 

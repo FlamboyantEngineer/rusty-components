@@ -38,6 +38,11 @@ ui-components follows a link to its own page through the provider's `navigate`
 - **1.1** A pill 18, 22 or 26 px tall in tone neutral, info, success, warning or danger and
   variant subtle (tinted wash and border), solid, outline or ghost, with an optional glyph. The
   1 px border is part of its width, as `box-sizing: border-box` makes it.
+- **1.2** The shadcn flavor draws `labs/shadcn/badge.css`, counts included: a middle badge is 20 px
+  tall in the xs type with 12 px glyphs, 6 px before one. Subtle and solid badges have no edge:
+  neutral ones fill with the surface and with the accent, toned ones with 10% of the tone (danger
+  20% in dark) under text in the tone, and with the tone. An outline badge has the border and the
+  text color in every tone.
 
 ## RC-BADGE-2 Count badge
 

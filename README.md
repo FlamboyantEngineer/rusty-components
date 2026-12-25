@@ -25,7 +25,7 @@ These are screenshots of the labs ([how they are made](docs/images/README.md)).
 | Crate | What it holds |
 | --- | --- |
 | `rusty-components` | The widgets, under the names ui-components gives them |
-| `rusty-theme` | The design tokens (colors, type, sizes, radii, shadows, motion) as egui styles for light and dark, in two looks: the reference stylesheet and shadcn/ui's neutral theme; the Geist fonts |
+| `rusty-theme` | The design tokens (colors, type, sizes, radii, shadows, motion) as egui styles for light and dark, in two looks: the reference stylesheet and shadcn/ui's neutral theme, whose own shapes the basic controls take (RC-THEME-1.3); the Geist fonts |
 | `rusty-labs` | A lab per widget, native and on the web: every variant, size and state |
 
 egui's own widgets (labels, sliders, windows, scroll bars) pick up the theme too. For the theme

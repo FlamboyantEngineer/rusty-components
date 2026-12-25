@@ -12,7 +12,7 @@ use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
     Sense, Stroke, Ui, UiBuilder, accesskit::Live, accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use super::{CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, settle, stack_touch};
 use crate::{Button, Glyph, Tone, Variant};
@@ -805,7 +805,13 @@ impl<'a> Dialog<'a> {
                         ui.add_space((ui.available_width() - last).max(0.0));
                         let start = ui.cursor().min.x;
                         if let Some(action) = &cancel {
-                            let variant = action.variant.unwrap_or(Variant::Secondary);
+                            // `.ui-dialog__cancel[data-variant='secondary']` is the outline button in
+                            // labs/shadcn/button.css.
+                            let plain = match theme.flavor {
+                                Flavor::Reference => Variant::Secondary,
+                                Flavor::Shadcn => Variant::Outline,
+                            };
+                            let variant = action.variant.unwrap_or(plain);
                             let action = action.clone().enabled(action.enabled && dismiss);
                             let response = action_button(ui, &action, variant, false);
                             if focus_button && focus == DialogFocus::Cancel {

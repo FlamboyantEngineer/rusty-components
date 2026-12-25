@@ -7,7 +7,7 @@ use egui::{
     Align, Color32, Frame, IdSalt, Layout, Margin, Rect, Response, RichText, Stroke, Ui, UiBuilder,
     Vec2, accesskit::Live, accesskit::Role as AkRole, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::{
@@ -64,6 +64,7 @@ impl FeedbackAction {
     fn button(&self, size: Size) -> Button {
         let button = Button::new(self.label.as_str())
             .variant(Variant::Link)
+            .inline()
             .size(size)
             .pending(self.pending)
             .enabled(self.enabled);
@@ -346,8 +347,12 @@ impl Banner {
             .glyph
             .or_else(|| self.tone_glyph.then(|| self.tone.glyph()).flatten());
         let icon = tokens.icon_size_lg;
+        // One card with a hairline whatever the tone, in the shadcn look (RC-BANNER-1.7).
+        let card = theme.flavor == Flavor::Shadcn && !self.inline;
         let (fill, border) = if self.inline {
             (Color32::TRANSPARENT, Color32::TRANSPARENT)
+        } else if card {
+            (theme.raised(), theme.border())
         } else if self.tone == Tone::Neutral {
             (theme.surface(), theme.border())
         } else {
@@ -359,6 +364,8 @@ impl Banner {
         };
         let margin = if self.inline {
             Margin::ZERO
+        } else if card {
+            Margin::symmetric(10, 8) // labs/shadcn/banner.css: padding: 8px 10px
         } else {
             // padding: 8px 12px.
             Margin::symmetric(12, 8)
@@ -388,7 +395,7 @@ impl Banner {
                     let row = row_with_trail(
                         ui,
                         id,
-                        Align::Center,
+                        if card { Align::Min } else { Align::Center },
                         if has_icon { icon } else { 0.0 },
                         gap,
                         |ui| self.content(ui),
@@ -413,11 +420,21 @@ impl Banner {
                             }
                         },
                     );
+                    let middle = if card {
+                        // Beside the first line: `margin-block-start: 2px`.
+                        row.min.y + 2.0 + icon / 2.0
+                    } else {
+                        row.center().y
+                    };
                     let at = Rect::from_center_size(
-                        pos2(row.min.x + icon / 2.0, row.center().y),
+                        pos2(row.min.x + icon / 2.0, middle),
                         Vec2::splat(icon),
                     );
-                    let tone = self.tone.color(&theme);
+                    let tone = if card {
+                        self.card_ink(&theme)
+                    } else {
+                        self.tone.color(&theme)
+                    };
                     if self.pending {
                         Spinner::new().size(icon).color(tone).paint(ui, at);
                     } else if let Some(glyph) = glyph {
@@ -430,6 +447,16 @@ impl Banner {
             retry: false,
             action,
             dismissed,
+        }
+    }
+
+    /// The ink of a shadcn banner's title and glyph (labs/shadcn/banner.css): the text color, or
+    /// danger.
+    fn card_ink(&self, theme: &Theme) -> Color32 {
+        if self.tone == Tone::Danger {
+            theme.tokens.danger.color()
+        } else {
+            theme.text()
         }
     }
 
@@ -451,10 +478,27 @@ impl Banner {
         ui.scope_builder(builder, |ui| {
             live_region(ui, ui.unique_id(), role, live);
             ui.spacing_mut().item_spacing.y = 2.0;
-            let strong = theme.font(tokens.font_size_md, Weight::Strong);
+            let card = theme.flavor == Flavor::Shadcn;
+            let title = if card { Weight::Medium } else { Weight::Strong };
+            let strong = theme.font(tokens.font_size_md, title);
             let regular = theme.font(tokens.font_size_md, Weight::Regular);
-            // `.ui-banner { line-height: 1.4 }`; an inline banner inherits the document's 1.5.
-            let ratio = if self.inline { 1.5 } else { 1.4 };
+            // `.ui-banner { line-height: 1.4 }`, `calc(1.25 / 0.875)` in labs/shadcn/banner.css; an
+            // inline banner inherits the document's 1.5.
+            let ratio = match (self.inline, theme.flavor) {
+                (true, _) => 1.5,
+                (false, Flavor::Reference) => 1.4,
+                (false, Flavor::Shadcn) => 1.25 / 0.875,
+            };
+            let (title_ink, ink) = match (theme.flavor, self.tone) {
+                (Flavor::Reference, _) => (theme.text(), theme.text()),
+                (Flavor::Shadcn, Tone::Danger) => {
+                    let danger = self.card_ink(&theme);
+                    (danger, Theme::mix(theme.raised(), danger, 0.9))
+                }
+                (Flavor::Shadcn, Tone::Neutral | Tone::Info | Tone::Success | Tone::Warning) => {
+                    (theme.text(), theme.muted())
+                }
+            };
             let line_height = Some(tokens.font_size_md * ratio);
             if self.inline {
                 // One run of text: the title, 4 pixels, then the description.
@@ -478,7 +522,7 @@ impl Banner {
                 let words = ui.label(
                     RichText::new(&self.title)
                         .font(strong)
-                        .color(theme.text())
+                        .color(title_ink)
                         .line_height(line_height),
                 );
                 quiet(ui, &words);
@@ -487,7 +531,7 @@ impl Banner {
                 let words = ui.label(
                     RichText::new(&self.description)
                         .font(regular)
-                        .color(theme.text())
+                        .color(ink)
                         .line_height(line_height),
                 );
                 quiet(ui, &words);

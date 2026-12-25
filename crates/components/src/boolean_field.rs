@@ -271,7 +271,7 @@ impl Look {
     ) -> Control<Option<bool>> {
         let theme = Theme::of(ui);
         let size = self.size;
-        let (track_width, track_height, _) = switch_size(size);
+        let (track_width, track_height, _) = switch_size(size, theme.flavor);
         // A switch shows its state by position; only unset gets a caption (RC-BOOLEAN-FIELD-1.3).
         let caption = value.is_none().then(|| {
             galley(
@@ -299,6 +299,7 @@ impl Look {
             size,
             on: value,
             edge: state.edge(&theme),
+            invalid: state.invalid(),
             read_only: self.read_only,
             enabled,
         };

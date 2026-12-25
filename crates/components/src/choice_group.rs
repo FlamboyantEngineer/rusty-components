@@ -390,6 +390,7 @@ fn choice_row<K>(
     let mark_side = size.mark_size(tokens);
     // A disabled choice dims its button only; its description stays readable.
     let button = MarkRow {
+        weight: Weight::Regular,
         id: Some(id),
         size,
         mark: vec2(mark_side, mark_side),

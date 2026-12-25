@@ -581,7 +581,10 @@ impl Run {
 impl Combobox<'_> {
     /// Draws the combobox and its open list.
     pub fn show(self, ui: &mut Ui) -> ComboboxResponse {
-        crate::common::upright(ui, |ui| self.show_upright(ui))
+        let enabled = self.enabled;
+        crate::common::upright(ui, |ui| {
+            crate::common::text_control(ui, enabled, |ui| self.show_upright(ui))
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
@@ -970,11 +973,7 @@ impl Combobox<'_> {
 
     /// The input's text color: muted while it is disabled.
     fn text_color(&self, theme: &Theme, editable: bool) -> egui::Color32 {
-        if editable || self.read_only {
-            theme.text()
-        } else {
-            theme.muted()
-        }
+        crate::common::control_ink(theme, editable || self.read_only)
     }
 
     /// Paints the trailing controls: the toggle, hovered or while the list is `open`, the clear
@@ -993,7 +992,7 @@ impl Combobox<'_> {
         let icon_color = if editable {
             theme.text()
         } else {
-            theme.disabled(theme.muted())
+            theme.muted()
         };
         if toggle.hovered() || open {
             painter.rect_filled(toggle.rect, small_corner(&theme), theme.hover());

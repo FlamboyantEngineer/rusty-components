@@ -12,7 +12,10 @@ use crate::common::rove::{Group, focus_clicked};
 use crate::common::{part::slice_part, setters};
 use crate::{
     Glyph,
-    common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
+    common::{
+        access::accesskit_node, dashed_pill, focus_visible, galley, paint_focus_halo,
+        paint_focus_inset, wrapping_galley,
+    },
 };
 
 /// The outline ui-components draws 2 pixels off a focused mark (`outline-offset: 2px`).
@@ -23,6 +26,12 @@ pub(crate) fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, the
         Stroke::new(2.0, theme.focus()),
         StrokeKind::Inside,
     );
+}
+
+/// `--ref-shadcn-invalid-halo`: a 3 px ring of 20% danger round an invalid control.
+fn paint_invalid_halo(painter: &egui::Painter, rect: Rect, corner: CornerRadius, theme: &Theme) {
+    let halo = theme.tokens.danger_fill.color().gamma_multiply(0.2);
+    painter.rect_stroke(rect, corner, Stroke::new(3.0, halo), StrokeKind::Outside);
 }
 
 /// `.ui-checkbox + .ui-checkbox, .ui-switch + .ui-switch { margin-inline-start: 16px }`: a
@@ -68,6 +77,7 @@ pub(crate) struct MarkRow<'l> {
     pub mark: Vec2,
     pub gap: f32,
     pub label: &'l WidgetText,
+    pub weight: Weight,
     /// How the row fills a list's width, or `None` for one as wide as its parts.
     pub full: Option<FullRow<'l>>,
     pub sense: Sense,
@@ -85,7 +95,7 @@ impl MarkRow<'_> {
     /// Lays the label out in the room the row leaves beside the mark. `.ui-checkbox`: a label that
     /// wraps makes the row taller (RC-CHECKBOX-1.4).
     pub fn text(&self, ui: &Ui, theme: &Theme) -> Arc<Galley> {
-        let font = theme.control_font(self.size, Weight::Regular);
+        let font = theme.control_font(self.size, self.weight);
         let beside = self.mark.x + self.gap;
         let Some(full) = self.full else {
             let room = ui.available_width() - beside;
@@ -151,11 +161,12 @@ fn mark_row(
     size: Size,
     mark: Vec2,
     gap: f32,
-    label: &WidgetText,
+    (label, weight): (&WidgetText, Weight),
     theme: &Theme,
 ) -> (Rect, Response) {
     let enabled = ui.is_enabled();
     let row = MarkRow {
+        weight,
         id: None,
         size,
         mark,
@@ -269,7 +280,7 @@ impl Checkbox<'_> {
             self.size,
             Vec2::splat(side),
             MARK_GAP,
-            &self.label,
+            (&self.label, Weight::Regular),
             &theme,
         );
         if !self.read_only && crate::form::flips(ui, &response) {
@@ -416,18 +427,6 @@ pub(crate) struct RadioMark {
     pub read_only: bool,
 }
 
-/// `border-style: dashed` around the ring of a radio as wide as `rect`.
-fn dashed_ring(rect: Rect, stroke: Stroke) -> Vec<Shape> {
-    let radius = rect.width() / 2.0 - stroke.width / 2.0;
-    let points: Vec<_> = (0..=32)
-        .map(|step| {
-            let angle = step as f32 / 32.0 * std::f32::consts::TAU;
-            rect.center() + radius * vec2(angle.cos(), angle.sin())
-        })
-        .collect();
-    Shape::dashed_line(&points, stroke, 2.0, 2.0)
-}
-
 /// Paints a radio's ring into `rect`, its transition named by the radio's `id`, and returns its
 /// corner for the focus outline.
 pub(crate) fn paint_radio_mark(
@@ -462,7 +461,8 @@ pub(crate) fn paint_radio_mark(
             // `border: 1px dashed var(--ref-accent)`, and the filled ring a pixel inside it
             // (`inset: 1px; border-width: calc(size * 0.3 - 1px)`): the edge and that pixel are
             // taken half from the ring and half from the dot.
-            painter.extend(dashed_ring(rect, Stroke::new(1.0, accent)));
+            let stroke = Stroke::new(1.0, accent);
+            painter.extend(dashed_pill(rect.shrink(0.5), stroke));
             disc -= 2.0;
             dot -= 1.0;
         }
@@ -480,7 +480,7 @@ pub(crate) fn paint_radio_mark(
         painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
         let stroke = Stroke::new(width, fade(border));
         if look.read_only {
-            painter.extend(dashed_ring(rect, stroke));
+            painter.extend(dashed_pill(rect.shrink(stroke.width / 2.0), stroke));
         } else {
             crate::common::paint_ring(
                 painter,
@@ -552,7 +552,15 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, look: RadioMark) -> R
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
-    let (mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), MARK_GAP, label, &theme);
+    let label_look = (label, Weight::Regular);
+    let (mark, mut response) = mark_row(
+        ui,
+        size,
+        Vec2::splat(mark_side),
+        MARK_GAP,
+        label_look,
+        &theme,
+    );
     let picked = !look.read_only && crate::form::flips(ui, &response);
     if picked && !look.selected {
         response.mark_changed();
@@ -578,51 +586,22 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, look: RadioMark) -> R
 }
 
 /// A switch's track width, track height and thumb, in pixels (RC-SWITCH-1.1).
-pub(crate) fn switch_size(size: Size) -> (f32, f32, f32) {
+pub(crate) fn switch_size(size: Size, flavor: Flavor) -> (f32, f32, f32) {
+    if flavor == Flavor::Shadcn {
+        // labs/shadcn/switch.css.
+        return match size {
+            Size::Xs => (24.0, 14.0, 12.0),
+            Size::Sm => (28.0, 16.0, 14.0),
+            Size::Md => (32.0, 18.4, 16.0),
+            Size::Lg => (36.0, 20.0, 18.0),
+        };
+    }
     match size {
         Size::Xs => (22.0, 12.0, 6.0),
         Size::Sm => (26.0, 14.0, 8.0),
         Size::Md => (30.0, 18.0, 10.0),
         Size::Lg => (34.0, 20.0, 12.0),
     }
-}
-
-/// `border-style: dashed` along a pill whose stroke's middle is `rect`: dashes about 3 pixels long
-/// and as far apart, a whole number of them all the way round, each one bent line.
-fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<Shape> {
-    // Short enough that a piece of the smallest arc looks round.
-    const PIECE: f32 = 0.5;
-    let radius = rect.height() / 2.0;
-    let straight = (rect.width() - rect.height()).max(0.0);
-    let arc = std::f32::consts::PI * radius;
-    let length = 2.0 * (straight + arc);
-    // The point `at` pixels clockwise from the left end of the top edge.
-    let point = |at: f32| {
-        let (half, side) = if at < straight + arc {
-            (at, 1.0)
-        } else {
-            (at - straight - arc, -1.0)
-        };
-        let offset = if half < straight {
-            vec2(half - straight / 2.0, -radius)
-        } else {
-            let (sin, cos) = ((half - straight) / radius).sin_cos();
-            vec2(straight / 2.0 + radius * sin, -radius * cos)
-        };
-        rect.center() + side * offset
-    };
-    let count = (length / 6.0).round().max(1.0);
-    let dash = length / count / 2.0;
-    let pieces = (dash / PIECE).ceil().max(1.0);
-    (0..count as usize)
-        .map(|index| {
-            let start = index as f32 * dash * 2.0;
-            let points = (0..=pieces as usize)
-                .map(|piece| point(start + dash * piece as f32 / pieces))
-                .collect();
-            Shape::line(points, stroke)
-        })
-        .collect()
 }
 
 /// What a switch shows; `on` is `None` while its value is unset.
@@ -632,6 +611,7 @@ pub(crate) struct SwitchLook {
     pub on: Option<bool>,
     /// The border of an invalid or unsaved track, in place of its own.
     pub edge: Option<Color32>,
+    pub invalid: bool,
     pub read_only: bool,
     pub enabled: bool,
 }
@@ -645,11 +625,14 @@ pub(crate) fn paint_switch(
     look: SwitchLook,
     theme: &Theme,
 ) {
-    let (_, _, thumb) = switch_size(look.size);
+    let shadcn = theme.flavor == Flavor::Shadcn;
+    let (_, _, thumb) = switch_size(look.size, theme.flavor);
     let fade = |color| theme.faded(color, look.enabled);
     let on = look.on == Some(true);
     let border = if let Some(edge) = look.edge {
         edge
+    } else if shadcn && !look.read_only {
+        Color32::TRANSPARENT
     } else if response.hovered() && !look.read_only {
         theme.accent_ink()
     } else if on {
@@ -657,7 +640,14 @@ pub(crate) fn paint_switch(
     } else {
         theme.border_strong()
     };
-    let fill = if on { theme.accent() } else { theme.surface() };
+    let input = theme.tokens.field_border.color();
+    let fill = match (on, theme.flavor) {
+        (true, _) => theme.accent(),
+        (false, Flavor::Reference) => theme.surface(),
+        // `background: var(--input)`, in the dark 80% of it.
+        (false, Flavor::Shadcn) if theme.dark => input.gamma_multiply(0.8),
+        (false, Flavor::Shadcn) => input,
+    };
     let painter = ui.painter();
     let corner = rusty_theme::radius(track.height() / 2.0);
     let stroke = Stroke::new(1.0, fade(border));
@@ -668,6 +658,9 @@ pub(crate) fn paint_switch(
     // `.ui-switch[data-pressed]`.
     if response.is_pointer_button_down_on() && !look.read_only {
         paint_focus_inset(painter, track, corner, theme);
+    }
+    if shadcn && look.invalid {
+        paint_invalid_halo(painter, track, corner, theme);
     }
     let inset = (track.height() - 2.0 - thumb) / 2.0;
     let target = match look.on {
@@ -685,14 +678,32 @@ pub(crate) fn paint_switch(
     );
     let left = track.min.x + 1.0 + inset + travel * (track.width() - 2.0 - thumb - 2.0 * inset);
     let middle = pos2(left + thumb / 2.0, track.center().y);
+    // `[data-readonly] .ui-switch__thumb`: 4 px smaller in the same place.
+    let thumb = if shadcn && look.read_only {
+        thumb - 4.0
+    } else {
+        thumb
+    };
+    // The shadcn thumb is the page's color, but in the dark the text color off and the ink on.
+    let ink = match (on, theme.flavor) {
+        (true, Flavor::Reference) => theme.on_fill(),
+        (false, Flavor::Reference) => theme.border_strong(),
+        (true, Flavor::Shadcn) if theme.dark => theme.on_fill(),
+        (false, Flavor::Shadcn) if theme.dark => theme.text(),
+        (true | false, Flavor::Shadcn) => theme.canvas(),
+    };
     if on {
-        let ink = theme.faded_on(theme.on_fill(), look.enabled);
+        let ink = theme.faded_on(ink, look.enabled);
         crate::common::mark_painter(ui).circle_filled(middle, thumb / 2.0, ink);
     } else {
-        painter.circle_filled(middle, thumb / 2.0, fade(theme.border_strong()));
+        painter.circle_filled(middle, thumb / 2.0, fade(ink));
     }
     if focus_visible(response) {
-        paint_focus_outline(ui, track, corner, theme);
+        match theme.flavor {
+            Flavor::Reference => paint_focus_outline(ui, track, corner, theme),
+            // `outline: none; box-shadow: var(--ref-focus-halo)`.
+            Flavor::Shadcn => paint_focus_halo(painter, track, corner, theme),
+        }
     }
 }
 
@@ -743,13 +754,17 @@ impl Switch<'_> {
     fn draw(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let read_only = !self.of_view && crate::form::read_only(ui);
-        let (track_width, track_height, _) = switch_size(self.size);
+        let (track_width, track_height, _) = switch_size(self.size, theme.flavor);
+        let weight = match theme.flavor {
+            Flavor::Reference => Weight::Regular,
+            Flavor::Shadcn => Weight::Medium, // `.ui-switch__label`
+        };
         let (track, mut response) = mark_row(
             ui,
             self.size,
             vec2(track_width, track_height),
             8.0,
-            &self.label,
+            (&self.label, weight),
             &theme,
         );
         if !read_only && crate::form::flips(ui, &response) {
@@ -766,6 +781,7 @@ impl Switch<'_> {
                 size: self.size,
                 on: Some(on),
                 edge: None,
+                invalid: false,
                 read_only,
                 enabled,
             };
@@ -931,6 +947,39 @@ struct SegmentedLook {
     read_only: bool,
 }
 
+/// What the segments lie on: a bordered frame, or in the shadcn look nothing but the ring of an
+/// invalid group and, in dark, the fill of the fields beside it, so that the chosen segment is the
+/// lightest part on any ground (RC-SEGMENTED-1.9).
+fn paint_segments_frame(ui: &Ui, frame: Rect, corner: CornerRadius, invalid: bool, theme: &Theme) {
+    let fade = |color| theme.faded(color, ui.is_enabled());
+    let painter = ui.painter();
+    match theme.flavor {
+        Flavor::Reference => {
+            let border = if invalid {
+                theme.tokens.danger.color()
+            } else {
+                theme.border()
+            };
+            let stroke = Stroke::new(1.0, fade(border));
+            painter.rect(
+                frame,
+                corner,
+                fade(theme.canvas()),
+                stroke,
+                StrokeKind::Inside,
+            );
+        }
+        Flavor::Shadcn => {
+            if theme.dark {
+                painter.rect_filled(frame, corner, fade(theme.tokens.field_fill.color()));
+            }
+            if invalid {
+                paint_invalid_halo(painter, frame, corner, theme);
+            }
+        }
+    }
+}
+
 /// The segments' drawing and keys, shared by every value type: reports the group's response and
 /// the index picked this frame.
 fn segmented_core(
@@ -950,13 +999,23 @@ fn segmented_core(
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let height = size.control_height(tokens);
+    // labs/shadcn/segmented-choice.css: no frame and no rules between the segments, which are as
+    // tall as the control, 8 px padded (6 at xs) in medium type (RC-SEGMENTED-1.9).
+    let shadcn = theme.flavor == Flavor::Shadcn;
+    let edge = if shadcn { 0.0 } else { 1.0 };
     let padding = match size {
         Size::Xs => 6.0,
         Size::Sm => 8.0,
+        Size::Md | Size::Lg if shadcn => 8.0,
         Size::Md => 10.0,
         Size::Lg => 12.0,
     };
-    let font = theme.control_font(size, Weight::Regular);
+    let weight = if shadcn {
+        Weight::Medium
+    } else {
+        Weight::Regular
+    };
+    let font = theme.control_font(size, weight);
     let mut galleys: Vec<_> = labels
         .iter()
         .map(|label| galley(ui, (*label).clone(), font.clone()))
@@ -983,7 +1042,7 @@ fn segmented_core(
         })
         .collect();
     if icons.is_none() && !widths.is_empty() && ui.layout().is_vertical() && !ui.is_sizing_pass() {
-        let room = (ui.available_width() - 2.0).max(0.0);
+        let room = (ui.available_width() - edge * 2.0).max(0.0);
         let segments = Segments {
             labels,
             font: &font,
@@ -991,7 +1050,7 @@ fn segmented_core(
         };
         segments.fit(ui, room, equal, &mut widths, &mut galleys);
     }
-    let total: f32 = widths.iter().sum::<f32>() + 2.0;
+    let total: f32 = widths.iter().sum::<f32>() + edge * 2.0;
     let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
     crate::common::access::info_labeled(&group, Role::RadioGroup, ui.is_enabled(), name);
     // The segments are in the group for assistive technology as well (RC-SEGMENTED-1.8).
@@ -1001,24 +1060,22 @@ fn segmented_core(
             .max_rect(frame)
             .accessibility_parent(group.id),
     );
-    let corner = rusty_theme::radius(tokens.radius);
+    let radius = match size {
+        // `border-radius: min(calc(var(--radius) * 0.8), 10px)`.
+        Size::Xs | Size::Sm if shadcn => (tokens.radius * 0.8).min(10.0),
+        Size::Xs | Size::Sm | Size::Md | Size::Lg => tokens.radius,
+    };
+    let corner = rusty_theme::radius(radius);
     let enabled = ui.is_enabled();
     let fade = |color| theme.faded(color, enabled);
-    let border = if invalid {
-        tokens.danger.color()
-    } else {
-        theme.border()
-    };
-    ui.painter().rect(
-        frame,
-        corner,
-        fade(theme.canvas()),
-        Stroke::new(1.0, fade(border)),
-        StrokeKind::Inside,
-    );
+    paint_segments_frame(ui, frame, corner, invalid, &theme);
     let count = labels.len();
     // The first and the last segment follow the frame's corners inside its border.
-    let inner = corner.at_least(1) - 1;
+    let inner = if shadcn {
+        corner
+    } else {
+        corner.at_least(1) - 1
+    };
     let corner_at = |index: usize| CornerRadius {
         nw: if index == 0 { inner.nw } else { 0 },
         sw: if index == 0 { inner.sw } else { 0 },
@@ -1029,10 +1086,13 @@ fn segmented_core(
     // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
     // RC-SEGMENTED-1.6).
     if let Some(index) = selected_index {
-        let left = frame.min.x + 1.0 + slice_part(&widths, ..index).iter().sum::<f32>();
+        let left = frame.min.x + edge + slice_part(&widths, ..index).iter().sum::<f32>();
         let target = Rect::from_min_size(
-            pos2(left, frame.min.y + 1.0),
-            vec2(widths.get(index).copied().unwrap_or_default(), height - 2.0),
+            pos2(left, frame.min.y + edge),
+            vec2(
+                widths.get(index).copied().unwrap_or_default(),
+                height - edge * 2.0,
+            ),
         );
         let thumb = crate::motion::tween_within(
             ui.ctx(),
@@ -1051,7 +1111,7 @@ fn segmented_core(
         .and_then(|focused| (0..count).find(|index| focused == group.id.with(*index)))
         .or(selected_index)
         .unwrap_or(0);
-    let mut x = frame.min.x + 1.0;
+    let mut x = frame.min.x + edge;
     let mut pick = None;
     let mut moved = None;
     for (index, (label_text, (label, width))) in labels
@@ -1059,7 +1119,10 @@ fn segmented_core(
         .zip(galleys.into_iter().zip(widths.iter().copied()))
         .enumerate()
     {
-        let rect = Rect::from_min_size(pos2(x, frame.min.y + 1.0), vec2(width, height - 2.0));
+        let rect = Rect::from_min_size(
+            pos2(x, frame.min.y + edge),
+            vec2(width, height - edge * 2.0),
+        );
         let id = group.id.with(index);
         let sense = if !enabled {
             Sense::hover()
@@ -1090,7 +1153,7 @@ fn segmented_core(
         if !selected && response.hovered() && enabled && !read_only {
             painter.rect_filled(rect, segment_corner, theme.hover());
         }
-        if index > 0 {
+        if index > 0 && !shadcn {
             painter.vline(
                 rect.min.x - 0.5,
                 rect.y_range(),

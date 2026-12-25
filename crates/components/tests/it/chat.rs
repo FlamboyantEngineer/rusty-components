@@ -2463,3 +2463,63 @@ fn conversations_keep_their_own_drafts() {
     harness.run_steps(4);
     assert_eq!(draft(&harness), "Bring the map", "back in the first");
 }
+
+// RC-CHAT-1.13: an assistant's avatar is a rounded square and a person's a circle, and each takes
+// the color its name has everywhere else, in the messages, the header and the receipts.
+#[test]
+fn avatars_look_as_everywhere_else() {
+    use rusty_components::{Avatar, AvatarShape, Size};
+    // The corners and the fills of the boxes behind the initials.
+    let boxes = |harness: &Harness<'_, Host>, initials: &str| -> Vec<(f32, u8, egui::Color32)> {
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        crate::drawing::painted_texts(harness)
+            .into_iter()
+            .filter(|run| run.text == initials)
+            .filter_map(|run| {
+                let around = rects.iter().rev().find(|shape| {
+                    let side = shape.rect.width();
+                    shape.rect.contains(run.rect.center())
+                        && (side - shape.rect.height()).abs() < 0.1
+                        && side <= 32.0
+                })?;
+                Some((around.rect.width(), around.corner_radius.nw, around.fill))
+            })
+            .collect()
+    };
+    let alone = |avatar: fn() -> Avatar| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, _: &mut Host| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                ui.add(avatar().size(Size::Sm));
+            },
+            host(Vec::new(), ChatPreset::Standard),
+        );
+        harness.run();
+        harness
+    };
+    let ana = boxes(&alone(|| Avatar::new("Ana Lopez")), "AL");
+    let planner = boxes(
+        &alone(|| Avatar::new("Trip planner").shape(AvatarShape::Rounded)),
+        "TP",
+    );
+    let mut shown = host(
+        vec![
+            message("m1", Some("ana"), "2026-03-02T09:40:00Z", "Which boat?"),
+            message("m2", Some("bot"), "2026-03-02T09:50:00Z", "The later one."),
+        ],
+        ChatPreset::Standard,
+    );
+    shown.title = Some("Boat trip");
+    let mut harness = harness(shown);
+    harness.run();
+    for (initials, expected) in [("AL", ana), ("TP", planner)] {
+        let [expected] = expected.as_slice() else {
+            panic!("{initials} alone: {expected:?}");
+        };
+        let drawn = boxes(&harness, initials);
+        assert!(drawn.len() >= 2, "{initials} in the header and a message");
+        for found in drawn {
+            assert_eq!(found, *expected, "{initials}");
+        }
+    }
+}

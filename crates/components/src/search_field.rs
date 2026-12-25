@@ -180,7 +180,7 @@ impl<'a> SearchField<'a> {
         // `.ui-search-field { width: 240px; max-width: 100% }`.
         let width = self.width.unwrap_or(240.0).min(ui.available_width());
         crate::common::wrap_for(ui, width);
-        crate::common::enabled_ui(ui, enabled, |ui| match self.layout {
+        let content = |ui: &mut Ui| match self.layout {
             SearchLabelLayout::ControlOnly => {
                 let id = ui.make_persistent_id(salt);
                 let (response, _) = self.control(ui, id, width, enabled);
@@ -202,6 +202,12 @@ impl<'a> SearchField<'a> {
                     })
                     .inner
             }
+        };
+        crate::common::enabled_ui(ui, enabled, |ui| {
+            if !enabled {
+                crate::common::undim(ui);
+            }
+            content(ui)
         })
         .inner
     }
@@ -255,8 +261,7 @@ impl<'a> SearchField<'a> {
             pos2(rect.min.x + 8.0 + glyph_side / 2.0, rect.center().y),
             vec2(glyph_side, glyph_side),
         );
-        let glyph_color = theme.faded(theme.muted(), enabled);
-        Glyph::MagnifyingGlass.paint(ui.painter(), glyph_rect, glyph_color);
+        Glyph::MagnifyingGlass.paint(ui.painter(), glyph_rect, theme.muted());
 
         let show_clear = editable && !self.value.is_empty();
         // The clear button fits inside the frame: `calc(var(--ref-control-height) - 6px)`.
@@ -296,7 +301,6 @@ impl<'a> SearchField<'a> {
         let look = BareText {
             color: Some(color),
             placeholder: self.placeholder.as_deref(),
-            placeholder_color: (!enabled).then(|| theme.disabled(theme.muted())),
             enabled,
             locked: self.read_only,
             frame: Some(rect),

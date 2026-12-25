@@ -721,3 +721,34 @@ fn a_read_only_bar_is_read_and_not_changed() {
     assert!(!harness.shows(Role::Dialog, "Name"));
     assert!(harness.shows(Role::Button, "Remove filter Name contains plan"));
 }
+
+// RC-FILTER-BAR-2.1: the pill of an incomplete condition is edged in even dashes that follow its
+// round ends, 3 px long and 3 px apart.
+#[test]
+fn an_incomplete_chip_is_edged_in_even_dashes() {
+    let mut harness = bar(vec![condition(
+        "count",
+        FilterOperator::AtLeast,
+        FilterValue::Null,
+    )]);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let dashes = crate::widgets::lines_in(&harness, theme.border());
+    let points: Vec<egui::Pos2> = dashes.iter().flatten().copied().collect();
+    let pill = egui::Rect::from_points(&points);
+    let around = 2.0 * (pill.width() - pill.height()) + std::f32::consts::PI * pill.height();
+    let expected = (around / 6.0).round();
+    assert!(
+        (dashes.len() as f32 - expected).abs() <= 1.0,
+        "{} dashes on {around} px",
+        dashes.len()
+    );
+    let lengths: Vec<f32> = dashes
+        .iter()
+        .map(|dash| dash.array_windows().map(|[a, b]| a.distance(*b)).sum())
+        .collect();
+    assert!(
+        lengths.iter().all(|length| (length - 3.0).abs() < 0.3),
+        "{lengths:?}"
+    );
+}

@@ -7,7 +7,7 @@ use egui::{
     Color32, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense,
     Stroke, StrokeKind, Ui, accesskit, pos2, vec2,
 };
-use rusty_theme::{Theme, Weight};
+use rusty_theme::{Flavor, Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::common::keys::removal_pressed;
@@ -731,7 +731,13 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
         )
     };
     let fill = if look.selected {
-        theme.tint(theme.accent(), theme.tokens.tint)
+        // In the dark shadcn look the accent is a grey, whose tint looks like the surface of the
+        // other tags (RC-TAG-GROUP-1.4).
+        let share = match theme.flavor {
+            Flavor::Shadcn if theme.dark => theme.tokens.tint_strong,
+            Flavor::Reference | Flavor::Shadcn => theme.tokens.tint,
+        };
+        theme.tint(theme.accent(), share)
     } else {
         fill
     };

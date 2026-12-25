@@ -318,3 +318,48 @@ fn the_active_option_of_a_long_list_scrolls_into_view() {
         assert!(drawn < 60, "{drawn} drawn");
     }
 }
+
+// RC-COMPLETION-LIST-1.2: a kind reads in the text color on the tint of its category, in every look.
+#[test]
+fn kinds_read_on_their_tint() {
+    use rusty_theme::{Flavor, Theme};
+    for flavor in [Flavor::Reference, Flavor::Shadcn] {
+        for mode in [egui::Theme::Light, egui::Theme::Dark] {
+            let mut harness = Harness::new_ui(|ui| {
+                let items = [
+                    "keyword", "function", "field", "variable", "person", "other",
+                ]
+                .map(|kind| Completion::new("Pear").kind(kind));
+                let shown: Vec<&Completion> = items.iter().collect();
+                let anchor =
+                    egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(2.0, 16.0));
+                let _ =
+                    CompletionList::new(egui::Id::unique("kinds"), anchor, &shown).show(ui.ctx());
+            });
+            rusty_theme::install(&harness.ctx, flavor);
+            harness.ctx.set_theme(mode);
+            harness.run_steps(3);
+            let theme = Theme::of_ctx(&harness.ctx);
+            let tokens = theme.tokens;
+            for (kind, color) in [
+                ("keyword", tokens.category_0.color()),
+                ("function", tokens.category_2.color()),
+                ("field", tokens.category_5.color()),
+                ("variable", tokens.category_3.color()),
+                ("person", tokens.category_6.color()),
+                ("other", theme.muted()),
+            ] {
+                let word = crate::drawing::painted_text(&harness, kind);
+                assert_eq!(word.color, theme.text(), "{flavor:?} {mode:?} {kind}");
+                let tint = theme.tint(color, tokens.tint);
+                let tags = crate::drawing::fills_in(&harness, tint);
+                assert!(
+                    tags.iter().any(|tag| tag.contains_rect(word.rect)),
+                    "{flavor:?} {mode:?} {kind}: no tint behind the word"
+                );
+                let seen = crate::widget_drawing::contrast(word.color, tint);
+                assert!(seen >= 4.5, "{flavor:?} {mode:?} {kind}: {seen}");
+            }
+        }
+    }
+}

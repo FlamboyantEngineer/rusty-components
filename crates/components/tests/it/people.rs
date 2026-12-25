@@ -812,27 +812,16 @@ fn step_markers_draw_each_status() {
     let upcoming = painted_text(&harness, "3");
     assert_eq!(upcoming.color, theme.muted(), "the upcoming number");
     // The skipped marker: a dashed ring of short strokes around its centre.
-    let dashes: Vec<_> = shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border_strong()
-                && points.iter().all(|point| {
-                    ((point.x - (left + 900) as f32).powi(2)
-                        + (point.y - rings_y(&circles)).powi(2))
-                    .sqrt()
-                    .round()
-                        <= 10.0
-                })
-            {
-                Some(points[0].distance(points[1]))
-            } else {
-                None
-            }
+    let middle = egui::pos2((left + 900) as f32, rings_y(&circles));
+    let dashes: Vec<_> = crate::widgets::lines_in(&harness, theme.border_strong())
+        .into_iter()
+        .filter(|dash| {
+            dash.iter()
+                .all(|at| (at.distance(middle) - 9.5).abs() < 1.0)
         })
         .collect();
-    assert!(dashes.len() >= 8, "the skipped ring is dashed: {dashes:?}");
-    assert!(dashes.iter().all(|length| *length <= 3.5), "{dashes:?}");
+    // 3 px on 3 px round a ring 19 px across.
+    assert_eq!(dashes.len(), 10, "the skipped ring is dashed: {dashes:?}");
     let connectors: Vec<_> = painted_hlines(&shapes)
         .into_iter()
         .map(|(_, stroke)| stroke)

@@ -527,6 +527,8 @@ impl<'a> SettingsView<'a> {
                 };
                 let mut tree = Tree::new(id.with("tree"), label)
                     .actions(true)
+                    // `.ui-settings-view__tree.ui-tree { font-size: inherit }`.
+                    .inherit_size(theme.tokens.font_size_md)
                     .current(current)
                     .max_height(nav_rect.height());
                 if state.focus_current {

@@ -414,6 +414,45 @@ pub(crate) fn dashed_rect(
     egui::Shape::dashed_line(&rect_outline(rect, corner), stroke, dash, gap)
 }
 
+/// `border-style: dashed` along a pill whose stroke's middle is `rect`, a circle where it is
+/// square: dashes about 3 pixels long
+/// and as far apart, a whole number of them all the way round, each one bent line.
+pub(crate) fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<egui::Shape> {
+    // Short enough that a piece of the smallest arc looks round.
+    const PIECE: f32 = 0.5;
+    let radius = rect.height() / 2.0;
+    let straight = (rect.width() - rect.height()).max(0.0);
+    let arc = std::f32::consts::PI * radius;
+    let length = 2.0 * (straight + arc);
+    // The point `at` pixels clockwise from the left end of the top edge.
+    let point = |at: f32| {
+        let (half, side) = if at < straight + arc {
+            (at, 1.0)
+        } else {
+            (at - straight - arc, -1.0)
+        };
+        let offset = if half < straight {
+            egui::vec2(half - straight / 2.0, -radius)
+        } else {
+            let (sin, cos) = ((half - straight) / radius).sin_cos();
+            egui::vec2(straight / 2.0 + radius * sin, -radius * cos)
+        };
+        rect.center() + side * offset
+    };
+    let count = (length / 6.0).round().max(1.0);
+    let dash = length / count / 2.0;
+    let pieces = (dash / PIECE).ceil().max(1.0);
+    (0..count as usize)
+        .map(|index| {
+            let start = index as f32 * dash * 2.0;
+            let points = (0..=pieces as usize)
+                .map(|piece| point(start + dash * piece as f32 / pieces))
+                .collect();
+            egui::Shape::line(points, stroke)
+        })
+        .collect()
+}
+
 /// A dashed line along `path`, as [`egui::Shape::dashed_line`] draws it, with only the dashes near
 /// `clip`: a line as long as a year axis, or one that leaves a zoomed plot far behind, would
 /// otherwise make millions of them. They stand where they would on the whole path.
@@ -887,6 +926,64 @@ pub(crate) fn enabled_ui<R>(
 ) -> egui::InnerResponse<R> {
     let disables = !enabled && ui.is_enabled();
     ui.add_enabled_ui(!disables, content)
+}
+
+/// Sets how strong egui paints a disabled `ui`, from now on: at `alpha` in place of the opacity
+/// `Ui::disable` gave it.
+fn set_dim(ui: &mut Ui, alpha: f32) {
+    let old = ui.visuals().disabled_alpha();
+    if !ui.is_enabled() && old > 0.0 {
+        ui.set_opacity(ui.opacity() / old * alpha);
+    }
+    ui.visuals_mut().disabled_alpha = alpha;
+}
+
+/// Takes egui's fade off a disabled `ui`: what it holds draws its own disabled look, a text
+/// control the inactive fill and muted text, a button or a check box its colors dimmed
+/// (RC-FIELD-1.13).
+pub(crate) fn undim(ui: &mut Ui) {
+    set_dim(ui, 1.0);
+}
+
+/// Draws a text control, which while disabled keeps its frame and its muted text at full strength
+/// (`labs/reference/base.css`); the shadcn stylesheets of an input, a select and a combobox fade
+/// it as a whole instead (`opacity: 0.5`, RC-FIELD-2.1).
+pub(crate) fn text_control<R>(ui: &mut Ui, enabled: bool, content: impl FnOnce(&mut Ui) -> R) -> R {
+    if enabled && ui.is_enabled() {
+        return content(ui);
+    }
+    let theme = Theme::of(ui);
+    let alpha = match theme.flavor {
+        rusty_theme::Flavor::Reference => 1.0,
+        rusty_theme::Flavor::Shadcn => theme.tokens.disabled_opacity,
+    };
+    undimmed(ui, |ui| {
+        if ui.is_enabled() {
+            ui.multiply_opacity(alpha);
+        } else {
+            set_dim(ui, alpha);
+        }
+        content(ui)
+    })
+}
+
+/// Draws `content` with egui's fade [taken off](undim) `ui`, and puts the fade back after it.
+pub(crate) fn undimmed<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let kept = (ui.opacity(), ui.visuals().disabled_alpha());
+    undim(ui);
+    let out = content(ui);
+    ui.set_opacity(kept.0);
+    ui.visuals_mut().disabled_alpha = kept.1;
+    out
+}
+
+/// The text color of a [`text_control`]: muted while disabled, but the text's own where the shadcn
+/// stylesheet fades the control (`color: inherit`).
+pub(crate) fn control_ink(theme: &Theme, enabled: bool) -> egui::Color32 {
+    match theme.flavor {
+        rusty_theme::Flavor::Reference if !enabled => theme.muted(),
+        rusty_theme::Flavor::Reference | rusty_theme::Flavor::Shadcn => theme.text(),
+    }
 }
 
 /// Draws `content` top down in a block at most `width` wide. In a row or a grid cell the block

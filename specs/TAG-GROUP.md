@@ -24,7 +24,8 @@ reaches that tag's remove button (UIC-TAG-GROUP-2.1); Delete and Backspace remov
   focused tag. A tag with keyboard focus in a removable
   group is described by `strings::REMOVE_TAG_DESCRIPTION`.
 - **1.4** With a `selection_mode`, a press (or Enter and Space) selects a tag: single replaces the
-  selection, multiple toggles. A selected tag is filled with the accent tint over the canvas, a selectable
+  selection, multiple toggles. A selected tag is filled with the accent tint over the canvas
+  (the strong tint in dark shadcn, whose accent is a grey), a selectable
   tag the strong border on hover; `selection_changed` reports a change.
 - **1.5** Keyboard focus draws the focus ring 1 pixel outside the tag.
 - **1.6** With `read_only(true)` the group is as one that is not `removable`: its tags take focus and

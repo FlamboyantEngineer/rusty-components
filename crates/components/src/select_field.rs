@@ -536,23 +536,26 @@ impl SelectField<'_> {
         let left = run.open_changed == Some(false) || (trigger.lost_focus() && !run.memory.open);
         let (validation, actual) = self.validate(ui, &mut run, &value, left);
 
-        // Painting the trigger.
-        ui.painter().set(
-            frame_shape,
-            Shape::Vec(control_frame_shapes(
-                frame_rect,
-                &theme,
-                FrameState {
-                    focused: run.memory.open || (focus_visible(&trigger) && trigger.has_focus()),
-                    dirty: value != committed,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled: !enabled,
-                },
-            )),
-        );
-        let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
-        shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
+        // Painting the trigger: the chips of a disabled field keep their strength.
+        crate::common::text_control(ui, enabled, |ui| {
+            ui.painter().set(
+                frame_shape,
+                Shape::Vec(control_frame_shapes(
+                    frame_rect,
+                    &theme,
+                    FrameState {
+                        focused: run.memory.open
+                            || (focus_visible(&trigger) && trigger.has_focus()),
+                        dirty: value != committed,
+                        status: validation.status,
+                        read_only: self.options.read_only,
+                        disabled: !enabled,
+                    },
+                )),
+            );
+            let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
+            shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
+        });
         if let Some(clear) = &clear {
             paint_clear(ui, clear, self.options.size);
         }
@@ -1044,7 +1047,7 @@ impl TriggerText {
     fn paint(&self, ui: &Ui, line: Rect, font: egui::FontId, (disabled, texts): (bool, bool)) {
         let theme = Theme::of(ui);
         let painter = ui.painter();
-        let muted = theme.faded(theme.muted(), !disabled);
+        let muted = theme.muted();
         let center = line.center().y;
         let chevron =
             Rect::from_center_size(pos2(line.right() - 8.0 - 8.0, center), Vec2::splat(16.0));
@@ -1058,10 +1061,10 @@ impl TriggerText {
             glyph.paint(painter, spot, muted);
             x += 16.0 + 6.0;
         }
-        let color = if self.placeholder || disabled {
-            theme.muted()
+        let color = if self.placeholder {
+            muted
         } else {
-            theme.text()
+            crate::common::control_ink(&theme, !disabled)
         };
         // `.ui-select-field__value[data-missing] { font-style: italic }`.
         let text = crate::common::rich(&theme, self.text.as_str(), font.clone());

@@ -78,6 +78,9 @@ the transcript overlay, hook classes and caller attributes.
   sending messages show their delivery as a label, or faded with the words only in the message's
   name (`delivery_presentation`, `Fade`).
 - **1.12** The chat draws at any width, down to none, as in a panel dragged or animated closed.
+- **1.13** An assistant's avatar is a rounded square (`AvatarShape::Rounded`), a person's a circle,
+  in the messages, the header and the read receipts. The name picks its color, as everywhere else
+  a person is drawn.
 
 ## RC-CHAT-2 Message commands
 

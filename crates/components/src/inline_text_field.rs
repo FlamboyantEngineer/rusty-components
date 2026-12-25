@@ -103,7 +103,14 @@ impl<'a> InlineTextField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(mut self, ui: &mut Ui) -> InlineTextFieldResponse {
+    pub fn show(self, ui: &mut Ui) -> InlineTextFieldResponse {
+        if ui.is_enabled() {
+            return self.show_inner(ui);
+        }
+        crate::common::undimmed(ui, |ui| self.show_inner(ui))
+    }
+
+    fn show_inner(mut self, ui: &mut Ui) -> InlineTextFieldResponse {
         self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let salt = self.id_salt.unwrap_or_else(|| {
@@ -154,7 +161,11 @@ impl<'a> InlineTextField<'a> {
         let before = draft.text.clone();
         let background = ui.painter().add(egui::Shape::Noop);
         let look = BareText {
-            color: Some(theme.text()),
+            color: Some(if ui.is_enabled() {
+                theme.text()
+            } else {
+                theme.muted()
+            }),
             placeholder: self.placeholder.as_deref(),
             margin: Margin::symmetric(5, 3),
             min_size: vec2(width, line + 6.0),

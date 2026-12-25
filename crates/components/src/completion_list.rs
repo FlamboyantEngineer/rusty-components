@@ -613,9 +613,8 @@ impl ColumnFonts {
     fn row(&self, fonts: &mut FontsView<'_>, theme: &Theme, item: &Completion) -> RowLook {
         RowLook {
             kind: item.kind.as_ref().map(|kind| {
-                let color = kind_color(theme, kind);
-                let tag = fonts.layout_no_wrap(kind.clone(), self.tag.clone(), color);
-                (tag, color)
+                let tag = fonts.layout_no_wrap(kind.clone(), self.tag.clone(), theme.text());
+                (tag, kind_color(theme, kind))
             }),
             label: fonts.layout_no_wrap(item.label.clone(), self.label.clone(), theme.text()),
             description: item.description.as_ref().map(|text| {
@@ -682,8 +681,8 @@ impl Look {
     }
 }
 
-/// The tone of a kind's tag: keywords, functions, fields, values and people each in their own
-/// category color, others muted.
+/// The color a kind's tag is tinted with, under a word in the text color: keywords, functions,
+/// fields, values and people each in their own category color, others muted.
 fn kind_color(theme: &Theme, kind: &str) -> Color32 {
     let tokens = &theme.tokens;
     match kind {
@@ -741,7 +740,11 @@ fn option_row(ui: &mut Ui, theme: &Theme, look: &Look, item: &Completion, active
             rusty_theme::radius(tokens.radius_xs),
             theme.tint(*color, tokens.tint),
         );
-        painter.galley(tag_rect.center() - tag.size() / 2.0, tag.clone(), *color);
+        painter.galley(
+            tag_rect.center() - tag.size() / 2.0,
+            tag.clone(),
+            theme.text(),
+        );
     }
     x += look.kind_width;
     painter.galley(pos2(x, top), label, theme.text());
