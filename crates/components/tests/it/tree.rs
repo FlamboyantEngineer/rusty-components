@@ -10,7 +10,10 @@ use rusty_components::{
     TreeState,
 };
 
-use super::support::{Drive as _, focused_label, names_of};
+use super::{
+    drawing::{assert_draws_glyph, outline, painted_text},
+    support::{Drive as _, focused_label, names_of},
+};
 
 fn nodes() -> Vec<TreeNode> {
     vec![
@@ -868,7 +871,7 @@ fn label_color(harness: &Harness<'_, Lab>, text: &str) -> Option<egui::Color32> 
         })
 }
 
-// RC-TREE-4.3: rows are 28 px high at `Sm`, the default, 32 at `Md` and 40 at `Lg`; a picker
+// RC-TREE-4.3: rows are 23 px high at `Sm`, the default, 29 at `Md` and 35 at `Lg`; a picker
 // fades a disabled row as a whole instead of greying its text.
 /// Sizes one tree case.
 type TreeCase = fn(Tree<'_>) -> Tree<'_>;
@@ -876,9 +879,9 @@ type TreeCase = fn(Tree<'_>) -> Tree<'_>;
 #[test]
 fn tree_sizes_and_picker_rows() {
     let sizes: [(TreeCase, f32); 3] = [
-        (sized_small, 28.0),
-        (sized_medium, 32.0),
-        (sized_large, 40.0),
+        (sized_small, 23.0),
+        (sized_medium, 29.0),
+        (sized_large, 35.0),
     ];
     for (configure, height) in sizes {
         let mut harness = harness(configure);
@@ -1042,7 +1045,7 @@ fn page_keys_move_by_a_view_of_tree_rows() {
         .first()
         .and_then(|label| label.trim_start_matches("Row ").parse().ok())
         .expect("a row's number");
-    assert!((4..=7).contains(&by), "a page of {by} rows");
+    assert!((5..=9).contains(&by), "a page of {by} rows");
     assert_eq!(
         stops,
         [by, 2 * by, by, 0].map(|row| format!("Row {row}")),
@@ -1393,4 +1396,55 @@ fn a_disabled_row_is_not_renamed() {
     assert_eq!(focused_label(&harness).as_deref(), Some("Node c"));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().renamed, []);
+}
+
+// RC-TREE-1.2: a row draws 16 px icons and body text, and controls taller than its line raise every
+// row alike.
+#[test]
+fn rows_take_the_body_text_and_grow_with_their_controls() {
+    let mut harness = Harness::new_ui_state(
+        |ui, control: &mut f32| {
+            let nodes = [
+                TreeNode::new("a", "Pear").icon(rusty_components::Glyph::Folder),
+                TreeNode::new("b", "Plum"),
+            ];
+            let control = *control;
+            Tree::new("rows", "Rows").show(ui, &nodes, &mut TreeState::default(), |ui, node| {
+                if node.id == "a" && control > 0.0 {
+                    ui.allocate_response(egui::vec2(24.0, control), egui::Sense::hover());
+                }
+            });
+        },
+        0.0,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    assert_eq!(
+        painted_text(&harness, "Pear").format.font_id.size,
+        tokens.font_size
+    );
+    let row = harness.rect_of(Role::TreeItem, "Pear");
+    let shapes: Vec<egui::epaint::ClippedShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| row.contains_rect(clipped.shape.visual_bounding_rect()))
+        .cloned()
+        .collect();
+    assert_draws_glyph(
+        &outline(&shapes, theme.text()),
+        rusty_components::Glyph::Folder,
+        tokens.icon_size_lg,
+        theme.text(),
+        "the row's icon",
+    );
+    for (control, height) in [(28.0, 30.0), (0.0, 23.0)] {
+        *harness.state_mut() = control;
+        harness.run_steps(4);
+        for name in ["Pear", "Plum"] {
+            let row = harness.rect_of(Role::TreeItem, name);
+            assert!((row.height() - height).abs() < 0.5, "{name}: {row:?}");
+        }
+    }
 }

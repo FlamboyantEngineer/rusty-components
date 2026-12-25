@@ -12,7 +12,10 @@ use crate::common::rove::{Group, focus_clicked};
 use crate::common::{part::slice_part, setters};
 use crate::{
     Glyph,
-    common::{access::accesskit_node, dashed_pill, focus_visible, galley, paint_focus_inset, wrapping_galley},
+    common::{
+        access::accesskit_node, dashed_pill, focus_visible, galley, paint_focus_inset,
+        wrapping_galley,
+    },
 };
 
 /// The outline ui-components draws 2 pixels off a focused mark (`outline-offset: 2px`).

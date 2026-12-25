@@ -496,6 +496,8 @@ impl<'a> TreeCompare<'a> {
             let inner = frame.show(ui, |ui| {
                 let mut tree = Tree::new(id.with("tree"), self.label.clone())
                     .actions(true)
+                    // `.ui-tree-compare__tree { font-size: inherit }`.
+                    .inherit_size(theme.tokens.font_size_md)
                     .indent(INDENT)
                     .empty_text(strings::TREE_NO_DIFFERENCES)
                     .virtualized(self.virtualized)

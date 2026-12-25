@@ -13,9 +13,10 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **1.2** Every row has the same anatomy: indent of (level − 1) × `indent`, the 20 px expand button
   (or a spacer), the checkbox with `checkbox_selection`, the state marks when the current or
   selected rows are marked by a glyph, the icon, the label (truncated), the new mark, muted small
-  metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 28, 32 or
-  40 px tall at `Sm`, `Md` and `Lg`, with the radius; hover takes the hover fill, a press the
-  pressed fill. The label has priority over metadata. Metadata truncates to the remaining space
+  metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 23, 29 or
+  35 px tall at `Sm`, `Md` and `Lg` (a line of text or the expand button, and 1, 4 or 7 px of
+  padding), or higher, all alike, where the trailing controls need it, with the radius; hover
+  takes the hover fill, a press the pressed fill. The label has priority over metadata. Metadata truncates to the remaining space
   and disappears if even an ellipsis would overlap the trailing controls; it is part of the row's
   accessible description either way.
 - **1.3** The expand button draws a chevron to the end (down when expanded) or, with

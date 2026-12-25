@@ -220,6 +220,8 @@ struct TreeMemory {
     order: Arc<Vec<String>>,
     range: Range,
     rename: Option<Rename>,
+    /// The height of the tallest trailing controls that a line of text has no room for.
+    actions_height: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -280,6 +282,7 @@ pub struct Tree<'a> {
     selected_mark: SelectedMark,
     expand_glyph: ExpandGlyph,
     size: Size,
+    label_size: Option<f32>,
     picker: bool,
     loading: bool,
     empty: Option<String>,
@@ -312,6 +315,7 @@ impl<'a> Tree<'a> {
             selected_mark: SelectedMark::Tint,
             expand_glyph: ExpandGlyph::Chevron,
             size: Size::Sm,
+            label_size: None,
             picker: false,
             loading: false,
             empty: None,
@@ -359,7 +363,7 @@ impl<'a> Tree<'a> {
     setters! {
         /// Chevrons (the default) or plus and minus (RC-TREE-1.3).
         expand_glyph(glyph: ExpandGlyph) = glyph;
-        /// `Sm` (the default, 28 px rows), `Md` (32) or `Lg` (40) (RC-TREE-4.3).
+        /// `Sm` (the default, 23 px rows), `Md` (29) or `Lg` (35) (RC-TREE-4.3).
         size(size: Size) = size;
         /// A tree the reader picks one row from: unavailable rows grey out (RC-TREE-4.3).
         picker(picker: bool) = picker;
@@ -543,16 +547,34 @@ impl<'a> Tree<'a> {
         if x > at.x { x - at.x + 2.0 } else { 0.0 }
     }
 
+    /// Sets the labels at `size`, as a panel whose text the tree inherits (`font-size: inherit`).
+    pub(crate) fn inherit_size(mut self, size: f32) -> Self {
+        self.label_size = Some(size);
+        self
+    }
+
     fn indent_of(&self, theme: &Theme) -> f32 {
         self.indent.unwrap_or(theme.tokens.indent)
     }
 
-    fn row_height(&self) -> f32 {
-        match self.size {
-            Size::Xs | Size::Sm => 28.0,
-            Size::Md => 32.0,
-            Size::Lg => 40.0,
-        }
+    /// The size of the labels: `--ref-font-size`, unless what holds the tree sets another.
+    fn label_size(&self, theme: &Theme) -> f32 {
+        self.label_size.unwrap_or(theme.tokens.font_size)
+    }
+
+    /// A line of text, or the 20 px expand button where that is taller, between the padding of
+    /// `.ui-tree__item { padding-block: 1px }`, 4 and 7 px at md and lg (RC-TREE-1.2).
+    fn row_height(&self, theme: &Theme, actions: f32) -> f32 {
+        let padding = match self.size {
+            Size::Xs | Size::Sm => 1.0,
+            Size::Md => 4.0,
+            Size::Lg => 7.0,
+        };
+        theme
+            .line_height(self.label_size(theme))
+            .max(20.0)
+            .max(actions)
+            + padding * 2.0
     }
 
     fn selects(&self) -> bool {
@@ -653,7 +675,8 @@ impl<'a> Tree<'a> {
         } else {
             BTreeSet::new()
         };
-        let row_height = self.row_height();
+        let theme = Theme::of(ui);
+        let row_height = self.row_height(&theme, memory.actions_height);
         let virtualized = self
             .virtualized
             .unwrap_or(visits.len() > TREE_AUTO_VIRTUALIZE && !self.renamable);
@@ -682,7 +705,6 @@ impl<'a> Tree<'a> {
         {
             memory.typeahead.hold_space(ui, crate::fit::TYPEAHEAD_PAUSE);
         }
-        let theme = Theme::of(ui);
         let mut focused_row: Option<usize> = None;
         let mut pass = Pass {
             id,
@@ -690,6 +712,7 @@ impl<'a> Tree<'a> {
             state,
             response: &mut response,
             focused: &mut focused_row,
+            tallest: None,
             stop: stop.as_deref(),
             mixed: &mixed,
             shown,
@@ -763,6 +786,7 @@ impl<'a> Tree<'a> {
         }
         let members = crate::common::access::Members::of(ui);
         let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
+        let tallest = pass.tallest;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
         if let Some(focused) = *pass.focused {
             let view = outer.intersect(ui.clip_rect()).height();
@@ -779,6 +803,17 @@ impl<'a> Tree<'a> {
             .is_some_and(|pending| !shown_row(pending))
         {
             memory.pending_focus = None;
+        }
+        // Every row is as tall as the tallest controls need; a tree without any more is not.
+        let actions_height = match tallest {
+            Some(tall) if tall > row_height + 0.5 => tall,
+            None if !virtualized => 0.0,
+            Some(_) | None => memory.actions_height,
+        };
+        if (actions_height - memory.actions_height).abs() > 0.5 {
+            let first = memory.actions_height <= 0.0;
+            memory.actions_height = actions_height;
+            crate::common::lay_out_again(ui.ctx(), first, "the height of a tree row's controls");
         }
         response.focused.clone_from(&memory.focused);
         if focused_row.is_some() && memory.pending_focus.is_none() {
@@ -1080,6 +1115,11 @@ impl<'a> Tree<'a> {
         actions(&mut trail, node);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
+        if used > 0.5 {
+            // As tall as the row at least: the layout centres in it.
+            let tall = trail.min_rect().height();
+            pass.tallest = Some(pass.tallest.map_or(tall, |tallest| tallest.max(tall)));
+        }
         let reason = "a tree row's trailing width";
         crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         if custom.is_none() {
@@ -1113,13 +1153,13 @@ impl<'a> Tree<'a> {
                     ui,
                     Some(TextWrapMode::Truncate),
                     label_rect.width(),
-                    FontSelection::FontId(theme.font(tokens.font_size_md, weight)),
+                    FontSelection::FontId(theme.font(self.label_size(theme), weight)),
                 );
                 let top = center - text.size().y / 2.0;
                 let width = text.size().x;
                 painter.galley(pos2(x, top), text, text_color);
                 if current && self.current_mark == CurrentMark::Underline {
-                    let y = top + theme.tokens.font_size_md + 3.0; // text-underline-offset: 3px
+                    let y = top + self.label_size(theme) + 3.0; // text-underline-offset: 3px
                     painter.hline(x..=x + width, y, Stroke::new(1.0, text_color));
                 }
                 x + width
@@ -1321,7 +1361,11 @@ impl<'a> Tree<'a> {
             return;
         };
         let field_rect =
-            Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height() - 6.0));
+            // `.ui-tree__rename-input { padding: 1px 4px; border: 1px }` round a line of text.
+            Rect::from_center_size(
+                rect.center(),
+                vec2(rect.width(), (rect.height() - 2.0).min(25.0)),
+            );
         let edit_id = row_id.with("rename");
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
         // An untouched field follows the owner's name, and leaving it renames nothing.
@@ -1575,6 +1619,8 @@ struct Pass<'p, 'n> {
     state: &'p mut TreeState,
     response: &'p mut TreeResponse,
     focused: &'p mut Option<usize>,
+    /// The height the tallest trailing controls drawn took.
+    tallest: Option<f32>,
     stop: Option<&'p str>,
     mixed: &'p BTreeSet<String>,
     /// The visits the filter shows, while there is one.
