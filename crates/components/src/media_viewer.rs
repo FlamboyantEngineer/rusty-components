@@ -291,10 +291,13 @@ impl<'a> MediaViewer<'a> {
                 // order inside last frame's width.
                 let width_id = self.id.with("header-width");
                 let width: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
+                // As tall as Close and the row's own small controls.
+                let height = Size::Sm.control_height(Theme::of(ui).tokens);
                 let row = ui.allocate_ui_with_layout(
-                    vec2(width, 28.0),
+                    vec2(width, height),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
+                        ui.spacing_mut().interact_size.y = height;
                         ui.spacing_mut().item_spacing.x = 8.0;
                         header_actions(
                             ui,
