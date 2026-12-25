@@ -4,8 +4,6 @@
 mod image;
 mod path;
 
-use std::collections::HashMap;
-
 use egui::{
     Align, Id, Key, Layout, Pos2, Rect, Response, Sense, Shape, Stroke, TextFormat, Ui, UiBuilder,
     Vec2, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
@@ -953,42 +951,18 @@ fn forget_image(ui: &Ui, memory: &mut Memory) {
     }
 }
 
-/// The passes of its window an image may miss before egui's loaders forget it: a form that closed
-/// never asks for its image again. One that comes back is registered anew.
-const HIDDEN_PASSES: u64 = 60;
-
-/// The images registered with egui's loaders, with the window and the pass each was last shown in.
-#[derive(Default)]
-struct ShownImages(HashMap<String, (egui::ViewportId, u64)>);
-
-/// Notes that the image under `uri` is shown in this pass.
+/// Notes that the image under `uri` is shown in this pass. A form that closed never asks for its
+/// image again, so egui's loaders forget one no longer shown; one that comes back is registered
+/// anew.
 fn mark_shown(ctx: &egui::Context, uri: &str) {
-    let shown = (ctx.viewport_id(), ctx.cumulative_pass_nr());
-    let images = ctx.plugin_or_default::<ShownImages>();
-    images.lock().0.insert(uri.to_owned(), shown);
-}
-
-impl egui::Plugin for ShownImages {
-    fn debug_name(&self) -> &'static str {
-        "rusty-components/signature-images"
-    }
-
-    fn on_end_pass(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx();
-        let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
-        self.0.retain(|uri, (window, last)| {
-            let hidden = if *window == viewport {
-                pass.saturating_sub(*last) > HIDDEN_PASSES
-            } else {
-                // Its window closed.
-                ctx.input(|input| !input.raw.viewports.contains_key(window))
-            };
-            if hidden {
-                ctx.forget_image(uri);
-            }
-            !hidden
-        });
-    }
+    let key = Id::unique(("signature-image", uri));
+    ctx.data_mut(|data| data.insert_temp(key, uri.to_owned()));
+    crate::common::hidden::release_when_hidden(ctx, key, |ctx, key| {
+        if let Some(uri) = ctx.data_mut(|data| data.remove_temp::<String>(key)) {
+            ctx.forget_image(&uri);
+        }
+        true
+    });
 }
 
 fn hash_bytes(parts: &[&[u8]]) -> u64 {

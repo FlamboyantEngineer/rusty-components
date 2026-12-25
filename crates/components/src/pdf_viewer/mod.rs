@@ -597,7 +597,7 @@ impl<'a> PdfViewer<'a> {
             data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::default())))
                 .clone()
         });
-        release::mark_shown(ui.ctx(), id, &shared);
+        crate::common::hidden::release_when_hidden(ui.ctx(), id, release::release);
         let mut inner = shared.lock().unwrap_or_else(PoisonError::into_inner);
         let mut out = Report::default();
         if !inner.sidebar.seeded {
