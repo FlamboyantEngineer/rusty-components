@@ -287,7 +287,9 @@ fn disabled_refuses_edits() {
             .enabled(false)
             .show_stepper(true)
     });
-    harness.type_in(Role::TextInput, "Level", "9").run();
+    harness.focus(Role::TextInput, "Level").run();
+    harness.event(egui::Event::Text("9".to_owned()));
+    harness.run();
     harness.click(Role::Button, "Increase Level").run();
     assert_eq!(shown(&harness, "Level"), "5");
     assert_eq!(harness.state().value, Some(d("5")));

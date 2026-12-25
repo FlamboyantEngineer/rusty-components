@@ -336,6 +336,9 @@ fn a_pending_request_holds_the_card() {
         Vec::<Vec<ChatQuestionAnswer>>::new()
     );
     harness
+        .focus(Role::TextInput, "When should it be ready?")
+        .run_steps(2);
+    harness
         .type_in(Role::TextInput, "When should it be ready?", " morning")
         .run_steps(2);
 
