@@ -1217,3 +1217,28 @@ fn a_message_footer_wraps_inside_the_message() {
         );
     }
 }
+
+// RC-SKELETON-1.1: a rectangle and a text line have the small radius, a circle half its side.
+#[test]
+fn skeletons_are_rounded() {
+    use rusty_components::SkeletonShape;
+    let mut harness = Harness::new_ui(|ui| {
+        for shape in [
+            SkeletonShape::Rectangle,
+            SkeletonShape::Text,
+            SkeletonShape::Circle,
+        ] {
+            ui.add(Skeleton::new().shape(shape).animated(false));
+        }
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let corners: Vec<egui::CornerRadius> = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .filter(|rect| rect.fill == theme.border())
+        .map(|rect| rect.corner_radius)
+        .collect();
+    let small = rusty_theme::radius(theme.tokens.radius_sm);
+    assert!(small.nw > 0);
+    assert_eq!(corners, [small, small, egui::CornerRadius::same(20)]);
+}
