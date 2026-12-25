@@ -4,7 +4,7 @@ use egui::{
     Align2, CursorIcon, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
     WidgetInfo, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::{
     Glyph, Tone,
@@ -322,7 +322,48 @@ impl Badge {
             (true, Size::Xs | Size::Sm) => 4.0,
             (true, _) => 6.0,
         };
-        (height, padding, font_size, font_size + 2.0)
+        match (theme.flavor, self.size) {
+            // labs/shadcn/badge.css, `[data-size='md']`: `min-height: 1.25rem; padding: 0 8px` in
+            // the xs type, a count's too, with 12 px icons.
+            (Flavor::Shadcn, Size::Md) => (20.0, 8.0, tokens.font_size_xs, tokens.icon_size_sm),
+            (Flavor::Shadcn, Size::Xs | Size::Sm | Size::Lg) | (Flavor::Reference, _) => {
+                (height, padding, font_size, font_size + 2.0)
+            }
+        }
+    }
+
+    /// The padding before a glyph: 6 px at `Md` in the shadcn look, else that of the text.
+    fn start_padding(&self, theme: &Theme, padding: f32) -> f32 {
+        if theme.flavor == Flavor::Shadcn && self.size == Size::Md && self.glyph.is_some() {
+            6.0 // `:has(> .ui-badge__start-icon) { padding-inline-start: 6px }`
+        } else {
+            padding
+        }
+    }
+
+    /// The fill, border and ink in the shadcn look (labs/shadcn/badge.css, RC-BADGE-1.2): no edge
+    /// but an outline badge's, and a toned one's text in its tone.
+    fn shadcn_colors(&self, theme: &Theme) -> (egui::Color32, egui::Color32, egui::Color32) {
+        let clear = egui::Color32::TRANSPARENT;
+        let neutral = self.tone == Tone::Neutral;
+        let tone = self.tone.color(theme);
+        let tone_fill = self.tone.fill(theme);
+        match self.variant {
+            BadgeVariant::Subtle if neutral => (theme.surface(), clear, theme.text()),
+            BadgeVariant::Subtle => {
+                let share = if theme.dark && self.tone == Tone::Danger {
+                    0.2
+                } else {
+                    0.1
+                };
+                (tone_fill.gamma_multiply(share), clear, tone)
+            }
+            BadgeVariant::Solid if neutral => (theme.accent(), clear, theme.on_fill()),
+            BadgeVariant::Solid => (tone_fill, clear, self.tone.on_fill(theme)),
+            BadgeVariant::Outline => (clear, theme.border(), theme.text()),
+            BadgeVariant::Ghost if neutral => (clear, clear, theme.text()),
+            BadgeVariant::Ghost => (clear, clear, tone),
+        }
     }
 
     /// Whether the badge is a glyph alone, in the middle of a round badge.
@@ -348,11 +389,16 @@ impl Badge {
         } else {
             0.0
         };
-        // A count is at least as wide as it is tall (`min-width: 22px`, 18 and 26 px).
-        let min_width = if self.count.is_some() { height } else { 0.0 };
+        // A count is about as wide as it is tall (`min-width: 22px`, 18 and 26 px).
+        let min_width = match (self.count.is_some(), self.size) {
+            (false, _) => 0.0,
+            (true, Size::Md) => 22.0,
+            (true, Size::Xs | Size::Sm | Size::Lg) => height,
+        };
+        let sides = self.start_padding(&theme, padding) + padding;
         // `box-sizing: border-box` with `border: 1px` on both sides.
         vec2(
-            (label.size().x + glyph_width + padding * 2.0 + 2.0).max(min_width),
+            (label.size().x + glyph_width + sides + 2.0).max(min_width),
             height,
         )
     }
@@ -373,6 +419,14 @@ impl Badge {
         let transparent = egui::Color32::TRANSPARENT;
         let counted = self.count.is_some();
         let (fill, border, text) = match self.variant {
+            BadgeVariant::Subtle
+            | BadgeVariant::Solid
+            | BadgeVariant::Outline
+            | BadgeVariant::Ghost
+                if theme.flavor == Flavor::Shadcn =>
+            {
+                self.shadcn_colors(&theme)
+            }
             // `.ui-badge[data-count][data-variant='subtle']`: no border, a muted wash and muted
             // text, or the tone's wash.
             BadgeVariant::Subtle if counted && neutral => (
@@ -410,7 +464,7 @@ impl Badge {
         let mut x = if self.is_glyph_alone() {
             rect.center().x - icon / 2.0
         } else {
-            rect.min.x + 1.0 + padding
+            rect.min.x + 1.0 + self.start_padding(&theme, padding)
         };
         if let Some(glyph) = self.glyph {
             glyph.paint(

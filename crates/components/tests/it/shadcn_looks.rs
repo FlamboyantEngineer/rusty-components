@@ -3,7 +3,7 @@
 
 use egui::{Color32, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{Button, Glyph, Size, ToggleButton, Variant};
+use rusty_components::{Badge, BadgeVariant, Button, Glyph, Size, ToggleButton, Tone, Variant};
 use rusty_theme::{Flavor, Theme, Weight};
 
 use super::{
@@ -156,6 +156,44 @@ fn toggles_that_are_on_take_the_surface() {
             let edge = if edged { input } else { CLEAR };
             let expected = (theme.surface(), edge, theme.text());
             assert_eq!(button_look(&harness, 0.0), expected, "{variant:?}");
+        }
+    }
+}
+
+// RC-BADGE-1.2: badges have no edge but the outline ones, toned ones read in their tone, and a
+// middle badge is 20 px tall in the xs type.
+#[test]
+fn badges_follow_their_stylesheet() {
+    for tone in [Tone::Neutral, Tone::Success, Tone::Danger] {
+        for variant in BadgeVariant::ALL {
+            for (harness, theme) in shadcn(move |ui| {
+                ui.add(Badge::new("Ready").tone(tone).variant(variant));
+            }) {
+                let rect = harness.rect_of(Role::Label, "Ready");
+                let (fill, stroke) = frame_over(&harness.output().shapes, rect).expect("a pill");
+                let label = painted_text(&harness, "Ready");
+                let neutral = tone == Tone::Neutral;
+                let (ink, tone_fill) = (tone.color(&theme), tone.fill(&theme));
+                let share = if theme.dark && tone == Tone::Danger {
+                    0.2
+                } else {
+                    0.1
+                };
+                let expected = match variant {
+                    BadgeVariant::Subtle if neutral => (theme.surface(), CLEAR, theme.text()),
+                    BadgeVariant::Subtle => (tone_fill.gamma_multiply(share), CLEAR, ink),
+                    BadgeVariant::Solid if neutral => (theme.accent(), CLEAR, theme.on_fill()),
+                    BadgeVariant::Solid => (tone_fill, CLEAR, theme.on_fill()),
+                    BadgeVariant::Outline => (CLEAR, theme.border(), theme.text()),
+                    BadgeVariant::Ghost if neutral => (CLEAR, CLEAR, theme.text()),
+                    BadgeVariant::Ghost => (CLEAR, CLEAR, ink),
+                };
+                let what = format!("{variant:?} {tone:?}, dark {}", theme.dark);
+                assert_eq!((fill, stroke.color, label.color), expected, "{what}");
+                assert_eq!(rect.height(), 20.0, "{what}");
+                let size = label.format.font_id.size;
+                assert_eq!(size, theme.tokens.font_size_xs, "{what}");
+            }
         }
     }
 }
