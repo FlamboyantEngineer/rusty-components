@@ -53,7 +53,8 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
   and shows `empty` text, centred, muted, small; its body still takes dragged tabs.
   When closing tabs empties a view and focus goes with it, focus moves to the selected tab of the
   view before it (after it, for the first view), or to the body of the empty view that stays, which
-  is no Tab stop. Focus elsewhere stays there.
+  is no Tab stop. A layout from the host that closes the view holding focus moves it the same way,
+  or, when another view took its tabs, to that view's selected tab. Focus elsewhere stays there.
 - **2.5** Selecting a tab sets its view's `selected`. `.size` sets every view's tab size. The
   response is `changed()` when the layout changed and reports the applied move in `moved`.
 - **2.6** Each tab's panel has widget state of its own: a scroll position, a caret or a draft in
