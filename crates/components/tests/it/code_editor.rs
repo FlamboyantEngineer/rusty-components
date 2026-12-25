@@ -1292,3 +1292,23 @@ fn shift_f8_goes_back_among_three_problems() {
     // Back from the first goes round to the last.
     assert_eq!(read, ["First", "Second", "First", "Third"]);
 }
+
+// RC-CODE-EDITOR-2.1: a line in the border color parts the numbers from the source, whole inside
+// what the gutter may paint.
+#[test]
+fn a_line_ends_the_gutter() {
+    let mut harness = self::harness("a\nb\nc", |editor| editor.line_numbers(true));
+    harness.run_steps(8);
+    let whole = harness.output().shapes.iter().filter(|clipped| {
+        let egui::Shape::LineSegment { points, stroke } = &clipped.shape else {
+            return false;
+        };
+        let [from, to] = points;
+        let half = egui::vec2(stroke.width / 2.0, 0.0);
+        (from.x - to.x).abs() < 0.01
+            && to.y - from.y > 40.0
+            && clipped.clip_rect.contains(*from - half)
+            && clipped.clip_rect.contains(*to + half)
+    });
+    assert_eq!(whole.count(), 1);
+}
