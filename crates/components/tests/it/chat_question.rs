@@ -538,3 +538,36 @@ fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
         "the card holds focus"
     );
 }
+
+// RC-CHAT-QUESTION-1.1, 1.2: a question that opens with a block other than a paragraph is drawn as
+// Markdown, and its words name the card and its choices.
+#[test]
+fn a_question_that_opens_with_a_table_or_a_list_reads_as_words() {
+    for (question, words) in [
+        (
+            "| Cut | Note |\n|---|---|\n| A | **big** |",
+            "Cut Note A big",
+        ),
+        ("- one\n- two", "one two"),
+        ("> **Which** loaf?", "Which loaf?"),
+    ] {
+        let mut data = loaves();
+        data.questions = vec![ChatQuestionItem {
+            options: vec![ChatQuestionOption::new("rye", "Rye")],
+            ..ChatQuestionItem::new("bread", question, QuestionSelection::Single)
+        }];
+        let mut harness = harness(data, true);
+        harness.run();
+        assert!(
+            harness.shows(Role::Group, &format!("Question: {words}")),
+            "{question}"
+        );
+        assert!(harness.shows(Role::RadioGroup, words), "{question}");
+        assert!(!harness.shows(Role::Heading, words), "{question}");
+        let raw = super::drawing::painted_texts(&harness);
+        assert!(
+            !raw.iter()
+                .any(|line| line.text.contains("**") || line.text.contains('|'))
+        );
+    }
+}

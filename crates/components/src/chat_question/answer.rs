@@ -43,8 +43,10 @@ pub(super) fn question(
         // .ui-chat-question__item { gap: 8px } and the title's own 8px below it.
         ui.spacing_mut().item_spacing.y = 8.0;
         // .ui-chat-question__question { font-size: xl; strong; line-height: 1.3 }
-        let font = theme.font(tokens.font_size_xl, Weight::Strong);
-        ui.add(Heading::new(title, next_level(ui)).font(font));
+        if split.heads {
+            let font = theme.font(tokens.font_size_xl, Weight::Strong);
+            ui.add(Heading::new(title, next_level(ui)).font(font));
+        }
         if let Some(body) = &split.body {
             let shown = Markdown::new("body", body).images(kept.images).show(ui);
             kept.follow(shown.clicked_link);
