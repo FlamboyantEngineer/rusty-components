@@ -1675,3 +1675,99 @@ fn a_markdown_bubble_fits_its_text() {
         assert!(marked.height() > 50.0, "{marked:?}");
     }
 }
+
+/// What the message of [`holding`] holds.
+#[derive(Default)]
+struct Held {
+    text: String,
+    picked: Option<String>,
+    escapes: usize,
+}
+
+/// A transcript whose one message holds a text field, a list to pick from and an approval.
+fn holding() -> Harness<'static, Held> {
+    use rusty_components::{
+        ChatToolCall, SelectField, TextField, ToolApproval, ToolCallData, ToolCallStatus,
+    };
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, held: &mut Held| {
+                let message = TranscriptMessage::new(ChatOrigin::Received, "hello");
+                let entries = [TranscriptEntry::message("m1", message)];
+                let shown =
+                    ChatTranscript::new("chat", &entries)
+                        .height(560.0)
+                        .show(ui, |ui, row| {
+                            let _ = ChatMessage::new("m1").row(row).show(ui, |ui| {
+                                let _ = TextField::new("Name", &mut held.text).show(ui);
+                                let _ = SelectField::single("Tree", &mut held.picked)
+                                    .options(super::support::fruits())
+                                    .show(ui);
+                                let call = ToolCallData {
+                                    status: ToolCallStatus::ApprovalRequested,
+                                    approval: Some(ToolApproval::default()),
+                                    ..ToolCallData::new("c1", "read_file")
+                                };
+                                let room =
+                                    egui::Rect::from_min_size(ui.cursor().min, vec2(450.0, 160.0));
+                                let room = egui::UiBuilder::new().max_rect(room);
+                                ui.scope_builder(room, |ui| {
+                                    ChatToolCall::new(&call)
+                                        .approvable(true)
+                                        .deniable(true)
+                                        .show(ui)
+                                });
+                            });
+                        });
+                held.escapes += usize::from(shown.escaped);
+            },
+            Held {
+                text: "old".to_owned(),
+                ..Held::default()
+            },
+        );
+    harness.run_steps(6);
+    harness
+}
+
+// RC-CHAT-TRANSCRIPT-3.3, RC-TEXT-FIELD-2.2: Escape in a field drops its draft and in an open list
+// closes it, as outside a transcript; the next Escape goes to the message.
+#[test]
+fn a_control_in_a_message_uses_escape_first() {
+    let mut harness = holding();
+    harness.focus(Role::TextInput, "Name").run_steps(3);
+    harness.event(egui::Event::Text("new".to_owned()));
+    harness.run_steps(3);
+    assert_ne!(harness.state().text, "old");
+    harness.press(Key::Escape).run_steps(4);
+    assert_eq!(harness.state().text, "old");
+
+    let mut harness = holding();
+    harness.focus(Role::ComboBox, "Tree").run_steps(3);
+    harness.press(Key::Enter).run_steps(6);
+    assert!(harness.shows(Role::ListBoxOption, "Apple"));
+    harness.press(Key::Escape).run_steps(6);
+    assert!(!harness.shows(Role::ListBoxOption, "Apple"));
+    assert!(harness.has_focus(Role::ComboBox, "Tree"));
+    harness.press(Key::Escape).run_steps(4);
+    assert!(harness.get_by_role(Role::Article).is_focused());
+    assert_eq!(harness.state().escapes, 0);
+}
+
+// RC-CHAT-TOOL-CALL-4.3, RC-CHAT-TRANSCRIPT-3.3: in a conversation Escape moves from an approval's
+// controls to Deny, cancels its form, and from Deny goes to the message.
+#[test]
+fn an_approval_in_a_message_uses_escape_first() {
+    let mut harness = holding();
+    harness.focus(Role::Button, "Approve").run_steps(3);
+    harness.press(Key::Escape).run_steps(4);
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    harness.click(Role::Button, "Deny").run_steps(4);
+    assert!(harness.shows(Role::Button, "Send"));
+    harness.press(Key::Escape).run_steps(4);
+    assert!(!harness.shows(Role::Button, "Send"));
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    harness.press(Key::Escape).run_steps(4);
+    assert!(harness.get_by_role(Role::Article).is_focused());
+}

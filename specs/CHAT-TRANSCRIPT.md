@@ -120,7 +120,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   to the first and last, and the focused message is brought into view: just far enough, or its
   top (with a part right before it) to the top for Home or when it is taller than the view.
 - **3.3** Enter moves focus to the message's first control; Escape in a control inside a message
-  returns focus to the message.
+  that has no use for it (an open list, an edited field, an approval take it first) returns focus
+  to the message.
 - **3.4** Escape on a focused message reports `escaped`, for a chat to focus its composer.
 - **3.5** Page Up and Page Down scroll by the view's height less 40 px; once 150 ms pass with
   focus still on that message, focus moves to the first message whose top is in view, or the one

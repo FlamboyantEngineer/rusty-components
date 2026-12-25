@@ -291,7 +291,7 @@ impl<'a> ChatToolCall<'a> {
         let focus_in_card = kept.focus_inside || focus_within(&ctx, kept.rect);
         let mut keys = approval::Keys::default();
         if pending && focus_in_card {
-            keys = approval::Keys::read(ui, self.approve, self.deny, kept.reason.is_some());
+            keys = approval::Keys::read(ui, id, (self.approve, self.deny), kept.reason.is_some());
         }
         if !pending {
             kept.reason = None;

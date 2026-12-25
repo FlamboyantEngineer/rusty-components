@@ -32,12 +32,21 @@ pub(super) struct Keys {
 impl Keys {
     /// Takes Ctrl+Enter (or Cmd+Enter) and Escape from the input when the card handles them, so
     /// the focused control does not see them (RC-CHAT-TOOL-CALL-4.3).
-    pub(super) fn read(ui: &Ui, approve: bool, deny: bool, form: bool) -> Self {
+    ///
+    /// Escape with Deny focused already has nothing to do here: it goes on to what is around.
+    pub(super) fn read(ui: &Ui, id: Id, (approve, deny): (bool, bool), form: bool) -> Self {
         let submit = (approve || form) && ui.input_mut(crate::common::keys::consume_submit);
-        let escape =
-            (deny || form) && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        let on_deny = memory::load::<Id>(ui.ctx(), deny_id(id))
+            .is_some_and(|button| crate::common::keys::has_or_had_focus(ui.ctx(), button));
+        let escape = (form || (deny && !on_deny))
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         Self { submit, escape }
     }
+}
+
+/// Where the call `id` keeps the id of its Deny button.
+fn deny_id(id: Id) -> Id {
+    id.with("deny")
 }
 
 /// What the approval did this frame.
@@ -68,7 +77,7 @@ pub(super) fn show(
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let pending = data.approval_pending();
-    let deny_id = id.with("deny");
+    let deny_id = deny_id(id);
     let reason_id = id.with("reason");
     let mut shown = Shown {
         approved: false,
@@ -77,7 +86,6 @@ pub(super) fn show(
         rect: Rect::NOTHING,
     };
     // Keys first: they act on last frame's state.
-    let deny_focused = ui.memory(|memory| memory.has_focus(deny_id));
     if pending {
         if keys.submit {
             match kept.reason.take() {
@@ -92,9 +100,8 @@ pub(super) fn show(
         }
         if keys.escape {
             // Escape cancels an open form, else moves focus to Deny.
-            if kept.reason.take().is_some() || !deny_focused {
-                kept.focus_deny = true;
-            }
+            kept.reason = None;
+            kept.focus_deny = true;
         }
     }
     let frame = Frame::new().inner_margin(Margin::symmetric(10, 8));
