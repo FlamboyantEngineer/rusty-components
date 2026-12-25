@@ -20,7 +20,8 @@ undo applies).
 
 - **1.1** The field draws its label, a single-line code editor named by the label (no line
   numbers), then the optional `unit` in the muted tone and the host's `actions`, on one row
-  (`gap: 6px`; the editor takes the rest of the width), then the result under them. `placeholder`
+  (`gap: 6px`; the editor takes the rest of the width), then the result 4 px under them. The
+  editor is as high as a control of the field's size, in its type size. `placeholder`
   shows while the source is empty.
 - **1.2** The value is the source string exactly as typed, pasted or passed in: `1e-100`, `0.10`,
   `-0` and literals with more digits than a float holds come back unchanged through the value,

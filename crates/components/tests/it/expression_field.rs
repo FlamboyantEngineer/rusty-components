@@ -9,7 +9,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, CodeDiagnostic, Completion, ExpressionField, ExpressionResult, Input, ValidationMode,
+    Button, CodeDiagnostic, Completion, ExpressionField, ExpressionResult, Input, Size,
+    ValidationMode,
 };
 
 use super::support::{Drive as _, names_of, type_letters};
@@ -292,4 +293,31 @@ fn another_records_source_is_the_committed_one() {
     assert_eq!(harness.state().source, "beta");
     harness.focus(Role::TextInput, "Other").run();
     assert_eq!(harness.state().committed, Vec::<String>::new());
+}
+
+// RC-EXPRESSION-FIELD-1.1: the source is as high as a text field of its size, and the result stands
+// apart from it.
+#[test]
+fn the_source_is_as_high_as_a_control() {
+    for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _ = ExpressionField::new("Area", &mut "2 * 3".to_owned())
+                .size(size)
+                .result(ExpressionResult::Ready {
+                    source: "2 * 3".to_owned(),
+                    value: "6".to_owned(),
+                })
+                .show(ui);
+        });
+        harness.run();
+        let source = harness.rect_of(Role::TextInput, "Area");
+        let height = size.control_height(rusty_theme::Theme::of_ctx(&harness.ctx).tokens);
+        assert!(
+            (source.height() - height).abs() < 0.5,
+            "{size:?}: {source:?}"
+        );
+        let result = harness.rect_of_label("Result 6");
+        let gap = result.top() - source.bottom();
+        assert!((3.5..6.0).contains(&gap), "{size:?}: {gap}");
+    }
 }

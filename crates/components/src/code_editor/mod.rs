@@ -116,6 +116,7 @@ pub struct CodeEditor<'a> {
     indent_with_tab: bool,
     auto_close_brackets: bool,
     submits: bool,
+    as_control: bool,
     width: Option<f32>,
     toolbar: Option<Toolbar<'a>>,
     diagnostics: &'a [CodeDiagnostic],
@@ -163,6 +164,7 @@ impl<'a> CodeEditor<'a> {
             indent_with_tab: false,
             auto_close_brackets: false,
             submits: false,
+            as_control: false,
             width: None,
             toolbar: None,
             diagnostics: &[],
@@ -237,6 +239,12 @@ impl<'a> CodeEditor<'a> {
         submits(on: bool) = on;
     }
 
+    /// One line as high as a control of its size, in the size's type, as in an expression field.
+    pub(crate) fn as_control(mut self) -> Self {
+        self.as_control = true;
+        self
+    }
+
     /// The width; the available width, at most 420 points, by default.
     pub fn width(mut self, width: f32) -> Self {
         self.width = crate::layout::bound(width);
@@ -306,7 +314,11 @@ impl<'a> CodeEditor<'a> {
             };
             (id, id.with("input"))
         });
-        let metrics = Metrics::of(&theme, self.size);
+        let metrics = if self.as_control {
+            Metrics::of_control(&theme, self.size)
+        } else {
+            Metrics::of(&theme, self.size)
+        };
         let editable = enabled && !self.read_only;
 
         // RC-CODE-EDITOR-1.1: imported CRLF and CR read as LF; that alone reports no edit.
@@ -762,11 +774,11 @@ impl<'a> CodeEditor<'a> {
             let job = paint::job(text, &tokens, window.clone(), &font, line, &colors, width);
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
-        let pad = metrics.pad as i8;
+        let (pad, pad_inline) = (metrics.pad as i8, metrics.pad_inline as i8);
         // `padding: var(--ref-code-editor-pad) var(--ref-code-editor-pad-inline)`.
         let margin = Margin {
-            left: pad,
-            right: pad,
+            left: pad_inline,
+            right: pad_inline,
             top: pad,
             bottom: pad,
         };
@@ -908,6 +920,7 @@ impl EditLook {
 pub(crate) struct Metrics {
     font_size: f32,
     pad: f32,
+    pad_inline: f32,
     line: f32,
     char_width: f32,
     surface_height: f32,
@@ -934,9 +947,27 @@ impl Metrics {
         Self {
             font_size,
             pad,
+            pad_inline: pad,
             line,
             char_width,
             surface_height,
+        }
+    }
+
+    /// `.ui-expression-field .ui-code-editor[data-single-line]`: the size's type at `1.4em`,
+    /// `padding: calc((var(--ref-control-height) - 2px - 1.4em) / 2) 8px` inside a 1 px border,
+    /// in whole pixels.
+    fn of_control(theme: &Theme, size: Size) -> Self {
+        let height = size.control_height(theme.tokens);
+        let font_size = size.font_size(theme.tokens);
+        let pad = ((height - 1.4 * font_size) / 2.0).round();
+        Self {
+            font_size,
+            pad,
+            pad_inline: 8.0,
+            line: height - 2.0 * pad,
+            char_width: font_size * 0.6,
+            surface_height: height,
         }
     }
 }
