@@ -602,6 +602,7 @@ impl<'a> FindBar<'a> {
         let query_rect = rect_of(Part::Query).unwrap_or(Rect::NOTHING);
         let mut query_ui = child(ui, query_rect, "query");
         let mut field = SearchField::new(label, &mut *self.query)
+            .of_view()
             .size(Size::Sm)
             .width(query_rect.width())
             .pending(self.pending)

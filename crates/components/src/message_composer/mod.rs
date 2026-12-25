@@ -566,7 +566,7 @@ impl<'a> MessageComposer<'a> {
         let ids = self.ids(ui);
         self.keep_focus(ui, &ids);
         let mut memory: Memory = memory::load(ui.ctx(), ids.memory).unwrap_or_default();
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let now = ui.input(|i| i.time);
         let touch = self.touch.unwrap_or_else(|| {
             matches!(

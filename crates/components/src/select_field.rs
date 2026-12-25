@@ -259,8 +259,8 @@ struct Outcome {
 
 impl SelectField<'_> {
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> SelectFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> SelectFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);

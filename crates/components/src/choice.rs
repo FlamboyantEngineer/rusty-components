@@ -259,7 +259,8 @@ impl Widget for Checkbox<'_> {
 }
 
 impl Checkbox<'_> {
-    fn draw(self, ui: &mut Ui) -> Response {
+    fn draw(mut self, ui: &mut Ui) -> Response {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let side = self.size.mark_size(tokens);
@@ -522,7 +523,7 @@ impl<'a, T: PartialEq + Clone> Radio<'a, T> {
         self
     }
 
-    /// Edges the ring in dashes (RC-CHOICE-1.3), for a widget that itself drops what is picked.
+    /// Edges the ring in dashes and picks nothing (RC-CHOICE-1.3).
     pub(crate) fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
         self
@@ -531,9 +532,10 @@ impl<'a, T: PartialEq + Clone> Radio<'a, T> {
 
 impl<T: PartialEq + Clone> Widget for Radio<'_, T> {
     fn ui(self, ui: &mut Ui) -> Response {
+        let locked = crate::form::read_only(ui);
         let look = RadioMark {
             selected: *self.current == self.value,
-            read_only: self.read_only,
+            read_only: self.read_only || locked,
             ..RadioMark::default()
         };
         let response = radio_core(ui, self.size, &self.label, look);
@@ -551,7 +553,7 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, look: RadioMark) -> R
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
     let (mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), MARK_GAP, label, &theme);
-    let picked = crate::form::flips(ui, &response);
+    let picked = !look.read_only && crate::form::flips(ui, &response);
     if picked && !look.selected {
         response.mark_changed();
     }
@@ -700,6 +702,7 @@ pub struct Switch<'a> {
     on: &'a mut bool,
     label: WidgetText,
     size: Size,
+    of_view: bool,
 }
 
 impl<'a> Switch<'a> {
@@ -709,7 +712,15 @@ impl<'a> Switch<'a> {
             on,
             label: label.into(),
             size: Size::Md,
+            of_view: false,
         }
+    }
+
+    /// Marks a switch that changes only what is shown: it stays usable in a locked form
+    /// (RC-FORM-1.13).
+    pub(crate) fn of_view(mut self) -> Self {
+        self.of_view = true;
+        self
     }
 
     /// The control size, which scales the track and thumb too.
@@ -731,6 +742,7 @@ impl Widget for Switch<'_> {
 impl Switch<'_> {
     fn draw(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
+        let read_only = !self.of_view && crate::form::read_only(ui);
         let (track_width, track_height, _) = switch_size(self.size);
         let (track, mut response) = mark_row(
             ui,
@@ -740,7 +752,7 @@ impl Switch<'_> {
             &self.label,
             &theme,
         );
-        if crate::form::flips(ui, &response) {
+        if !read_only && crate::form::flips(ui, &response) {
             *self.on = !*self.on;
             response.mark_changed();
         }
@@ -754,10 +766,13 @@ impl Switch<'_> {
                 size: self.size,
                 on: Some(on),
                 edge: None,
-                read_only: false,
+                read_only,
                 enabled,
             };
             paint_switch(ui, track, &response, look, &theme);
+        }
+        if read_only {
+            return response;
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
     }
@@ -774,6 +789,7 @@ pub struct SegmentedChoice<'a, T: PartialEq + Clone> {
     equal: bool,
     icons: Option<Vec<Glyph>>,
     invalid: bool,
+    of_view: bool,
 }
 
 impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
@@ -793,6 +809,7 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
             equal: true,
             icons: None,
             invalid: false,
+            of_view: false,
         }
     }
 
@@ -808,6 +825,13 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
         /// share of the whole width, as the ui-components grid fills its block; in a row, the widest
         /// label's. `false` sizes each segment to its label (`sizing="content"`).
         equal(equal: bool) = equal;
+    }
+
+    /// Marks a choice of views, which changes only what is shown: it stays usable in a locked
+    /// form (RC-FORM-1.13).
+    pub(crate) fn of_view(mut self) -> Self {
+        self.of_view = true;
+        self
     }
 
     /// Borders the control in danger, as the field around it shows an error.
@@ -833,6 +857,7 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
                 size: self.size,
                 equal: self.equal,
                 invalid: self.invalid,
+                locked: !self.of_view && crate::form::read_only(ui),
             },
             selected,
         );
@@ -894,6 +919,8 @@ struct SegmentedLook {
     size: Size,
     equal: bool,
     invalid: bool,
+    /// Presses and arrow keys pick nothing.
+    locked: bool,
 }
 
 /// The segments' drawing and keys, shared by every value type: reports the group's response and
@@ -910,6 +937,7 @@ fn segmented_core(
         size,
         equal,
         invalid,
+        locked,
     } = look;
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
@@ -1039,10 +1067,10 @@ fn segmented_core(
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
         });
         focus_clicked(&response);
-        if response.clicked() {
+        if response.clicked() && !locked {
             pick = Some(index);
         }
-        if response.has_focus() && pick.is_none() {
+        if response.has_focus() && pick.is_none() && !locked {
             // The segments take the arrow keys, which egui would otherwise use to move focus.
             if let Some(next) = Group::RADIOS.target(ui, id, index, count, |_| true) {
                 pick = Some(next);
@@ -1051,7 +1079,7 @@ fn segmented_core(
         }
         let segment_corner = corner_at(index);
         let painter = ui.painter();
-        if !selected && response.hovered() && enabled {
+        if !selected && response.hovered() && enabled && !locked {
             painter.rect_filled(rect, segment_corner, theme.hover());
         }
         if index > 0 {

@@ -191,7 +191,7 @@ impl<'a> InlineEdit<'a> {
             .unwrap_or_else(|| IdSalt::new(("inline-edit", &self.label)));
         let id = ui.make_persistent_id(salt);
         let memory_id = id.with("state");
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let mut memory: Memory = crate::common::memory::recall_settled(ui.ctx(), memory_id)
             .unwrap_or_else(|| Memory {
                 editing: self.default_editing,

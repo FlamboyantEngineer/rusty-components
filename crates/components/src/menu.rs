@@ -1691,7 +1691,8 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
 }
 
 impl<T: PartialEq + Clone> Widget for Select<'_, T> {
-    fn ui(self, ui: &mut Ui) -> Response {
+    fn ui(mut self, ui: &mut Ui) -> Response {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let popup_id = ui.next_auto_id().with("popup");

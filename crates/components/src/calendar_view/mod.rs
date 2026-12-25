@@ -609,6 +609,7 @@ fn toolbar(
             let choice = ui.add(
                 SegmentedChoice::new(&mut current, views.iter().map(|view| (*view, view.label())))
                     .label(strings::CALENDAR_VIEWS)
+                    .of_view()
                     .size(Size::Sm),
             );
             let measured = choice.rect.width();

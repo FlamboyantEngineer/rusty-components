@@ -201,7 +201,7 @@ impl TagGroup {
             tags,
             look: &look,
             tone: self.tone,
-            removable: self.removable && enabled,
+            removable: self.removable && enabled && !crate::form::read_only(ui),
             selection_mode: self.selection_mode,
             enabled,
             wrap_ends: true,

@@ -171,7 +171,6 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
             pending: false,
         };
         let size = self.options.size;
-        let read_only = self.options.read_only;
         let orientation = self.orientation;
         show_pick_field(
             ui,
@@ -183,7 +182,7 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
                 let look = GroupLook {
                     size,
                     orientation,
-                    read_only,
+                    read_only: state.read_only,
                     dirty: state.dirty,
                 };
                 radios(
@@ -532,7 +531,6 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
         };
         let size = self.options.size;
         let orientation = self.orientation;
-        let read_only = self.options.read_only;
         let select_all = self.select_all_label.as_deref();
         show_pick_field(
             ui,
@@ -544,7 +542,7 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
                 let look = GroupLook {
                     size,
                     orientation,
-                    read_only,
+                    read_only: state.read_only,
                     dirty: state.dirty,
                 };
                 checkboxes(

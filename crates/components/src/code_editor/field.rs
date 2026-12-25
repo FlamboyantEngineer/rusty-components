@@ -326,7 +326,8 @@ impl<'a> CodeField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> CodeFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> CodeFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let salt = self
             .id_salt
             .unwrap_or_else(|| IdSalt::new(("code-field", &self.label)));

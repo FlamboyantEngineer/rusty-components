@@ -30,8 +30,9 @@ own focus trap applies).
   and takes focus. Once the fields pass, `validate` runs: `Stay` keeps the step, `Fail(message)`
   keeps it and shows the message in an inline error, `Pass` moves to the next step or, on the
   last, runs `on_finish`. `Pending` keeps the wizard pending, asking again each frame: the
-  primary button is pending, the other buttons and the steps list are disabled, and a second
-  submit is refused.
+  primary button is pending, the other buttons and the steps list are disabled, the step's fields
+  are read-only (RC-FORM-1.13: they keep focus and refuse edits, so the check answers for the
+  values that move on), and a second submit is refused.
 - **2.3** While the shown step's check has failed, its entry in the steps list has the error
   status, until the next attempt. Showing another step, or replacing the steps, drops the failure.
 - **2.4** Back moves to the previous step without checking the shown one; pressing a complete or

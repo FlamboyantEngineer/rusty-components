@@ -526,6 +526,7 @@ fn toolbar(
                     ],
                 )
                 .label(strings::DIAGRAM_VIEW)
+                .of_view()
                 .size(crate::Size::Sm),
             )
             .rect

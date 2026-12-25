@@ -586,6 +586,7 @@ impl Combobox<'_> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(mut self, ui: &mut Ui) -> ComboboxResponse {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);

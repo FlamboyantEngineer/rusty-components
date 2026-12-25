@@ -150,6 +150,7 @@ impl Widget for InputGroup<'_> {
 impl InputGroup<'_> {
     /// Draws it from its top left corner down.
     fn show_upright(mut self, ui: &mut Ui) -> Response {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let id = match (&self.id_salt, &self.label) {
             (Some(salt), _) => ui.make_persistent_id(salt),

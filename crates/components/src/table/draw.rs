@@ -301,6 +301,7 @@ pub(super) fn show<T>(
                         .unwrap_or_else(|| strings::FILTER_ROWS.to_owned());
                     let width = FILTER_WIDTH.min(ui.available_width());
                     let search = SearchField::new(label.clone(), &mut state.query)
+                        .of_view()
                         .placeholder(label)
                         .width(width)
                         .id_salt(id.with("filter"))

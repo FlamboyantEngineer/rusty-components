@@ -60,6 +60,8 @@ pub struct SearchField<'a> {
     width: Option<f32>,
     pending: bool,
     read_only: bool,
+    /// It searches what the widget around it shows, so a locked form leaves it usable.
+    of_view: bool,
     enabled: bool,
     clear_label: Option<String>,
     clear_text: Option<String>,
@@ -106,6 +108,7 @@ impl<'a> SearchField<'a> {
             width: None,
             pending: false,
             read_only: false,
+            of_view: false,
             enabled: true,
             clear_label: None,
             clear_text: None,
@@ -155,13 +158,21 @@ impl<'a> SearchField<'a> {
         self
     }
 
+    /// Marks the search of a widget's own list, which changes only what is shown: it stays usable
+    /// in a locked form (RC-FORM-1.13).
+    pub(crate) fn of_view(mut self) -> Self {
+        self.of_view = true;
+        self
+    }
+
     /// Draws the search box.
     pub fn show(self, ui: &mut Ui) -> SearchFieldResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright(self, ui: &mut Ui) -> SearchFieldResponse {
+    fn show_upright(mut self, ui: &mut Ui) -> SearchFieldResponse {
+        self.read_only |= !self.of_view && crate::form::read_only(ui);
         let salt = self
             .id_salt
             .unwrap_or_else(|| IdSalt::new(("search-field", &self.label)));

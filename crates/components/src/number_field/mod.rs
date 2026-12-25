@@ -242,6 +242,7 @@ impl<'a> NumberField<'a> {
 
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> NumberFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let mut field = Field::new(self.label.clone())
             .enabled(self.enabled)
             .label_layout(self.layout)

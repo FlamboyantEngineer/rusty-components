@@ -644,7 +644,11 @@ impl<'a> TreeCompare<'a> {
                 );
             }
             ui.add_space(8.0);
-            ui.add(Switch::new(changes_only, strings::TREE_CHANGES_ONLY).size(Size::Sm));
+            ui.add(
+                Switch::new(changes_only, strings::TREE_CHANGES_ONLY)
+                    .size(Size::Sm)
+                    .of_view(),
+            );
             let enabled = counts.any();
             if let Some(moved) = change_navigation(
                 ui,

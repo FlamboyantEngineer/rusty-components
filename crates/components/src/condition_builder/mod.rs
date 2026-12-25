@@ -157,6 +157,8 @@ impl<'a> ConditionBuilder<'a> {
             changed: false,
         };
         let root = self.root;
+        // A locked form around it keeps the rules (RC-FORM-1.13).
+        let locked = crate::form::read_only(ui);
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
@@ -166,6 +168,9 @@ impl<'a> ConditionBuilder<'a> {
                 group(ui, &mut scope, root, 1, None);
             })
             .response;
+        if locked {
+            scope.actions.clear();
+        }
         let mut changed = scope.changed;
         for action in std::mem::take(&mut scope.actions) {
             changed = true;

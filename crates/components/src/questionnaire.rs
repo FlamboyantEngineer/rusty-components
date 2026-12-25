@@ -295,7 +295,7 @@ impl<'a> Questionnaire<'a> {
 
         let stepping = self.stepping && !questions.is_empty();
         let last = index + 1 >= questions.len();
-        let read_only = self.read_only;
+        let read_only = self.read_only || crate::form::read_only(ui);
         let mut changed = false;
         let mut pressed = Pressed::default();
         let mut input_focus = None;

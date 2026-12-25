@@ -298,6 +298,7 @@ impl ChatList<'_> {
                     list.add_space(HEADER_GAP);
                 }
                 let search = SearchField::new(strings::SEARCH_CONVERSATIONS, &mut state.query)
+                    .of_view()
                     .placeholder(strings::SEARCH_CONVERSATIONS)
                     .size(Size::Sm)
                     .width(rect.width())

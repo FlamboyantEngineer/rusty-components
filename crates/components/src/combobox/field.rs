@@ -127,7 +127,7 @@ impl<'a> ComboboxField<'a> {
         let mode = crate::form::field_mode(ui, self.validation_mode);
         let was_shown = crate::form::shows(ui, mode, memory.shown);
         let size = self.size;
-        let read_only = self.combobox.read_only;
+        let read_only = self.combobox.read_only || crate::form::read_only(ui);
         let combobox = self.combobox;
         let response = field.show(ui, (salt, "field"), |ui, context| {
             let width = ui.available_width();

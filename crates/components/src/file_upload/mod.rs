@@ -318,6 +318,7 @@ impl<'a> FileUpload<'a> {
 
     /// Draws the upload.
     pub fn show(mut self, ui: &mut Ui) -> FileUploadResponse {
+        self.read_only |= crate::form::read_only(ui);
         let salt = self
             .id_salt
             .unwrap_or_else(|| IdSalt::new(self.label.as_str()));

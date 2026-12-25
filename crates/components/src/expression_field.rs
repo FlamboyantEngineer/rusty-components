@@ -201,8 +201,8 @@ impl<'a> ExpressionField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> ExpressionFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> ExpressionFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let salt = egui::IdSalt::new(("expression-field", salt));
         let enabled = self.options.enabled && ui.is_enabled();
         field

@@ -203,6 +203,8 @@ impl<'a> FacetList<'a> {
         let filterable = self
             .filterable
             .unwrap_or(self.options.len() > FACET_FILTERABLE_ABOVE);
+        // A locked form around it keeps the ticks (RC-FORM-1.13).
+        let locked = crate::form::read_only(ui);
         let mut focus_inside = false;
         let mut changed = false;
         let inner = ui.scope_builder(
@@ -214,6 +216,7 @@ impl<'a> FacetList<'a> {
                 if filterable {
                     let search =
                         SearchField::new(format!("Filter {}", self.label), &mut memory.query)
+                            .of_view()
                             .size(Size::Sm)
                             .width(width)
                             .id_salt(id.with("search"))
@@ -251,7 +254,7 @@ impl<'a> FacetList<'a> {
                                 // A press focuses the checkbox, as a browser does.
                                 response.request_focus();
                             }
-                            if crate::form::flips(ui, &response) && !option.disabled {
+                            if crate::form::flips(ui, &response) && !option.disabled && !locked {
                                 let mut ticked = value.clone();
                                 if let Some(at) =
                                     ticked.iter().position(|entry| *entry == option.value)
@@ -381,6 +384,7 @@ fn facet_option(
             checked,
             hovered: response.hovered(),
             enabled,
+            read_only: crate::form::read_only(ui),
             ..CheckMark::default()
         };
         paint_focused_mark(ui, &response, mark, state, theme);

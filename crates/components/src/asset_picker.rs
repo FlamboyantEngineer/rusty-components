@@ -250,6 +250,7 @@ impl<'a> AssetPicker<'a> {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 let mut query = memory.query.clone();
                 let field = SearchField::new(strings::ASSET_SEARCH, &mut query)
+                    .of_view()
                     .id_salt(id.with("search"))
                     // `.ui-asset-picker__search { max-width: 320px }`.
                     .width(ui.available_width().min(320.0))

@@ -396,7 +396,8 @@ impl<'a> Wizard<'a> {
                         ui.spacing_mut().item_spacing.y = 12.0;
                         // `.ui-wizard__panel { gap: 8px; min-height: 64px }`, faded while pending.
                         let top = ui.cursor().min.y;
-                        ui.scope(|ui| {
+                        // While a check runs the fields hold what it checks (RC-WIZARD-2.2).
+                        crate::form::lock(ui, pending, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
                             if pending {
                                 ui.multiply_opacity(0.7);

@@ -109,7 +109,7 @@ impl Widget for Textarea<'_> {
             multiline: true,
             min_rows: self.rows,
             max_rows: self.max_rows,
-            read_only: self.read_only,
+            read_only: self.read_only || crate::form::read_only(ui),
             mono: self.mono,
             ..TextBox::new(control_id, frame)
         };

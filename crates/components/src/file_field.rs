@@ -333,7 +333,7 @@ impl<'a> FileField<'a> {
                         .removable(true)
                         .reorderable(reordering)
                         .enabled(state.enabled)
-                        .read_only(options.read_only)
+                        .read_only(state.read_only)
                         .width(ui.available_width())
                         .id_salt(("file-field", &label))
                         .file_actions(|ui, file| {
@@ -396,7 +396,7 @@ impl<'a> FileField<'a> {
                     if let (Some(changes), Some(committed)) = (&changes, &committed)
                         && !changes.removed.is_empty()
                     {
-                        let locked = !state.enabled || options.read_only;
+                        let locked = !state.enabled || state.read_only;
                         let restored = removed_files(
                             ui,
                             &changes.removed,
@@ -419,7 +419,7 @@ impl<'a> FileField<'a> {
                     report.selected = shown.selected;
                     report.rejected = shown.rejected;
                     report.read_failure = shown.read_failure;
-                    let name = (!options.read_only).then(|| format!("{label} {command}"));
+                    let name = (!state.read_only).then(|| format!("{label} {command}"));
                     Control {
                         // The command takes the focus of a restore button that goes.
                         stop: Some(shown.response.id),

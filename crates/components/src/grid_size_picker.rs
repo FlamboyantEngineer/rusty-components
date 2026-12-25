@@ -171,7 +171,7 @@ impl GridSizePicker {
     pub fn show(self, ui: &mut Ui) -> GridSizeResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let id = ui.make_persistent_id(
             self.id_salt
                 .unwrap_or_else(|| egui::IdSalt::new(&self.label)),

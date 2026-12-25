@@ -296,7 +296,8 @@ impl<'a> CodeEditor<'a> {
     }
 
     /// Shows the editor.
-    pub fn show(self, ui: &mut Ui) -> CodeEditorResponse {
+    pub fn show(mut self, ui: &mut Ui) -> CodeEditorResponse {
+        self.read_only |= crate::form::read_only(ui);
         let enabled = self.enabled && ui.is_enabled();
         crate::common::wrap_for(ui, self.width.unwrap_or_else(|| ui.available_width()));
         crate::common::enabled_ui(ui, enabled, |ui| self.show_inner(ui, enabled)).inner

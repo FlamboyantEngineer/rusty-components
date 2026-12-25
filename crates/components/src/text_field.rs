@@ -592,7 +592,7 @@ impl Widget for Input<'_> {
             size: self.size,
             placeholder: self.placeholder.as_deref(),
             masked: self.masked,
-            read_only: self.read_only,
+            read_only: self.read_only || crate::form::read_only(ui),
             ..TextBox::new(control_id, frame)
         };
         plain_text_box(
@@ -778,8 +778,8 @@ impl<'a> TextField<'a> {
     }
 
     /// Draws the field and reports what happened.
-    pub fn show(self, ui: &mut Ui) -> TextFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> TextFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let enabled = self.options.enabled && ui.is_enabled();
         field
             .show(ui, salt, |ui, context| self.control(ui, context, enabled))

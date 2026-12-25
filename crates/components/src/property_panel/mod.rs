@@ -858,6 +858,7 @@ fn panel_header(
                         ui.end_row();
                     }
                     let mut field = SearchField::new(name, query)
+                        .of_view()
                         .width(left(ui).max(192.0))
                         .id_salt(salt);
                     if let Some(placeholder) = placeholder {

@@ -103,7 +103,8 @@ impl<'a> InlineTextField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> InlineTextFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> InlineTextFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let salt = self
             .id_salt
