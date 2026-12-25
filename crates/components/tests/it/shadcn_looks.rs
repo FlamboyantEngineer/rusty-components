@@ -1,0 +1,161 @@
+//! What the six widgets that follow their own shadcn stylesheets draw in the shadcn look
+//! (RC-THEME-1.3), checked against `labs/shadcn/*.css` of ui-components.
+
+use egui::{Color32, Role};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{Button, Glyph, Size, ToggleButton, Variant};
+use rusty_theme::{Flavor, Theme, Weight};
+
+use super::{
+    drawing::{frame_over, painted_text},
+    support::Drive as _,
+};
+
+/// `show` in the shadcn look, light and dark, with the look's theme.
+fn shadcn(show: impl Fn(&mut egui::Ui) + Copy + 'static) -> [(Harness<'static>, Theme); 2] {
+    [egui::Theme::Light, egui::Theme::Dark].map(|mode| {
+        let mut harness = Harness::new_ui(show);
+        rusty_theme::install(&harness.ctx, Flavor::Shadcn);
+        harness.ctx.set_theme(mode);
+        harness.run();
+        let theme = Theme::of_ctx(&harness.ctx);
+        assert_eq!(theme.dark, mode == egui::Theme::Dark);
+        (harness, theme)
+    })
+}
+
+const CLEAR: Color32 = Color32::TRANSPARENT;
+
+/// The fill, border and ink of the button "Save", at `down` px under its rect.
+fn button_look(harness: &Harness<'_>, down: f32) -> (Color32, Color32, Color32) {
+    let rect = harness.rect_of(Role::Button, "Save");
+    let rect = rect.translate(egui::vec2(0.0, down));
+    let (fill, stroke) = frame_over(&harness.output().shapes, rect).expect("a frame");
+    (fill, stroke.color, painted_text(harness, "Save").color)
+}
+
+/// Each variant's fill, border and ink at rest, and its fill under the pointer.
+fn button_looks(theme: &Theme) -> Vec<(Variant, (Color32, Color32, Color32), Color32)> {
+    let tokens = theme.tokens;
+    let (text, muted) = (theme.text(), theme.surface());
+    let input = tokens.field_border.color();
+    let danger = |share| tokens.danger_fill.color().gamma_multiply(share);
+    let (outline, outline_hover, red, red_hover, ghost_hover) = if theme.dark {
+        (
+            (input.gamma_multiply(0.3), input, text),
+            input.gamma_multiply(0.5),
+            danger(0.2),
+            danger(0.3),
+            muted.gamma_multiply(0.5),
+        )
+    } else {
+        (
+            (theme.canvas(), theme.border(), text),
+            muted,
+            danger(0.1),
+            danger(0.2),
+            muted,
+        )
+    };
+    let accent = theme.accent();
+    vec![
+        (
+            Variant::Secondary,
+            (muted, CLEAR, text),
+            Theme::mix(muted, text, 0.05),
+        ),
+        (
+            Variant::Primary,
+            (accent, CLEAR, theme.on_fill()),
+            accent.gamma_multiply(0.8),
+        ),
+        (Variant::Outline, outline, outline_hover),
+        (Variant::Tertiary, outline, outline_hover),
+        (
+            Variant::Destructive,
+            (red, CLEAR, tokens.danger.color()),
+            red_hover,
+        ),
+        (Variant::Ghost, (CLEAR, CLEAR, text), ghost_hover),
+        (Variant::Chip, (theme.canvas(), theme.border(), text), muted),
+        (Variant::Link, (CLEAR, CLEAR, accent), CLEAR),
+    ]
+}
+
+// RC-BUTTON-1.12: the fill, edge and ink of each variant at rest and hovered; a press moves the
+// button a pixel down.
+#[test]
+fn buttons_follow_their_stylesheet() {
+    for variant in Variant::ALL {
+        for (mut harness, theme) in shadcn(move |ui| {
+            let _ = ui.add(Button::new("Save").variant(variant));
+        }) {
+            let looks = button_looks(&theme);
+            let Some((_, rest, hover)) = looks.iter().find(|look| look.0 == variant) else {
+                assert_eq!(variant, Variant::Accent);
+                continue;
+            };
+            let what = format!("{variant:?}, dark {}", theme.dark);
+            assert_eq!(button_look(&harness, 0.0), *rest, "{what}");
+            let center = harness.rect_of(Role::Button, "Save").center();
+            harness.hover_at(center);
+            harness.run();
+            assert_eq!(button_look(&harness, 0.0).0, *hover, "{what}, hovered");
+            harness.drag_at(center);
+            harness.run();
+            assert_eq!(button_look(&harness, 1.0).0, *hover, "{what}, pressed");
+        }
+    }
+}
+
+// RC-BUTTON-1.12: the padding, less beside an icon, the gap and the icon of each size, and a link
+// in a box of medium type.
+#[test]
+fn buttons_take_the_sizes_of_their_stylesheet() {
+    // Size, padding, padding beside the icon, gap, icon.
+    let sizes = [
+        (Size::Xs, 8.0, 6.0, 4.0, 12.0),
+        (Size::Sm, 10.0, 6.0, 4.0, 14.0),
+        (Size::Md, 10.0, 8.0, 6.0, 16.0),
+        (Size::Lg, 10.0, 8.0, 6.0, 16.0),
+    ];
+    for (size, padding, beside, gap, icon) in sizes {
+        let [(harness, theme), _] = shadcn(move |ui| {
+            let save = Button::new("Save").start_glyph(Glyph::Check);
+            let _ = ui.add(save.size(size));
+            let _ = ui.add(Button::new("Open").variant(Variant::Link).size(size));
+        });
+        let rect = harness.rect_of(Role::Button, "Save");
+        let label = painted_text(&harness, "Save").rect;
+        assert!(
+            (label.left() - rect.left() - beside - icon - gap).abs() < 0.6,
+            "{size:?}: {label:?} in {rect:?}"
+        );
+        assert!(
+            (rect.right() - label.right() - padding).abs() < 0.6,
+            "{size:?}: {label:?} in {rect:?}"
+        );
+        let link = harness.rect_of(Role::Button, "Open");
+        let words = painted_text(&harness, "Open");
+        assert_eq!(link.height(), size.control_height(theme.tokens), "{size:?}");
+        assert!((words.rect.left() - link.left() - padding).abs() < 0.6);
+        let medium = theme.control_font(size, Weight::Medium);
+        assert_eq!(words.format.font_id, medium, "{size:?}");
+    }
+}
+
+// RC-BUTTON-1.7: a toggle that is on takes the surface, with the input border on an outline one.
+#[test]
+fn toggles_that_are_on_take_the_surface() {
+    for (variant, edged) in [(Variant::Ghost, false), (Variant::Outline, true)] {
+        for (harness, theme) in shadcn(move |ui| {
+            let mut on = true;
+            let _ = ui.add(ToggleButton::new(&mut on, "Save").button(|save| save.variant(variant)));
+        }) {
+            let input = theme.tokens.field_border.color();
+            let edge = if edged { input } else { CLEAR };
+            let expected = (theme.surface(), edge, theme.text());
+            assert_eq!(button_look(&harness, 0.0), expected, "{variant:?}");
+        }
+    }
+}

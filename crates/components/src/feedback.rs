@@ -64,6 +64,7 @@ impl FeedbackAction {
     fn button(&self, size: Size) -> Button {
         let button = Button::new(self.label.as_str())
             .variant(Variant::Link)
+            .inline()
             .size(size)
             .pending(self.pending)
             .enabled(self.enabled);

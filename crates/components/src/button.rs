@@ -115,6 +115,8 @@ pub struct Button {
     turned: Option<bool>,
     round: bool,
     height: Option<f32>,
+    toggle: bool,
+    inline: bool,
 }
 
 impl Button {
@@ -144,6 +146,8 @@ impl Button {
             min_width: 0.0,
             name: None,
             height: None,
+            toggle: false,
+            inline: false,
         }
     }
 
@@ -258,6 +262,13 @@ impl Button {
         self
     }
 
+    /// A link that flows with the words around it, without a box in the shadcn look either
+    /// (labs/shadcn/inline-error.css).
+    pub(crate) fn inline(mut self) -> Self {
+        self.inline = true;
+        self
+    }
+
     /// The narrowest the button gets.
     pub(crate) fn min_width(mut self, min_width: f32) -> Self {
         self.min_width = min_width;
@@ -274,12 +285,140 @@ impl Button {
         self.icon_only
     }
 
+    /// The fill, border and ink in the shadcn look (labs/shadcn/button.css, RC-BUTTON-1.12):
+    /// secondary, primary, accent, destructive and ghost buttons have no edge.
+    fn shadcn_colors(&self, theme: &Theme, active: bool) -> (Color32, Color32, Color32) {
+        let tokens = theme.tokens;
+        let transparent = Color32::TRANSPARENT;
+        let input = tokens.field_border.color();
+        // `--muted` and `--secondary` are one color; a dark hover takes half of it on a ghost.
+        let muted = theme.surface();
+        // `[aria-pressed]`: a toggle is transparent, with its border in the input color.
+        let outline = match (theme.dark, active) {
+            (true, false) if self.toggle => (transparent, input),
+            (true, true) if self.toggle => (muted, input),
+            (true, false) => (input.gamma_multiply(0.3), input),
+            (true, true) => (input.gamma_multiply(0.5), input),
+            (false, true) => (muted, theme.border()),
+            (false, false) => (theme.canvas(), theme.border()),
+        };
+        let (fill, border, ink) = match self.variant {
+            Variant::Secondary => {
+                let fill = if active {
+                    Theme::mix(muted, theme.text(), 0.05)
+                } else {
+                    muted
+                };
+                (fill, transparent, theme.text())
+            }
+            Variant::Primary => {
+                let fill = theme.accent();
+                let fill = if active {
+                    fill.gamma_multiply(0.8)
+                } else {
+                    fill
+                };
+                (fill, transparent, theme.on_fill())
+            }
+            Variant::Accent => {
+                let fill = tokens.success_fill.color();
+                // The reference sheet's `filter: brightness(1.08)` stays.
+                let fill = if active { brighten(fill, 1.08) } else { fill };
+                (fill, transparent, theme.on_fill())
+            }
+            Variant::Outline | Variant::Tertiary => (outline.0, outline.1, theme.text()),
+            Variant::Destructive => {
+                let share = match (theme.dark, active) {
+                    (false, false) => 0.1,
+                    (false, true) | (true, false) => 0.2,
+                    (true, true) => 0.3,
+                };
+                let fill = tokens.danger_fill.color().gamma_multiply(share);
+                (fill, transparent, tokens.danger.color())
+            }
+            Variant::Ghost => {
+                let fill = match (active, theme.dark && !self.toggle) {
+                    (false, _) => transparent,
+                    (true, true) => muted.gamma_multiply(0.5),
+                    (true, false) => muted,
+                };
+                let edged = self.position != GroupPosition::Alone && self.icon_only;
+                let border = if edged { theme.border() } else { transparent };
+                (fill, border, theme.text())
+            }
+            Variant::Chip => {
+                let fill = if active { muted } else { theme.canvas() };
+                (fill, theme.border(), theme.text())
+            }
+            Variant::Link => (transparent, transparent, theme.accent()),
+        };
+        if self.current {
+            // `.ui-pagination__page.ui-button[data-current]` is the outline button.
+            return (outline.0, outline.1, theme.text());
+        }
+        if !self.selected {
+            return (fill, border, ink);
+        }
+        match self.variant {
+            Variant::Secondary => (
+                Theme::mix(muted, theme.text(), 0.10),
+                transparent,
+                theme.text(),
+            ),
+            Variant::Outline | Variant::Tertiary => (muted, input, theme.text()),
+            Variant::Ghost => (muted, border, theme.text()),
+            Variant::Chip => (theme.selected(), border, ink),
+            Variant::Primary => (Theme::mix(theme.on_fill(), fill, 0.65), border, ink),
+            Variant::Accent => (Theme::mix(theme.text(), fill, 0.75), border, ink),
+            Variant::Destructive => (tokens.danger_fill.color(), border, theme.on_fill()),
+            Variant::Link => (fill, border, ink),
+        }
+    }
+
+    /// The fill, border and ink, with the button's state and flavor.
     fn colors(&self, theme: &Theme, hovered: bool, pressed: bool) -> (Color32, Color32, Color32) {
+        let (mut fill, mut border, mut text) = match theme.flavor {
+            Flavor::Reference => self.reference_colors(theme, hovered, pressed),
+            Flavor::Shadcn => self.shadcn_colors(theme, hovered || pressed),
+        };
+        if let Some(color) = self.content_color {
+            text = color;
+        }
+        if !self.enabled || self.pending {
+            // Text on a fill of the button's own fades with it (RC-THEME-2.6).
+            let filled = match self.variant {
+                Variant::Primary | Variant::Accent => true,
+                Variant::Destructive => theme.flavor == Flavor::Shadcn && self.selected,
+                Variant::Secondary
+                | Variant::Outline
+                | Variant::Tertiary
+                | Variant::Ghost
+                | Variant::Chip
+                | Variant::Link => false,
+            };
+            text = if filled && !self.current {
+                theme.disabled_on(text)
+            } else {
+                theme.disabled(text)
+            };
+            fill = theme.disabled(fill);
+            border = theme.disabled(border);
+        }
+        (fill, border, text)
+    }
+
+    /// The fill, border and ink of the reference look (labs/reference/button.css).
+    fn reference_colors(
+        &self,
+        theme: &Theme,
+        hovered: bool,
+        pressed: bool,
+    ) -> (Color32, Color32, Color32) {
         let tokens = theme.tokens;
         let transparent = Color32::TRANSPARENT;
         let active = hovered || pressed;
         let surface_hover = Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle);
-        let (mut fill, mut border, mut text) = match self.variant {
+        let (mut fill, border, mut text) = match self.variant {
             Variant::Primary | Variant::Accent => {
                 let base = if self.variant == Variant::Primary {
                     theme.accent()
@@ -337,28 +476,54 @@ impl Button {
             ),
             Variant::Link => (transparent, transparent, theme.accent_ink()),
         };
-        if self.selected {
-            self.select(theme, &mut fill, &mut border);
-        }
-        if let Some(color) = self.content_color {
-            text = color;
+        // As in the stylesheet, selection fills only the variants without a fill of their own
+        // (RC-BUTTON-1.7).
+        let plain = matches!(
+            self.variant,
+            Variant::Secondary | Variant::Destructive | Variant::Chip
+        );
+        if self.current || (self.selected && plain) {
+            fill = theme.selected();
         }
         if self.current {
-            fill = theme.selected();
             text = theme.text();
         }
-        if !self.enabled || self.pending {
-            // Text on a fill of the button's own fades with it (RC-THEME-2.6).
-            let filled = matches!(self.variant, Variant::Primary | Variant::Accent);
-            text = if filled && !self.current {
-                theme.disabled_on(text)
-            } else {
-                theme.disabled(text)
-            };
-            fill = theme.disabled(fill);
-            border = theme.disabled(border);
-        }
         (fill, border, text)
+    }
+
+    /// The side padding, the room each glyph takes off it, the gap and the icon size.
+    fn spacing(&self, theme: &Theme) -> (f32, f32, f32, f32) {
+        let tokens = theme.tokens;
+        let small = matches!(self.size, Size::Xs | Size::Sm);
+        match theme.flavor {
+            Flavor::Reference => {
+                let padding = match (self.variant, self.size) {
+                    (Variant::Link, _) => 0.0,
+                    (Variant::Chip, _) | (_, Size::Sm) => 8.0,
+                    (_, Size::Xs) => 6.0,
+                    (_, Size::Md) => 10.0,
+                    (_, Size::Lg) => 12.0,
+                };
+                let gap = if self.size == Size::Xs { 4.0 } else { 6.0 };
+                (padding, 0.0, gap, self.size.icon_size(tokens))
+            }
+            // labs/shadcn/button.css: `padding: 0 8px` at xs and 10 above, 6 px beside an icon at
+            // xs and sm and 8 above; icons of 16 px at lg, and at sm in an icon-only button.
+            Flavor::Shadcn => {
+                let (padding, beside) = match self.size {
+                    Size::Xs => (8.0, 6.0),
+                    Size::Sm => (10.0, 6.0),
+                    Size::Md | Size::Lg => (10.0, 8.0),
+                };
+                let icon = match self.size {
+                    Size::Xs => tokens.icon_size_sm,
+                    Size::Sm if !self.icon_only => tokens.icon_size_md,
+                    Size::Sm | Size::Md | Size::Lg => tokens.icon_size_lg,
+                };
+                let gap = if small || self.toggle { 4.0 } else { 6.0 };
+                (padding, padding - beside, gap, icon)
+            }
+        }
     }
 
     /// What the button senses: `self.enabled` counts the `Ui`'s state too.
@@ -394,39 +559,14 @@ impl Button {
         }
     }
 
-    /// The fill and border of a selected button (RC-BUTTON-1.7).
-    fn select(&self, theme: &Theme, fill: &mut Color32, border: &mut Color32) {
-        // As in the stylesheet, selection fills only the variants without a fill of their own.
-        let plain = matches!(
-            self.variant,
-            Variant::Secondary | Variant::Destructive | Variant::Chip
-        );
-        match theme.flavor {
-            Flavor::Reference if plain => *fill = theme.selected(),
-            Flavor::Reference => {}
-            Flavor::Shadcn => {
-                // `[data-selected] { border-color: transparent; background: color-mix(in oklch,
-                // var(--secondary), var(--foreground) 10%) }` for these four. The chip and the
-                // destructive button keep their borders: the see-through selected color would put
-                // them behind the unselected ones.
-                let edgeless = matches!(
-                    self.variant,
-                    Variant::Secondary | Variant::Tertiary | Variant::Outline | Variant::Ghost
-                );
-                if plain || edgeless {
-                    *fill = Theme::mix(theme.surface(), theme.text(), 0.10);
-                }
-                if edgeless {
-                    *border = Color32::TRANSPARENT;
-                }
-            }
-        }
-    }
-
     fn corner(&self, theme: &Theme) -> CornerRadius {
         let tokens = theme.tokens;
+        let small = matches!(self.size, Size::Xs | Size::Sm);
         let radius = if self.variant == Variant::Chip || self.round {
             tokens.radius_full.min(127.0)
+        } else if theme.flavor == Flavor::Shadcn && small {
+            // `border-radius: min(calc(var(--radius) * 0.8), 10px)`.
+            (tokens.radius * 0.8).min(10.0)
         } else {
             tokens.radius
         };
@@ -461,27 +601,25 @@ impl Widget for Button {
         let enabled = self.enabled && ui.is_enabled();
         let this = Self { enabled, ..self };
         let size = this.size;
-        let is_link = this.variant == Variant::Link;
+        // A link is words alone, but a button-sized box in the shadcn look (RC-BUTTON-1.12).
+        let boxed = theme.flavor == Flavor::Shadcn && !this.inline;
+        let is_link = this.variant == Variant::Link && !boxed;
+        let underlines = this.variant == Variant::Link;
         let height = this.height.unwrap_or(size.control_height(tokens));
-        let icon = this.glyph_size.unwrap_or_else(|| size.icon_size(tokens));
+        let (padding, beside, gap, own_icon) = this.spacing(&theme);
+        let icon = this.glyph_size.unwrap_or(own_icon);
         let font_size = if this.variant == Variant::Chip {
             Size::Sm.font_size(tokens).min(size.font_size(tokens))
         } else {
             size.font_size(tokens)
         };
-        let weight = if matches!(this.variant, Variant::Chip | Variant::Link) {
+        let regular = this.variant == Variant::Chip
+            || (this.variant == Variant::Link && theme.flavor == Flavor::Reference);
+        let weight = if regular {
             Weight::Regular
         } else {
             Weight::Medium
         };
-        let padding = match (this.variant, size) {
-            (Variant::Link, _) => 0.0,
-            (Variant::Chip, _) | (_, Size::Sm) => 8.0,
-            (_, Size::Xs) => 6.0,
-            (_, Size::Md) => 10.0,
-            (_, Size::Lg) => 12.0,
-        };
-        let gap = if size == Size::Xs { 4.0 } else { 6.0 };
 
         let label = (!this.icon_only)
             .then(|| galley(ui, this.label.clone(), theme.font(font_size, weight)));
@@ -499,7 +637,8 @@ impl Widget for Button {
                 label.as_ref().map_or(height, |galley| galley.size().y),
             )
         } else {
-            let width = (content_width + padding * 2.0).max(this.min_width);
+            let sides = padding * 2.0 - glyphs as f32 * beside;
+            let width = (content_width + sides).max(this.min_width);
             vec2(
                 if this.full_width {
                     ui.available_width().max(width)
@@ -530,6 +669,9 @@ impl Widget for Button {
             );
             let corner = this.corner(&theme);
             let painter = ui.painter();
+            // `[data-pressed]:not([aria-haspopup]) { translate: 0 1px }`.
+            let nudged = theme.flavor == Flavor::Shadcn && pressed && this.turned.is_none();
+            let rect = rect.translate(vec2(0.0, if nudged { 1.0 } else { 0.0 }));
             if !is_link {
                 painter.rect(
                     rect,
@@ -551,7 +693,14 @@ impl Widget for Button {
             } else {
                 text
             };
-            let mut x = rect.center().x - content_width / 2.0;
+            // An icon takes room off the padding on its own side.
+            let lean = f32::from(this.end_glyph.is_some()) - f32::from(this.start_glyph.is_some());
+            let lean = if this.icon_only {
+                0.0
+            } else {
+                lean * beside / 2.0
+            };
+            let mut x = rect.center().x + lean - content_width / 2.0;
             let turns = this.turned.map_or(0.0, |turned| {
                 motion::toggle(
                     ui.ctx(),
@@ -581,7 +730,7 @@ impl Widget for Button {
                 let pos = Align2::LEFT_CENTER
                     .anchor_size(pos2(x, rect.center().y), galley.size())
                     .min;
-                let underline = is_link && hovered;
+                let underline = underlines && hovered;
                 painter.galley(pos, galley.clone(), content_color);
                 if underline {
                     let y = pos.y + galley.size().y - 1.0;
@@ -653,7 +802,9 @@ impl Widget for ToggleButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let label = self.button.label.text().to_owned();
         let usable = ui.is_enabled() && self.button.enabled && !self.button.pending;
-        let mut response = ui.add(self.button.selected(*self.on));
+        let mut button = self.button.selected(*self.on);
+        button.toggle = true;
+        let mut response = ui.add(button);
         if response.clicked() {
             *self.on = !*self.on;
             response.mark_changed();

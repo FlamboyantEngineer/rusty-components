@@ -186,6 +186,7 @@ mod select_field;
 #[cfg(all(feature = "canvas", feature = "conversation", feature = "data-views"))]
 mod selection_fill;
 mod settings_dialog;
+mod shadcn_looks;
 mod shell;
 #[cfg(feature = "charts")]
 mod signal_charts;
