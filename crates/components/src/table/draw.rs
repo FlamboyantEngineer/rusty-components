@@ -2859,7 +2859,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             (false, false)
         };
-        response.describe(&|| WidgetInfo::labeled(role, true, &label));
+        let enabled = kind != Lane::Select || self.can_select_all();
+        response.describe(&|| WidgetInfo::labeled(role, enabled, &label));
         accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(role);
             node.set_row_index(0);
@@ -2899,8 +2900,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                         CheckMark {
                             checked: all,
                             indeterminate: some && !all,
-                            hovered,
-                            enabled: true,
+                            hovered: hovered && enabled,
+                            enabled,
                             ..CheckMark::default()
                         },
                         &theme,
@@ -3437,7 +3438,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn activate_header(&mut self, ui: &Ui, kind: Lane) {
         match kind {
-            Lane::Select => self.toggle_all(),
+            Lane::Select if self.can_select_all() => self.toggle_all(),
             Lane::Data(_)
                 if let Some(column) = self.column_of(kind).filter(|column| column.sortable) =>
             {
@@ -3446,8 +3447,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.state.sort = next_sort(&self.state.sort, &column, keep);
                 self.out.sort_changed = true;
             }
-            Lane::Data(_) | Lane::Actions => {}
+            Lane::Data(_) | Lane::Select | Lane::Actions => {}
         }
+    }
+
+    /// Whether the header's checkbox has rows to take: enabled ones, and no notice in their place, so
+    /// that rows are never selected unseen (RC-TABLE-3.1).
+    fn can_select_all(&self) -> bool {
+        self.notice.is_none() && self.selectable_keys().next().is_some()
     }
 
     /// The header checkbox: every enabled row the table presents, on every page, or none.
@@ -3885,7 +3892,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Ctrl+A: every enabled row.
     fn toggle_all_on(&mut self) {
         let (all, _) = self.select_all_state();
-        if !all {
+        if !all && self.can_select_all() {
             self.toggle_all();
         }
     }
