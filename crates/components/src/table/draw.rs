@@ -32,9 +32,9 @@ use crate::common::memory;
 use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
-    ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
-    InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
-    SelectionMode,
+    ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, FacetOption,
+    Glyph, InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField,
+    SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{
         auto_scroll::{auto_scroll, auto_scroll_around},
@@ -165,7 +165,7 @@ struct Memory {
     /// The column whose filter dialog is open.
     filter_open: Option<String>,
     /// The options of the set filter whose dialog is open, kept while the owner's revision holds.
-    filter_options: Option<(OptionsKey, Vec<String>)>,
+    filter_options: Option<(OptionsKey, Arc<Vec<FacetOption>>)>,
     /// The rows a pointer drag moves, and the spot it would drop them at.
     row_drag: Option<Vec<String>>,
     row_drop: Option<usize>,
@@ -3145,8 +3145,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let options = match kind {
             ColumnFilter::Set(given) => self.filter_options(column, given),
-            ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Vec::new(),
+            ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Arc::default(),
         };
+        let opened = response.clicked() && !open;
         let mut value = self.state.filters.get(&column_id).cloned();
         let now = self.table.now;
         let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
@@ -3160,7 +3161,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 anchor,
                 |ui, _close| {
                     ui.set_min_width(FIELD_WIDTH);
-                    filter_fields(ui, &column.header, kind, &options, now, &mut value)
+                    let times = (now, opened);
+                    filter_fields(ui, &column.header, kind, &options, times, &mut value)
                 },
             );
         if shown.inner == Some(true) {
@@ -3608,9 +3610,21 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The options of `column`'s set filter: the `given` ones, else the values of every row given,
     /// nested or not, filtered out or not, on any page.
-    fn filter_options(&mut self, column: &TableColumn<'_, T>, given: &[String]) -> Vec<String> {
+    fn filter_options(
+        &mut self,
+        column: &TableColumn<'_, T>,
+        given: &[String],
+    ) -> Arc<Vec<FacetOption>> {
+        let listed = |texts: Vec<String>| {
+            let options = texts.into_iter();
+            Arc::new(
+                options
+                    .map(|text| FacetOption::new(text.clone(), text))
+                    .collect(),
+            )
+        };
         if !given.is_empty() {
-            return given.to_vec();
+            return listed(given.to_vec());
         }
         let rows = self.table.rows;
         let key = self
@@ -3620,11 +3634,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if let Some((of, options)) = &self.memory.filter_options
             && Some(of) == key.as_ref()
         {
-            return options.clone();
+            return Arc::clone(options);
         }
         let forest = Forest::build(rows, self.table.child_rows.as_ref());
-        let options = set_options(&[], forest.rows.iter().map(|row| (column.value)(row)));
-        self.memory.filter_options = key.map(|key| (key, options.clone()));
+        let options = listed(set_options(
+            &[],
+            forest.rows.iter().map(|row| (column.value)(row)),
+        ));
+        self.memory.filter_options = key.map(|key| (key, Arc::clone(&options)));
         options
     }
 

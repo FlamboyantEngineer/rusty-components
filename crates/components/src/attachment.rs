@@ -171,6 +171,13 @@ const SCHEMES: [&str; 6] = [
 /// The scheme of the addresses a composer serves pasted pictures from (RC-MESSAGE-COMPOSER-3.12).
 pub(crate) const PASTED_IMAGE_SCHEME: &str = "pasted-image";
 
+/// Whether `uri` is the address of a pasted picture.
+#[cfg(feature = "conversation")]
+pub(crate) fn is_pasted(uri: &str) -> bool {
+    uri.strip_prefix(PASTED_IMAGE_SCHEME)
+        .is_some_and(|rest| rest.starts_with("://"))
+}
+
 /// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
 /// the shared check reads it (control characters ignored first). A blank address is none.
 fn is_safe_url(url: &str, extra: &[String]) -> bool {

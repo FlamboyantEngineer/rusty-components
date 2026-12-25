@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use egui::{Slider, Ui};
 use rusty_components::{
     Badge, Button, Card, CardDensity, CardGrid, CardGridItem, CardVariant, PresentationStep,
-    PresentationSteps, ProgressBar, SelectionMode, Size, Switch, Tone, Variant,
+    PresentationSteps, ProgressBar, ScrollRegion, SelectionMode, Size, Switch, Tone, Variant,
 };
 
 use crate::section::{log, row, section};
@@ -237,6 +237,29 @@ pub fn card_grid(ui: &mut Ui, state: &mut CardState) {
                 let keys: Vec<&str> = state.picked.iter().map(String::as_str).collect();
                 log(ui, format!("card grid: selected {}", keys.join(", ")));
             }
+        },
+    );
+    section(
+        ui,
+        "Many cards",
+        "1,000 cards: only the rows near the view are drawn. End goes to the last card, typing 'Bed 5' to a card out of view.",
+        |ui| {
+            let items: Vec<CardGridItem> = (1..=1000)
+                .map(|n| CardGridItem::new(format!("bed-{n}"), format!("Bed {n}")))
+                .collect();
+            ScrollRegion::new("many-beds")
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    let _ = CardGrid::new("many")
+                        .label("Many beds")
+                        .min_item_width(180.0)
+                        .show(ui, &items, &mut BTreeSet::new(), |ui, item, _| {
+                            let title = item.key().replace("bed-", "Bed ");
+                            Card::new(item.key()).title(title).show(ui, |ui| {
+                                ui.label("Six rows");
+                            });
+                        });
+                });
         },
     );
 }

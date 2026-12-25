@@ -395,6 +395,8 @@ impl<'a> AssetPicker<'a> {
                     // `grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px`.
                     .min_item_width(120.0)
                     .gap(8.0)
+                    // Every result keeps its place and name; those out of view draw nothing.
+                    .virtualized(Some(false))
                     .show(ui, &items, &mut selection, |ui, item, slot| {
                         let Some(asset) = assets.get(item.key()) else {
                             return;

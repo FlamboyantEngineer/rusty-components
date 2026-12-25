@@ -58,6 +58,12 @@ cards as a navigable, selectable collection.
   (`Card::grid_selection`); the checkbox and Space toggle the item.
 - **5.4** With `actions(true)`, Enter or a press opens the card (`action`) while no card is
   selected, and selects once some are.
+- **5.5** Past 100 cards, or with `virtualized(Some(true))`, the grid draws only the rows of cards
+  near the view, the row of the tab stop and the row that holds the focus (UIC-CARD-5.2);
+  `Some(false)` draws every one. Tab then meets the controls of those cards alone, and assistive
+  technology those cards, each with its place among all. A row never drawn counts as high as the
+  first ones drawn were on average, so the page's height settles as rows are first drawn. A focus
+  move to a card out of view scrolls it in, at any size.
 
 ## RC-CARD-6 Header regions and collapse
 
@@ -93,4 +99,4 @@ cards as a navigable, selectable collection.
   `show`; a custom header and slotted parts are not ported.
 - Moved and collapsed regions are not drawn rather than kept hidden, so egui widget state in them
   lives in memory as usual.
-- The card grid does not virtualize and has no waterfall layout.
+- The card grid has no waterfall layout.

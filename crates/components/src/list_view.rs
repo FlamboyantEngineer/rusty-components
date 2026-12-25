@@ -422,6 +422,17 @@ impl ListView {
         virtualized(virtualized: Option<bool>) = virtualized;
     }
 
+    /// Draws only the rows near the view however few there are, each as high as a row of a title
+    /// and a meta line is without a window.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn windowed_two_lines(mut self, ui: &Ui) -> Self {
+        let content = ListRowContent::new("x").meta("0");
+        let text = content.layout(ui, f32::INFINITY, egui::Color32::PLACEHOLDER);
+        let (min_height, pad_y) = self.row_measure;
+        self.virtualized = Some(true);
+        self.row_height((text.size.y + 2.0 * pad_y).max(min_height))
+    }
+
     /// The height of each row while virtualized; 48 by default. A height not above 0 or not
     /// finite means 48, and one below 4 means 4.
     pub fn row_height(mut self, height: f32) -> Self {

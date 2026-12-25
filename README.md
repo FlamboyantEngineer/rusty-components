@@ -177,7 +177,10 @@ images in `pasted_files` when the integration sends `egui::Event::PasteImage`. S
 paste working. A pasted picture carries a `thumbnail_url` that shows at once; build its
 attachment with `ChatFile::attachment`. In a web page the composer decodes pasted pictures itself,
 since eframe passes only text. With an upload handler, `ChatController::apply` attaches the files
-automatically.
+automatically, and `ChatController::poll` frees a pasted picture once its file is removed or its
+upload gives a thumbnail of its own. A host that keeps the files itself calls
+`egui::Context::forget_image` with the `thumbnail_url` when it no longer shows it, or the copy (up
+to 4 MB) stays until the application ends.
 See [pasting files](specs/MESSAGE-COMPOSER.md#rc-message-composer-3-conversations).
 
 ## Building

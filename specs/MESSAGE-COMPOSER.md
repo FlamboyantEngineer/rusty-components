@@ -115,7 +115,8 @@ compact row wrapping its controls, IME key code
   both, so its tile draws before the host stores the file. The
   address is good for the run that made it, and no other run gives it to another picture: a host
   that saves its messages stores the picture and a `thumbnail_url` of its own. The copy stays until the host calls
-  `egui::Context::forget_image` with the address; forgetting every image keeps it, since the
+  `egui::Context::forget_image` with the address, which `ChatController` does for its own files
+  (RC-CHAT-CONTROLLER-3.7); forgetting every image keeps it, since the
   pixels have no other source. In a web page, where eframe hands egui only a paste's text, a
   composer that accepts files listens to the page's pastes itself: a paste without text whose
   files include images, made while an egui widget has the focus, is decoded by the browser and

@@ -8,11 +8,11 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::{
     HEADER_PADDING, ROW_PADDING, Row, RowKey, RowLook, option_row, popup_frame, section_header,
-    text_row, tree::TreeLook,
+    text_row, tree::TreeLook, window::RowWindow,
 };
 use crate::{
     Placement, PlacementAlign, TextMatchQuery,
-    common::{access::accesskit_node, memory, press::pressed_within},
+    common::{access::accesskit_node, part::slice_part, press::pressed_within},
     overlay::{Float, height_left},
     strings,
 };
@@ -77,41 +77,22 @@ pub(crate) fn active_row(list: Id, rows: &[Row<'_>], highlight: Option<&RowKey>)
         .then(|| row_id(list, key))
 }
 
-/// The heights of a long list's rows, each guessed until the row has been drawn, kept while the
-/// list is open.
-#[derive(Clone, Default)]
-struct Heights {
-    /// The rows and the width they belong to.
-    key: u64,
-    each: Vec<f32>,
-    /// The highlighted row still goes into view: rows above it have not been measured yet.
-    reveal: bool,
-    /// The last frame asked for the scroll, which this frame draws only in part.
-    asked: bool,
-}
-
-impl Heights {
-    fn new(ui: &egui::Ui, theme: &Theme, rows: &[Row<'_>], size: Size, key: u64) -> Self {
-        let tokens = theme.tokens;
-        let control = size.control_height(tokens);
-        let line = |font: egui::FontId| ui.fonts_mut(|fonts| fonts.row_height(&font));
-        let label = line(theme.control_font(size, Weight::Regular));
-        let description = line(theme.font(tokens.font_size_sm, Weight::Regular));
-        let heading = line(theme.font(tokens.font_size_xs, Weight::Strong)) + HEADER_PADDING;
-        let guess = |row: &Row<'_>| match row {
-            Row::Header(_) => heading,
-            Row::Option(option) if option.description.is_some() => {
-                control.max(label + description + ROW_PADDING)
-            }
-            Row::Option(_) | Row::Create(_) | Row::Message(_) => control,
-        };
-        Self {
-            key,
-            each: rows.iter().map(guess).collect(),
-            reveal: false,
-            asked: false,
+/// The usual height of each row, until it has been drawn.
+fn usual_heights(ui: &egui::Ui, theme: &Theme, rows: &[Row<'_>], size: Size) -> Vec<f32> {
+    let tokens = theme.tokens;
+    let control = size.control_height(tokens);
+    let line = |font: egui::FontId| ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let label = line(theme.control_font(size, Weight::Regular));
+    let description = line(theme.font(tokens.font_size_sm, Weight::Regular));
+    let heading = line(theme.font(tokens.font_size_xs, Weight::Strong)) + HEADER_PADDING;
+    let guess = |row: &Row<'_>| match row {
+        Row::Header(_) => heading,
+        Row::Option(option) if option.description.is_some() => {
+            control.max(label + description + ROW_PADDING)
         }
-    }
+        Row::Option(_) | Row::Create(_) | Row::Message(_) => control,
+    };
+    rows.iter().map(guess).collect()
 }
 
 /// What tells a long list's rows from others: their kinds and ids, at `width`.
@@ -239,68 +220,32 @@ impl List<'_, '_> {
         scroll: bool,
         pressed: &mut Pressed,
     ) {
-        let heights_id = self.id.with("heights");
-        let key = rows_key(self.rows, ui.available_width());
-        let mut heights = memory::recall_drawn(ui.ctx(), heights_id)
-            .filter(|kept: &Heights| kept.key == key)
-            .unwrap_or_else(|| Heights::new(ui, theme, self.rows, self.size, key));
         let at = highlight
             .as_ref()
             .and_then(|key| self.rows.iter().position(|row| row.is_at(key)));
-        let view = ui.clip_rect();
-        let near = view
-            .expand2(vec2(0.0, view.height().min(MAX_HEIGHT)))
-            .y_range();
-        // The reader's own scrolling ends the reveal.
-        let scrolls = ui.input(|input| {
-            input.smooth_scroll_delta != egui::Vec2::ZERO || input.pointer.any_down()
+        let window = RowWindow {
+            id: self.id.with("heights"),
+            key: rows_key(self.rows, ui.available_width()),
+            gap: ROW_GAP,
+            reach: MAX_HEIGHT,
+            at,
+            scroll,
+        };
+        let guess = |ui: &egui::Ui| usual_heights(ui, theme, self.rows, self.size);
+        // The rows counted so far, and the options among them.
+        let (mut counted, mut options) = (0, 0);
+        window.show(ui, &guess, &mut |ui, index| {
+            let row = self.rows.get(index)?;
+            let before = slice_part(self.rows, counted..index).iter();
+            options += before.filter(|row| row.is_choice()).count();
+            counted = index;
+            let response = self.row(ui, row, at == Some(index), highlight, pressed)?;
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                // The first is 0; the list's node says how many there are.
+                node.set_position_in_set(options);
+            });
+            Some(response)
         });
-        let reveal = scroll || heights.reveal && !scrolls;
-        let mut place = 0;
-        let mut is_measured = true;
-        let mut is_in_view = true;
-        let asked = std::mem::take(&mut heights.asked);
-        let mut skipped = 0.0;
-        for (index, (row, height)) in self.rows.iter().zip(&mut heights.each).enumerate() {
-            let top = ui.cursor().top() + skipped;
-            let is_highlighted = at == Some(index);
-            place += usize::from(row.is_choice());
-            if !is_highlighted && !near.intersects(egui::Rangef::new(top, top + *height)) {
-                skipped += *height + ROW_GAP;
-                continue;
-            }
-            leave_room(ui, &mut skipped);
-            let top = ui.cursor().top();
-            let response = self.row(ui, row, is_highlighted, highlight, pressed);
-            let drawn = ui.cursor().top() - top - ROW_GAP;
-            if let Some(response) = &response {
-                accesskit_node(ui.ctx(), response.id, &mut |node| {
-                    // The first is 0; the list's node says how many there are.
-                    node.set_position_in_set(place.saturating_sub(1));
-                });
-            }
-            if (drawn - *height).abs() > 0.5 {
-                *height = drawn;
-                is_measured = false;
-            }
-            if let Some(response) = response.filter(|_| is_highlighted && reveal) {
-                is_in_view = response.rect.height() >= view.height()
-                    || view.expand(0.5).y_range().contains(response.rect.top())
-                        && view.expand(0.5).y_range().contains(response.rect.bottom());
-                // egui draws a scroll area a frame behind its offset, so asking in every frame, or
-                // while it glides, would add the same distance again and shoot past the row.
-                if !is_in_view && !asked {
-                    response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-                    heights.asked = true;
-                }
-            }
-        }
-        leave_room(ui, &mut skipped);
-        heights.reveal = reveal && at.is_some() && !(is_measured && is_in_view);
-        if !is_measured || heights.reveal {
-            ui.ctx().request_repaint();
-        }
-        memory::keep_drawn(ui.ctx(), heights_id, heights);
     }
 
     /// Draws `row`, following the pointer with `highlight`; the response of a row that can be
@@ -363,15 +308,5 @@ impl List<'_, '_> {
             pressed.activated = row.key();
         }
         Some(response)
-    }
-}
-
-/// Leaves the room of the rows skipped so far.
-fn leave_room(ui: &mut egui::Ui, skipped: &mut f32) {
-    if *skipped > 0.0 {
-        // The gap after the room is the one after its last row.
-        let size = vec2(ui.available_width(), *skipped - ROW_GAP);
-        ui.allocate_exact_size(size, Sense::hover());
-        *skipped = 0.0;
     }
 }

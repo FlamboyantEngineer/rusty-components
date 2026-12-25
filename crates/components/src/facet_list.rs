@@ -167,6 +167,7 @@ pub struct FacetList<'a> {
     limit: usize,
     filterable: Option<bool>,
     selected_first: bool,
+    starts_over: bool,
 }
 
 impl<'a> FacetList<'a> {
@@ -183,6 +184,7 @@ impl<'a> FacetList<'a> {
             limit: 5,
             filterable: None,
             selected_first: false,
+            starts_over: false,
         }
     }
 
@@ -195,10 +197,17 @@ impl<'a> FacetList<'a> {
         selected_first(selected_first: bool) = selected_first;
     }
 
+    /// Forgets the search and the values revealed, as when the dialog around the list opens.
+    pub(crate) fn starts_over(mut self, starts_over: bool) -> Self {
+        self.starts_over = starts_over;
+        self
+    }
+
     /// Shows the list; `value` holds the ticked values.
     pub fn show(self, ui: &mut Ui, value: &mut Vec<String>) -> FacetListResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: FacetMemory = memory::load(ui.ctx(), id).unwrap_or_default();
+        let kept = memory::load(ui.ctx(), id).filter(|_| !self.starts_over);
+        let mut memory: FacetMemory = kept.unwrap_or_default();
         let theme = Theme::of(ui);
         let filterable = self
             .filterable

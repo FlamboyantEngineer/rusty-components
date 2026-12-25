@@ -13,12 +13,13 @@ use egui::{
     vec2,
 };
 
-/// How many copies stand for one shape, up to [`MANY`] covered shapes.
+/// The most copies that stand for one shape.
 const TAPS: usize = 64;
-/// How many copies stand for one of more shapes, whose grain is lost among them.
+/// The fewest copies that stand for one of many shapes, whose grain is lost among them.
 const FEW_TAPS: usize = 16;
-/// The covered shapes past which each gets [`FEW_TAPS`].
-const MANY: usize = 200;
+/// How many copies the covered shapes share, within [`FEW_TAPS`] and [`TAPS`] each: a frame costs
+/// about the same from 50 covered shapes to 200.
+const COPIES: usize = 3200;
 /// The opacity a surface every copy covers adds up to.
 const COVERED: f32 = 0.96;
 /// Below this deviation (in points) a blur is not drawn.
@@ -37,7 +38,7 @@ pub(crate) fn blur_painted(ctx: &Context, layer: LayerId, upto: ShapeIdx, rect: 
 
 /// How many copies stand for each of `covered` shapes.
 fn taps(covered: usize) -> usize {
-    if covered > MANY { FEW_TAPS } else { TAPS }
+    (COPIES / covered.max(1)).clamp(FEW_TAPS, TAPS)
 }
 
 /// The shapes painted on `layer` before `upto` that a blur of `rect` changes.
@@ -229,10 +230,12 @@ mod tests {
         assert!((total - COVERED).abs() < 1e-4);
     }
 
-    // RC-LOADING-2.4: up to 200 covered shapes get 64 copies each, more of them 16.
+    // RC-LOADING-2.4: up to 50 covered shapes get 64 copies each, more of them share 3,200, and
+    // each keeps 16.
     #[test]
     fn a_dense_region_draws_fewer_copies() {
-        for (labels, copies) in [(200, 64), (201, 16)] {
+        assert_eq!(taps(0), 64);
+        for (labels, copies) in [(50, 64), (51, 62), (100, 32), (200, 16), (400, 16)] {
             let ctx = Context::default();
             let rect = Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0));
             let layer = LayerId::background();
