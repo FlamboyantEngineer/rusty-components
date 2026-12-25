@@ -3,11 +3,13 @@
 
 use egui::{Color32, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{Badge, BadgeVariant, Button, Glyph, Size, ToggleButton, Tone, Variant};
+use rusty_components::{
+    Badge, BadgeVariant, Banner, Button, Glyph, Size, ToggleButton, Tone, Variant,
+};
 use rusty_theme::{Flavor, Theme, Weight};
 
 use super::{
-    drawing::{frame_over, painted_text},
+    drawing::{frame_over, painted_rects, painted_text, points_in},
     support::Drive as _,
 };
 
@@ -194,6 +196,44 @@ fn badges_follow_their_stylesheet() {
                 let size = label.format.font_id.size;
                 assert_eq!(size, theme.tokens.font_size_xs, "{what}");
             }
+        }
+    }
+}
+
+// RC-BANNER-1.7: one raised card for every tone, its glyph beside the first line, a medium title
+// and a muted description; only danger colors its words.
+#[test]
+fn banners_follow_their_stylesheet() {
+    for tone in [Tone::Info, Tone::Warning, Tone::Danger] {
+        for (harness, theme) in shadcn(move |ui| {
+            let banner = Banner::new("banner").tone(tone).title("Saved");
+            let _ = banner.description("Two files changed").show(ui);
+        }) {
+            let what = format!("{tone:?}, dark {}", theme.dark);
+            let cards = painted_rects(&harness.output().shapes);
+            let card = cards.first().expect("a card");
+            assert_eq!(card.fill, theme.raised(), "{what}");
+            assert_eq!(card.stroke.color, theme.border(), "{what}");
+            let danger = theme.tokens.danger.color();
+            let (ink, muted) = if tone == Tone::Danger {
+                (danger, Theme::mix(theme.raised(), danger, 0.9))
+            } else {
+                (theme.text(), theme.muted())
+            };
+            let title = painted_text(&harness, "Saved");
+            let description = painted_text(&harness, "Two files changed");
+            assert_eq!((title.color, description.color), (ink, muted), "{what}");
+            let medium = theme.font(theme.tokens.font_size_md, Weight::Medium);
+            assert_eq!(title.format.font_id, medium, "{what}");
+            let mark = points_in(&harness.output().shapes, ink);
+            let glyph = mark.iter().fold(egui::Rect::NOTHING, |glyph, point| {
+                glyph.union(egui::Rect::from_pos(*point))
+            });
+            assert!(
+                (glyph.center().y - title.rect.center().y).abs() < 1.5,
+                "{what}: {glyph:?} beside {:?}",
+                title.rect
+            );
         }
     }
 }

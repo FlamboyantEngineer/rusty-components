@@ -39,6 +39,10 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
   (`ref-banner-enter`, [MOTION](MOTION.md)).
 - **1.6** Its title and description lines are `line-height: 1.4` of the md size (`.ui-banner`);
   an inline banner's are the document's 1.5.
+- **1.7** The shadcn flavor draws `labs/shadcn/banner.css`: one raised card with the border for every
+  tone, 8/10 px padding and 20 px lines, its glyph in the text color beside the first line, a medium
+  title and a muted description; only danger colors its glyph, title and description. The title of
+  an inline banner is medium there too; the rest of it is as in the reference look.
 
 ## RC-BANNER-2 Announcements
 
