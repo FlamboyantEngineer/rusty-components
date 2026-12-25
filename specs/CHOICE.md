@@ -69,7 +69,7 @@
   scrolling list clips the pixel over the border in ui-components. Each tab
   reserves its strong width so selection never moves the others. The caller draws the panel.
 - **1.2** Home and End select the first and last tab; the arrow keys wrap at the ends.
-- **1.3** Icons and descriptions: `.icons` puts a glyph (icon size small, 6 px before the label)
+- **1.3** Icons and descriptions: `.icons` puts a glyph (16 px, 6 px before the label)
   in a tab, and `.descriptions` describes a tab to assistive technology. `Tabs` lives in
   `crates/components/src/tabs.rs`; `ui.add(tabs)` shows it, `tabs.show(ui)` also reports moves
   and close requests.

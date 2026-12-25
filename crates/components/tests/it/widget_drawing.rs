@@ -665,3 +665,91 @@ fn icon_buttons_of_an_attached_strip_are_edged() {
         }
     }
 }
+
+// RC-SEPARATOR-1.1: 12 px above and below a horizontal rule, 8 px beside a vertical one, or as
+// `spacing` says.
+#[test]
+fn separators_keep_their_space() {
+    let mut harness = Harness::new_ui_state(
+        |ui, sizes: &mut Vec<egui::Vec2>| {
+            *sizes = [
+                Separator::horizontal(),
+                Separator::horizontal().spacing(3.0),
+            ]
+            .map(|rule| ui.add(rule).rect.size())
+            .to_vec();
+            ui.horizontal(|ui| {
+                sizes.push(ui.add(Separator::vertical()).rect.size());
+                sizes.push(ui.add(Separator::vertical().spacing(3.0)).rect.size());
+            });
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let sizes = harness.state();
+    assert_eq!([sizes[0].y, sizes[1].y], [25.0, 7.0]);
+    assert_eq!([sizes[2].x, sizes[3].x], [17.0, 7.0]);
+}
+
+// RC-BADGE-2.1, RC-TABS-1.2, RC-NAVIGATION-RAIL-2.3, RC-PROPERTY-PANEL-2.1: the counts of other
+// widgets are count badges: quiet pills without a border, 18 px each way for one digit.
+#[test]
+fn widgets_count_in_quiet_pills() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_components::Tabs::new(&mut 0, [(0, "All"), (1, "Mine")])
+            .counts(vec![3, 120])
+            .show(ui);
+        ui.allocate_ui(egui::vec2(240.0, 200.0), |ui| {
+            let mut collapsed = false;
+            let _ = rusty_components::NavigationRail::new("rail", "Main", &mut collapsed).show(
+                ui,
+                |rail| {
+                    let _ = rail.item(rusty_components::RailItem::new("Inbox").count(4));
+                },
+            );
+        });
+        let _ = rusty_components::PropertySection::new("Layout")
+            .count(5)
+            .show(ui, |_| ());
+    });
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let wash = Theme::mix(theme.canvas(), theme.muted(), 0.12);
+    for text in ["3", "99+", "4", "5"] {
+        let count = painted_text(&harness, text);
+        assert_eq!(count.color, theme.muted(), "{text}");
+        let pill = crate::drawing::painted_rects(&harness.output().shapes)
+            .into_iter()
+            .find(|rect| rect.fill == wash && rect.rect.contains(count.rect.center()));
+        let pill = pill.unwrap_or_else(|| panic!("{text} stands on no quiet pill"));
+        assert_eq!(pill.stroke.color, Color32::TRANSPARENT, "{text}");
+        assert_eq!(pill.rect.height(), 18.0, "{text}");
+        if text.len() == 1 {
+            assert_eq!(pill.rect.width(), 18.0, "{text}");
+        }
+    }
+}
+
+// RC-TABS-1.3, RC-BANNER-1.2: an icon beside text is 16 px.
+#[test]
+fn icons_beside_text_are_16_px() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_components::Tabs::new(&mut 0, [(0, "All")])
+            .icons(vec![Some(Glyph::Star)])
+            .show(ui);
+        ui.add_space(20.0);
+        let _ = rusty_components::Banner::new("saved")
+            .tone(Tone::Success)
+            .title("Saved")
+            .show(ui);
+    });
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let shapes = &harness.output().shapes;
+    // The strip's accent line is the selected tab's too; the star alone is in its text color.
+    let star: Vec<_> = outline(shapes, theme.text());
+    assert_draws_glyph(&star, Glyph::Star, 16.0, theme.text(), "the tab");
+    let check = outline(shapes, theme.tokens.success.color());
+    let color = theme.tokens.success.color();
+    assert_draws_glyph(&check, Glyph::CheckCircle, 16.0, color, "the banner");
+}

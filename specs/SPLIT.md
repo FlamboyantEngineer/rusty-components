@@ -37,7 +37,8 @@ Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
 - **2.4** A collapsible pane collapses to its `collapsed_size` (0 by default) when a drag takes it
   below half way between that size and its minimum, and on Enter on a separator beside it; Enter
   again, or `SplitView::expand`, opens it at its size before, taking the difference from the next
-  open percent pane, else the previous one. `SplitView::collapse` collapses it; commands given
+  open percent pane, else the previous one. The last open percent pane does not collapse, since
+  no other could take its share. `SplitView::collapse` collapses it; commands given
   before the split shows again all apply, in order. The separator's
   range, which assistive technology is told, goes down to the collapsed size of the pane it sizes
   (and up to where the other pane of a percent pair collapses), so Home and End collapse a pane

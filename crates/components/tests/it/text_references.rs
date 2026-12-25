@@ -396,3 +396,63 @@ fn a_chip_named_later_stays_in_its_cell() {
     let chip = chip.unwrap_or_else(|| panic!("the chip has no name"));
     assert!(cell.contains_rect(chip), "{chip:?} leaves {cell:?}");
 }
+
+/// What a comment `text` with `tokens` paints, its spaces and the chips' padding as one space.
+fn painted_comment(text: &'static str, tokens: Vec<MessageToken>, images: bool) -> String {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 400.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let resolve = |_: &str| None;
+            let mut comment = CommentText::new(text)
+                .format(CommentFormat::Markdown)
+                .tokens(&tokens)
+                .references(RESOLVE);
+            if images {
+                comment = comment.images(&resolve);
+            }
+            comment.show(ui);
+        });
+    harness.run_steps(3);
+    let painted: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|painted| painted.text)
+        .collect();
+    let words = painted.join(" | ");
+    let words: Vec<&str> = words
+        .split(char::is_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.join(" ")
+}
+
+// RC-COMMENT-THREAD-3.9: the ranges count in the text as written, on either side of a line of
+// pictures.
+#[test]
+fn a_reference_keeps_its_place_around_pictures() {
+    let after = "See:\n![Pier](p.png)\nPacked per NOTE-4; do not sign before Friday.";
+    let painted = painted_comment(after, note(after), true);
+    assert!(
+        painted.contains("Packed per NOTE-4 Packing list ; do not sign before Friday."),
+        "{painted}"
+    );
+    let before =
+        "NOTE-4 is late.\n![Pier](p.png)\nPlease do not sign the delivery until Ana confirms.";
+    let painted = painted_comment(before, note(before), true);
+    assert!(
+        painted.contains("NOTE-4 Packing list is late."),
+        "{painted}"
+    );
+    assert!(
+        painted.contains("Please do not sign the delivery until Ana confirms."),
+        "{painted}"
+    );
+}
+
+// RC-COMMENT-THREAD-3.9: a mention is a person's even where a record has the same id.
+#[test]
+fn a_mention_is_not_the_record_with_its_id() {
+    let text = "Ask @[Ana](note-4) about NOTE-4";
+    let painted = painted_comment(text, note(text), false);
+    assert_eq!(painted, "Ask Ana about NOTE-4 Packing list");
+}

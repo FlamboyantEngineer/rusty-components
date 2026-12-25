@@ -32,6 +32,8 @@
   and pinned table reuse grouping and row order while their data and settings stay the same.
 - **1.9** A lab's content is as wide as the window leaves it beside the outline, 980 px at most, and
   the page opens at its top.
+- **1.10** In a window too narrow for a sample the page also scrolls sideways, and the titles and
+  notes keep to the window's width.
 
 ## RC-LABS-2 Web labs
 
@@ -57,7 +59,8 @@ tools and review rules, which no test in the test run can prove, so they carry n
   `--flavors`) and writes one self-contained HTML file: images embedded as WebP data URIs, each
   opening larger on click. `--interact` runs a script before each screenshot to open a popup.
   The script presses fixed points, so the labs then show without their outline, unless the script
-  exports `outline = true`. A script whose input changes no pixel of a lab fails the run.
+  exports `outline = true`. A script whose input changes no pixel of a lab fails the run, and so
+  do a lab of `--labs` it sends no input to and an id in `--labs` that names no lab.
 - `node tools/pixel-parity/run.mjs` compares the pixels of the same layouts drawn by
   ui-components and by the web labs (`tools/pixel-parity/README.md`). It is never part of CI or
   of a build: only a run fetches ui-components, into the OS temporary directory (or uses the

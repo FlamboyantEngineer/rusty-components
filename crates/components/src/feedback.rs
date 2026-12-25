@@ -120,6 +120,7 @@ pub struct InlineError {
     retry: Option<FeedbackAction>,
     actions: Vec<FeedbackAction>,
     font_size: Option<f32>,
+    small: bool,
 }
 
 impl InlineError {
@@ -133,12 +134,19 @@ impl InlineError {
             retry: None,
             actions: Vec::new(),
             font_size: None,
+            small: false,
         }
     }
 
     /// Writes the message in the type size of the row it stands in (`font-size: inherit`).
     pub(crate) fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
+        self
+    }
+
+    /// Small text and links, as an attachment sets them.
+    pub(crate) fn small(mut self) -> Self {
+        self.small = true;
         self
     }
 
@@ -185,7 +193,13 @@ impl InlineError {
         } else {
             self.tone.color(&theme)
         };
-        let size = self.font_size.unwrap_or(tokens.font_size);
+        let small = if self.small {
+            tokens.font_size_sm
+        } else {
+            tokens.font_size
+        };
+        let size = self.font_size.unwrap_or(small);
+        let links = if self.small { Size::Sm } else { Size::Md };
         let font = theme.font(size, Weight::Regular);
         // `line-height: inherit`: the document's 1.5 (RC-THEME-3.2).
         let line_height = theme.line_height(font.size);
@@ -224,10 +238,10 @@ impl InlineError {
                             node.set_label(self.message.as_str());
                         });
                         if let Some(link) = &self.retry {
-                            retry = ui.add(link.button(Size::Md)).clicked();
+                            retry = ui.add(link.button(links)).clicked();
                         }
                         for link in &self.actions {
-                            if ui.add(link.button(Size::Md)).clicked() {
+                            if ui.add(link.button(links)).clicked() {
                                 action = Some(link.id.clone());
                             }
                         }
@@ -331,7 +345,7 @@ impl Banner {
         let glyph = self
             .glyph
             .or_else(|| self.tone_glyph.then(|| self.tone.glyph()).flatten());
-        let icon = tokens.icon_size_md;
+        let icon = tokens.icon_size_lg;
         let (fill, border) = if self.inline {
             (Color32::TRANSPARENT, Color32::TRANSPARENT)
         } else if self.tone == Tone::Neutral {

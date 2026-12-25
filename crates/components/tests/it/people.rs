@@ -1035,3 +1035,51 @@ fn an_avatar_stands_at_the_middle_of_its_text() {
         }
     }
 }
+
+// RC-DESCRIPTION-LIST-1.4: the lines of a truncated value read as one, joined by spaces, and the
+// tooltip shows the value whole.
+#[test]
+fn a_truncated_value_joins_its_lines() {
+    const ADDRESS: &str = "Flat 4\n221 Long Meadow Road\nNorthfield, a long way out";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(320.0, 200.0))
+        .build_ui(|ui| {
+            ui.add(DescriptionList::new([DescriptionRow::new(
+                "Address", ADDRESS,
+            )
+            .truncate(true)]));
+        });
+    harness.run();
+    let painted = painted_text(&harness, &ADDRESS.replace('\n', " "));
+    assert!(painted.shown.ends_with('…'), "{}", painted.shown);
+    assert!(!painted.shown.contains('\n'));
+    let name = format!("Address {ADDRESS}");
+    let row = harness.get_by_role_and_label(Role::ListItem, &name);
+    assert!(row.rect().height() < 24.0, "the value stays on one line");
+    row.hover();
+    harness.run_steps(8);
+    harness.get_by_label(ADDRESS);
+}
+
+// RC-DESCRIPTION-LIST-1.2, RC-DESCRIPTION-LIST-1.4: two rows with one label are two items, each with its own tooltip.
+#[test]
+fn rows_with_one_label_stay_apart() {
+    const FIRST: &str = "Flat 4, 221 Long Meadow Road, Riverside Business Park";
+    const SECOND: &str = "Unit 9, 14 Short Orchard Lane, Hillside Industrial Estate";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(320.0, 400.0))
+        .build_ui(|ui| {
+            ui.add(DescriptionList::new([FIRST, SECOND].map(|address| {
+                DescriptionRow::new("Address", address).truncate(true)
+            })));
+        });
+    harness.run();
+    for (value, other) in [(FIRST, SECOND), (SECOND, FIRST)] {
+        harness
+            .get_by_role_and_label(Role::ListItem, &format!("Address {value}"))
+            .hover();
+        harness.run_steps(8);
+        assert!(harness.shows_label(value), "{value}");
+        assert!(!harness.shows_label(other), "{other}");
+    }
+}

@@ -706,8 +706,6 @@ impl<'a> TagsInput<'a> {
         members.join(&ui.interact(tags_rect, tags_id, Sense::hover()));
         if let Some(index) = focus_tag {
             if let Some(last) = tags.len().checked_sub(1) {
-                // Reached by a key: the tag shows its focus ring.
-                memory::store(ui.ctx(), tags_id.with("keyed"), true);
                 ui.memory_mut(|m| m.request_focus(layout.tag_id(index.min(last))));
             } else {
                 focus_input = true;

@@ -4,7 +4,7 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
 
 ## RC-INLINE-ERROR-1 Inline error
 
-- **1.1** The message follows a 20 px glyph (`--ref-icon-size-lg`, 6 px before the text) and is the
+- **1.1** The message follows a 16 px glyph (`--ref-icon-size-lg`, 6 px before the text) and is the
   only live region: an assertive alert for danger, named by its text. Retry and suggested actions
   flow after the last word as links and wrap with the text.
 - **1.2** The glyph is the tone's: `ExclamationCircle` for danger, `WarningTriangle` for warning,

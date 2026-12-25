@@ -61,7 +61,9 @@ ui-components follows a link to its own page through the provider's `navigate`
 ## RC-SEPARATOR-1 Separator
 
 - **1.1** A one-pixel border-colored rule across the width (or the row's height), with an
-  optional muted label centered in a horizontal rule.
+  optional muted label centered in a horizontal rule, 12 px above and below it, or 8 px at each
+  side of a vertical one, unless `spacing` says otherwise. Only the solid rule is ported, not the
+  dashed, dotted and wiggly ones.
 - **1.2** A rule is decoration, with no node of its own for assistive technology, whose only
   separator is the movable bar between panes; its label is text.
 

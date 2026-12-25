@@ -41,10 +41,7 @@ pub(crate) fn search(
     auto_focus: bool,
     focused_once: &mut bool,
 ) -> SearchFieldResponse {
-    let search = field
-        .id_salt(id.with("search"))
-        .width(ui.available_width())
-        .show(ui);
+    let search = field.id_salt(id.with("search")).show(ui);
     if auto_focus && !*focused_once {
         search.response.request_focus();
     }

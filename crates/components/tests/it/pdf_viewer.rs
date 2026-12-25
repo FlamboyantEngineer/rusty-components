@@ -1669,3 +1669,47 @@ fn rc_pdf_viewer_3_5_5_8_keys_in_a_dialog_over_the_pages_are_the_dialogs() {
     harness.press_with(Modifiers::COMMAND, Key::F).run_steps(3);
     assert!(harness.has_focus(Role::Button, "Agree"));
 }
+
+// RC-PDF-VIEWER-2.3, RC-FOCUS-1.5: a link that leaves the view with its page, followed or
+// scrolled away, leaves the focus to the document.
+#[test]
+fn rc_pdf_viewer_2_3_a_link_that_goes_leaves_the_focus_to_the_document() {
+    let mut harness = open(Host::new(Some(report())));
+    harness.focus(Role::Link, "Page 3");
+    harness.key_press(Key::Enter);
+    wait(&mut harness, |host| host.page == 2);
+    harness.run_steps(4);
+    assert!(harness.has_focus(Role::Document, "Report"));
+
+    harness.key_press(Key::Home);
+    wait(&mut harness, |host| host.page == 0);
+    harness.focus(Role::Link, "Page 3");
+    harness.run_steps(2);
+    harness.hover_at(pos2(400.0, 300.0));
+    for _ in 0..40 {
+        harness.event(super::support::wheel_event(vec2(0.0, -100.0)));
+        harness.step();
+    }
+    harness.run_steps(4);
+    assert!(!harness.shows(Role::Link, "Page 3"));
+    assert!(harness.has_focus(Role::Document, "Report"));
+}
+
+// RC-PDF-VIEWER-1.8: a context that is dropped takes the viewer, its worker and its document
+// with it.
+#[test]
+fn rc_pdf_viewer_1_8_a_dropped_context_frees_its_document() {
+    let bytes = report();
+    let harness = open(Host::new(Some(Arc::clone(&bytes))));
+    assert!(Arc::strong_count(&bytes) > 2);
+    drop(harness);
+    let start = std::time::Instant::now();
+    while Arc::strong_count(&bytes) > 1 {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(60),
+            "{} hold the document",
+            Arc::strong_count(&bytes)
+        );
+        std::thread::yield_now();
+    }
+}

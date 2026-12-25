@@ -233,21 +233,33 @@ impl Builder {
     }
 }
 
-/// Flattened path data by the address and length of its text.
-type Flattened = HashMap<(usize, usize), Arc<[Subpath]>>;
+/// What was read from path data, by the address and length of its text.
+type Kept<T> = Mutex<Option<HashMap<(usize, usize), Arc<[T]>>>>;
+
+fn kept<T>(all: &Kept<T>, data: &'static str, read: impl FnOnce() -> Vec<T>) -> Arc<[T]> {
+    let key = (data.as_ptr() as usize, data.len());
+    let mut all = all.lock().unwrap_or_else(PoisonError::into_inner);
+    let entry = all.get_or_insert_with(HashMap::new).entry(key);
+    Arc::clone(entry.or_insert_with(|| read().into()))
+}
 
 /// The path data `data`, built into the binary, flattened at the glyphs' tolerance (a quarter of
 /// a view box unit) once and kept: painting a glyph maps the kept points into its rect instead of
 /// reading the path text again (the flattening does not depend on the rect).
 pub(crate) fn flattened(data: &'static str) -> Arc<[Subpath]> {
-    static FLAT: Mutex<Option<Flattened>> = Mutex::new(None);
-    let key = (data.as_ptr() as usize, data.len());
-    let mut flat = FLAT.lock().unwrap_or_else(PoisonError::into_inner);
-    Arc::clone(
-        flat.get_or_insert_with(HashMap::new)
-            .entry(key)
-            .or_insert_with(|| flatten(data, 0.25).into()),
-    )
+    static FLAT: Kept<Subpath> = Mutex::new(None);
+    kept(&FLAT, data, || flatten(data, 0.25))
+}
+
+/// The triangles that fill each subpath of [`flattened`], kept likewise.
+pub(crate) fn filled(data: &'static str) -> Arc<[Vec<[u32; 3]>]> {
+    static FILLED: Kept<Vec<[u32; 3]>> = Mutex::new(None);
+    kept(&FILLED, data, || {
+        flattened(data)
+            .iter()
+            .map(|subpath| super::draw::ears(&subpath.points))
+            .collect()
+    })
 }
 
 /// Flattens SVG path data into subpaths, with curve segments no longer than about `tolerance`.

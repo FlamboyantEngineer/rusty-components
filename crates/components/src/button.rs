@@ -108,6 +108,7 @@ pub struct Button {
     position: GroupPosition,
     glyph_color: Option<Color32>,
     content_color: Option<Color32>,
+    glyph_size: Option<f32>,
     current: bool,
     min_width: f32,
     name: Option<String>,
@@ -138,6 +139,7 @@ impl Button {
             position: GroupPosition::Alone,
             glyph_color: None,
             content_color: None,
+            glyph_size: None,
             current: false,
             min_width: 0.0,
             name: None,
@@ -161,6 +163,21 @@ impl Button {
     pub(crate) fn glyph_color(mut self, color: Option<Color32>) -> Self {
         self.glyph_color = color;
         self
+    }
+
+    /// Draws the glyphs at `side` instead of the size's own.
+    pub(crate) fn glyph_size(mut self, side: f32) -> Self {
+        self.glyph_size = Some(side);
+        self
+    }
+
+    /// The download command of a file named `name`: the accent-colored 16 px arrow of a link, on a
+    /// small ghost button (`.ui-attachment__download`, `.ui-file-field__download`).
+    pub(crate) fn download(theme: &Theme, name: &str) -> Self {
+        Self::icon(Glyph::ArrowDownTray, crate::strings::download_file(name))
+            .size(Size::Sm)
+            .glyph_color(Some(theme.accent_ink()))
+            .glyph_size(theme.tokens.icon_size_lg)
     }
 
     setters! {
@@ -446,7 +463,7 @@ impl Widget for Button {
         let size = this.size;
         let is_link = this.variant == Variant::Link;
         let height = this.height.unwrap_or(size.control_height(tokens));
-        let icon = size.icon_size(tokens);
+        let icon = this.glyph_size.unwrap_or_else(|| size.icon_size(tokens));
         let font_size = if this.variant == Variant::Chip {
             Size::Sm.font_size(tokens).min(size.font_size(tokens))
         } else {

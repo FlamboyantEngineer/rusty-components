@@ -91,10 +91,11 @@ fn held_in(ui: &Ui, area: Rect) -> Option<Held> {
 
 /// Once the control watched under `key` is gone with its focus, gives the focus to `heir`, else to
 /// the control nearest to where it was inside `area`. Call it after everything in `area` drew.
-pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) {
+/// `false` says that neither is there, which leaves the focus nowhere.
+pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) -> bool {
     let key = key.with("held-focus");
     let Some(held) = memory::load::<Held>(ui.ctx(), key) else {
-        return;
+        return true;
     };
     let focused = ui.memory(egui::Memory::focused);
     let heir = (focused == Some(held.id))
@@ -127,9 +128,10 @@ pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) {
         .flatten();
     match heir {
         // It still holds the focus.
-        None if focused == Some(held.id) => return,
+        None if focused == Some(held.id) => return true,
         Some(Some(heir)) => ui.memory_mut(|memory| memory.request_focus(heir)),
         _ => {}
     }
     ui.data_mut(|data| data.remove::<Held>(key));
+    heir != Some(None)
 }

@@ -13,7 +13,7 @@ use rusty_components::{
     theme::Weight,
 };
 
-use crate::section::{caption, cycled, section};
+use crate::section::{caption, cycled, log, section};
 
 /// The canvas labs' state.
 #[derive(Debug, Default)]
@@ -157,7 +157,7 @@ fn note_card(ui: &mut Ui, lab: &AnnotationLab, annotation: &Annotation, current:
     let width = ui.available_width();
     let _ = CommentThread::new(("annotation-note", id), &comments)
         .selected(current)
-        .now(1_765_800_000_000.0)
+        .now(1_765_800_000.0)
         .width(width)
         .show(ui);
 }
@@ -632,7 +632,6 @@ struct SequenceLab {
     build_disabled: bool,
     host_selected: Option<String>,
     host_transition: Option<String>,
-    log: Vec<String>,
 }
 
 impl Default for SequenceLab {
@@ -651,15 +650,7 @@ impl Default for SequenceLab {
             build_disabled: false,
             host_selected: Some(String::from("build")),
             host_transition: None,
-            log: Vec::new(),
         }
-    }
-}
-
-impl SequenceLab {
-    fn record(&mut self, entry: String) {
-        self.log.insert(0, entry);
-        self.log.truncate(6);
     }
 }
 
@@ -1186,10 +1177,10 @@ fn sequence_sections(ui: &mut Ui, lab: &mut SequenceLab) {
                     .clone()
                     .unwrap_or_else(|| String::from("none"));
                 if lab.accepts || lab.host_selected.is_none() {
-                    lab.record(format!("select {key}"));
+                    log(ui, format!("select {key}"));
                 } else {
                     lab.host_selected = before;
-                    lab.record(format!("select {key} declined"));
+                    log(ui, format!("select {key} declined"));
                 }
             }
             if response.transition_selection_changed {
@@ -1197,24 +1188,18 @@ fn sequence_sections(ui: &mut Ui, lab: &mut SequenceLab) {
                     .host_transition
                     .clone()
                     .unwrap_or_else(|| String::from("none"));
-                lab.record(format!("select transition {key}"));
+                log(ui, format!("select transition {key}"));
             }
             if let Some(key) = response.state_action {
-                lab.record(format!("activate {key}"));
+                log(ui, format!("activate {key}"));
             }
             if let Some(key) = response.transition_action {
-                lab.record(format!("activate transition {key}"));
+                log(ui, format!("activate transition {key}"));
             }
             if let Some(menu) = response.context_menu {
                 let how = if menu.keyboard { "keyboard" } else { "mouse" };
-                lab.record(format!("menu {} ({how})", menu_target(&menu.target)));
+                log(ui, format!("menu {} ({how})", menu_target(&menu.target)));
             }
-            let log = if lab.log.is_empty() {
-                String::from("None")
-            } else {
-                lab.log.join(" | ")
-            };
-            caption(ui, &format!("Event log: {log}"));
             caption(ui, "Narrow toolbar chrome:");
             ui.allocate_ui_with_layout(
                 vec2(280.0, 0.0),

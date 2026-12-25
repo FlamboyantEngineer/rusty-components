@@ -86,6 +86,8 @@ struct Heights {
     each: Vec<f32>,
     /// The highlighted row still goes into view: rows above it have not been measured yet.
     reveal: bool,
+    /// The last frame asked for the scroll, which this frame draws only in part.
+    asked: bool,
 }
 
 impl Heights {
@@ -107,6 +109,7 @@ impl Heights {
             key,
             each: rows.iter().map(guess).collect(),
             reveal: false,
+            asked: false,
         }
     }
 }
@@ -256,6 +259,7 @@ impl List<'_, '_> {
         let mut place = 0;
         let mut is_measured = true;
         let mut is_in_view = true;
+        let asked = std::mem::take(&mut heights.asked);
         let mut skipped = 0.0;
         for (index, (row, height)) in self.rows.iter().zip(&mut heights.each).enumerate() {
             let top = ui.cursor().top() + skipped;
@@ -280,15 +284,20 @@ impl List<'_, '_> {
                 is_measured = false;
             }
             if let Some(response) = response.filter(|_| is_highlighted && reveal) {
-                response.scroll_to_me(None);
                 is_in_view = response.rect.height() >= view.height()
                     || view.expand(0.5).y_range().contains(response.rect.top())
                         && view.expand(0.5).y_range().contains(response.rect.bottom());
+                // egui draws a scroll area a frame behind its offset, so asking in every frame, or
+                // while it glides, would add the same distance again and shoot past the row.
+                if !is_in_view && !asked {
+                    response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+                    heights.asked = true;
+                }
             }
         }
         leave_room(ui, &mut skipped);
         heights.reveal = reveal && at.is_some() && !(is_measured && is_in_view);
-        if !is_measured {
+        if !is_measured || heights.reveal {
             ui.ctx().request_repaint();
         }
         memory::keep_drawn(ui.ctx(), heights_id, heights);

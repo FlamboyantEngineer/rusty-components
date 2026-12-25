@@ -2042,3 +2042,25 @@ fn controls_keep_their_width_without_a_length() {
         }
     }
 }
+
+// RC-SPLIT-2.2, RC-SPLIT-2.4: Enter and a command leave the last open percent pane open, and the
+// shut one opens again.
+#[test]
+fn the_last_open_pane_does_not_collapse() {
+    let pane = |id: &str| Pane::percent(id).collapsible(true);
+    let mut harness = split(600.0, vec![pane("a"), pane("b")]);
+    harness.get_by_role(Role::Splitter).focus();
+    harness.run_steps(2);
+    harness.press(Key::End).run_steps(2);
+    assert_eq!(harness.state().state.collapsed, [false, true]);
+    harness.press(Key::Enter).run_steps(2);
+    expect_sizes(&harness, "Enter", &[100.0, 0.0]);
+    assert_eq!(harness.state().state.collapsed, [false, true]);
+    let id = SplitView::new("split").id();
+    SplitView::collapse(&harness.ctx, id, "a");
+    harness.run_steps(2);
+    assert_eq!(harness.state().state.collapsed, [false, true]);
+    SplitView::expand(&harness.ctx, id, "b");
+    harness.run_steps(2);
+    expect_sizes(&harness, "expand", &[50.0, 50.0]);
+}

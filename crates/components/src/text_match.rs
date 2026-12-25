@@ -188,9 +188,17 @@ fn folded_terms<S: AsRef<str>>(terms: &[S], options: MatchOptions) -> Vec<(usize
     folded
 }
 
-/// The folded text with, for each folded byte, the cluster it came from.
-struct Folded {
-    text: String,
+/// A text folded letter by letter, with the way back to the original.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Folded {
+    pub(crate) text: String,
+    /// None for ASCII text, whose every letter folds to one byte in its own place.
+    letters: Option<Letters>,
+}
+
+/// For each folded byte, the cluster it came from.
+#[derive(Clone, Debug, Default)]
+struct Letters {
     cluster_of: Vec<usize>,
     starts: Vec<bool>,
     ends: Vec<bool>,
@@ -199,14 +207,29 @@ struct Folded {
 
 impl Folded {
     fn new(original: &str, options: MatchOptions) -> Self {
+        Self::by(original, |cluster, out| fold_cluster(cluster, options, out))
+    }
+
+    /// `original` folded by `fold`, which appends a cluster (a letter with its marks) folded, and
+    /// turns one ASCII character into one.
+    pub(crate) fn by(original: &str, fold: impl Fn(&str, &mut String)) -> Self {
         let clusters = clusters(original);
         let mut text = String::with_capacity(original.len());
+        if original.is_ascii() {
+            for cluster in clusters {
+                fold(str_part(original, cluster), &mut text);
+            }
+            return Self {
+                text,
+                letters: None,
+            };
+        }
         let mut cluster_of = Vec::with_capacity(original.len());
         let mut starts = Vec::with_capacity(original.len() + 1);
         let mut ends = vec![true];
         for (index, cluster) in clusters.iter().enumerate() {
             let before = text.len();
-            fold_cluster(str_part(original, cluster.clone()), options, &mut text);
+            fold(str_part(original, cluster.clone()), &mut text);
             for byte in before..text.len() {
                 cluster_of.push(index);
                 starts.push(byte == before);
@@ -216,20 +239,28 @@ impl Folded {
         starts.push(true);
         Self {
             text,
-            cluster_of,
-            starts,
-            ends,
-            clusters,
+            letters: Some(Letters {
+                cluster_of,
+                starts,
+                ends,
+                clusters,
+            }),
         }
     }
 
     /// The original range of folded bytes `start..end`, when they cover whole clusters.
-    fn original(&self, start: usize, end: usize) -> Option<Range<usize>> {
-        if end <= start || !*self.starts.get(start)? || !*self.ends.get(end)? {
+    pub(crate) fn original(&self, start: usize, end: usize) -> Option<Range<usize>> {
+        if end <= start {
             return None;
         }
-        let first = self.clusters.get(*self.cluster_of.get(start)?)?;
-        let last = self.clusters.get(*self.cluster_of.get(end - 1)?)?;
+        let Some(letters) = &self.letters else {
+            return Some(start..end);
+        };
+        if !*letters.starts.get(start)? || !*letters.ends.get(end)? {
+            return None;
+        }
+        let first = letters.clusters.get(*letters.cluster_of.get(start)?)?;
+        let last = letters.clusters.get(*letters.cluster_of.get(end - 1)?)?;
         Some(first.start..last.end)
     }
 }

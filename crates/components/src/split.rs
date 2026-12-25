@@ -460,7 +460,7 @@ impl SplitState {
     }
 
     fn is_closed(&self, at: usize) -> bool {
-        self.collapsed.get(at).copied().unwrap_or(false)
+        crate::common::flag(&self.collapsed, at)
     }
 
     fn reopen_at(&self, at: usize) -> f32 {
@@ -496,8 +496,7 @@ impl SplitState {
         self.ids
             .iter()
             .position(|pane| pane == id)
-            .and_then(|index| self.collapsed.get(index).copied())
-            .unwrap_or(false)
+            .is_some_and(|index| self.is_closed(index))
     }
 }
 
@@ -618,9 +617,9 @@ impl SplitView {
                     .get(index)
                     .is_some_and(|&now| now != collapse)
             {
-                toggle_collapse(&mut state, &self.panes, index);
-                changed = true;
-                changed_end = true;
+                let done = toggle_collapse(&mut state, &self.panes, index);
+                changed |= done;
+                changed_end |= done;
             }
         }
         sizes::fit(&mut state, &self.panes);
@@ -675,7 +674,7 @@ impl SplitView {
                     .layout(Layout::top_down(Align::Min)),
             );
             child.set_clip_rect(rect.intersect(ui.clip_rect()));
-            let collapsed = state.collapsed.get(index).copied().unwrap_or(false);
+            let collapsed = state.is_closed(index);
             if !(collapsed && pane_length < 1.0) {
                 content(&mut child, &pane.id);
             }
@@ -867,10 +866,8 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) {
             kept.and_then(|i| state.sizes.get(i).copied().filter(is_size))
                 .unwrap_or(default),
         );
-        next.collapsed.push(
-            kept.and_then(|i| state.collapsed.get(i).copied())
-                .unwrap_or(false),
-        );
+        next.collapsed
+            .push(kept.is_some_and(|i| state.is_closed(i)));
         next.reopen.push(
             kept.and_then(|i| state.reopen.get(i).copied().filter(is_size))
                 .unwrap_or(default),
@@ -1004,8 +1001,7 @@ fn separator_edit(
                 .into_iter()
                 .find(|&i| panes.get(i).is_some_and(|pane| pane.collapsible))?;
             let mut next = state.clone();
-            toggle_collapse(&mut next, panes, target);
-            next
+            toggle_collapse(&mut next, panes, target).then_some(next)?
         }
     };
     Some(next)
@@ -1110,11 +1106,19 @@ fn set_collapsed(next: &mut SplitState, index: usize, size: f32, start: &SplitSt
 }
 
 /// Collapses an open pane or reopens a collapsed one at its size before, giving or taking the
-/// difference from the next open percent pane, else the previous one (RC-SPLIT-2.4).
-fn toggle_collapse(state: &mut SplitState, panes: &[Pane], index: usize) {
+/// difference from the next open percent pane, else the previous one (RC-SPLIT-2.4). Returns
+/// whether it did: the last open percent pane does not collapse, since none would take its share.
+fn toggle_collapse(state: &mut SplitState, panes: &[Pane], index: usize) -> bool {
     let Some(pane) = panes.get(index) else {
-        return;
+        return false;
     };
+    let percent = pane.unit == Unit::Percent;
+    let donor = (index + 1..panes.len()).chain((0..index).rev()).find(|&i| {
+        panes.get(i).is_some_and(|pane| pane.unit == Unit::Percent) && !state.is_closed(i)
+    });
+    if percent && donor.is_none() && !state.is_closed(index) {
+        return false;
+    }
     let target = if state.is_closed(index) {
         state.reopen_at(index).max(pane.min_size())
     } else {
@@ -1124,14 +1128,10 @@ fn toggle_collapse(state: &mut SplitState, panes: &[Pane], index: usize) {
     let difference = target - state.size(index);
     state.set_size(index, target);
     state.set_closed(index, !state.is_closed(index));
-    if pane.unit == Unit::Percent {
-        let donor = (index + 1..panes.len()).chain((0..index).rev()).find(|&i| {
-            panes.get(i).is_some_and(|pane| pane.unit == Unit::Percent) && !state.is_closed(i)
-        });
-        if let Some(donor) = donor {
-            state.set_size(donor, (state.size(donor) - difference).max(0.0));
-        }
+    if let Some(donor) = donor.filter(|_| percent) {
+        state.set_size(donor, (state.size(donor) - difference).max(0.0));
     }
+    true
 }
 
 /// The two-track split's ratios when the sizes are fixed (RC-SPLIT-3).

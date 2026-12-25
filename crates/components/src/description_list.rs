@@ -177,7 +177,7 @@ impl DescriptionList {
                 }
             }
             let mut y = origin.y;
-            for line in &lines {
+            for (index, line) in lines.iter().enumerate() {
                 let mut bottom = y;
                 for (column, span, row) in line {
                     let left = origin.x + (track + column_gap) * *column as f32;
@@ -197,15 +197,10 @@ impl DescriptionList {
                     };
                     let value_width = left + cell - value_x;
                     let (value, cut) = if row.truncate {
-                        let mut job = egui::text::LayoutJob::simple_singleline(
-                            row.value.clone(),
-                            value_font.clone(),
-                            theme.text(),
-                        );
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(value_width);
-                        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                        let cut = galley.elided;
-                        (galley, cut)
+                        // `white-space: nowrap` joins the lines with a space.
+                        let line = row.value.lines().collect::<Vec<_>>().join(" ");
+                        let font = value_font.clone();
+                        crate::fit::one_line(ui, &line, font, theme.text(), value_width)
                     } else {
                         let galley = layout(
                             ui,
@@ -237,7 +232,7 @@ impl DescriptionList {
                     }
                     // One node per row: the label, then the definitions.
                     let rect = Rect::from_min_max(pos2(left, y), pos2(left + cell, end));
-                    let id = ui.scope_id().with(("description-row", &row.label, column));
+                    let id = ui.scope_id().with(("description-row", index, column));
                     let response = ui.interact(rect, id, Sense::hover());
                     let mut name = format!("{} {}", row.label, row.value);
                     if !row.secondary.is_empty() {
@@ -247,7 +242,7 @@ impl DescriptionList {
                         egui::WidgetInfo::labeled(Role::ListItem, true, name.trim())
                     });
                     if cut {
-                        let _ = response.on_hover_text(row.value.as_str());
+                        crate::tooltip(response, row.value.as_str());
                     }
                     bottom = bottom.max(end);
                 }

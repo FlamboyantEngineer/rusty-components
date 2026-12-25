@@ -20,6 +20,8 @@ const positions = {
   },
 };
 
+export const height = 900;
+
 export default async function interact(page, lab) {
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   const points = positions[flavor][lab] ?? [];

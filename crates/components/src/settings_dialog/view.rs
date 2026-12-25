@@ -534,13 +534,7 @@ impl<'a> SettingsView<'a> {
                         tree = tree.reveal(current, true);
                     }
                 }
-                let response = ScrollArea::vertical()
-                    .id_salt("nav-scroll")
-                    .auto_shrink([false, false])
-                    .show(&mut nav_ui, |ui| {
-                        tree.show(ui, &nodes, &mut tree_state, |_, _| {})
-                    })
-                    .inner;
+                let response = tree.show(&mut nav_ui, &nodes, &mut tree_state, |_, _| {});
                 if !searching {
                     state.tree = tree_state;
                 }

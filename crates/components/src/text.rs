@@ -584,7 +584,7 @@ impl Widget for Shortcut {
 pub struct Separator {
     vertical: bool,
     label: Option<String>,
-    spacing: f32,
+    spacing: Option<f32>,
 }
 
 impl Separator {
@@ -593,7 +593,7 @@ impl Separator {
         Self {
             vertical: false,
             label: None,
-            spacing: 8.0,
+            spacing: None,
         }
     }
 
@@ -610,9 +610,12 @@ impl Separator {
         label(label: impl Into<String>) = Some(label.into());
     }
 
-    /// The space on each side of the rule.
+    /// The space on each side of the rule: 12 px above and below a horizontal one and 8 px
+    /// beside a vertical one by default.
     pub fn spacing(mut self, spacing: f32) -> Self {
-        self.spacing = crate::layout::length_or(spacing, self.spacing);
+        if (0.0..f32::INFINITY).contains(&spacing) {
+            self.spacing = Some(spacing);
+        }
         self
     }
 }
@@ -621,10 +624,14 @@ impl Widget for Separator {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let stroke = Stroke::new(1.0, theme.border());
+        // `margin-block: 12px`, `margin-inline: 8px`.
+        let spacing = self
+            .spacing
+            .unwrap_or(if self.vertical { 8.0 } else { 12.0 });
         if self.vertical {
             let height = ui.available_height().min(ui.spacing().interact_size.y);
             let (rect, response) =
-                ui.allocate_exact_size(vec2(self.spacing, height), Sense::hover());
+                ui.allocate_exact_size(vec2(spacing * 2.0 + 1.0, height), Sense::hover());
             ui.painter().vline(rect.center().x, rect.y_range(), stroke);
             return response;
         }
@@ -635,7 +642,7 @@ impl Widget for Separator {
                 theme.font(theme.tokens.font_size_sm, Weight::Regular),
             )
         });
-        let height = label.as_ref().map_or(1.0, |galley| galley.size().y) + self.spacing * 2.0;
+        let height = label.as_ref().map_or(1.0, |galley| galley.size().y) + spacing * 2.0;
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         // Decoration: AccessKit has no static separator, only the movable bar between panes

@@ -394,8 +394,8 @@ impl ScrollRegion {
         // RC-SCROLL-REGION-2: overlay tracks and thumbs.
         if !native {
             let shown = |axis: usize, thumb_focused: bool| {
-                let scrolls = enabled.get(axis).copied().unwrap_or(false);
-                let overflows = overflow.get(axis).copied().unwrap_or(false);
+                let scrolls = crate::common::flag(&enabled, axis);
+                let overflows = crate::common::flag(&overflow, axis);
                 match self.visibility {
                     _ if thumb_focused => scrolls,
                     ScrollbarVisibility::Auto => overflows,
@@ -493,6 +493,21 @@ impl ScrollRegion {
             bottom_reached,
         }
     }
+}
+
+/// Lets the rows of `area` take their full height, at most what shows at once, where `ui` stands in
+/// a row that grows with its content: that row has the height of one control to give, which would
+/// cut the rows to egui's least height.
+pub(crate) fn grow_in_row(ui: &Ui, area: egui::ScrollArea) -> egui::ScrollArea {
+    if ui.available_height() > ui.spacing().interact_size.y {
+        return area;
+    }
+    let shows = ui.clip_rect().height();
+    area.min_scrolled_height(if shows.is_finite() {
+        shows
+    } else {
+        ui.ctx().content_rect().height()
+    })
 }
 
 /// Makes a scroll area shown next in `ui` land where its explicit offset puts it: an offset past

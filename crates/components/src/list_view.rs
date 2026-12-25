@@ -559,7 +559,9 @@ impl ListView {
         let mut area = crate::common::sized_in_page(ui, area, most);
         if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
-        } else if virtualized && !ui.available_height().is_finite() {
+        } else if ui.available_height().is_finite() {
+            area = crate::scroll_region::grow_in_row(ui, area);
+        } else if virtualized {
             // A container without a bounded height (a grid cell, an open disclosure) would have
             // the scroll area draw endless rows: the list takes at most what shows at once.
             let visible = ui.clip_rect().height();

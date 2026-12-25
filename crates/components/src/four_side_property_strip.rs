@@ -282,7 +282,7 @@ struct Strip<'s> {
 
 /// Whether the link toggle `pair` is on.
 fn is_set(linked: [bool; 2], pair: usize) -> bool {
-    linked.get(pair).copied().unwrap_or(false)
+    crate::common::flag(&linked, pair)
 }
 
 impl Strip<'_> {

@@ -11,8 +11,8 @@ use rusty_components::{
     AppliedCode, AttachmentData, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart,
     ChatPart, ChatParts, ChatPartsExpansion, ChatPlanPart, ChatPlanStep, ChatQuestionAnswer,
     ChatQuestionData, ChatQuestionItem, ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart,
-    ChatRequestTarget, ChatSource, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart,
-    ChatToolGroup, ChatToolGroupLabels, ChatToolKind, Glyph, MarkupImagePolicy,
+    ChatRequestTarget, ChatSource, ChatSources, ChatSourcesPart, ChatTextFormat, ChatTextPart,
+    ChatToolCallPart, ChatToolGroup, ChatToolGroupLabels, ChatToolKind, Glyph, MarkupImagePolicy,
     MessageReferenceData, MessageReferenceLink, MessageReferencePresentation, MessageToken,
     PlanStepStatus, QuestionSelection, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval,
     ToolCallData, ToolCallStatus, ToolGrouping, ToolReplaces,
@@ -187,7 +187,7 @@ fn source(title: &str, url: Option<&str>) -> ChatSource {
     }
 }
 
-// RC-CHAT-SOURCES-1, RC-CHAT-SOURCES-3, RC-CHAT-PARTS-4.2: markers cite the message's sources
+// RC-CHAT-SOURCES-1.1, RC-CHAT-SOURCES-3.1, RC-CHAT-PARTS-4.2: markers cite the message's sources
 // in order across its sources parts, as links (or a button without a URL); unknown numbers stay
 // text; each sources part is a disclosure, collapsed, numbered on from the one before.
 #[test]
@@ -1206,4 +1206,106 @@ fn rc_chat_sources_2_1_the_marker() {
         .collect();
     assert_eq!(opened, ["https://example.com/grain"]);
     harness.get_by_role_and_label(Role::Button, "Source 2: Unsafe");
+}
+
+/// One list of `sources` alone, numbered from 3, open from the start.
+fn sources_harness(sources: Vec<ChatSource>) -> Harness<'static> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(320.0, 400.0))
+        .with_step_dt(0.02)
+        .build_ui(move |ui| {
+            ChatSources::new("sources", &sources)
+                .start(3)
+                .default_expanded(true)
+                .show(ui);
+        });
+    harness.step();
+    harness
+}
+
+// RC-CHAT-SOURCES-1.1 to 1.3: a list that starts open shows in its first frame, numbered from its
+// start, each source with its title, its site and at most two lines of its snippet.
+#[test]
+fn an_open_list_numbers_and_sums_up_its_sources() {
+    let long = "Rye keeps for a year in a dry loft. ".repeat(8);
+    let harness = sources_harness(vec![
+        ChatSource::new("Grain storage")
+            .url("https://www.example.com/grain")
+            .snippet(long.as_str()),
+        ChatSource::new("Field journal")
+            .url("javascript:run()")
+            .site_name("Orchard library"),
+    ]);
+    assert_eq!(harness.is_expanded(Role::Button, "Sources (2)"), Some(true));
+    harness.get_by_role_and_label(Role::List, "Sources (2)");
+    harness.get_by_role_and_label(Role::ListItem, "Field journal");
+    harness.get_by_role_and_label(Role::Link, "Grain storage");
+    assert!(!harness.shows(Role::Link, "Field journal"), "no safe URL");
+    let first = crate::drawing::assert_painted(&harness, "3.");
+    let second = crate::drawing::assert_painted(&harness, "4.");
+    assert!(first.top() < second.top(), "numbered on in order");
+    crate::drawing::assert_painted(&harness, "example.com");
+    crate::drawing::assert_painted(&harness, "Orchard library");
+    let snippet = crate::drawing::painted_text(&harness, &long);
+    assert!(snippet.shown.ends_with('…'), "{}", snippet.shown);
+    let line = crate::drawing::assert_painted(&harness, "example.com").height();
+    assert!(
+        snippet.rect.height() < line * 2.5,
+        "two lines: {:?}",
+        snippet.rect
+    );
+}
+
+// RC-CHAT-SOURCES-1.4: the panel closes by easing its height, so what follows moves up on the way.
+#[test]
+fn the_list_eases_open_and_shut() {
+    let sources = [source("Grain storage", None), source("Wheat notes", None)];
+    let mut harness = Harness::builder().with_step_dt(0.02).build_ui(move |ui| {
+        ChatSources::new("sources", &sources)
+            .default_expanded(true)
+            .show(ui);
+        ui.label("After");
+    });
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
+    harness.run_steps(30);
+    let below = |harness: &Harness<'_>| harness.rect_of_label("After").top();
+    let open = below(&harness);
+    harness.click(Role::Button, "Sources (2)");
+    let mut tops = Vec::new();
+    for _ in 0..30 {
+        harness.step();
+        tops.push(below(&harness));
+    }
+    let closed = tops.last().copied().unwrap_or(open);
+    assert!(closed < open - 20.0, "{closed} {open}");
+    assert!(
+        tops.iter()
+            .any(|top| *top > closed + 1.0 && *top < open - 1.0),
+        "between its two ends on the way: {tops:?}"
+    );
+    assert!(tops.is_sorted_by(|a, b| a >= b), "never back: {tops:?}");
+}
+
+// RC-CHAT-SOURCES-3.2: a marker inside emphasis or a list is a citation; one in code or in a link
+// stays text.
+#[test]
+fn markers_cite_where_text_is_written() {
+    let text = "**Rye [1]**\n\n- Wheat [2]\n\n`list[1]` and [see [2]](https://example.com/all)";
+    let sources = [source("Grain storage", None), source("Wheat notes", None)];
+    let mut harness = Harness::new_ui(move |ui| {
+        rusty_components::Markdown::new("cited", text)
+            .citations(&sources)
+            .show(ui);
+    });
+    harness.run_steps(3);
+    let cited = |label: &str| {
+        harness
+            .query_all_by_role_and_label(Role::Button, label)
+            .count()
+    };
+    assert_eq!(cited("Source 1: Grain storage"), 1);
+    assert_eq!(cited("Source 2: Wheat notes"), 1);
+    harness.get_by_role_and_label(Role::Link, "see [2]");
 }

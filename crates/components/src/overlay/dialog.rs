@@ -660,7 +660,7 @@ impl<'a> Dialog<'a> {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             if let Some(icon) = icon {
-                                let size = tokens.icon_size_md;
+                                let size = tokens.icon_size_lg;
                                 let (rect, _) =
                                     ui.allocate_exact_size(egui::Vec2::splat(size), Sense::hover());
                                 let color = if tone == Tone::Neutral {

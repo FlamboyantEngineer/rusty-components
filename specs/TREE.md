@@ -92,7 +92,9 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **4.3** `size` (`Sm` default, `Md`, `Lg`) and `picker`.
 - **4.5** Past 100 items (or with `virtualized(Some(true))`), only the rows in view, the tab stop
   and a row being focused are drawn. `max_height`, else the height its box has, bounds the tree,
-  which then scrolls; on a page that scrolls, what shows of the page does.
+  which then scrolls; on a page that scrolls, what shows of the page does. In a row that grows with
+  its content, such as a sidebar beside a page, the tree takes its full height, at most what shows
+  at once.
 
 ## RC-TREE-5 Checkbox selection
 
@@ -120,7 +122,9 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **7.1** With `renamable`, F2 on an enabled row replaces its label with a field named "Rename"
   holding the text selected, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
   trimmed name when it is not blank and differs; Escape abandons. Enter and Escape return focus to
-  the row. A row that goes while it is renamed abandons it.
+  the row. A row that goes, or is disabled, while it is renamed abandons it, and the nearest row
+  left takes the focus the field held. A field the reader has not typed in follows the name the
+  owner gives the row meanwhile, and leaving it renames nothing.
 
 ## RC-TREE-8 Sections
 

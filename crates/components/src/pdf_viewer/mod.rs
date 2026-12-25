@@ -704,7 +704,7 @@ impl<'a> PdfViewer<'a> {
             link_followed: out.link_followed,
             outline: Arc::clone(&inner.outline),
             page_viewports: std::mem::take(&mut out.page_viewports),
-            document: ready.then(|| PdfDocument::new(&shared, &inner)),
+            document: ready.then(|| PdfDocument::new(ui.ctx(), &shared, &inner)),
         }
     }
 
@@ -1291,7 +1291,7 @@ impl<'a> PdfViewer<'a> {
             }
         }
         let near_pages: Vec<usize> = near.clone().collect();
-        self.update_search(inner, &near_pages, out);
+        self.update_search(ui.ctx(), inner, &near_pages, out);
         if ready {
             Self::pointer(inner, &scroller, origin, out);
             self.context_menu(inner, &scroller, origin, out);
@@ -1306,6 +1306,10 @@ impl<'a> PdfViewer<'a> {
                 node.set_busy();
             }
         });
+        // RC-FOCUS-1.5: a followed link's page goes out of view, and its link with it.
+        let pages = id.with("pages");
+        crate::focus::recover(ui, pages, output.inner_rect, Some(scroller.id));
+        crate::focus::watch_area(ui, output.inner_rect, pages);
         if focus_visible(&scroller) {
             paint_focus_inset(
                 ui.painter(),
@@ -1363,7 +1367,7 @@ impl<'a> PdfViewer<'a> {
             inner
                 .requested
                 .retain(|other| other.thumbnail || other.page != index || *other == key);
-            inner.engine.render(key);
+            inner.engine.render(ui.ctx(), key);
         }
     }
 

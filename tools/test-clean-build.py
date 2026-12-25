@@ -90,6 +90,11 @@ class CleanBuild(unittest.TestCase):
         stale = self.seed(m.LEGACY / "debug/old.exe")
         self.seed(m.LEGACY / "debug/.cargo-lock", "")
         self.seed(m.LEGACY / "flycheck0/stderr")
+        self.seed(m.LEGACY / "doc/static.files/main.js")
+        self.seed(m.LEGACY / "doc/fixture/index.html")
+        self.seed(m.LEGACY / ".rustdoc_fingerprint.json")
+        self.seed(m.LEGACY / ".rustc_info.json")
+        (m.LEGACY / "tmp").mkdir()
         m.main(["--clean"])
         self.assertTrue(stale.exists(), "no tag, so not Cargo's")
         tag = self.seed(m.LEGACY / "CACHEDIR.TAG", m.CARGO_TAG.decode() + "\n# More.\n")
@@ -104,7 +109,8 @@ class CleanBuild(unittest.TestCase):
         tag = self.seed(m.LEGACY / "CACHEDIR.TAG", m.CARGO_TAG.decode())
         keep = [self.seed(m.LEGACY / name) for name in
                 ("review.diff", "samples/expected.png", "flycheck0/timing.csv", "notes.md",
-                 "debug/notes.rs", "debug/.cargo-lock", "release/unverified.exe", ".rustc_info.json")]
+                 "debug/notes.rs", "debug/.cargo-lock", "release/unverified.exe", ".rustc_info.json",
+                 "tmp/results.txt", "doc/handbook.md", ".rustdoc_fingerprint.json")]
         keep.append(self.seed(m.STATE / "preview-inputs/example.rs"))
         generated = self.seed(m.LEGACY / "web/.cargo-lock", "")
         old = self.seed(m.OUT / "debug/stale.rlib")
@@ -208,6 +214,28 @@ class CleanBuild(unittest.TestCase):
                 with self.assertRaises((m.Unsafe, ValueError)):
                     m.main(["check"])
                 self.assertTrue(stale.exists())
+
+    def test_an_interrupted_cleanup_that_lost_its_tag_goes_on(self):
+        m = self.m
+        self.seed(m.WORK / "debug/deps/a.rlib")
+        real_cargo = m.cargo
+
+        def interrupt(args, *a, **kwargs):
+            if args[0] == "clean":
+                (m.TRASH / "CACHEDIR.TAG").unlink()
+                raise KeyboardInterrupt
+            return real_cargo(args, *a, **kwargs)
+
+        with patch.object(m, "cargo", interrupt), self.assertRaises(KeyboardInterrupt):
+            m.main(["--clean"])
+        self.assertTrue(any(m.TRASH.iterdir()), "the cleanup stopped half way")
+        m.main(["--clean"])
+        self.assertFalse(m.TRASH.exists())
+        self.assertFalse(m.TRASH_OWNER.exists(), "the mark goes with the tree")
+        # A tree the wrapper did not make still stops it.
+        self.seed(m.TRASH / "notes.md")
+        with self.assertRaisesRegex(m.Unsafe, "Inspect it, then delete it"):
+            m.main(["--clean"])
 
     def test_lint_avoids_per_feature_incrementals_and_honors_overrides(self):
         m = self.m

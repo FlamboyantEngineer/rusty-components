@@ -751,6 +751,7 @@ impl<'a> DockPanel<'a> {
             let label = galley(ui, pane.label.as_str(), font.clone());
             let count = (pane.count > 0).then(|| {
                 Badge::count(pane.count as usize)
+                    .max(COUNT_MAX as usize)
                     .variant(BadgeVariant::Solid)
                     .size(Size::Sm)
             });

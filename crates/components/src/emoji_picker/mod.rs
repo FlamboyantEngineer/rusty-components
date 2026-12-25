@@ -597,7 +597,8 @@ impl<'a> EmojiPicker<'a> {
             .inner_margin(SEARCH_MARGIN)
             .show(ui, |ui| {
                 let field = SearchField::new(strings::SEARCH_EMOJI, &mut memory.query)
-                    .placeholder(strings::SEARCH_EMOJI);
+                    .placeholder(strings::SEARCH_EMOJI)
+                    .width(ui.available_width());
                 symbol_grid::search(ui, id, field, self.auto_focus, &mut memory.focused_once)
             })
             .inner;

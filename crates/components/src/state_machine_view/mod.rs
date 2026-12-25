@@ -164,7 +164,7 @@ pub struct StateMachineTransitionRequest {
 }
 
 /// A notification count caps at this value, shown as `9+`.
-pub(crate) const NOTIFICATION_COUNT_MAX: u32 = 9;
+pub(crate) const NOTIFICATION_COUNT_MAX: usize = 9;
 
 /// Which count a state shows (`getStateCount`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,13 +192,15 @@ impl StateCount {
         }
     }
 
-    /// The badge text.
-    pub(crate) fn text(self) -> String {
+    /// The count's badge.
+    pub(crate) fn badge(self) -> crate::Badge {
+        let badge = crate::Badge::count(self.value() as usize).size(crate::Size::Sm);
         match self {
-            Self::Notification(count) if count > NOTIFICATION_COUNT_MAX => {
-                format!("{NOTIFICATION_COUNT_MAX}+")
-            }
-            Self::Structural(_) | Self::Notification(_) => self.value().to_string(),
+            Self::Structural(_) => badge,
+            Self::Notification(_) => badge
+                .max(NOTIFICATION_COUNT_MAX)
+                .tone(crate::Tone::Danger)
+                .variant(crate::BadgeVariant::Solid),
         }
     }
 }

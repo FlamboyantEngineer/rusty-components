@@ -661,9 +661,12 @@ impl<'a> MessageComposer<'a> {
             banner_row(&mut inner, &theme, banner);
         }
         if let Some(attachments) = self.attachments.take() {
-            inner.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-                attachments(ui);
+            let slot = egui::UiStackInfo::default().with_tag(crate::attachment::COMPOSER_FILES);
+            inner.scope_builder(UiBuilder::new().ui_stack_info(slot), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+                    attachments(ui);
+                });
             });
         }
 

@@ -24,7 +24,7 @@ pub(crate) use headings::document_plain_text;
 use headings::prefix_heading_ids;
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
-pub(crate) use math::{MarkdownMath, TokenMath, append_math, math_tokens};
+pub(crate) use math::{MarkdownMath, TokenMath, math_tokens};
 use parse::parse_markdown_with;
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,

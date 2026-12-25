@@ -7,6 +7,8 @@ const positions = {
   shadcn: { task: [63, 500], from: [182, 387], to: [306, 387] },
 };
 
+export const height = 1100;
+
 export default async function (page, lab) {
   if (lab !== 'rich-text-editor') return;
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';

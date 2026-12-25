@@ -1085,3 +1085,83 @@ fn shrinking_bounds_keep_the_grid_focus() {
         assert_eq!(harness.has_focus(Role::Cell, "3 rows by 3 columns"), holds);
     }
 }
+
+/// Sends `events` in one frame.
+fn send_together(harness: &mut Harness<'_, Pin>, events: impl IntoIterator<Item = Event>) {
+    harness.input_mut().events.extend(events);
+    harness.run();
+}
+
+// RC-PIN-INPUT-2.11, RC-PIN-INPUT-2.1, RC-PIN-INPUT-2.2: a slow frame that brings several keys, a
+// scanner's or a fast reader's, loses none of them.
+#[test]
+fn every_key_of_a_frame_finds_its_cell() {
+    let typed = ["1", "2", "3"].map(|digit| Event::Text(digit.to_owned()));
+    let mut harness = pin_harness("", 6, |pin| pin);
+    focus_cell(&mut harness, 6, 1);
+    send_together(&mut harness, typed);
+    assert_eq!(harness.state().value, "123");
+    assert!(is_focused(&harness, &cell(6, 4)));
+
+    let pressed = |key| key_event(key, egui::Modifiers::NONE);
+    let mut harness = pin_harness("1234", 4, |pin| pin);
+    focus_cell(&mut harness, 4, 4);
+    send_together(&mut harness, [Key::Backspace; 3].map(pressed));
+    assert_eq!(harness.state().value, "1");
+
+    let mut harness = pin_harness("1234", 4, |pin| pin);
+    focus_cell(&mut harness, 4, 1);
+    send_together(&mut harness, [Key::ArrowRight; 2].map(pressed));
+    assert!(is_focused(&harness, &cell(4, 3)));
+}
+
+// RC-PIN-INPUT-2.5, RC-FOCUS-1.4: a held Enter completes a full code once.
+#[test]
+fn a_held_enter_completes_once() {
+    let mut harness = pin_harness("1234", 4, |pin| pin);
+    focus_cell(&mut harness, 4, 4);
+    for repeat in [false, true, true, true] {
+        send(
+            &mut harness,
+            Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat,
+                modifiers: egui::Modifiers::NONE,
+            },
+        );
+    }
+    assert_eq!(harness.state().completions, ["1234"]);
+}
+
+// RC-PIN-INPUT-1.2, RC-PIN-INPUT-1.7: assistive technology fills a code through its first cell; a cell that
+// cannot be edited does not offer it.
+#[test]
+fn assistive_technology_fills_a_code() {
+    use egui::accesskit::{Action, ActionData, ActionRequest};
+    let set = |harness: &mut Harness<'_, Pin>, text: &str| {
+        let first = cell(4, 1);
+        let node = harness.get_by_label(&first).accesskit_node();
+        let offered = node.data().supports_action(Action::SetValue);
+        let (target_node, target_tree) = node.locate();
+        let request = ActionRequest {
+            action: Action::SetValue,
+            target_node,
+            target_tree,
+            data: Some(ActionData::Value(text.into())),
+        };
+        send(harness, Event::AccessKitActionRequest(request));
+        offered
+    };
+    let mut harness = pin_harness("", 4, |pin| pin);
+    harness.run();
+    assert!(set(&mut harness, "4821"));
+    assert_eq!(harness.state().value, "4821");
+    assert_eq!(harness.state().completions, ["4821"]);
+
+    let mut harness = pin_harness("12", 4, |pin| pin.read_only(true));
+    harness.run();
+    assert!(!set(&mut harness, "4821"));
+    assert_eq!(harness.state().value, "12");
+}

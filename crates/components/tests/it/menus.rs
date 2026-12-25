@@ -1126,3 +1126,37 @@ fn a_select_is_a_list_and_a_bar_a_menu_bar() {
     assert_eq!(selected, [Some(false), Some(true)]);
     assert_eq!(harness.query_all_by_role(Role::Menu).count(), 0);
 }
+
+// RC-MENU-3.1, RC-TOOLTIP-1.1: an icon trigger shows its name as a tooltip on keyboard focus, and an
+// arrow opens its menu in the same frame: the two are popups of their own.
+#[test]
+fn an_arrow_opens_the_menu_of_an_icon_button_over_its_tooltip() {
+    for keys in [
+        [Key::ArrowDown, Key::Escape, Key::ArrowDown],
+        [Key::ArrowUp, Key::Escape, Key::ArrowUp],
+        [Key::Enter, Key::Escape, Key::ArrowDown],
+    ] {
+        let mut harness = harness((), |ui, ()| {
+            DropdownMenu::from_button(Button::icon(rusty_components::Glyph::Plus, "Add")).show(
+                ui,
+                |menu| {
+                    menu.item("Row");
+                    menu.item("Column");
+                },
+            );
+        });
+        harness.key_press(Key::Tab);
+        harness.run_steps(PASSES);
+        for key in keys {
+            harness.key_press(key);
+            harness.run_steps(PASSES);
+        }
+        let focused = focused_label(&harness);
+        let last = if keys.contains(&Key::ArrowUp) {
+            "Column"
+        } else {
+            "Row"
+        };
+        assert_eq!(focused.as_deref(), Some(last), "{keys:?}");
+    }
+}

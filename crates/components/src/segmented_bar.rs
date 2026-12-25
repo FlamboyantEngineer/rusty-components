@@ -526,11 +526,15 @@ impl SegmentedBar {
                 } else {
                     (13.0, 4.0)
                 };
-                painter.circle_stroke(
+                // The track is stroked along its middle, as the arcs over it are: egui strokes a
+                // circle outside its radius.
+                painter.add(arc(
                     ring.center(),
                     radius * scale,
+                    0.0,
+                    1.0,
                     Stroke::new(stroke * scale, theme.border()),
-                );
+                ));
                 let progress = if animated {
                     sweep(ui, progress_id, ring)
                 } else {

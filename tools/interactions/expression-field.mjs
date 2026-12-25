@@ -7,6 +7,8 @@ const positions = {
   shadcn: { area: [200, 2681] },
 };
 
+export const height = 2800;
+
 export default async function interact(page, lab) {
   if (lab !== 'expression-field') return;
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';

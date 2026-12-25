@@ -21,9 +21,9 @@ import {
   Checkbox,
   Cluster,
   DeleteGlyph,
+  DocumentGlyph,
   DonutChart,
   EmptyState,
-  FileGlyph,
   InlineError,
   LineChart,
   Link,
@@ -352,7 +352,7 @@ const cases: Record<string, () => ReactNode> = {
   'empty-state': () => (
     <div style={{ width: 400 }}>
       <EmptyState
-        icon={FileGlyph}
+        icon={DocumentGlyph}
         title="No files yet"
         description="Upload a file to see it here."
         actions={<Button variant="primary">Upload</Button>}

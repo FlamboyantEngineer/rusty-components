@@ -2199,3 +2199,17 @@ fn clearing_the_toasts_reports_none() {
     assert_eq!(queue.toasts().len(), 0);
     assert_eq!(queue.take_closed(), Vec::new());
 }
+
+// RC-LOADING-1.3: the hint and the step stand on one line.
+#[test]
+fn a_loading_hint_stands_beside_its_step() {
+    let harness = harness((), |ui, ()| {
+        ui.add(LoadingCard::new().hint("contacts.csv").step(2, 3));
+    });
+    let hint = harness.get_by_label("contacts.csv").rect();
+    let step = harness.get_by_label("2 of 3").rect();
+    assert!(
+        (hint.center().y - step.center().y).abs() < 1.0,
+        "{hint:?} beside {step:?}"
+    );
+}
