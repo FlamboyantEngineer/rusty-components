@@ -257,6 +257,9 @@ struct Memory {
     held: Option<(String, usize, usize, usize)>,
     /// A column handle to focus this pass.
     focus_column: Option<String>,
+    /// The column whose toggle takes focus: it stands at another place, as another control, once
+    /// the column collapsed or opened.
+    focus_toggle: Option<String>,
     /// Where cells, cards (while a button is down) and headers were drawn last pass.
     cells: Vec<(Rect, usize, usize)>,
     cards: Vec<(Rect, String, usize, usize)>,
@@ -869,10 +872,21 @@ impl<T> Board<'_, T> {
                     })
                     .inner
                 })
-                .inner
-                .on_hover_text(format!("{}, {count_name}", column.title));
+                .inner;
+            let described = format!("{}, {count_name}", column.title);
+            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_description(described.as_str());
+            });
+            let response = crate::tooltip(response, described);
+            let wants = Some(column.id.as_str());
+            if memory.focus_column.as_deref() == wants || memory.focus_toggle.as_deref() == wants {
+                response.request_focus();
+                memory.focus_column = None;
+                memory.focus_toggle = None;
+            }
             if response.clicked() || response.changed() {
                 memory.collapsed_columns.remove(&column.id);
+                memory.focus_toggle = response.has_focus().then(|| column.id.clone());
                 out.collapsed_changed = true;
             }
             column_keys(
@@ -914,8 +928,13 @@ impl<T> Board<'_, T> {
                 column_keys(ui, &handle, self.columns, index, true, out, memory);
             }
             let toggle = child.add(ExpandToggle::new(&mut expanded).label(toggle_label));
+            if memory.focus_toggle.as_deref() == Some(column.id.as_str()) {
+                toggle.request_focus();
+                memory.focus_toggle = None;
+            }
             if toggle.clicked() || toggle.changed() {
                 memory.collapsed_columns.insert(column.id.clone());
+                memory.focus_toggle = toggle.has_focus().then(|| column.id.clone());
                 out.collapsed_changed = true;
             }
             if let Some(icon) = column.icon {

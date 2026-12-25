@@ -3,7 +3,10 @@
 //! owner does.
 
 use egui::{Event, Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
     apply_board_move, apply_column_move,
@@ -820,4 +823,42 @@ fn only_the_cards_in_view_draw_their_frames() {
         harness.output().shapes.len()
     };
     assert_eq!(drawn(60), drawn(240));
+}
+
+// RC-BOARD-1.4, RC-FOCUS-1.5: a column's toggle keeps the focus as the column collapses and
+// opens, by either key.
+#[test]
+fn a_column_toggle_keeps_the_focus() {
+    for key in [Key::Enter, Key::Space] {
+        let mut harness = board(desk());
+        harness.run();
+        harness.focus(Role::Button, "Collapse To do").run();
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, "Expand To do"), "{key:?}");
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, "Collapse To do"), "{key:?}");
+        assert_eq!(harness.state().collapses, 2);
+    }
+}
+
+// RC-BOARD-3.2, 1.4: a collapsed column moves by key again and again, and tells its title and
+// count.
+#[test]
+fn a_collapsed_column_moves_by_key_and_tells_its_count() {
+    let mut harness = board(desk());
+    harness.run();
+    harness.click(Role::Button, "Collapse Doing").run();
+    let toggle = harness.get_by_role_and_label(Role::Button, "Expand Doing");
+    let told = toggle.accesskit_node().description().unwrap_or_default();
+    assert!(
+        told.starts_with("Doing, 2 ") && told.contains('1'),
+        "{told}"
+    );
+    harness.focus(Role::Button, "Expand Doing").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
+    assert!(harness.has_focus(Role::Button, "Expand Doing"));
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
+    assert!(harness.has_focus(Role::Button, "Expand Doing"));
+    assert_eq!(harness.state().column_moves.len(), 3);
 }
