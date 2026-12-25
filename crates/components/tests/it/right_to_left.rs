@@ -4,7 +4,10 @@
 use std::collections::BTreeSet;
 
 use egui::{Align, Layout, Rect, Ui, Widget as _, accesskit::Role, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Accordion, ActionRow, AttachmentData, AttachmentList, Attribution, Avatar, AvatarGroup, Badge,
     Banner, Button, ButtonGroup, Card, CardGrid, CardGridItem, Carousel, CharacterGrid, Checkbox,
@@ -183,7 +186,7 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
             ]));
         }),
         ("ReactionBar", |ui| {
-            let reactions = [Reaction::new("👍", 2), Reaction::new("🎉", 1)];
+            let reactions = [Reaction::new("👍").count(2), Reaction::new("🎉").count(1)];
             ReactionBar::new(&reactions).show(ui);
         }),
         ("SearchField", |ui| {
@@ -379,7 +382,11 @@ fn parts(show: Show, layout: Layout) -> Vec<String> {
     let mut parts: Vec<(f32, f32, String)> = harness
         .query_all_by(|node| node.label().is_some() && node.raw_bounds().is_some())
         .map(|node| {
-            let name = format!("{:?} {}", node.role(), node.label().unwrap_or_default());
+            let name = format!(
+                "{:?} {}",
+                node.accesskit_node().role(),
+                node.accesskit_node().label().unwrap_or_default()
+            );
             (node.rect().top(), node.rect().left(), name)
         })
         .collect();
