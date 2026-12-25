@@ -441,7 +441,10 @@ pub(crate) fn paint_radio_mark(
         theme.tokens.duration_fast,
         crate::motion::Ease::Smooth,
     );
-    let width = 1.0 + thickness * (side * 0.3 - 1.0);
+    // A browser cuts a border to whole pixels (RC-CHOICE-GROUP-1.5).
+    let ppp = ui.pixels_per_point();
+    let full = (side * 0.3 * ppp).floor() / ppp;
+    let width = 1.0 + thickness * (full - 1.0);
     if look.selected {
         // `border: calc(size * 0.3) solid var(--ref-accent); background: var(--ref-on-fill)`.
         let accent = fade(theme.accent());

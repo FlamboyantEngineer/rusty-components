@@ -1199,7 +1199,7 @@ fn a_radio_alone_thickens_its_ring() {
         inner.extend(dots.into_iter().map(|(_, radius)| radius));
     }
     assert_eq!(*harness.state(), 1);
-    let rest = side * 0.2;
+    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner.iter().any(|radius| *radius > rest + 0.5)
             && inner
@@ -1448,7 +1448,7 @@ fn a_read_only_checkbox_shows_its_dashes() {
     }
 }
 
-// RC-CHOICE-1.3, RC-CHOICE-GROUP-2.3: a read-only radio is edged in dashes as wide as the mark,
+// RC-CHOICE-1.3, RC-CHOICE-GROUP-1.5, RC-CHOICE-GROUP-2.3: a read-only radio is edged in dashes as wide as the mark,
 // picked or not, with a gap between them and the ring of the picked one, in light and dark.
 #[test]
 fn a_read_only_radio_shows_its_dashes() {
@@ -1471,7 +1471,7 @@ fn a_read_only_radio_shows_its_dashes() {
                 let discs = circles_in(&harness, theme.accent());
                 assert_eq!(discs.len(), 1, "{what}: {discs:?}");
                 let (center, disc) = discs[0];
-                let dot = side / 2.0 - side * 0.3;
+                let dot = side / 2.0 - (side * 0.3).floor();
                 if !read_only {
                     assert_eq!(dash_ends_in(&harness, theme.accent()), [], "{what}");
                     assert_eq!(dash_ends_in(&harness, theme.border_strong()), [], "{what}");
