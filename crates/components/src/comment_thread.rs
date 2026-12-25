@@ -677,6 +677,7 @@ impl<'a> CommentThread<'a> {
                 crate::focus::recover(ui, id, shown.response.rect, None);
             })
             .response;
+        crate::common::access::placed(&response);
         out.response = response;
 
         if self.collapsible {
@@ -1203,7 +1204,7 @@ impl<'a> CommentThread<'a> {
             .accessibility_role(Role::Article)
             .accessibility_label(comment.author.name.clone());
         let comment_id = id.with(("comment", &comment.id));
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             // `.ui-comment-thread-reply { gap: 2px }`.
             ui.spacing_mut().item_spacing.y = 2.0;
             let width = ui.available_width();

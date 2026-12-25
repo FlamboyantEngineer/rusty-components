@@ -50,8 +50,9 @@
   slider, a color's area (its saturation) and tracks, a column's resizer, a split's, a dock panel's
   and a resize handle's bar. A date or time segment offers Increment and Decrement. Each acts as the
   arrow keys do, with or without keyboard focus.
-- **2.2** A group of controls that takes focus itself (a message, a margin card, an outline entry, a
-  compared row, a conversation) tells assistive technology its place once it is laid out.
+- **2.2** A container with a role (a list, a table, a region, a landmark, a named group), or a group
+  of controls that takes focus itself (a message, a margin card, an outline entry, a compared row, a
+  conversation), tells assistive technology its place once it is laid out.
 - **2.3** The members of a collection or of a named group are inside its node, as in the page a
   browser reads: the rows of a table, a list or a grid and their cells and controls, the items of a
   tree, the options of a list box, the radios of a radio group, the buttons of a toolbar, the cards

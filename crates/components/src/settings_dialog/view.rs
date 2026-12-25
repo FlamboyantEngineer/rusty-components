@@ -13,7 +13,10 @@ use super::model::{
     SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
     prune_sections, search_settings, section_path,
 };
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{
+    access::{self, accesskit_node, placed_at},
+    setters,
+};
 use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
 use crate::heading::Heading;
 use crate::text_match::match_job;
@@ -220,13 +223,15 @@ impl<V> Rows<'_, V> {
     fn group(&mut self, ui: &mut Ui, heading: Option<&str>, settings: &[&SettingsItem]) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        ui.scope(|ui| {
+        let mut builder = UiBuilder::new();
+        if let Some(heading) = heading {
+            builder = builder
+                .accessibility_role(accesskit::Role::Group)
+                .accessibility_label(heading.to_owned());
+        }
+        access::scope(ui, builder, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if let Some(heading) = heading {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(accesskit::Role::Group);
-                    node.set_label(heading.to_owned());
-                });
                 // `.ui-settings-view .ui-property-group { margin-top: 20px }`, its heading the
                 // medium strong text with 4 pixels below.
                 ui.add_space(20.0);
@@ -418,6 +423,7 @@ impl<'a> SettingsView<'a> {
             node.set_role(accesskit::Role::Region);
             node.set_label(label.clone());
         });
+        placed_at(view.ctx(), view.unique_id(), rect);
         // The search box: `padding: 12px 12px 8px`, the nav column's width when wide.
         let column = if wide { NAV_WIDTH } else { width };
         let search_rect = Rect::from_min_max(
@@ -453,6 +459,7 @@ impl<'a> SettingsView<'a> {
                 node.set_role(accesskit::Role::Navigation);
                 node.set_label(label.clone());
             });
+            placed_at(nav_ui.ctx(), nav_ui.unique_id(), nav_rect);
             let shown = if searching {
                 prune_sections(self.sections, &search.section_ids)
             } else {
@@ -690,11 +697,10 @@ fn results<V>(
         });
         return;
     }
-    ui.scope(|ui| {
-        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-            node.set_role(accesskit::Role::Group);
-            node.set_label(strings::SEARCH_RESULTS);
-        });
+    let results = UiBuilder::new()
+        .accessibility_role(accesskit::Role::Group)
+        .accessibility_label(strings::SEARCH_RESULTS);
+    access::scope(ui, results, |ui| {
         let separator = format!(" {} ", strings::SETTINGS_PATH_SEPARATOR);
         for group in &search.groups {
             rows.group(ui, Some(&group.heading.join(&separator)), &group.settings);

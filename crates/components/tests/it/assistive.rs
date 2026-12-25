@@ -513,7 +513,7 @@ fn rows_and_cells_are_inside_their_table() {
         .row_controls(60.0)
         .show_with(ui, &mut TableState::default(), |ui, row, slot| {
             if slot == TableSlot::Actions {
-                let _ = ui.button(format!("Open {row}"));
+                let _button = ui.button(format!("Open {row}"));
             }
         });
     };
@@ -538,7 +538,7 @@ fn items_are_inside_their_collection() {
                 &entries,
                 &mut BTreeSet::new(),
                 |ui, item| {
-                    let _ = ui.button(format!("Eat {}", item.key()));
+                    let _button = ui.button(format!("Eat {}", item.key()));
                 },
             );
         },
@@ -553,7 +553,7 @@ fn items_are_inside_their_collection() {
                 &items,
                 &mut BTreeSet::new(),
                 |ui, _, _| {
-                    let _ = ui.button("Eat");
+                    let _button = ui.button("Eat");
                 },
             );
         },
@@ -564,7 +564,7 @@ fn items_are_inside_their_collection() {
         |ui| {
             let nodes = [TreeNode::new("a", "Apples"), TreeNode::new("b", "Pears")];
             Tree::new("tree", "Fruit").show(ui, &nodes, &mut TreeState::default(), |ui, node| {
-                let _ = ui.button(format!("Eat {}", node.id));
+                let _button = ui.button(format!("Eat {}", node.id));
             });
         },
         (Role::Button, "Eat b"),
@@ -581,7 +581,7 @@ fn items_are_inside_their_collection() {
                 |_: &&str| "todo".to_owned(),
             )
             .show(ui, |ui, card, _| {
-                let _ = ui.button(format!("Do {card}"));
+                let _button = ui.button(format!("Do {card}"));
             });
         },
         (Role::Button, "Do sweep"),
@@ -673,7 +673,7 @@ fn what_opens_answers_expand_and_collapse() {
             .show(ui);
         Combobox::single("Fruit", fruit)
             .label("Fruit")
-            .items(fruits.clone())
+            .items(fruits)
             .show(ui);
         DateTimeField::date("Due", due).show(ui);
     });
@@ -807,4 +807,106 @@ fn an_option_of_a_long_list_tells_its_place() {
     assert_eq!(list.accesskit_node().data().size_of_set(), Some(300));
     let option = around(&harness, Role::ListBoxOption, "Row 1");
     assert!(option.iter().any(|(role, _, _)| *role == Role::ListBox));
+}
+
+/// Every node that means something tells where it is on the screen; `expected` are among them.
+#[track_caller]
+pub(super) fn assert_placed<S>(harness: &Harness<'_, S>, expected: &[Role]) {
+    let mut seen = Vec::new();
+    let mut lost = Vec::new();
+    for node in harness.query_all_by(|_| true) {
+        let node = node.accesskit_node();
+        let role = node.role();
+        // A live region is heard, not looked for.
+        if matches!(role, Role::GenericContainer | Role::Window | Role::Status) {
+            continue;
+        }
+        seen.push(role);
+        let placed = node
+            .raw_bounds()
+            .is_some_and(|at| (at.x0 + at.y0 + at.x1 + at.y1).is_finite());
+        if !placed {
+            lost.push((role, node.label()));
+        }
+    }
+    assert_eq!(lost, [], "without a place");
+    for role in expected {
+        assert!(seen.contains(role), "{role:?} in {seen:?}");
+    }
+}
+
+// RC-FOCUS-2.2: a tree, a table, a list, a group of radios, a rail, a section and the other
+// containers say where they are, as the rows and buttons in them do.
+#[test]
+fn containers_tell_their_place() {
+    let expect = |show: fn(&mut Ui, &mut ()), roles: &[Role]| {
+        assert_placed(&page((), show), roles);
+    };
+    expect(
+        |ui, ()| {
+            let nodes = [TreeNode::new("a", "Apples"), TreeNode::new("b", "Pears")];
+            Tree::new("tree", "Fruit").show(ui, &nodes, &mut TreeState::default(), |_, _| {});
+            RatingField::new("Taste", &mut Some(2.0)).show(ui);
+        },
+        &[Role::Tree, Role::RadioGroup],
+    );
+    expect(
+        |ui, ()| {
+            let entries = ["Apples", "Pears"].map(|name| ListViewItem::new(name, name).into());
+            ListView::new("list").label("Fruit").show(
+                ui,
+                &entries,
+                &mut BTreeSet::new(),
+                |_, _| {},
+            );
+        },
+        &[Role::Grid],
+    );
+    expect(
+        |ui, ()| {
+            let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+            Table::new("Fruit", &["Apples", "Pears"], &columns, |row| {
+                (*row).to_owned()
+            })
+            .show(ui, &mut TableState::default());
+        },
+        &[Role::Grid],
+    );
+    expect(
+        |ui, ()| {
+            let tags = [Tag::new("a", "Apples")];
+            TagGroup::new("Fruit").show(ui, &tags, &mut BTreeSet::new());
+            TagsInput::new("Kinds", &mut vec!["Pears".to_owned()]).show(ui);
+            PinInput::new("Code", &mut String::new(), 6).show(ui);
+        },
+        &[Role::Grid, Role::Group],
+    );
+    expect(
+        |ui, ()| {
+            Steps::new([Step::new("upload", "Upload"), Step::new("map", "Map")]).show(ui);
+            rusty_components::Section::new("Files")
+                .collapsible(true)
+                .show(
+                    ui,
+                    |_| {},
+                    |ui| {
+                        rusty_components::Pagination::new(&mut 1, 12)
+                            .label("Pages")
+                            .show(ui);
+                    },
+                );
+        },
+        &[Role::List, Role::Region, Role::Heading, Role::Navigation],
+    );
+    expect(
+        |ui, ()| {
+            let _ = rusty_components::NavigationRail::new("rail", "Main", &mut false).show(
+                ui,
+                |rail| {
+                    let _ = rail.item(rusty_components::RailItem::new("Inbox"));
+                },
+            );
+        },
+        &[Role::Navigation],
+    );
 }

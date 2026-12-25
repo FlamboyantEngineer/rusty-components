@@ -478,7 +478,7 @@ impl ProseTable {
             None
         };
         let mut focused = None;
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             // .ui-prose-table { margin-block: 8px }; sticky tables drop the top margin.
             let top = ui.cursor().min.y + if sticky { 0.0 } else { 8.0 };
             let edge = ui.cursor().min.x;
@@ -545,7 +545,7 @@ impl ProseTable {
                     .max_rect(rect)
                     .accessibility_role(Role::Row)
                     .layout(egui::Layout::left_to_right(Align::Min));
-                ui.scope_builder(row_builder, |ui| {
+                crate::common::access::scope(ui, row_builder, |ui| {
                     if current {
                         crate::common::access::accesskit_node(
                             ui.ctx(),

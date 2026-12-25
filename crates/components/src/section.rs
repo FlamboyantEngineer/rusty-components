@@ -182,7 +182,7 @@ fn header(
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::Heading)
                     .accessibility_label(parts.title.clone());
-                ui.scope_builder(builder, |ui| {
+                crate::common::access::scope(ui, builder, |ui| {
                     let level = usize::from(level);
                     crate::common::access::accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                         crate::common::access::set_level(node, level);
@@ -358,7 +358,7 @@ impl Section {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Region)
             .accessibility_label(self.parts.title.clone());
-        let InnerResponse { inner, response } = ui.scope_builder(builder, |ui| {
+        let InnerResponse { inner, response } = crate::common::access::scope(ui, builder, |ui| {
             Stack::new()
                 .space(self.space)
                 .show(ui, |ui| {

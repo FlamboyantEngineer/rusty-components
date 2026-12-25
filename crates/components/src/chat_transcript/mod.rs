@@ -502,7 +502,7 @@ impl<'a> ChatTranscript<'a> {
                 if self.inert {
                     builder = builder.disabled();
                 }
-                ui.scope_builder(builder, |ui| {
+                crate::common::access::scope(ui, builder, |ui| {
                     if let Some(size) = set_size {
                         accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                             node.set_size_of_set(size);

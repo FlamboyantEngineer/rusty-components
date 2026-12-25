@@ -415,7 +415,7 @@ impl<'a> Card<'a> {
             .accessibility_role(Role::Region)
             .layout(egui::Layout::top_down(egui::Align::Min));
         let mut inner = None;
-        let shown = ui.scope_builder(builder, |ui| {
+        let shown = crate::common::access::scope(ui, builder, |ui| {
             let region = ui.unique_id();
             let label = self.title.clone();
             let busy = self.loading;

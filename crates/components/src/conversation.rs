@@ -352,7 +352,7 @@ impl<'a> Message<'a> {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Article)
             .accessibility_label(self.name.clone());
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             if self.streaming {
                 crate::common::access::accesskit_node(
                     ui.ctx(),

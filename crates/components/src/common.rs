@@ -793,12 +793,10 @@ pub(crate) fn row_scope<R>(
 ) -> egui::InnerResponse<R> {
     upright(ui, |ui| {
         let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), height));
-        ui.scope_builder(
-            builder
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(align)),
-            content,
-        )
+        let builder = builder
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(align));
+        access::scope(ui, builder, content)
     })
 }
 

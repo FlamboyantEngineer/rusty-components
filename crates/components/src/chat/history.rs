@@ -159,7 +159,7 @@ impl Menu {
         let list = UiBuilder::new()
             .accessibility_role(Role::ListBox)
             .accessibility_label(strings::CHAT_HISTORY);
-        ui.scope_builder(list, |ui| {
+        crate::common::access::scope(ui, list, |ui| {
             Frame::NONE.inner_margin(padding).show(ui, |ui| {
                 let output = ScrollArea::vertical()
                     .auto_shrink([false, true])

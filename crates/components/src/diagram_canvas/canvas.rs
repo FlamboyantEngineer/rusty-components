@@ -103,7 +103,7 @@ pub(super) fn palette(ui: &mut Ui, state: &mut Pass<'_>, items: &[DiagramPalette
         .id_salt("diagram-palette")
         .accessibility_role(Role::Group)
         .accessibility_label(strings::DIAGRAM_PALETTE);
-    ui.scope_builder(group, |ui| {
+    crate::common::access::scope(ui, group, |ui| {
         ui.horizontal_wrapped(|ui| {
             // `.ui-diagram-canvas__palette { gap: 6px }`.
             ui.spacing_mut().item_spacing.x = 6.0;

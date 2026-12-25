@@ -420,7 +420,7 @@ impl SegmentedBar {
         let animated = self.animated;
         let show_legend = self.show_legend;
         let width = self.width;
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             let available = width.unwrap_or_else(|| ui.available_width()).max(80.0);
             let painter = ui.painter().clone();
             let origin = ui.cursor().min;
@@ -594,7 +594,7 @@ impl SegmentedBar {
                 ))
                 .accessibility_role(Role::List)
                 .layout(egui::Layout::left_to_right(Align::Min));
-            ui.scope_builder(list, |ui| {
+            crate::common::access::scope(ui, list, |ui| {
                 for (entry, item) in entries.iter().zip(&rects) {
                     let area = if show_legend {
                         *item

@@ -77,9 +77,20 @@ pub(crate) fn set_level(node: &mut accesskit::Node, level: usize) {
 /// Writes where the widget is on its node. A `Ui` that takes focus enters the tree before its
 /// content is laid out, with a place made of infinities: call this once its size is known, with
 /// its response (RC-FOCUS-2.2).
-#[cfg(any(feature = "canvas", feature = "compare", feature = "conversation"))]
 pub(crate) fn placed(response: &Response) {
     placed_at(&response.ctx, response.id, response.rect);
+}
+
+/// `ui.scope_builder` for a `builder` with a role: its node tells its place too, which egui writes
+/// only for widgets (RC-FOCUS-2.2).
+pub(crate) fn scope<R>(
+    ui: &mut Ui,
+    builder: egui::UiBuilder,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let shown = ui.scope_builder(builder, content);
+    placed(&shown.response);
+    shown
 }
 
 /// [`placed`] for the node `id` of a `Ui` whose response is out of reach.

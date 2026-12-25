@@ -161,8 +161,7 @@ impl<'a> Pagination<'a> {
         };
         let mut response = if ui.layout().is_vertical() {
             // .ui-pagination__list { flex-wrap: wrap } (RC-PAGINATION-1.6)
-            ui.scope_builder(builder, |ui| ui.horizontal_wrapped(draw))
-                .response
+            crate::common::access::scope(ui, builder, |ui| ui.horizontal_wrapped(draw)).response
         } else {
             let height = ui.spacing().interact_size.y;
             row_scope(ui, builder, (height, egui::Align::Center), |ui| draw(ui)).response

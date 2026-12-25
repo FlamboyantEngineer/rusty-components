@@ -208,6 +208,7 @@ impl Steps {
                 }
             })
             .response;
+        crate::common::access::placed(&response);
         StepsResponse { response, action }
     }
 
