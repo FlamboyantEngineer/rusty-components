@@ -454,27 +454,40 @@ fn brighten(color: Color32, factor: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(up(r), up(g), up(b), a)
 }
 
-impl Widget for Button {
-    fn ui(self, ui: &mut Ui) -> Response {
-        let theme = Theme::of(ui);
+/// A button laid out: its label, its glyphs' side, the gap between its parts, how wide they are
+/// together and the size of the whole.
+struct ButtonLayout {
+    label: Option<std::sync::Arc<egui::Galley>>,
+    icon: f32,
+    gap: f32,
+    content_width: f32,
+    size: Vec2,
+}
+
+impl Button {
+    /// How wide the button draws in `ui`.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn natural_width(&self, ui: &Ui) -> f32 {
+        self.lay_out(ui, &Theme::of(ui)).size.x
+    }
+
+    fn lay_out(&self, ui: &Ui, theme: &Theme) -> ButtonLayout {
         let tokens = theme.tokens;
-        let enabled = self.enabled && ui.is_enabled();
-        let this = Self { enabled, ..self };
-        let size = this.size;
-        let is_link = this.variant == Variant::Link;
-        let height = this.height.unwrap_or(size.control_height(tokens));
-        let icon = this.glyph_size.unwrap_or_else(|| size.icon_size(tokens));
-        let font_size = if this.variant == Variant::Chip {
+        let size = self.size;
+        let is_link = self.variant == Variant::Link;
+        let height = self.height.unwrap_or(size.control_height(tokens));
+        let icon = self.glyph_size.unwrap_or_else(|| size.icon_size(tokens));
+        let font_size = if self.variant == Variant::Chip {
             Size::Sm.font_size(tokens).min(size.font_size(tokens))
         } else {
             size.font_size(tokens)
         };
-        let weight = if matches!(this.variant, Variant::Chip | Variant::Link) {
+        let weight = if matches!(self.variant, Variant::Chip | Variant::Link) {
             Weight::Regular
         } else {
             Weight::Medium
         };
-        let padding = match (this.variant, size) {
+        let padding = match (self.variant, size) {
             (Variant::Link, _) => 0.0,
             (Variant::Chip, _) | (_, Size::Sm) => 8.0,
             (_, Size::Xs) => 6.0,
@@ -482,16 +495,15 @@ impl Widget for Button {
             (_, Size::Lg) => 12.0,
         };
         let gap = if size == Size::Xs { 4.0 } else { 6.0 };
-
-        let label = (!this.icon_only)
-            .then(|| galley(ui, this.label.clone(), theme.font(font_size, weight)));
+        let label = (!self.icon_only)
+            .then(|| galley(ui, self.label.clone(), theme.font(font_size, weight)));
         let glyphs =
-            usize::from(this.start_glyph.is_some()) + usize::from(this.end_glyph.is_some());
+            usize::from(self.start_glyph.is_some()) + usize::from(self.end_glyph.is_some());
         let mut content_width = label.as_ref().map_or(0.0, |galley| galley.size().x);
         content_width += glyphs as f32 * icon;
         let parts = glyphs + usize::from(label.is_some());
         content_width += parts.saturating_sub(1) as f32 * gap;
-        let desired = if this.icon_only {
+        let desired = if self.icon_only {
             Vec2::splat(height)
         } else if is_link {
             vec2(
@@ -499,9 +511,9 @@ impl Widget for Button {
                 label.as_ref().map_or(height, |galley| galley.size().y),
             )
         } else {
-            let width = (content_width + padding * 2.0).max(this.min_width);
+            let width = (content_width + padding * 2.0).max(self.min_width);
             vec2(
-                if this.full_width {
+                if self.full_width {
                     ui.available_width().max(width)
                 } else {
                     width
@@ -509,6 +521,29 @@ impl Widget for Button {
                 height,
             )
         };
+        ButtonLayout {
+            label,
+            icon,
+            gap,
+            content_width,
+            size: desired,
+        }
+    }
+}
+
+impl Widget for Button {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let enabled = self.enabled && ui.is_enabled();
+        let this = Self { enabled, ..self };
+        let ButtonLayout {
+            label,
+            icon,
+            gap,
+            content_width,
+            size: desired,
+        } = this.lay_out(ui, &theme);
+        let is_link = this.variant == Variant::Link;
         let (rect, response) = ui.allocate_exact_size(desired, this.sense());
         let response = crate::common::press::once(response);
         this.describe(ui, &response);
