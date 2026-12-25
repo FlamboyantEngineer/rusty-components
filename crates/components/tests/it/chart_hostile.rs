@@ -7,9 +7,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap, ChartEvent, Columns,
-    Date, DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries, LinkedChannel,
-    LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
+    BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap, ChartCursor,
+    ChartEvent, Columns, Date, DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries,
+    LinkedChannel, LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
 };
 
 use super::support::Drive as _;
@@ -593,4 +593,40 @@ fn a_reference_trace_is_dashed_in_the_plot_only() {
     });
     let count = shape_count(&harness);
     assert!(count < 1_000, "{count} shapes with a far-off sample");
+}
+
+// RC-CHART-15.2, RC-CHART-15.6: a cursor, a marker or a y range that is no number draws nothing,
+// reports no change and lets the chart come to rest.
+#[test]
+fn marks_that_are_no_number_let_the_chart_rest() {
+    type Options = fn(LinkedLineChart) -> LinkedLineChart;
+    let cases: [(&str, Options); 4] = [
+        ("cursors", |chart| {
+            chart.cursors(vec![ChartCursor::new("A", f64::NAN)])
+        }),
+        ("default cursors", |chart| {
+            chart.default_cursors(vec![ChartCursor::new("A", f64::NAN)])
+        }),
+        ("markers", |chart| {
+            chart.markers(vec![ChartCursor::new("m", f64::NAN)])
+        }),
+        ("y ranges", |chart| {
+            chart.y_ranges(vec![("a".to_owned(), (f64::NAN, 1.0))])
+        }),
+    ];
+    for (case, options) in cases {
+        let mut harness =
+            Harness::builder()
+                .with_size(vec2(600.0, 400.0))
+                .build_ui_state(
+                    move |ui, changes: &mut usize| {
+                        let chart = LinkedLineChart::new("l", "Capture")
+                            .channel(LinkedChannel::new("a", "Alpha", [(0.0, 1.0), (5.0, 2.0)]));
+                        *changes += usize::from(options(chart).show(ui).changed);
+                    },
+                    0,
+                );
+        assert!(harness.try_run().is_ok(), "{case}: never rests");
+        assert_eq!(*harness.state(), 0, "{case}");
+    }
 }

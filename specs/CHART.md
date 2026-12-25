@@ -253,7 +253,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   The table view lists every sample, reference sample and limit.
 - **15.2** Cursors (`ChartCursor`) are sliders named `Cursor <name>` whose value reads the
   coordinate and every channel's reading, `≈` marking one interpolated along the plotted
-  segment; a reading across a gap or outside the samples is `No data`. Without a format of its own
+  segment; a reading across a gap or outside the samples is `No data`. A line
+  or a y range that is no number is left out. Without a format of its own
   a reading has up to twelve digits (`1.0001`), and a power of ten below a millionth and from 1e15
   (`2.5E-7`). Without cursors the chart
   has A and B at the ends of the capture, which they follow as it grows until the reader moves, adds
