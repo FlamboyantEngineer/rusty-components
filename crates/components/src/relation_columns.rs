@@ -553,7 +553,9 @@ fn draw_column(
                 view = view.focus_row(key);
             }
             let list = if let Some(direction) = column.direction {
-                // The count beside a row is asked for while the row is drawn.
+                // The count beside a row is asked for while the row is drawn, and only the rows
+                // near the view are (RC-RELATION-COLUMNS-3.1).
+                let view = view.windowed_two_lines(ui);
                 view.show_with_meta(ui, &entries, &mut selection, &mut |row| {
                     let item = column.items.iter().find(|item| item.id == row.key());
                     let further = item.map_or(0, |item| related(item, direction).len());

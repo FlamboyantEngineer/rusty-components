@@ -49,6 +49,10 @@ related items in a direction; the owner keeps the `RelationPath`.
 
 - **3.1** Each column is a group and a grid named by its title, one tab stop; counts are read as
   text, not as bare numbers.
+- **3.2** A side column draws only the rows near the view, whatever its length, each as high as a
+  title line and a meta line with the row's padding (at least 40 px), and asks `related` for the
+  counts of those rows alone; assistive technology meets those rows, as in a long list view
+  (RC-LIST-ROW-3.6).
 
 ## Not ported
 
