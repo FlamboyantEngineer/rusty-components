@@ -209,6 +209,18 @@ pub fn tag_group(ui: &mut Ui, state: &mut EditingState) {
                     });
                 }
                 column(ui, 200.0, |ui| {
+                    caption(ui, "Read-only");
+                    let _ = TagGroup::new("Read-only tags")
+                        .removable(true)
+                        .selection_mode(SelectionMode::Single)
+                        .read_only(true)
+                        .show(
+                            ui,
+                            state.toned.get(..3).unwrap_or_default(),
+                            &mut state.single,
+                        );
+                });
+                column(ui, 200.0, |ui| {
                     caption(ui, "Empty");
                     let _ = TagGroup::new("No tags").empty_state("No tags yet").show(
                         ui,

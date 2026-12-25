@@ -1,16 +1,17 @@
 //! The overlays a message's commands open: the feedback details, the emoji to react with and the
 //! delete confirmation (RC-CHAT-MESSAGE-ACTIONS-3).
 
-use egui::{Context, Layout, Ui, WidgetInfo, accesskit::Role, vec2};
+use egui::{Context, Frame, Layout, Margin, Ui, WidgetInfo, accesskit::Role, vec2};
 
 use super::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, Overlay,
     State,
 };
 use crate::{
-    Button, ConfirmDialog, ConfirmOutcome, Density, Popover, Submission, TextField, Tone, Variant,
-    overlay::{Placement, PlacementAlign},
-    reaction_bar::{QUICK_EMOJI, emoji_row},
+    Button, ConfirmDialog, ConfirmOutcome, Density, EmojiPicker, Popover, Submission, TextField,
+    Tone, Variant,
+    overlay::{InitialFocus, Placement, PlacementAlign},
+    reaction_bar::emoji_row,
     strings,
 };
 
@@ -158,7 +159,8 @@ impl ChatMessageActions<'_> {
         }
     }
 
-    /// The emoji to react with, in a popover (RC-CHAT-MESSAGE-ACTIONS-3.2).
+    /// The emoji picker, with focus in its search, under the host's quick emoji
+    /// (RC-CHAT-MESSAGE-ACTIONS-3.2).
     fn react_popover(
         &self,
         ctx: &Context,
@@ -169,32 +171,36 @@ impl ChatMessageActions<'_> {
             return;
         };
         let mut is_open = true;
-        let default: Vec<String>;
-        let emoji: &[String] = if let Some(emoji) = &self.quick_emoji {
-            emoji
-        } else {
-            default = QUICK_EMOJI.iter().map(|e| (*e).to_owned()).collect();
-            &default
-        };
-        let shown = Popover::new(self.id.with("react"))
-            .label(strings::ADD_REACTION)
-            .placement(Placement::BOTTOM.align(PlacementAlign::Start))
-            .show_open(
-                ctx,
-                &mut is_open,
-                None,
-                open.anchor,
-                |ui: &mut Ui, close| {
-                    let chosen = emoji_row(ui, emoji, open.focus_passes > 0);
-                    if chosen.is_some() {
-                        close.close();
-                    }
-                    chosen
-                },
-            );
-        if let Some(Some(emoji)) = shown.inner {
-            out.reacted = Some(emoji);
-        }
+        let (popover, picker) = EmojiPicker::new(self.id.with("react"))
+            .auto_focus(true)
+            .in_popover(Placement::BOTTOM.align(PlacementAlign::Start));
+        // The picker takes focus into its search itself, past the quick emoji.
+        let popover = popover.initial_focus(InitialFocus::None);
+        let shown = popover.show_open(ctx, &mut is_open, None, open.anchor, |ui, close| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let quick = self.quick_emoji.as_deref().unwrap_or_default();
+            let mut chosen = None;
+            if !quick.is_empty() {
+                // `.ui-emoji-picker__search { margin: 8px 8px 4px }`, as the search below it.
+                let margin = Margin {
+                    left: 8,
+                    right: 8,
+                    top: 8,
+                    bottom: 0,
+                };
+                chosen = Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| emoji_row(ui, quick))
+                    .inner;
+            }
+            let searched = picker.show(ui).chosen.map(|selection| selection.text());
+            let chosen = chosen.or(searched);
+            if chosen.is_some() {
+                close.close();
+            }
+            chosen
+        });
+        out.reacted = shown.inner.flatten();
         if shown.closed.is_some() || !is_open || out.reacted.is_some() {
             state.open = None;
         }

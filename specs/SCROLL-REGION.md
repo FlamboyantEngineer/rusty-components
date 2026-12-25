@@ -69,5 +69,6 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
 
 ## Not ported
 
-Columns, the header inset, the standalone Scroll Overview, the content lift and scroll
-restoration through storage. egui's native bars float and show while hovered.
+Columns, `overscroll`, `clip`, `fill` and `grow`, the header inset, the standalone Scroll Overview,
+the content lift and scroll restoration through storage. egui's native bars float and show while
+hovered.

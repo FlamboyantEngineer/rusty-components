@@ -200,7 +200,7 @@ pub(crate) fn row_check(
     };
     let check = ui.interact(mark.expand(2.0), id, sense);
     crate::common::access::widget_info(&check, &|| {
-        let name = format!("Select {title}");
+        let name = crate::strings::select_named(title);
         WidgetInfo::selected(Role::CheckBox, state.enabled, state.checked, name)
     });
     state.hovered = check.hovered();
@@ -790,6 +790,7 @@ pub struct SegmentedChoice<'a, T: PartialEq + Clone> {
     icons: Option<Vec<Glyph>>,
     invalid: bool,
     of_view: bool,
+    read_only: bool,
 }
 
 impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
@@ -810,6 +811,7 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
             icons: None,
             invalid: false,
             of_view: false,
+            read_only: false,
         }
     }
 
@@ -839,6 +841,12 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
         self.invalid = invalid;
         self
     }
+
+    /// Keeps the segments in the tab order and leaves `current` alone.
+    pub(crate) fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
 }
 
 impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
@@ -857,7 +865,7 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
                 size: self.size,
                 equal: self.equal,
                 invalid: self.invalid,
-                locked: !self.of_view && crate::form::read_only(ui),
+                read_only: self.read_only || (!self.of_view && crate::form::read_only(ui)),
             },
             selected,
         );
@@ -919,8 +927,8 @@ struct SegmentedLook {
     size: Size,
     equal: bool,
     invalid: bool,
-    /// Presses and arrow keys pick nothing.
-    locked: bool,
+    /// Presses and arrow keys pick nothing; the arrow keys still move the focus.
+    read_only: bool,
 }
 
 /// The segments' drawing and keys, shared by every value type: reports the group's response and
@@ -937,7 +945,7 @@ fn segmented_core(
         size,
         equal,
         invalid,
-        locked,
+        read_only,
     } = look;
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
@@ -1067,19 +1075,19 @@ fn segmented_core(
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
         });
         focus_clicked(&response);
-        if response.clicked() && !locked {
+        if response.clicked() && !read_only {
             pick = Some(index);
         }
-        if response.has_focus() && pick.is_none() && !locked {
+        if response.has_focus() && pick.is_none() {
             // The segments take the arrow keys, which egui would otherwise use to move focus.
             if let Some(next) = Group::RADIOS.target(ui, id, index, count, |_| true) {
-                pick = Some(next);
+                pick = (!read_only).then_some(next);
                 moved = Some(next);
             }
         }
         let segment_corner = corner_at(index);
         let painter = ui.painter();
-        if !selected && response.hovered() && enabled && !locked {
+        if !selected && response.hovered() && enabled && !read_only {
             painter.rect_filled(rect, segment_corner, theme.hover());
         }
         if index > 0 {

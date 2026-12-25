@@ -5,10 +5,11 @@ Reference: ui-components `specs/PDF-VIEWER.md`, `labs/reference/pdf-viewer.css`.
 The engine is hayro (pure Rust, MIT or Apache-2.0) instead of pdf.js: the library depends on it
 behind the default `pdf` feature, so there is no engine to inject, no worker script and no loader
 options. The text layer is not a layer of transparent text but each page's glyphs read by
-hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects.
-Not ported yet: keyboard selection and Select all; printing (egui has no print dialog); Escape
-cancelling a sidebar drag; links to other files and JavaScript actions;
-pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and caller attributes.
+hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects. Not
+ported yet: keyboard selection and Select all; printing (egui has no print dialog); Escape
+cancelling a sidebar drag; links to other files and JavaScript actions; pinch zoom,
+`showAnnotations` (UIC-PDF-VIEWER-2.5: annotations always show), caller toolbar actions, the toolbar
+elsewhere, hook classes and caller attributes.
 
 ## RC-PDF-VIEWER-1 Document
 
@@ -97,6 +98,9 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
+- **2.8** For assistive technology each drawn page is a region named "Page {n}" inside the document,
+  which tells the page's text by lines, each where it stands on the page, then holds the page's
+  links and the caller's overlay.
 
 ## RC-PDF-VIEWER-3 Zoom
 

@@ -46,6 +46,9 @@ key.
   (shown while there is a condition) removes every one; both move focus to the add button.
 - **2.5** `show_with_search(ui, |ui| …)` draws the caller's search first, 160 to 220 pixels wide,
   centred on the row of chips and buttons.
+- **2.6** With `read_only(true)` the filters can be read, not changed: the chips draw no remove
+  button, dim as disabled buttons, stay in the tab order and open no editor, and "Add filter" and
+  "Clear all" are disabled. An open editor closes and stays closed when the bar can be edited again.
 
 ## RC-FILTER-BAR-3 Matching
 

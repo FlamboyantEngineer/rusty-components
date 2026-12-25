@@ -26,6 +26,8 @@ pub(crate) struct EditorLayout {
     pub density: Density,
     /// The gap between a range's two fields.
     pub gap: f32,
+    /// Shows the controls without letting them edit.
+    pub read_only: bool,
     /// The clock of the date fields.
     pub now: Option<f64>,
 }
@@ -50,6 +52,7 @@ pub(crate) fn condition_fields(
             let _ = SelectField::single(strings::FILTER_CONDITION, &mut chosen)
                 .id_salt("operator")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .width(layout.operator_width)
                 .options(operators.iter().enumerate().map(|(index, operator)| {
@@ -91,6 +94,7 @@ fn value_control(
             let _ = TextField::new(label, &mut text)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .width(layout.width)
                 .show(ui);
@@ -108,6 +112,7 @@ fn value_control(
             let _ = NumberField::new(label, &mut number)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .width(layout.width)
                 .show(ui);
@@ -133,12 +138,14 @@ fn value_control(
                 let _ = NumberField::new(strings::RANGE_FROM, &mut bounds.min)
                     .id_salt("min")
                     .label_layout(layout.label_layout)
+                    .read_only(layout.read_only)
                     .density(layout.density)
                     .width(column)
                     .show(ui);
                 let _ = NumberField::new(strings::RANGE_TO, &mut bounds.max)
                     .id_salt("max")
                     .label_layout(layout.label_layout)
+                    .read_only(layout.read_only)
                     .density(layout.density)
                     .width(column)
                     .show(ui);
@@ -186,6 +193,7 @@ fn value_control(
                 let _ = SelectField::multiple(label, &mut values)
                     .id_salt("value")
                     .label_layout(layout.label_layout)
+                    .read_only(layout.read_only)
                     .density(layout.density)
                     .width(layout.width)
                     .chip_placement(ChipPlacement::Inside)
@@ -211,6 +219,7 @@ fn value_control(
             let _ = BooleanField::new(label, &mut value)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .variant(BooleanVariant::Segmented)
                 .show(ui);
@@ -229,6 +238,7 @@ fn show_date(mut editor: DateTimeField<'_>, ui: &mut Ui, layout: EditorLayout) {
     let _ = editor
         .id_salt("value")
         .label_layout(layout.label_layout)
+        .read_only(layout.read_only)
         .density(layout.density)
         .width(layout.width)
         .show(ui);
@@ -262,6 +272,7 @@ fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layo
     let response = PeoplePicker::multiple(strings::FILTER_VALUE, values)
         .id_salt("value")
         .label_layout(layout.label_layout)
+        .read_only(layout.read_only)
         .density(layout.density)
         .width(layout.width)
         .results(results)

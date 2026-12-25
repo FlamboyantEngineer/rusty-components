@@ -675,6 +675,7 @@ impl<'a> TagsInput<'a> {
             look: &look,
             tone: Tone::Neutral,
             removable: !locked && memory.edit.is_none(),
+            read_only: locked,
             selection_mode: SelectionMode::None,
             enabled,
             wrap_ends: false,

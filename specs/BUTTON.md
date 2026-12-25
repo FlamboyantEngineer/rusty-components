@@ -41,3 +41,8 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
 
 - **3.1** A group lays buttons 8 px apart, or attached edge to edge with only the outer corners
   rounded. An icon-only ghost button in an attached strip is edged like the buttons beside it.
+
+Not ported: `shortcut`, a chord told to assistive technology and drawn in the tooltip
+(UIC-BUTTON-1.7), `pendingDelay`, which holds the spinner back for a quick action (21.7), and of
+button groups the name and role (22.1), the `compact` density (22.2), vertical and justified groups
+(22.3) and the separator and text parts (22.5).

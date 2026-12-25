@@ -39,7 +39,7 @@ rusty-components = { workspace = true, features = ["color-emoji", "monochrome-em
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Location", "UrlSearchParams"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "History", "Location", "UrlSearchParams", "console"] }
 
 [dev-dependencies]
 egui_kittest.workspace = true

@@ -33,14 +33,6 @@ impl Orientation {
             Self::Vertical => 1,
         }
     }
-
-    /// The orientation's name, as labs print it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Horizontal => "horizontal",
-            Self::Vertical => "vertical",
-        }
-    }
 }
 
 /// The bar's thickness, grip thickness and grip length by size (`labs/reference/split-view.css`).

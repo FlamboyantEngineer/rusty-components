@@ -326,7 +326,7 @@ impl Field {
         self
     }
 
-    /// Help for the control: inline below it, after the description, which also describes the
+    /// Help for the control: inline below it, before the description, which also describes the
     /// control; or, with [`Self::help_button`], in a tooltip from a help button after the control
     /// (`help`, RC-FIELD-1.7).
     pub fn help(mut self, help: impl Into<String>) -> Self {

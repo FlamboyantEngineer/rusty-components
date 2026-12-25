@@ -15,13 +15,13 @@ frame on, as `onSubmit`'s promise does.
 With `mentions` or `commands` it is the rich composer (`RichMessageComposer`): its value is a
 `ComposerMessage`, Markdown text with its pills (`MessageToken`: byte range, kind, id, label).
 
-Not ported: code blocks and their keys, record reference chips (a reference is a pill of its
-label), the handle's selection and range edits (insertions from outside go through a queue,
-4.10), host triggers, a separate
-pill look for commands (all pills share the mention look), the
-system file chooser (the host opens its own on `attach`), the "+" menu's search field, the
-compact row wrapping its controls, IME key code
-229, `Activity` hiding, hook classes and caller attributes.
+Not ported: code blocks and their keys, record reference chips (a reference is a pill of its label),
+the handle's selection and range edits (insertions from outside go through a queue, 4.10), a
+separate pill look for commands (all pills share the mention look), the system file chooser (the
+host opens its own on `attach`), the "+" menu's search field, the compact row wrapping its controls,
+a reference's links as a menu and a reference drawn as a link (UIC-MESSAGE-COMPOSER-10.6, 10.7: a
+reference draws icon links only), IME key code 229, `Activity` hiding, hook classes and caller
+attributes.
 
 ## RC-MESSAGE-COMPOSER-1 Composing
 
@@ -206,7 +206,7 @@ compact row wrapping its controls, IME key code
   and more" opening a menu above the composer, aligned with its start (below when there is no
   room), each `ComposerMenuSection` a group under its title, scrolling past 320 points.
 - **5.2** Items: each `ComposerMenuItem` draws its glyph, label, description and shortcut; one
-  with `items` opens a submenu; a disabled item stays listed and shows its reason in place of its
+  with `items` opens a submenu; a disabled item (`disabled(true, reason)`) stays listed and shows its reason in place of its
   description.
 - **5.3** Actions: choosing an item reports `menu` (`ComposerMenuEvent::Chosen`) and closes the
   menu, then does its `ComposerAction`: `InsertText` inserts at the caret in place of the

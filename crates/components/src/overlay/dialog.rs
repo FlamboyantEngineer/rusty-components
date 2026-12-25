@@ -1044,8 +1044,13 @@ impl<'a> ConfirmDialog<'a> {
     setters! {
         /// Focuses the confirm action on open instead of Cancel (RC-DIALOG-21.3).
         auto_focus_confirm(confirm: bool) = confirm;
-        /// Lets an outside press cancel it (off by default).
-        outside_dismiss(dismiss: bool) = dismiss;
+    }
+
+    /// Refuses a press outside, which cancels otherwise (on by default, unlike
+    /// [`Dialog::outside_dismiss_disabled`]).
+    pub fn outside_dismiss_disabled(mut self, disabled: bool) -> Self {
+        self.outside_dismiss = !disabled;
+        self
     }
 
     /// Replaces the tone's glyph before the title; `None` leaves it out.

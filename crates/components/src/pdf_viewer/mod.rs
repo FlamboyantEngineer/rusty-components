@@ -1225,6 +1225,7 @@ impl<'a> PdfViewer<'a> {
             scroll = scroll.scroll_offset(offset.max(Vec2::ZERO));
         }
         let pixels_per_point = ui.ctx().pixels_per_point();
+        let pages = crate::common::access::Members::of(ui);
         let output = scroll.show_viewport(ui, |ui, viewport| {
             ui.set_min_size(column.size);
             let origin = ui.min_rect().min;
@@ -1234,6 +1235,8 @@ impl<'a> PdfViewer<'a> {
                     continue;
                 };
                 let page = page.translate(origin.to_vec2());
+                let region = Self::page_region(ui, id, inner, index, page, column.scale);
+                let members = crate::common::access::Members::of(ui);
                 Self::draw_page(ui, inner, index, page, pixels_per_point);
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
@@ -1244,6 +1247,7 @@ impl<'a> PdfViewer<'a> {
                     scale: column.scale,
                 };
                 self.draw_overlay(ui, viewport);
+                members.join(&region);
                 out.page_viewports.push(viewport);
             }
             let painter = ui.painter();
@@ -1258,6 +1262,7 @@ impl<'a> PdfViewer<'a> {
             }
             (near, origin)
         });
+        pages.join(&scroller);
         let (near, origin) = output.inner;
         // Pages away from the view give back their bitmaps and drawings in flight.
         inner.textures.retain(|page, _| near.contains(page));
@@ -1318,6 +1323,41 @@ impl<'a> PdfViewer<'a> {
                 &theme,
             );
         }
+    }
+
+    /// The region assistive technology reads a drawn page in: named by the page, with a label for
+    /// each line of its text once the engine has read it (RC-PDF-VIEWER-2.8).
+    fn page_region(
+        ui: &Ui,
+        id: Id,
+        inner: &Inner,
+        index: usize,
+        page: Rect,
+        scale: f32,
+    ) -> Response {
+        let region = ui.interact(page, id.with(("page", index)), Sense::hover());
+        let mut read = false;
+        accesskit_node(ui.ctx(), region.id, &mut |node| {
+            node.set_role(egui::accesskit::Role::Region);
+            node.set_label(strings::page_number(index + 1));
+            read = true;
+        });
+        crate::common::access::placed(&region);
+        // Without assistive technology there are no nodes, and nothing is read out.
+        if read && let Some(text) = inner.texts.get(&index) {
+            let members = crate::common::access::Members::of(ui);
+            for (at, (line, rect)) in text.lines.iter().enumerate() {
+                let place = inner.on_page(index, *rect, page, scale);
+                let shown = ui.interact(place, region.id.with(("line", at)), Sense::hover());
+                accesskit_node(ui.ctx(), shown.id, &mut |node| {
+                    node.set_role(egui::accesskit::Role::Label);
+                    node.set_value(text.slice(line.clone()));
+                });
+                crate::common::access::placed(&shown);
+            }
+            members.join(&region);
+        }
+        region
     }
 
     /// One page: white paper, its bitmap once drawn, its error if drawing failed; asks for a

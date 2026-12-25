@@ -858,3 +858,31 @@ fn every_control_refuses_edits_while_the_check_runs() {
     }
     assert_eq!(harness.state().1, Values::default());
 }
+
+// RC-FORM-1.13: a locked step reads out its tags and its two lists without letting them change, by
+// their own read-only state: they stay reachable.
+#[cfg(feature = "data-views")]
+#[test]
+fn a_locked_step_keeps_tags_and_lists_readable() {
+    use rusty_components::{SelectionMode, Tag, TagGroup, TransferItem, TransferList};
+    use std::collections::BTreeSet;
+    type Values = (BTreeSet<String>, Vec<String>);
+    let items = [("a", "Apple"), ("b", "Banana")].map(|(id, name)| TransferItem::new(id, name));
+    let mut harness = pending_step(Values::default(), move |ui, (picked, chosen)| {
+        let _ = TagGroup::new("Labels")
+            .removable(true)
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &[Tag::new("x", "Ripe")], picked);
+        let _ = TransferList::new("fruit", "Fruit", &items).show(ui, chosen);
+    });
+    assert!(harness.shows(Role::Button, "Remove Ripe"));
+    harness.click(Role::Button, "Finish").run_steps(3);
+    assert!(!harness.shows(Role::Button, "Remove Ripe"));
+    harness.click(Role::Row, "Ripe").run_steps(2);
+    assert!(harness.has_focus(Role::Row, "Ripe"));
+    assert!(!harness.is_disabled(Role::Row, "Banana"));
+    harness.click(Role::Row, "Banana").run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().1, Values::default());
+}

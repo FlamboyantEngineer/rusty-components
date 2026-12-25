@@ -4,7 +4,7 @@
 
 - **1.1** A hover card shows extra content about its trigger 600 ms after the pointer rests on
   it or keyboard focus reaches it, and hides 200 ms after the pointer leaves both the trigger and
-  the card. The pointer may move into the card.
+  the card. The pointer may move into the card. Tab from the trigger moves into the open card.
 - **1.2** Moving from one trigger to another within the warm-up window (the longer of 500 ms and
   the close delay) shows the new card at once. One card is open at a time.
 - **1.3** Escape closes it, and it stays closed until the pointer and focus leave the trigger;
@@ -21,4 +21,5 @@
 - **2.2** It sits on the bottom of its trigger by default, 8 px away, or 7 with the optional
   arrow unless `offset` says otherwise, placed as RC-OVERLAY-1.1 says.
 
-Differences from ui-components: Tab cannot move from the trigger into the card's content.
+Not ported: `PreviewTrigger`, content that opens its card on a press with focus moved into it
+(UIC-HOVER-CARD-4), and hover card triggers inside tags (3.1).

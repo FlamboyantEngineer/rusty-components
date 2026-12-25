@@ -2294,3 +2294,26 @@ fn control_enter_in_an_editor_runs_no_action() {
         assert_eq!(harness.state().2, 0, "rich: {rich}");
     }
 }
+
+// RC-HOVER-CARD-1.1: Tab from the trigger moves into the open card, through its controls.
+#[test]
+fn tab_from_the_trigger_moves_into_an_open_hover_card() {
+    let mut harness = harness((), |ui, ()| {
+        let trigger = ui.add(Button::new("Ada"));
+        let _ = rusty_components::HoverCard::new("c")
+            .delay(0)
+            .label("Ada Lovelace")
+            .show(&trigger, |ui| ui.add(Button::new("Write to Ada")));
+        ui.add(Button::new("Next"));
+    });
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "Write to Ada"), "the card is open");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ada"));
+    let mut stops = Vec::new();
+    while stops.last().is_none_or(|stop| stop != "Write to Ada") && stops.len() < 3 {
+        press(&mut harness, Key::Tab);
+        stops.extend(focused_label(&harness));
+    }
+    assert_eq!(stops.last().map(String::as_str), Some("Write to Ada"));
+    assert!(!stops.iter().any(|stop| stop == "Next"), "{stops:?}");
+}

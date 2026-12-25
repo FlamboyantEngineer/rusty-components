@@ -126,7 +126,7 @@ pub fn dialog(ui: &mut Ui) {
                 .confirm_label("Delete")
                 .secondary_pending(pending)
                 .auto_focus_confirm(confirm)
-                .outside_dismiss(outside);
+                .outside_dismiss_disabled(!outside);
             if secondary {
                 dialog = dialog.secondary_action_label("Archive instead");
             }

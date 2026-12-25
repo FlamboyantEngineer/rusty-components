@@ -2,6 +2,12 @@
 
 Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
 
+Not ported: sizes kept for each orientation (UIC-SPLIT-VIEW-2.8), a pane named as the fixed one
+(`fixedPane`; `Pane::pixel` keeps a pane's size), `fill`, `clip` and `grow`, names of the caller's own
+for the separators (`separatorLabel`), sizes the caller holds or sets (`sizes`, `resize`; it can
+collapse and expand a pane), and separate reports of a collapse, an expansion (`onCollapse`,
+`onExpand`: `SplitResponse::changed_end` covers both) and a cancelled drag.
+
 ## RC-SPLIT-1 Resize handle
 
 - **1.1** `ResizeHandle` is a separator (accessible role `Splitter`, named by its label, its

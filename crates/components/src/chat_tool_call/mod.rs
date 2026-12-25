@@ -57,15 +57,6 @@ impl ToolCallStatus {
             Self::Cancelled => "cancelled",
         }
     }
-
-    /// The call is still at work or waits: pending, running or asking.
-    #[must_use]
-    pub fn is_active(self) -> bool {
-        matches!(
-            self,
-            Self::Pending | Self::Running | Self::ApprovalRequested
-        )
-    }
 }
 
 /// The reader's decision on an approval.

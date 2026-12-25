@@ -2,8 +2,9 @@
 
 Reference: ui-components `specs/TAG-GROUP.md`, `labs/reference/tag-group.css`.
 
-Not ported: identity tags with avatars, rich tag content (tags hold text), and right-to-left
-arrows.
+Not ported: identity tags with avatars, rich tag content (tags hold text), right-to-left arrows and
+`disallowEmptySelection`. Tab leaves the group from the focused tag, where in ui-components it first
+reaches that tag's remove button (UIC-TAG-GROUP-2.1); Delete and Backspace remove the tag.
 
 ## RC-TAG-GROUP-1 Tags
 
@@ -26,3 +27,5 @@ arrows.
   selection, multiple toggles. A selected tag is filled with the accent tint over the canvas, a selectable
   tag the strong border on hover; `selection_changed` reports a change.
 - **1.5** Keyboard focus draws the focus ring 1 pixel outside the tag.
+- **1.6** With `read_only(true)` the group is as one that is not `removable`: its tags take focus and
+  show which are selected, and presses and keys neither remove nor select one.

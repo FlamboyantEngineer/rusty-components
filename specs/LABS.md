@@ -6,7 +6,9 @@
   own with `python3 tools/clean-build.py run -p rusty-labs -- <lab>`; `python3 tools/clean-build.py run -p rusty-labs` opens the first one.
   Either way the picker reaches all of them.
 - **1.2** A lab's bar switches the flavor (Reference, shadcn/ui) and the theme (light, dark,
-  system) live. `--theme` and `--flavor` set them at launch.
+  system) live. `--theme` and `--flavor` set them at launch. The window's title names the
+  shown lab. On the web so does the browser tab's, and the address follows what is shown
+  (`?lab=…&theme=…&flavor=…`, its other parameters kept), so a copied link or a reload opens it.
 - **1.4** The picker is a filterable select field: its labs sit under the groups of
   ui-components' lab index (`LAB_TIERS`: Setup and Layout, then Display to Overlays, the field
   groups, the assemblies and the widgets, in that order), each lab in the group its

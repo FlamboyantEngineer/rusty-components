@@ -255,10 +255,26 @@ fn checkboxes_select_rows_and_the_header_selects_every_enabled_row() {
         ..desk()
     });
     harness.run();
-    let checkboxes = harness
-        .query_all_by_role_and_label(Role::CheckBox, "Select")
-        .count();
-    assert_eq!(checkboxes, 5);
+    // RC-TABLE-3.5: each box is named by its row, and the headings come before the rows.
+    let read: Vec<String> = harness
+        .query_all_by(|node| [Role::CheckBox, Role::ColumnHeader].contains(&node.role()))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert_eq!(
+        read,
+        [
+            "Select All",
+            "Name",
+            "Color",
+            "Weight",
+            "Actions",
+            "Select Apple",
+            "Select Banana",
+            "Select Cherry",
+            "Select Date",
+            "Select Éclair",
+        ]
+    );
     harness.click(Role::CheckBox, "Select All").run();
     let selected: Vec<&str> = harness
         .state()

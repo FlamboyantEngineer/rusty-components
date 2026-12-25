@@ -31,4 +31,5 @@ Reference: ui-components `specs/ACTION-ROW.md`, `labs/reference/action-row.css`.
   and menu actions as submenus.
 
 Not ported: promises (an action is pending while the caller says so), Arrow Down opening a
-menu, focus on unmount.
+menu, focus on unmount, a name of its own for the pending indicator (`pendingLabel`,
+UIC-ACTION-ROW-1.5).

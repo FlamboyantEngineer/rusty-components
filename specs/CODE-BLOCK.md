@@ -2,11 +2,11 @@
 
 Reference: ui-components `specs/CODE-BLOCK.md`, `labs/reference/code-block.css`.
 
-Not ported: drawing only the changed lines and chunks of long blocks (egui lays every line out
-each frame, through its galley cache), the line cache for streaming, selecting the code's text
-(Copy copies it), bold keywords (egui's monospace font has one weight), right-to-left pages,
-composed blocks as separate parts (marks and a footer are options of the block instead), the
-Markdown override (with Markdown), caller attributes and hook classes.
+Not ported: drawing only the lines that changed (the lines in view are drawn each frame,
+RC-CODE-BLOCK-1.9), the line cache for streaming, selecting the code's text (Copy copies it), bold
+keywords (egui's monospace font has one weight), right-to-left pages, composed blocks as separate
+parts (marks and a footer are options of the block instead), the Markdown override (with Markdown),
+caller attributes and hook classes.
 
 ## RC-CODE-BLOCK-1 Block
 

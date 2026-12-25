@@ -39,7 +39,8 @@ classes and caller attributes.
 - **3.1** Choosing an available model or an effort reports it, closes the menu and returns focus
   to the trigger; Escape or a press outside closes it.
 - **3.2** Models: a row shows the model's glyph, its label followed by its `chip`s (small badges
-  of their tone and glyph, RC-MENU-2.7), its description and its `shortcut` at the row's end. An unavailable model (`disabled`) shows its reason in place of its description
+  of their tone and glyph, RC-MENU-2.7), its description and its `shortcut` at the row's end. An
+  unavailable model (`disabled(true, reason)`) shows its reason in place of its description
   (its description without one), stays reachable by keyboard, and cannot be chosen: a press changes
   nothing, reports nothing and leaves the menu open.
 - **3.3** Efforts: a model takes the efforts its `efforts` ids name, in the picker's order: all of

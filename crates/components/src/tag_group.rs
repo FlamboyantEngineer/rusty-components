@@ -95,6 +95,7 @@ pub struct TagGroup {
     selection_mode: SelectionMode,
     empty_state: Option<String>,
     enabled: bool,
+    read_only: bool,
     id_salt: Option<IdSalt>,
 }
 
@@ -121,6 +122,7 @@ impl TagGroup {
             selection_mode: SelectionMode::None,
             empty_state: None,
             enabled: true,
+            read_only: false,
             id_salt: None,
         }
     }
@@ -139,6 +141,9 @@ impl TagGroup {
         empty_state(text: impl Into<String>) = Some(text.into());
         /// Disables every tag.
         enabled(enabled: bool) = enabled;
+        /// Shows the tags, and which are selected, without letting the reader remove or select one;
+        /// they still take focus (RC-TAG-GROUP-1.6).
+        read_only(read_only: bool) = read_only;
     }
 
     /// Names the kept state; the label by default.
@@ -171,6 +176,7 @@ impl TagGroup {
             }));
         let look = TagLook::of_size(&theme, self.size);
         let enabled = self.enabled && ui.is_enabled();
+        let read_only = self.read_only || crate::form::read_only(ui);
         let width = ui.available_width();
         let top_left = ui.cursor().min;
         if tags.is_empty() {
@@ -201,7 +207,8 @@ impl TagGroup {
             tags,
             look: &look,
             tone: self.tone,
-            removable: self.removable && enabled && !crate::form::read_only(ui),
+            removable: self.removable && enabled && !read_only,
+            read_only,
             selection_mode: self.selection_mode,
             enabled,
             wrap_ends: true,
@@ -320,6 +327,8 @@ pub(crate) struct TagsLayout<'t, 'e> {
     pub look: &'t TagLook,
     pub tone: Tone,
     pub removable: bool,
+    /// A press selects nothing.
+    pub read_only: bool,
     pub selection_mode: SelectionMode,
     pub enabled: bool,
     /// The arrows wrap from the last tag to the first; in a tags input the last tag's arrow
@@ -450,7 +459,8 @@ impl TagsLayout<'_, '_> {
             let editing_this = self.is_edited(index);
             if usable && !editing_this && response.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
-                if selectable && self.selection_mode.toggle(selection, &tag.key) {
+                if selectable && !self.read_only && self.selection_mode.toggle(selection, &tag.key)
+                {
                     out.selection_changed = true;
                 }
             }
@@ -472,7 +482,7 @@ impl TagsLayout<'_, '_> {
                     tone: tag.tone.unwrap_or(self.tone),
                     usable,
                     selected: is_selected,
-                    hovered: selectable && usable && response.hovered(),
+                    hovered: selectable && !self.read_only && usable && response.hovered(),
                     ring,
                 },
             );

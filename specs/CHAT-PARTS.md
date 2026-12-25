@@ -11,9 +11,8 @@ and tool calls fold into a `ChatSteps` group. The widget holds no conversation s
 the parts and records the reader's approvals, retries and applied code, which the response
 reports by message and part id.
 
-Not ported: Markdown's streaming mode (a
-streaming text part is busy and draws its text as it stands), the animated running kind
-glyph on a group, DOM ids, hook classes and caller attributes.
+Not ported: Markdown's streaming mode (a streaming text part is busy and draws its text as it
+stands), DOM ids, hook classes and caller attributes.
 
 ## RC-CHAT-PARTS-1 Parts
 

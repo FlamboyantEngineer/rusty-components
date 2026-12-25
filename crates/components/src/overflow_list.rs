@@ -68,13 +68,6 @@ pub struct OverflowResponse {
     pub hidden: Vec<usize>,
 }
 
-impl OverflowResponse {
-    /// Whether some items did not fit (`data-overflowing`).
-    pub fn overflowing(&self) -> bool {
-        !self.hidden.is_empty()
-    }
-}
-
 /// The "N more items" button of a row and its menu of the `hidden` items that `entries` adds
 /// (RC-OVERFLOW-LIST-1).
 pub(crate) fn more_menu<R>(

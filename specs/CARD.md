@@ -99,4 +99,5 @@ cards as a navigable, selectable collection.
   `show`; a custom header and slotted parts are not ported.
 - Moved and collapsed regions are not drawn rather than kept hidden, so egui widget state in them
   lives in memory as usual.
-- The card grid has no waterfall layout.
+- The card grid has no waterfall layout, nor a request for more cards at its end (`onLoadMore`), a
+  loading row or an empty state (UIC-CARD-5.2).

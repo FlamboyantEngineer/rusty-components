@@ -142,4 +142,6 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## Not ported
 
 Reordering (`TREE-REORDER.md`), wrapping labels, refresh on expand and reload commands, owner key
-hooks, async rename feedback, `canRename` and server rendering.
+hooks, async rename feedback, `canRename` and server rendering. A tree that draws all its rows asks
+for a branch's children as the branch opens, not once its loading row comes into view
+(UIC-TREE-2.4).

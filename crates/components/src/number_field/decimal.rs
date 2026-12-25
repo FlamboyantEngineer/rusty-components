@@ -89,11 +89,6 @@ impl Decimal {
         self.scale
     }
 
-    /// Whether the decimal is below zero.
-    pub fn is_negative(self) -> bool {
-        self.units < 0
-    }
-
     /// The nearest `f64`, as reading its text gives.
     #[cfg(any(feature = "charts", feature = "data-views"))]
     pub(crate) fn to_f64(self) -> f64 {

@@ -83,11 +83,17 @@
   tone's glyph.
 - **21.3** Focus starts on Cancel, the safe choice; `auto_focus_confirm` starts it on the confirm
   action.
-- **21.4** Escape cancels; an outside press cancels only with `outside_dismiss`.
+- **21.4** Escape cancels; an outside press cancels only with `outside_dismiss_disabled(false)`.
 - **21.5** `pending` holds the confirm action pending (RC-DIALOG-5.2); `error` shows a failure.
 - **21.6** A secondary action may sit between Cancel and confirm.
 - **21.8** Without a Cancel label, the dialog only needs acknowledging: the confirm action alone,
   where focus starts.
 
 Differences from ui-components: there is no imperative `confirm()` promise or dialog controller;
-a caller keeps the open flag and reads the outcome the pass it is chosen.
+a caller keeps the open flag and reads the outcome the pass it is chosen. The body is drawn only
+while the dialog is open; what it keeps while closed is the caller's own data.
+
+Not ported: a dialog or confirmation anchored to its trigger (UIC-DIALOG-8.2, 21.9), the ready-made
+alert and prompt with a text field (22.2, 22.3), focus starting on or returning to an element of
+the caller's choice (3.4; `DialogFocus` has four fixed places), and a report once the exit
+animation has ended (1.5).

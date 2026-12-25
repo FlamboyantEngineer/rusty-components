@@ -12,7 +12,7 @@ use rusty_theme::Theme;
 
 use crate::common::memory;
 use crate::common::{access::accesskit_node, setters};
-use crate::{AnimatedGlyph, Glyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
+use crate::{AnimatedGlyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
 
 pub use plan::{ChatPlan, ChatPlanStep, PlanStepStatus};
 pub use status_line::{ChatStatusLine, StatusLineActivity, StatusLineIcon};
@@ -37,20 +37,6 @@ pub enum ChatToolKind {
 }
 
 impl ChatToolKind {
-    /// The kind's drawn glyph (`toolCallKindGlyphs`). Succeeded calls and ended groups draw the
-    /// first frame of [`Self::animated_glyph`] instead (RC-GLYPH-3.5).
-    #[must_use]
-    pub fn glyph(self) -> Glyph {
-        match self {
-            Self::Read => Glyph::BookOpen,
-            Self::Edit => Glyph::PencilSquare,
-            Self::Command => Glyph::CommandLine,
-            Self::Search => Glyph::MagnifyingGlass,
-            Self::Fetch => Glyph::GlobeAlt,
-            Self::Other => Glyph::Wrench,
-        }
-    }
-
     /// The kind's animated glyph, shown while a call of the kind runs (`animatedKindGlyphs`,
     /// RC-GLYPH-3.4): a read turns the pages of an open book; an edit writes a document, so it
     /// shows the document being generated.

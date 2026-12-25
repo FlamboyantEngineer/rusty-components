@@ -14,3 +14,10 @@
   the focus have left that one's widget.
 - **1.5** Escape is not taken: it hides the tooltip and goes on, so a dialog or menu around the widget
   closes on the same press (UIC-TOOLTIP-1.1).
+
+Differs from ui-components: Escape hides a tooltip that keyboard focus shows, not one the pointer
+shows (UIC-TOOLTIP-1.3).
+
+Not ported: delays of a tooltip's own and opening on focus only (1.2), placement (1.5), an open state
+the caller holds (1.7), the tooltip as its widget's name (1.9), a tooltip for a rectangle instead of a
+widget (2.1), and show more and show less for a cut text (4.1).

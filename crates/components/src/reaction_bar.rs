@@ -453,22 +453,18 @@ impl<'a> ReactionBar<'a> {
 }
 
 #[cfg(feature = "conversation")]
-/// A row of emoji buttons, 32 px each, named by their emoji; returns the one pressed. With
-/// `focus_first`, the first takes focus.
-pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Option<String> {
+/// Rows of emoji buttons, 32 px each, named by their emoji; returns the one pressed.
+pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String]) -> Option<String> {
     let theme = Theme::of(ui);
     let font = theme.font(theme.tokens.font_size_lg, Weight::Regular);
     let mut chosen = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (index, emoji) in emoji.iter().enumerate() {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+        for emoji in emoji {
             let text = galley(ui, emoji.as_str(), font.clone());
             let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
             let response = crate::common::press::once(response);
             crate::common::access::info_labeled(&response, Role::Button, true, emoji);
-            if focus_first && index == 0 && !response.has_focus() {
-                response.request_focus();
-            }
             if response.hovered() || response.has_focus() {
                 ui.painter().rect_filled(
                     rect,

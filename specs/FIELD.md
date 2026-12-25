@@ -4,10 +4,12 @@ Reference: ui-components `specs/FIELD.md`, `labs/reference/field.css`, `labs/sha
 `Field` lays out a label, a control, a description and a message line; [Text Field](TEXT-FIELD.md)
 builds on it, and a host can hold its own control in it.
 
-Not ported: help buttons, decorations, the field menu (Clear, Reset, Set to default), undo
-history beyond the text box's own, previous values, external
-form errors, asynchronous validators (a caller shows a running check with `pending`), the
-`responsive` label layout and the message tooltip.
+Not ported: decorations, the field menu (Clear, Reset, Set to default), undo history beyond the text
+box's own, previous values, external form errors, asynchronous validators (a caller shows a running
+check with `pending`), the `responsive` label layout, the message tooltip, `Fieldset` (a legend that
+names a group of fields and disables them together, UIC-FIELD-10.1, 10.2), the `pattern` rule for
+text (7.2; a caller checks it with `TextField::validate`) and a caller's own way of counting a
+text's length (7.4).
 
 ## RC-FIELD-1 Layout
 

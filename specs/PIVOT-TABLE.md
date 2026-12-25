@@ -9,12 +9,12 @@ a [Table](TABLE.md) with nested rows, column groups and a summary row. The pure 
 computes the result and is exported for owners. Records are any type: `read(record, field)` reads
 a record's value in a field as a `CellValue`.
 
-Not ported: locale collation (text keys
-order naturally by folded code points, as the table's text does), `Intl.NumberFormat` options (a
-field's `format` writes its numbers; without one they read with grouped thousands and at most
-three decimals), the stable-identity rule of 2.7 (an egui table rebuilds its columns each pass at
-no cost to its state, which is keyed by column id), and the controlled/uncontrolled split (the
-owner keeps `PivotTableState`).
+Not ported: locale collation (text keys order naturally by folded code points, as the table's text
+does), `Intl.NumberFormat` options (a field's `format` writes its numbers; without one they read
+with grouped thousands and at most three decimals), the stable-identity rule of 2.7 (an egui table
+rebuilds its columns each pass at no cost to its state, which is keyed by column id), and the
+controlled/uncontrolled split (the owner keeps `PivotTableState`), and of the table's settings
+(UIC-PIVOT-TABLE-2.8) `virtualized`, `rowHeight` and the error message with its retry.
 
 ## RC-PIVOT-TABLE-1 Pivot
 

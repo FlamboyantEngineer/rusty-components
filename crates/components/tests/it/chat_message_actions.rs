@@ -232,10 +232,23 @@ fn react_offers_emoji() {
     });
     harness.run();
     harness.click(Role::Button, "Add reaction").run_steps(4);
-    harness.get_by_role_and_label(Role::Dialog, "Add reaction");
+    harness.get_by_role_and_label(Role::Dialog, "Emoji picker");
     harness.click(Role::Button, "\u{1F389}").run_steps(4);
     assert_eq!(harness.state().events, ["react \u{1F389}"]);
-    assert!(!harness.shows(Role::Dialog, "Add reaction"));
+    assert!(!harness.shows(Role::Dialog, "Emoji picker"));
+
+    // Any other emoji: focus waits in the search, and Enter takes the first match.
+    harness.click(Role::Button, "Add reaction").run_steps(6);
+    assert!(harness.has_focus(Role::SearchInput, "Search emoji"));
+    harness
+        .type_in(Role::SearchInput, "Search emoji", "strawberry")
+        .run_steps(4);
+    harness.press(Key::Enter).run_steps(4);
+    assert_eq!(
+        harness.state().events,
+        ["react \u{1F389}", "react \u{1F353}"]
+    );
+    assert!(!harness.shows(Role::Dialog, "Emoji picker"));
 }
 
 /// RC-CHAT-MESSAGE-ACTIONS-3.3
@@ -297,6 +310,17 @@ fn context_menu_shares_the_bar_state() {
     harness.press_with(Modifiers::SHIFT, Key::F10).run_steps(3);
     harness.click(Role::MenuItem, "Delete").run_steps(6);
     harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
+    harness.press(Key::Escape).run_steps(4);
+
+    // React's search takes the focus, and closing gives it back to the message.
+    harness.state_mut().react = true;
+    harness.focus_label("A message to act on").run_steps(2);
+    harness.press_with(Modifiers::SHIFT, Key::F10).run_steps(3);
+    harness.click(Role::MenuItem, "Add reaction").run_steps(6);
+    assert!(harness.has_focus(Role::SearchInput, "Search emoji"));
+    harness.press(Key::Escape).run_steps(6);
+    assert!(!harness.shows(Role::Dialog, "Emoji picker"));
+    assert!(harness.get_by_label("A message to act on").is_focused());
 }
 
 // RC-CHAT-MESSAGE-ACTIONS-4.4: a message nothing was done with leaves no state behind, so a

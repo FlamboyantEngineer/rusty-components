@@ -12,12 +12,11 @@ reacted, deleted, rated, approved…) and the host applies it, answering sends w
 `.submission(…)`, or hands it to a [Chat Controller](CHAT-CONTROLLER.md), which sets the chat up
 with `ChatController::chat` and applies the response with `ChatController::apply`.
 
-Not ported yet: the built-in model picker (a host places
-`ChatModelPicker` with `composer_end_controls`). Not ported: dragging queued messages (Move up
-and Move down reorder them), marking the search terms inside messages (the current match is
-tinted), storing the sending options through a storage adapter (the host keeps them), the composer handle and range API, host promises (sends settle through
-`Submission`), a controlled rating of `None` (an absent rating keeps the chat's own),
-`messageMenuIcons`, custom emoji, the transcript overlay, hook classes and caller attributes.
+Not ported: dragging queued messages (Move up and Move down reorder them), marking the search terms
+inside messages (the current match is tinted), storing the sending options through a storage adapter
+(the host keeps them), the composer handle and range API, host promises (sends settle through
+`Submission`), a controlled rating of `None` (an absent rating keeps the chat's own), custom emoji,
+the transcript overlay, hook classes and caller attributes.
 
 ## RC-CHAT-1 Conversation
 

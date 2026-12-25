@@ -736,7 +736,7 @@ impl<'a> Card<'a> {
                 Role::CheckBox,
                 selection.enabled,
                 selected,
-                format!("Select {}", self.title),
+                crate::strings::select_named(&self.title),
             )
         });
         if check.clicked() {

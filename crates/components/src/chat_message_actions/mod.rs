@@ -240,7 +240,8 @@ impl<'a> ChatMessageActions<'a> {
         react(react: bool) = react;
     }
 
-    /// The emoji React offers; the reaction bar's quick emoji by default.
+    /// Emoji offered in a row above the emoji picker React opens, such as [`crate::QUICK_EMOJI`];
+    /// none by default.
     pub fn quick_emoji<S: Into<String>>(mut self, emoji: impl IntoIterator<Item = S>) -> Self {
         self.quick_emoji = Some(emoji.into_iter().map(Into::into).collect());
         self

@@ -7,8 +7,8 @@ use rusty_components::{
     DialogActionKind, DialogSize, Disclosure, Drawer, DrawerSize, Edge, Glyph, HoverCard,
     IndicatorPosition, LeaveCheck, LeaveDecision, Link, LoadingCard, LoadingPresentation,
     LoadingRegion, Placement, PlacementAlign, Popover, SegmentedChoice, Side, Size, Switch, Theme,
-    ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep,
-    TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
+    ToastContent, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget,
+    UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
 };
 
 use crate::section::{Later, caption, cycled, log, row, section};
@@ -35,7 +35,6 @@ pub struct OverlayState {
     drawer_side: usize,
     drawer_size: usize,
     queue: ToastQueue,
-    preview: ToastQueue,
     pending_toast: Later<rusty_components::ToastKey>,
     loading: bool,
     loading_started: f64,
@@ -47,31 +46,6 @@ pub struct OverlayState {
 
 impl Default for OverlayState {
     fn default() -> Self {
-        let preview = ToastQueue::new().default_timeout(0);
-        preview.add(
-            ToastContent::new("Report exported")
-                .description("The file is in your downloads.")
-                .tone(Tone::Success)
-                .action("Open"),
-            ToastOptions::default(),
-        );
-        preview.add(
-            ToastContent::new("Sync paused")
-                .description("Changes will upload when the connection returns.")
-                .tone(Tone::Warning),
-            ToastOptions::default(),
-        );
-        preview.add(
-            ToastContent::new("Could not delete the folder")
-                .description("It is shared with other people.")
-                .tone(Tone::Danger)
-                .action("Retry"),
-            ToastOptions::default(),
-        );
-        preview.add(
-            ToastContent::new("Uploading 3 files").pending(true),
-            ToastOptions::default(),
-        );
         Self {
             expanded: true,
             accordion: vec!["shipping".to_owned()],
@@ -92,7 +66,6 @@ impl Default for OverlayState {
             drawer_side: 1,
             drawer_size: 1,
             queue: ToastQueue::new().max_visible(4),
-            preview,
             pending_toast: Later::default(),
             loading: true,
             loading_started: 0.0,
@@ -690,15 +663,6 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
     for key in state.queue.take_closed() {
         log(ui, format!("Toast closed: {key:?}"));
     }
-    section(
-        ui,
-        "In place",
-        "A list draws a queue where it is, newest first, for previews: every tone, an action and a pending toast.",
-        |ui| {
-            ui.set_max_width(420.0);
-            let _ = ToastList::new(&state.preview).show(ui);
-        },
-    );
     crate::option_labs::toast(ui, &state.queue);
 }
 

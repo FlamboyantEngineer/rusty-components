@@ -9,8 +9,8 @@ use egui_kittest::{
 use rusty_components::{
     Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
     DialogActionKind, DialogSize, Disclosure, Drawer, HoverCard, LeaveCheck, LeaveDecision,
-    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastList, ToastOptions,
-    ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastOptions, ToastQueue,
+    ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
 use super::support::{Drive as _, focused_label, names_of, primary};
@@ -569,7 +569,7 @@ fn toasts_are_live_regions_newest_first() {
     );
     let shown = queue.clone();
     let harness = harness((), move |ui, ()| {
-        let _ = ToastList::new(&shown).show(ui);
+        let _ = ToastRegion::new(&shown).show(ui.ctx());
     });
     let _ = harness.get_by_role_and_label(Role::Status, "Saved");
     let _ = harness.get_by_role_and_label(Role::Alert, "Failed");
@@ -619,7 +619,7 @@ fn dismiss_closes_a_toast() {
     let key = queue.add(ToastContent::new("Saved"), ToastOptions::default());
     let shown = queue.clone();
     let mut harness = harness(Vec::new(), move |ui, dismissed| {
-        dismissed.extend(ToastList::new(&shown).show(ui).dismissed);
+        dismissed.extend(ToastRegion::new(&shown).show(ui.ctx()).dismissed);
     });
     harness.click(Role::Button, "Dismiss").run();
     assert_eq!(*harness.state(), [key]);
@@ -2327,4 +2327,25 @@ fn a_popover_flips_only_when_it_may() {
             "{trigger:?} {panel:?}"
         );
     }
+}
+
+// RC-DIALOG-21.4: a press outside a confirmation cancels it only when the application allows it, in
+// the terms a dialog uses.
+#[test]
+fn a_confirmation_takes_an_outside_press_when_allowed() {
+    let confirmation = |refused: Option<bool>| {
+        let mut harness = spinning(None::<ConfirmOutcome>, move |ui, outcome| {
+            let mut dialog = ConfirmDialog::new("remove", "Remove the file?");
+            if let Some(refused) = refused {
+                dialog = dialog.outside_dismiss_disabled(refused);
+            }
+            let chosen = dialog.show(ui.ctx(), &mut true);
+            *outcome = chosen.or(*outcome);
+        });
+        press_at(&mut harness, Pos2::new(4.0, 4.0));
+        *harness.state()
+    };
+    assert_eq!(confirmation(None), None);
+    assert_eq!(confirmation(Some(true)), None);
+    assert_eq!(confirmation(Some(false)), Some(ConfirmOutcome::Cancel));
 }

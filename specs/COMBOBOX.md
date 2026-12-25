@@ -10,9 +10,9 @@ description, validation and dirty state. The picker vocabulary (`PickerOption`,
 `PickerSection`, `PickerEntry`) is shared with the other pickers.
 
 Not ported: remote search through a loader (`loadItems`, paging, search delay; the caller filters
-`items` from the typed text and sets `loading` instead), list virtualization (the list scrolls
-within 320 px), custom option content, shortcuts and tooltips on options, the composed
-input/content parts, native form reset and the typed-text value of `ComboboxField`.
+`items` from the typed text and sets `loading` instead), custom option content, shortcuts and
+tooltips on options, the composed input/content parts, native form reset, the typed-text value of
+`ComboboxField` and focus on the input as it first shows (`autoFocus`, UIC-COMBOBOX-5.7).
 
 ## RC-COMBOBOX-1 Field
 

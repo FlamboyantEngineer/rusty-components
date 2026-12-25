@@ -2,6 +2,9 @@
 
 Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
 
+Not ported: a banner leaving with an animation (UIC-BANNER-3.2); it goes at once when the caller
+stops drawing it.
+
 ## RC-INLINE-ERROR-1 Inline error
 
 - **1.1** The message follows a 16 px glyph (`--ref-icon-size-lg`, 6 px before the text) and is the

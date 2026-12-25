@@ -255,6 +255,7 @@ pub struct TransferList<'a> {
     disabled_keys: BTreeSet<String>,
     reordering: bool,
     enabled: bool,
+    read_only: bool,
     virtualized: Option<bool>,
     row_height: Option<f32>,
     announcer: Option<Announcer>,
@@ -277,6 +278,7 @@ impl<'a> TransferList<'a> {
             disabled_keys: BTreeSet::new(),
             reordering: false,
             enabled: true,
+            read_only: false,
             virtualized: None,
             row_height: None,
             announcer: None,
@@ -302,6 +304,9 @@ impl<'a> TransferList<'a> {
         reordering(reordering: bool) = reordering;
         /// Locks every row, filter and button when false (`isDisabled`).
         enabled(enabled: bool) = enabled;
+        /// Shows both sides, to read, scroll and filter, without letting the reader select, move or
+        /// reorder a row (RC-TRANSFER-LIST-2.7).
+        read_only(read_only: bool) = read_only;
         /// Draws only each side's rows in view; unset, a side of more than 100 shown items
         /// virtualizes by itself, and `Some(false)` draws every row (RC-TRANSFER-LIST-1.5).
         virtualized(virtualized: Option<bool>) = virtualized;
@@ -320,7 +325,7 @@ impl<'a> TransferList<'a> {
     }
 
     fn blocked(&self, key: &str) -> bool {
-        !self.enabled || self.disabled_keys.contains(key)
+        !self.enabled || self.read_only || self.disabled_keys.contains(key)
     }
 
     /// The rows of `side`, filtered by `filter`.
@@ -375,7 +380,7 @@ impl<'a> TransferList<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(mut self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
-        self.enabled &= !crate::form::read_only(ui);
+        self.read_only |= crate::form::read_only(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: TransferMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         // Each key once, at its first place; the next change reports the value without repeats.
@@ -611,7 +616,7 @@ impl<'a> TransferList<'a> {
                                 .variant(Variant::Ghost)
                                 .tooltip(name)
                                 .enabled(can)
-                                .focusable_when_disabled(self.enabled),
+                                .focusable_when_disabled(self.enabled && !self.read_only),
                         )
                         .clicked();
                     if pressed && can {
@@ -646,14 +651,18 @@ impl<'a> TransferList<'a> {
         let blocked: Vec<String> = rows
             .shown
             .iter()
-            .filter(|item| self.blocked(&item.id))
+            .filter(|item| !self.enabled || self.disabled_keys.contains(&item.id))
             .map(|item| item.id.clone())
             .collect();
         let mut view = ListView::new(id.with(("list", index)))
             .label(label.as_str())
-            .selection_mode(SelectionMode::Multiple)
+            .selection_mode(if self.read_only {
+                SelectionMode::None
+            } else {
+                SelectionMode::Multiple
+            })
             .selection_behavior(SelectionBehavior::Replace)
-            .actions(true)
+            .actions(!self.read_only)
             .disabled_keys(blocked)
             .virtualized(self.virtualized)
             .max_height(LIST_HEIGHT - 2.0)
@@ -665,7 +674,7 @@ impl<'a> TransferList<'a> {
                 .row_height(height)
                 .virtualized(Some(self.virtualized.unwrap_or(true)));
         }
-        if side == TransferSide::Chosen && self.reordering && self.enabled {
+        if side == TransferSide::Chosen && self.reordering && self.enabled && !self.read_only {
             view = view.reorder(Some(DragTrigger::Row));
         }
         let selection = side.of_mut(&mut memory.selections);
@@ -745,7 +754,7 @@ impl<'a> TransferList<'a> {
                             .variant(Variant::Secondary)
                             .tooltip(name.as_str())
                             .enabled(self.enabled && !keys.is_empty())
-                            .focusable_when_disabled(self.enabled),
+                            .focusable_when_disabled(self.enabled && !self.read_only),
                     )
                     .clicked();
                 if pressed && self.enabled && !keys.is_empty() {

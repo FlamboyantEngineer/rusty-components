@@ -10,12 +10,12 @@ use egui::{Ui, text::LayoutJob};
 use rusty_components::{
     Answers, Arrangement, BooleanField, Button, Checkbox, Command, CommandEntry, CommandPalette,
     ConditionBuilder, ConditionCombinator, ConditionGroup, ConditionMatcher, ConditionNode,
-    ConditionRule, DateRange, Decimal, Disclosure, EmptyNavigation, FilterBar, FilterCondition,
-    FilterField, FilterFieldType, FilterMatcher, FilterOperator, FilterOption, FilterRecordValue,
-    FilterValue, FindBar, FindBarResponse, FindOption, FloatingToolbar, Form, FormLayout,
-    FormLayoutDesigner, FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType,
-    FormLayoutTypes, FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph,
-    Input, Issue, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
+    ConditionRule, DateRange, Decimal, Disclosure, FilterBar, FilterCondition, FilterField,
+    FilterFieldType, FilterMatcher, FilterOperator, FilterOption, FilterRecordValue, FilterValue,
+    FindBar, FindBarResponse, FindOption, FloatingToolbar, Form, FormLayout, FormLayoutDesigner,
+    FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes,
+    FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph, Input, Issue,
+    NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
     PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel, PropertyRow,
     PropertySection, PropertyStrip, PropertyStripCell, Question, QuestionChoice, Questionnaire,
     ReplaceMode, SearchField, SearchPane, SearchPaneResponse, SearchResult, SearchStatus,
@@ -332,10 +332,9 @@ pub fn find_bar(ui: &mut Ui, state: &mut FormState) {
                 .placeholder("Find in page")
                 .id_salt("empty")
                 .show(ui);
-            caption(ui, "Twelve matches, none current, arrows hidden when empty");
+            caption(ui, "Twelve matches, none current");
             let _ = FindBar::new(hidden)
                 .matches(Some(12), None)
-                .empty_navigation(EmptyNavigation::Hidden)
                 .id_salt("hidden")
                 .show(ui);
         },
@@ -1713,6 +1712,17 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
             }
         },
     );
+    section(
+        ui,
+        "Read-only",
+        "The first list's filters: each chip takes focus and is read, and nothing changes them.",
+        |ui| {
+            let _ = FilterBar::new("read", &fields, &mut lab.conditions)
+                .label("Read-only filters")
+                .read_only(true)
+                .show(ui);
+        },
+    );
 }
 
 /// Open or in-progress tasks that are urgent or take at least 3 hours, and not owned by Sam.
@@ -1811,6 +1821,17 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
         |ui| {
             let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree)
                 .now(lab_now())
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Read-only",
+        "The first tree: its fields take focus and are read, and nothing changes them.",
+        |ui| {
+            let _ = ConditionBuilder::new("read-tree", &fields, &mut lab.tree)
+                .label("Read-only conditions")
+                .read_only(true)
                 .show(ui);
         },
     );

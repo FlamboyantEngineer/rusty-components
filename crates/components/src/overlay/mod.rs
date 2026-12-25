@@ -52,16 +52,6 @@ impl Side {
     fn is_vertical(self) -> bool {
         matches!(self, Self::Top | Self::Bottom)
     }
-
-    /// The side's name, as `data-placement` publishes it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Top => "top",
-            Self::Bottom => "bottom",
-            Self::Start => "left",
-            Self::End => "right",
-        }
-    }
 }
 
 /// Where along its side a floating panel lines up with the anchor.

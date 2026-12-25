@@ -17,9 +17,6 @@ use crate::{
 };
 
 /// How long the part or call with an id has run, in milliseconds.
-pub type ElapsedFn = dyn Fn(&str) -> Option<u64>;
-
-/// How long the part or call with an id has run, borrowing what it reads.
 pub type Elapsed<'a> = dyn Fn(&str) -> Option<u64> + 'a;
 
 /// What the reducer reads besides the event: the reader's settings and the clock
