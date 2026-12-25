@@ -4,6 +4,7 @@
 pub(crate) mod chips;
 pub(crate) mod list;
 pub mod tree;
+pub(crate) mod window;
 
 use std::sync::Arc;
 

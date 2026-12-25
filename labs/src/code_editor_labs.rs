@@ -180,7 +180,7 @@ pub struct CodeEditorState {
     plan_schema: JsonSchema,
     completing: String,
     fields: String,
-    list_active: [usize; 2],
+    list_active: [usize; 3],
     checked: String,
     find: String,
     settings: String,
@@ -209,7 +209,7 @@ impl Default for CodeEditorState {
             plan_schema: plan_schema(),
             completing: COMPLETING.to_owned(),
             fields: "bed.".to_owned(),
-            list_active: [0, 1],
+            list_active: [0, 1, 0],
             checked: CHECKED.to_owned(),
             find: FIND.to_owned(),
             settings: SETTINGS.to_owned(),
@@ -516,6 +516,18 @@ pub fn completion_list(ui: &mut Ui, state: &mut CodeEditorState) {
                 Some("7 matches"),
                 300.0,
             );
+        },
+    );
+    section(
+        ui,
+        "Many matches",
+        "2,000 options: only those near the view are drawn, at the width all of them need.",
+        |ui| {
+            let fields: Vec<Completion> = (1..=2000)
+                .map(|n| Completion::new(format!("field_{n}")).kind("field"))
+                .collect();
+            let items: Vec<&Completion> = fields.iter().collect();
+            show_list(ui, "many", &items, &mut state.list_active[2], None, 260.0);
         },
     );
     section(

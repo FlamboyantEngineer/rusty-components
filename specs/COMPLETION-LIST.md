@@ -41,6 +41,12 @@ enter animations, hook classes and caller attributes.
 - **1.6** Neighbouring items that name the same `group` show under a heading of its text
   (`padding: 4px 6px 2px`, extra-small strong muted type, 4px after an earlier group). Grouping
   never reorders items.
+- **1.7** A list of more than 100 items draws, and hands to assistive technology, only the options
+  and headings within a list's height of the view and the active option; each option says its place
+  among all of them. The columns and the panel keep the width all the items need. The scroll bar
+  spans every row, each counted at its usual height until it has been drawn, and
+  `scroll_to_active(true)` brings an option that is not drawn into view. A list of 100 or fewer
+  draws each option.
 
 ## RC-COMPLETION-LIST-2 Matching
 
