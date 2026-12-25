@@ -57,7 +57,8 @@ tools and review rules, which no test in the test run can prove, so they carry n
   `--flavors`) and writes one self-contained HTML file: images embedded as WebP data URIs, each
   opening larger on click. `--interact` runs a script before each screenshot to open a popup.
   The script presses fixed points, so the labs then show without their outline, unless the script
-  exports `outline = true`. A script whose input changes no pixel of a lab fails the run.
+  exports `outline = true`. A script whose input changes no pixel of a lab fails the run, and so
+  do a lab of `--labs` it sends no input to and an id in `--labs` that names no lab.
 - `node tools/pixel-parity/run.mjs` compares the pixels of the same layouts drawn by
   ui-components and by the web labs (`tools/pixel-parity/README.md`). It is never part of CI or
   of a build: only a run fetches ui-components, into the OS temporary directory (or uses the
