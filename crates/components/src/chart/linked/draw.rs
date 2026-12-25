@@ -1213,6 +1213,27 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
         .map_or(raw, |(x, _)| x)
 }
 
+/// Where a line at `value` goes when it is asked to `raw`: inside the view, at the sample near
+/// there. Snapping never moves it back past where it was.
+fn snap_ahead(
+    chart: &LinkedLineChart,
+    lanes: &[Lane],
+    axis: &Axis,
+    extent: (f64, f64),
+    (value, raw): (f64, f64),
+) -> f64 {
+    let raw = raw
+        .clamp(extent.0, extent.1)
+        .clamp(axis.domain.0, axis.domain.1);
+    let channels = lanes.iter().flat_map(|lane| lane.channels.iter().copied());
+    let snapped = snap(chart, &channels.collect::<Vec<_>>(), raw, axis);
+    if (snapped - value) * (raw - value) > 0.0 {
+        snapped
+    } else {
+        raw
+    }
+}
+
 /// The cursors and markers: draggable, focusable sliders across every plot (RC-CHART-15.2).
 #[expect(
     clippy::too_many_arguments,
@@ -1274,17 +1295,29 @@ pub(super) fn lines(
             let response = drag::primary(ui.interact(strip, handle, sense))
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
             if place == 0 {
-                let span = (scale.forward(axis.domain.1).unwrap_or(1.0)
-                    - scale.forward(axis.domain.0).unwrap_or(0.0))
-                .max(f64::MIN_POSITIVE);
-                let percent = (scale.forward(value).unwrap_or(0.0)
-                    - scale.forward(axis.domain.0).unwrap_or(0.0))
-                    / span
-                    * 100.0;
-                let text = slider_text(chart, value, lanes, linked);
+                let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
+                let start = shown(axis.domain.0);
+                let span =
+                    (scale.forward(axis.domain.1).unwrap_or(1.0) - start).max(f64::MIN_POSITIVE);
+                let percent = |value: f64| (shown(value) - start) / span * 100.0;
+                // A step is the hundredth of the view an arrow key moves.
+                let reach = access::Adjustable {
+                    min: 0.0,
+                    max: 100.0,
+                    step: 1.0,
+                };
+                let mut now = value;
+                if let Some(asked) = reach.asked(&response, percent(value)) {
+                    let raw = scale.back(start + span * asked / 100.0);
+                    now = snap_ahead(chart, lanes, axis, extent, (value, raw));
+                    linked.move_mark(&mark, now);
+                    linked.selected = Some(key.clone());
+                }
+                let text = slider_text(chart, now, lanes, linked);
                 access::widget_info(&response, &|| {
-                    WidgetInfo::slider(true, percent, mark.0.name(&short))
+                    WidgetInfo::slider(true, percent(now), mark.0.name(&short))
                 });
+                reach.describe(&response, percent(now));
                 access::accesskit_node(ui.ctx(), slider_id, &mut |node| {
                     node.set_value(text.clone());
                 });
@@ -1475,21 +1508,8 @@ fn move_by_keys(
     });
     let step = span * if shift { 0.1 } else { 0.01 };
     let target = if left || right {
-        let raw = scale
-            .back(shown(value) + if left { -step } else { step })
-            .clamp(extent.0, extent.1)
-            .clamp(axis.domain.0, axis.domain.1);
-        let channels: Vec<usize> = lanes
-            .iter()
-            .flat_map(|lane| lane.channels.clone())
-            .collect();
-        let snapped = snap(chart, &channels, raw, axis);
-        // Snapping never moves the line back past where it was.
-        Some(if (snapped - value) * (raw - value) > 0.0 {
-            snapped
-        } else {
-            raw
-        })
+        let raw = scale.back(shown(value) + if left { -step } else { step });
+        Some(snap_ahead(chart, lanes, axis, extent, (value, raw)))
     } else if home {
         Some(axis.domain.0.max(extent.0))
     } else if end {

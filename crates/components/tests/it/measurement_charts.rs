@@ -322,3 +322,30 @@ fn plot_zoom_keys_take_no_ctrl_or_alt() {
     harness.press(Key::Minus).run();
     assert_eq!(harness.state().visible, (0.0, 10.0));
 }
+
+// RC-FOCUS-2.1, RC-CHART-15.2: a cursor tells its place in the view with the bounds and the step
+// of an arrow key, and moves as assistive technology asks.
+#[test]
+fn assistive_technology_moves_a_cursor() {
+    use super::assistive::{ask, reach};
+    use egui::accesskit::Action;
+
+    let mut harness = linked_harness();
+    assert_eq!(
+        reach(&harness, Role::Slider, "Cursor B"),
+        [Some(35.0), Some(0.0), Some(100.0), Some(1.0)]
+    );
+    let slider = |action, value: Option<f64>, harness: &mut Harness<'_, Linked>| {
+        ask(harness, Role::Slider, "Cursor B", action, value);
+        cursor(harness, "B").expect("B")
+    };
+    let moved = slider(Action::Increment, None, &mut harness);
+    assert!((moved - 3.6).abs() < 1e-9, "B at {moved}");
+    let moved = slider(Action::Decrement, None, &mut harness);
+    assert!((moved - 3.5).abs() < 1e-9, "B at {moved}");
+    let moved = slider(Action::SetValue, Some(75.0), &mut harness);
+    assert!((moved - 7.5).abs() < 1e-9, "B at {moved}");
+    assert_eq!(harness.state().selected.as_deref(), Some("cursor:B"));
+    let moved = slider(Action::SetValue, Some(1e9), &mut harness);
+    assert!((moved - 10.0).abs() < 1e-9, "B at {moved}");
+}
