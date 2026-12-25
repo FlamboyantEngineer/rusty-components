@@ -335,7 +335,7 @@ fn rc_markdown_2_17_draws_long_documents_by_view() {
         .map(|n| format!("- part {n}\n"))
         .collect::<Vec<_>>()
         .concat();
-    for (source, role) in [(headings, Role::Heading), (items, Role::Paragraph)] {
+    for (source, role) in [(headings, Role::Heading), (items, Role::Label)] {
         let mut harness = scrolled(source);
         harness.run();
         let drawn = harness.query_all_by_role(role).count();
@@ -803,6 +803,38 @@ fn rc_markdown_2_9_headings_list_as_an_outline() {
         panic!("a heading first: {:?}", document.children);
     };
     assert_eq!(markdown_plain_text(children), "Set up");
+}
+
+/// Every node of the tree, in order.
+fn nodes<'h, S>(harness: &'h Harness<'_, S>) -> Vec<egui_kittest::Node<'h>> {
+    let mut found = vec![harness.root()];
+    let mut at = 0;
+    while let Some(node) = found.get(at).copied() {
+        found.extend(node.children());
+        at += 1;
+    }
+    found
+}
+
+const EVERY_BLOCK: &str = "# Garden club\n\nWelcome to the **club**.\n\n- Beans\n\n| Crop |\n| --- |\n| Peas |\n\nBefore ![tray](https://example.com/tray.png) after\n";
+
+// RC-MARKDOWN-3.1: a text is told once, by a node that says what it is, and a paragraph of
+// nothing but text reads letter by letter.
+#[test]
+fn a_text_has_one_node_with_a_role() {
+    let harness = document(EVERY_BLOCK);
+    for node in nodes(&harness) {
+        let access = node.accesskit_node();
+        assert!(
+            access.role() != Role::Unknown || access.is_hidden(),
+            "{:?} says nothing",
+            access.id()
+        );
+    }
+    let paragraph = harness.get_by_role_and_label(Role::Label, "Welcome to the club.");
+    assert!(paragraph.accesskit_node().supports_text_ranges());
+    // A paragraph broken by a picture keeps its whole text on one node.
+    assert!(harness.shows(Role::Paragraph, "Before tray after"));
 }
 
 // RC-MARKDOWN-2.14, 2.19: a cell shows an image as a link to it, in its line of text.

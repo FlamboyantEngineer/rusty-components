@@ -511,21 +511,23 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 strong: true,
                 ..InlineStyle::default()
             };
-            let response = draw_inlines(ui, context, children, size, 1.25, base);
+            let (response, text) = draw_inlines(ui, context, children, size, 1.25, base);
+            // The words' own node holds the letters a screen reader reads one by one.
+            let node = text.unwrap_or_else(|| response.clone());
             // The label is built only when the accessibility tree asks for it.
-            response.describe(&|| {
+            node.describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills);
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
-            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
+            accesskit_node(ui.ctx(), node.id, &mut |node| node.set_level(level));
             if context.scroll_to.as_deref() == Some(id.as_str()) {
                 ui.scroll_to_rect(response.rect, Some(Align::Min));
                 context.scroll_to = None;
             }
         }
         MarkdownBlock::Paragraph(children) => {
-            let response = draw_inlines(
+            let (response, text) = draw_inlines(
                 ui,
                 context,
                 children,
@@ -533,10 +535,16 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 1.6,
                 InlineStyle::default(),
             );
-            response.describe(&|| {
+            // Assistive technology reads by letter and word in a label, not in a paragraph.
+            let role = if text.is_some() {
+                Role::Label
+            } else {
+                Role::Paragraph
+            };
+            text.unwrap_or(response).describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills)
                     .replace('\n', " ");
-                WidgetInfo::labeled(Role::Paragraph, true, label)
+                WidgetInfo::labeled(role, true, label)
             });
         }
         MarkdownBlock::CodeBlock { text, .. } => draw_code_block(ui, context, text),
@@ -866,6 +874,7 @@ impl TableCells for MarkdownCells<'_, '_, '_> {
         let rect = Rect::from_min_size(origin, galley.size());
         let text = selectable_text(ui, self.context.id.with("text"), rect);
         draw_text_piece(ui, self.context, &piece, galley, (origin, &text));
+        hide_letters(ui, &text);
         self.context.id = id;
         self.context.next = next;
     }
@@ -953,7 +962,8 @@ enum Piece {
 }
 
 /// Lays inline nodes out and draws them, images between runs of text when they show; answers
-/// the text's response.
+/// the block's response and, when it is one run of text, that text's own, whose node holds its
+/// letters. The text of several runs is told by the block alone.
 fn draw_inlines(
     ui: &mut Ui,
     context: &mut Context<'_, '_>,
@@ -961,9 +971,11 @@ fn draw_inlines(
     size: f32,
     line_height: f32,
     base: InlineStyle,
-) -> Response {
+) -> (Response, Option<Response>) {
     let pieces = layout_inlines(ui, context, nodes, (size, line_height), base, false);
     let width = ui.available_width();
+    let one_run = pieces.len() == 1;
+    let mut own_text = None;
     let mut response = None;
     for piece in pieces {
         match piece {
@@ -982,6 +994,11 @@ fn draw_inlines(
                 let text =
                     selectable_text(ui, line.id, Rect::from_min_size(rect.min, galley.size()));
                 draw_text_piece(ui, context, &piece, galley, (rect.min, &text));
+                if one_run {
+                    own_text = Some(text);
+                } else {
+                    hide_letters(ui, &text);
+                }
                 response = Some(response.map_or(line.clone(), |all: Response| all.union(line)));
             }
             Piece::Image { src, alt } => {
@@ -1007,10 +1024,18 @@ fn draw_inlines(
             }
         }
     }
-    response.unwrap_or_else(|| {
+    let response = response.unwrap_or_else(|| {
         let (_, empty) = ui.allocate_exact_size(vec2(0.0, size * line_height), Sense::hover());
         empty
-    })
+    });
+    (response, own_text)
+}
+
+/// Keeps the node egui writes for selectable `text` out of the tree: another one says its words.
+fn hide_letters(ui: &Ui, text: &Response) {
+    if ui.style().interaction.selectable_labels {
+        accesskit_node(ui.ctx(), text.id, &mut egui::accesskit::Node::set_hidden);
+    }
 }
 
 /// What text in `rect` senses: the mouse's drags, which select it, while egui's

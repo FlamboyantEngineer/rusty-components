@@ -115,6 +115,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 
 ## RC-MARKDOWN-3 Accessibility
 
-- **3.1** Headings are heading nodes with their level, paragraphs paragraph nodes, lists and
+- **3.1** Headings are heading nodes with their level, paragraphs label nodes, in which assistive
+  technology reads letter by letter (a paragraph broken by an image or display math is one
+  paragraph node), lists and
   their items list and list item nodes, block quotes blockquote nodes, code blocks code nodes
   holding their text, task checkboxes read-only. Raw HTML is never interpreted.
