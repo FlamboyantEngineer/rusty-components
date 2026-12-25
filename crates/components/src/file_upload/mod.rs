@@ -327,7 +327,7 @@ impl<'a> FileUpload<'a> {
         let enabled = self.enabled && ui.is_enabled();
         let locked = !enabled || self.read_only;
         // A drag let go while no list drew is over (RC-FOCUS-3.3).
-        if crate::common::drag::over(ui.ctx()) {
+        if crate::common::drag::over(ui) {
             memory.drag.retain(|_| false);
         }
         // A new list is the owner's answer: the files handed on count again from it.

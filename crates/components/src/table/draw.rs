@@ -268,7 +268,7 @@ pub(super) fn show<T>(
     let id = table.id(ui);
     let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
     // A drag let go while no table drew is over (RC-FOCUS-3.3).
-    if crate::common::drag::over(ui.ctx()) {
+    if crate::common::drag::over(ui) {
         memory.row_drag = None;
         memory.column_drag = None;
         memory.resize.take_if(|resize| resize.origin.is_some());

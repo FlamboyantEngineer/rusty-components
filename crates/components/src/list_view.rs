@@ -1104,7 +1104,7 @@ impl ListView {
                 input.pointer.primary_released(),
             )
         });
-        let abandoned = drag_abandoned(ui.ctx());
+        let abandoned = !ui.is_enabled() || drag_abandoned(ui.ctx());
         if down && !abandoned && !keys.is_empty() && self.reorder.is_some() {
             return;
         }

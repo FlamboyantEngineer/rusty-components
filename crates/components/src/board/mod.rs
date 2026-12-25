@@ -418,10 +418,16 @@ impl<T> Board<'_, T> {
 
         // Escape abandons a drag; a release ends it, also one while the board was not drawn
         // (RC-FOCUS-3.3).
-        if ui.input(|input| input.key_pressed(Key::Escape)) || crate::common::drag::over(ui.ctx()) {
+        if ui.input(|input| input.key_pressed(Key::Escape)) || crate::common::drag::over(ui) {
             memory.drag = None;
             memory.column_drag = None;
         }
+        // So is the drag of a card or column that left, or that nothing moves any more
+        // (RC-FOCUS-3.4).
+        let has_card = |key: &str| self.items.iter().any(|item| (self.key)(item) == key);
+        let has_column = |key: &str| self.columns.iter().any(|column| column.id == key);
+        (memory.drag).take_if(|drag| !self.reorder || !has_card(&drag.key));
+        (memory.column_drag).take_if(|drag| !self.column_moves || !has_column(&drag.key));
         let pointer = crate::common::layer::interact_pos(ui);
         let released = ui.input(|input| input.pointer.primary_released());
         for drag in [&mut memory.drag, &mut memory.column_drag]

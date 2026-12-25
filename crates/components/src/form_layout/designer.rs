@@ -280,7 +280,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         let announcer = Announcer::new(id.with("moves"));
         let editable = !self.read_only && self.enabled;
         // A drag let go while no designer drew is over (RC-FOCUS-3.3).
-        if !editable || crate::common::drag::over(ui.ctx()) {
+        if !editable || crate::common::drag::over(ui) {
             memory.drag = None;
         }
         // Forget a selection whose node is gone.

@@ -460,7 +460,7 @@ pub(crate) fn dashed_line(
 /// Whether the drag on `response` ended this pass by letting go. egui also ends a drag on Escape
 /// and reports it as a stop; that one is abandoned, so whatever commits on a stop asks this.
 pub(crate) fn drag_dropped(response: &Response) -> bool {
-    response.drag_stopped() && !drag_abandoned(&response.ctx)
+    response.drag_stopped() && response.enabled() && !drag_abandoned(&response.ctx)
 }
 
 /// Whether Escape was pressed this pass, which abandons a drag that runs.

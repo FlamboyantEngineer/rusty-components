@@ -75,3 +75,5 @@
 - **3.3** A drag let go while its widget is not drawn (the page shows something else for a moment)
   is over: when the widget draws again nothing moves, nothing is dropped and nothing is left drawn
   where the drag had taken it.
+- **3.4** A drag whose widget is disabled, or whose item leaves, in the middle of it is over: letting
+  go moves nothing.
