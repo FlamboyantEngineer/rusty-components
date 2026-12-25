@@ -12,7 +12,7 @@ use rusty_components::{
 };
 
 use super::fingers::{swipe, tap};
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, calendar_button, primary};
 
 #[derive(Clone)]
 struct Item {
@@ -475,7 +475,8 @@ fn a_date_filters_calendar_opens_on_today() {
         ..sheet(colors(), |table| table.now(1_781_524_800.0))
     });
     harness.click(Role::Button, "Filter Name").run();
-    harness.click(Role::Button, "Calendar").run();
+    calendar_button(&harness).click();
+    harness.run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
 

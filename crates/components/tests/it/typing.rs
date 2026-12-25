@@ -10,7 +10,7 @@ use rusty_components::{
     Textarea,
 };
 
-use super::support::{Drive as _, key_event, preedit};
+use super::support::{Drive as _, calendar_button, key_event, preedit};
 
 /// What two fields of one kind hold and reported.
 #[derive(Default)]
@@ -573,7 +573,8 @@ fn choosing_another_record_commits_the_date_to_the_first() {
         harness.focus(Role::SpinButton, "Day, Due").run();
         one_frame(&mut harness, [press(Key::ArrowUp)]);
         if open {
-            harness.click(Role::Button, "Calendar").run();
+            calendar_button(&harness).click();
+            harness.run();
         }
         choose(&mut harness);
         let state = harness.state();

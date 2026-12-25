@@ -13,7 +13,7 @@ use rusty_components::{
     matches_filter_condition,
 };
 
-use super::support::{Drive as _, names_of};
+use super::support::{Drive as _, calendar_button, names_of};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -336,7 +336,8 @@ fn the_date_editors_calendar_opens_on_today() {
             .unwrap()
             .click();
         harness.run();
-        harness.click(Role::Button, "Calendar").run();
+        calendar_button(&harness).click();
+        harness.run();
         assert!(harness.query_all_by_label("June 2026").next().is_some());
     }
 }

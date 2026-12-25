@@ -12,7 +12,7 @@ use rusty_components::{
     FilterOption, FilterRecordValue, FilterValue,
 };
 
-use super::support::{Drive as _, button_event};
+use super::support::{Drive as _, button_event, calendar_button};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -320,7 +320,8 @@ fn a_date_rules_calendar_opens_on_today() {
             root,
         );
     harness.run();
-    harness.click(Role::Button, "Calendar").run();
+    calendar_button(&harness).click();
+    harness.run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
 

@@ -17,8 +17,10 @@ month and year selects, the previous value line, restore and undo, `getDateState
 
 - **1.1** The control is a frame of segments, each a spin button named by its part and the label
   (`Month, Due`; a range adds `Start date` or `End date`) and described by the field's
-  description and message. The date modes end the frame with a calendar button ("Calendar"); a
-  range puts a dash between its start and end.
+  description and message. A segment tells its text ("Empty" without one), its number and the least
+  and most it takes, and assistive technology steps it and sets its number. The date modes end the
+  frame with a calendar button named `Calendar, <label>`, which says that it opens a dialog and
+  whether that is open; a range puts a dash between its start and end.
 - **1.2** The value is `None` or an ISO text of the mode, written in its canonical form (a year
   always four digits, parts finer than the granularity as zero). A text the mode cannot read
   (`2026-02-30`, `25:00`) shows empty segments, is never rewritten until the reader sets a value,

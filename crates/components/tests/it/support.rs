@@ -346,3 +346,11 @@ pub(super) fn drawn_at_every_width(show: impl Fn(&mut Ui) + 'static) -> Harness<
     }
     harness
 }
+
+/// The button that opens the calendar of the one date field on show.
+pub(super) fn calendar_button<'h>(harness: &'h Harness<'_, impl Sized>) -> egui_kittest::Node<'h> {
+    harness.get_by(|node| {
+        let label = node.label().unwrap_or_default();
+        node.role() == Role::Button && label.starts_with("Calendar, ")
+    })
+}

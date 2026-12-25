@@ -17,7 +17,7 @@ use rusty_components::{
 };
 
 use super::menus::{PASSES, click, focus, press, sized};
-use super::support::{Drive as _, focused_label, wheel_event};
+use super::support::{Drive as _, calendar_button, focused_label, wheel_event};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(900.0, 700.0), state, app)
@@ -161,9 +161,7 @@ impl Picker {
                     .run_steps(PASSES);
                 harness.key_press(Key::ArrowDown);
             }
-            Self::Date => harness
-                .get_by_role_and_label(Role::Button, "Calendar")
-                .click(),
+            Self::Date => calendar_button(harness).click(),
             Self::PlainSelect => harness.get_by_role(Role::ComboBox).click(),
             Self::Context => harness.get_by_label("Pick").click_secondary(),
             Self::Period | Self::Color | Self::Cascader | Self::Navigation | Self::Menu => {
@@ -1095,7 +1093,10 @@ fn a_field_left_open_reports_that_it_closed() {
             heard[1].extend(day.open_changed);
         }
     });
-    for (index, role, label) in [(0, Role::ComboBox, "Fruit"), (1, Role::Button, "Calendar")] {
+    for (index, role, label) in [
+        (0, Role::ComboBox, "Fruit"),
+        (1, Role::Button, "Calendar, Day"),
+    ] {
         harness.click(role, label).run_steps(PASSES);
         for page in [false, true] {
             harness.state_mut().0 = page;
