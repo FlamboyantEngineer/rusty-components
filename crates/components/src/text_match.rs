@@ -53,7 +53,8 @@ fn fold_cluster(cluster: &str, options: MatchOptions, out: &mut String) {
     }
     let composed: String = cluster.nfc().collect();
     if options.ignore_accents {
-        for c in composed.nfd().filter(|c| !is_combining_mark(*c)) {
+        // Composed again: a Hangul syllable is one letter, not the jamo it decomposes to.
+        for c in composed.nfd().filter(|c| !is_combining_mark(*c)).nfc() {
             let c = if c == 'ı' { 'i' } else { c };
             push_folded_char(c, out);
         }
@@ -81,6 +82,7 @@ pub(crate) fn fold_base(text: &str) -> String {
     }
     text.nfkd()
         .filter(|c| !is_combining_mark(*c))
+        .nfc()
         .flat_map(char::to_lowercase)
         .map(|c| match c {
             'ς' => 'σ',
@@ -530,6 +532,27 @@ mod tests {
             fold_cluster(&cluster, MatchOptions::default(), &mut fast);
             assert_eq!(fast, composed, "{byte}");
         }
+    }
+
+    // RC-TEXT-MATCH-1.2: a Hangul syllable is one letter: another one that begins it is no hit, in
+    // text searched whole as in the marks.
+    #[test]
+    fn a_syllable_is_a_whole_letter() {
+        let options = MatchOptions {
+            ignore_accents: true,
+            ..MatchOptions::default()
+        };
+        for (text, part) in [("한국", "하"), ("각", "가")] {
+            for text in [text.to_owned(), text.nfd().collect()] {
+                let folded = normalize_match_text(&text, options);
+                assert!(!folded.contains(&normalize_match_text(part, options)));
+                assert!(!fold_base(&text).contains(&fold_base(part)), "{part}");
+                assert!(!text_matches_terms(&text, &[part], options), "{part}");
+            }
+        }
+        let folded = normalize_match_text("한국", options);
+        assert!(folded.contains(&normalize_match_text("국", options)));
+        assert!(fold_base("한국").contains(&fold_base("한")));
     }
 
     // RC-COMBOBOX-2.2, RC-TAGS-INPUT-1.3, RC-LIST-ROW-3.2: letters compare as React Aria's collator
