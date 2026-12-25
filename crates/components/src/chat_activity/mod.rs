@@ -179,7 +179,7 @@ impl Expansion<'_> {
         let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut own = kept.choice;
         let choice = own.follow(choice, default_expanded);
-        let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
+        let focus_within = crate::focus::inside(ui, kept.panel);
         let mut open = choice.unwrap_or((automatic && active) || focus_within);
         let before = open;
         let mut panel_rect = None;

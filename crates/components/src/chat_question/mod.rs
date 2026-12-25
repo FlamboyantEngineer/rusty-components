@@ -252,7 +252,7 @@ impl<'a> ChatQuestion<'a> {
         }
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;
-        kept.focus_inside = crate::common::focus_within(ui.ctx(), Some(rect));
+        kept.focus_inside = crate::focus::inside(ui, Some(rect));
         memory::store(ui.ctx(), id, kept);
         out.response = root;
         out

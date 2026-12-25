@@ -486,3 +486,36 @@ fn rc_text_diff_5_2_the_final_view() {
             .all(|(_, format, _)| format.color == theme.text() && format.strikethrough.width <= 0.0)
     );
 }
+
+// RC-TEXT-DIFF-2.3: a dialog over the diff is not in it: N in the dialog's list is typed there and
+// steps no change.
+#[test]
+fn keys_in_a_dialog_over_the_diff_are_the_dialogs() {
+    let old = numbered(0..40);
+    // Every line differs, so none is folded away and the diff lies under the whole dialog.
+    let new = old.replace("line", "row");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 500.0))
+        .build_ui_state(
+            move |ui, current: &mut Option<usize>| {
+                *current = TextDiff::new(&old, &new).label("Changes").show(ui).current;
+                egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
+                    ui.set_width(200.0);
+                    let fruit = ["Apple", "Nectarine", "Pear"]
+                        .map(|name| rusty_components::ListViewItem::new(name, name).into());
+                    let mut picked = std::collections::BTreeSet::new();
+                    let _ = rusty_components::ListView::new("fruit")
+                        .label("Fruit")
+                        .show(ui, &fruit, &mut picked, |_, _| {});
+                });
+            },
+            None,
+        );
+    harness.run();
+    harness.focus(Role::Row, "Apple").run();
+    harness.press(Key::N);
+    harness.event(egui::Event::Text("n".to_owned()));
+    harness.run();
+    assert_eq!(*harness.state(), None);
+    assert!(harness.has_focus(Role::Row, "Nectarine"));
+}

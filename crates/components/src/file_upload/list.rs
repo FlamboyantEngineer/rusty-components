@@ -15,7 +15,6 @@ use crate::fit::one_line;
 use crate::{
     Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
     common::{
-        focus_within,
         memory::{keep_drawn, recall_drawn},
         reorder::{RowDrag, alt_step, drop_line, row_under_pointer},
     },
@@ -312,7 +311,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     item.describe(&|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
     // Alt+ArrowUp and Alt+ArrowDown anywhere in the row but a text control move it one place.
     let focused =
-        focus_within(ui.ctx(), Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
+        crate::focus::inside(ui, Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
     let mut keyed = None;
     if options.reorderable && options.enabled && focused && !ui.ctx().text_edit_focused() {
         keyed = alt_step(ui, Key::ArrowUp, Key::ArrowDown);

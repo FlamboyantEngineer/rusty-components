@@ -1133,7 +1133,8 @@ impl<'a> ChatTranscript<'a> {
             e.message_ref().is_some()
                 && self.row_id(&e.key) != focused
                 && ctx.read_response(self.row_id(&e.key)).is_some_and(|row| {
-                    row.layer_id == control.layer_id && row.rect.contains_rect(control.rect)
+                    row.layer_id == control.layer_id
+                        && crate::focus::holds(row.rect, row.interact_rect, &control)
                 })
         })
     }

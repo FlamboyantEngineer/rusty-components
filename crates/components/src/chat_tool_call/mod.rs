@@ -7,7 +7,6 @@ mod body;
 mod format;
 
 use crate::common::access::accesskit_node;
-use crate::common::focus_within;
 use crate::common::memory;
 use crate::{chat_activity::Choice, common::setters};
 use egui::{
@@ -286,9 +285,8 @@ impl<'a> ChatToolCall<'a> {
         let mut own = kept.choice;
         let choice = own.follow(self.choice, self.default_expanded);
         let pending = data.approval_pending();
-        let ctx = ui.ctx().clone();
         // egui drops focus on Escape before the pass: read it against last frame's focus too.
-        let focus_in_card = kept.focus_inside || focus_within(&ctx, kept.rect);
+        let focus_in_card = kept.focus_inside || crate::focus::inside(ui, kept.rect);
         let mut keys = approval::Keys::default();
         if pending && focus_in_card {
             keys = approval::Keys::read(ui, self.approve, self.deny, kept.reason.is_some());
@@ -361,7 +359,7 @@ impl<'a> ChatToolCall<'a> {
                     };
                     // The approval keeps its own colors inside a muted trace panel.
                     ui.visuals_mut().override_text_color = None;
-                    let held = kept.held && focus_within(&ctx, kept.approval);
+                    let held = kept.held && crate::focus::inside(ui, kept.approval);
                     let shown = approval::show(
                         ui, id, data, &label, approval, actions, &mut kept, keys, held,
                     );
@@ -377,7 +375,7 @@ impl<'a> ChatToolCall<'a> {
             })
         });
         kept.rect = Some(shown.inner.response.rect);
-        kept.focus_inside = focus_within(&ctx, kept.rect);
+        kept.focus_inside = crate::focus::inside(ui, kept.rect);
         let toggled = (open != before).then_some(open);
         if let Some(open) = toggled {
             *choice = Some(open);

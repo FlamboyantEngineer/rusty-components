@@ -1371,11 +1371,7 @@ impl<'a> PdfViewer<'a> {
         }
         let ctx = ui.ctx().clone();
         let applied = inner.applied.unwrap_or(100.0);
-        let focus_inside = ctx
-            .memory(egui::Memory::focused)
-            .and_then(|focused| ctx.read_response(focused))
-            .is_some_and(|focused| rect.contains_rect(focused.rect));
-        if focus_inside {
+        if crate::focus::inside(ui, Some(rect)) {
             let step = |up: bool| find_next_zoom_level(levels, applied, up);
             let (zoom, reset) = ctx.input_mut(|input| {
                 let command = egui::Modifiers::COMMAND;

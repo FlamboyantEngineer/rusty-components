@@ -215,7 +215,7 @@ pub(crate) fn step_keys(ui: &Ui, inside: Option<Rect>, excluded: &[Rect]) -> Opt
     let ctx = ui.ctx();
     let focused = ctx.memory(egui::Memory::focused)?;
     let rect = ctx.read_response(focused)?.rect;
-    if !inside.is_some_and(|inside| inside.contains_rect(rect))
+    if !crate::focus::inside(ui, inside)
         || excluded.iter().any(|widget| widget.intersects(rect))
         || ctx.text_edit_focused()
     {

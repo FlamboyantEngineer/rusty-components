@@ -339,15 +339,6 @@ pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
     part::str_part(text, ..end)
 }
 
-/// Whether the focused widget lies inside `rect` (as drawn last pass).
-pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
-    rect.is_some_and(|rect| {
-        ctx.memory(egui::Memory::focused)
-            .and_then(|focused| ctx.read_response(focused))
-            .is_some_and(|response| rect.contains_rect(response.rect))
-    })
-}
-
 /// The one of `ink` and `other` that contrasts more with `ground`, by the WCAG contrast ratio;
 /// `ink` when they are even.
 #[cfg(any(feature = "data-views", feature = "math"))]
