@@ -320,3 +320,39 @@ fn the_approval_buttons_take_one_row() {
         assert!((0.0..40.0).contains(&gap), "{in_message} {approve} {after}");
     }
 }
+// RC-CHAT-TOOL-CALL-4.3: Escape goes to Deny, and from Deny on to what is around the card.
+#[test]
+fn escape_on_deny_goes_on_to_the_dialog() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 700.0))
+        .build_ui_state(
+            |ui, open: &mut bool| {
+                rusty_components::Dialog::new("d").title("Kitchen").show(
+                    ui.ctx(),
+                    open,
+                    |ui, _| {
+                        let _ = ChatToolCall::new(&asking())
+                            .approvable(true)
+                            .deniable(true)
+                            .show(ui);
+                    },
+                );
+            },
+            true,
+        );
+    harness.run_steps(6);
+    harness.focus(Role::Button, "Approve").run_steps(2);
+    harness.press(Key::Escape).run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    // The form's Escape is the form's.
+    harness.press(Key::Enter).run_steps(3);
+    harness.press(Key::Escape).run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    assert!(*harness.state());
+    // Deny's tooltip, shown by the keyboard's focus, may take one of its own.
+    harness.press(Key::Escape).run_steps(3);
+    if *harness.state() {
+        harness.press(Key::Escape).run_steps(3);
+    }
+    assert!(!*harness.state(), "the dialog closes");
+}

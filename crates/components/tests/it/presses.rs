@@ -530,3 +530,79 @@ fn an_external_link_says_it_opens_a_new_tab() {
     });
     disabled.get_by_role_and_label(Role::Link, "Guide");
 }
+
+// RC-FOCUS-1.4, RC-INLINE-EDIT-1.3: a held Enter opens an inline edit and saves nothing.
+#[test]
+fn a_held_enter_opens_an_inline_edit_and_keeps_it() {
+    let mut harness = Harness::new_ui_state(
+        |ui, seen: &mut Vec<&'static str>| {
+            let edit = rusty_components::InlineEdit::new("Title", "Plan").show(ui);
+            if edit.opened {
+                seen.push("opened");
+            }
+            if edit.closed {
+                seen.push("closed");
+            }
+        },
+        Vec::new(),
+    );
+    let read = (Role::Button, "Edit Title Plan");
+    let seen = held(&mut harness, read, Key::Enter, Vec::len);
+    assert_eq!(seen.last(), Some(&1), "{:?}", harness.state());
+    assert_eq!(*harness.state(), ["opened"]);
+}
+
+// RC-FOCUS-1.4, RC-CHAT-TOOL-CALL-4.3: a held Enter on Deny asks for the reason and sends nothing;
+// a held Ctrl+Enter decides once.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_held_key_decides_a_tool_call_once() {
+    use rusty_components::{ChatToolCall, ToolCallData, ToolCallStatus};
+    let asking = || {
+        Harness::new_ui_state(
+            |ui, decisions: &mut Vec<String>| {
+                let call = ToolCallData {
+                    status: ToolCallStatus::ApprovalRequested,
+                    ..ToolCallData::new("c", "set_oven_temperature")
+                };
+                let shown = ChatToolCall::new(&call)
+                    .approvable(true)
+                    .deniable(true)
+                    .show(ui);
+                if shown.approved {
+                    decisions.push("approved".to_owned());
+                }
+                if let Some(denial) = shown.denied {
+                    decisions.push(format!("denied {:?}", denial.reason));
+                }
+            },
+            Vec::new(),
+        )
+    };
+    let mut harness = asking();
+    held(&mut harness, (Role::Button, "Deny"), Key::Enter, |_| ());
+    assert_eq!(*harness.state(), Vec::<String>::new());
+    assert!(
+        harness.shows_label("Reason (optional)"),
+        "the reason is asked for"
+    );
+    // The next press sends it.
+    release(&mut harness, Key::Enter);
+    hold(&mut harness, Key::Enter);
+    assert_eq!(*harness.state(), ["denied None"]);
+
+    let mut harness = asking();
+    harness.run_steps(2);
+    harness.focus(Role::Button, "Approve").run_steps(2);
+    for step in 0..5 {
+        harness.input_mut().events.push(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: step > 0,
+            modifiers: Modifiers::COMMAND,
+        });
+        harness.step();
+    }
+    assert_eq!(*harness.state(), ["approved"]);
+}

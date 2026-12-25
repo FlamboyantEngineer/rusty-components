@@ -84,7 +84,8 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   trimmed reason, or none when blank, and moves focus to Deny; Cancel closes the form without
   denying and moves focus to Deny. The form closes when the approval stops waiting.
 - **4.3** Keys: while the approval waits and focus is in the card, Ctrl+Enter or Command+Enter approves,
-  or sends the denial while the form is open, and Escape moves focus to Deny, or cancels the form.
+  or sends the denial while the form is open, and Escape moves focus to Deny, or cancels the form;
+  on Deny itself Escape goes on to what is around the card. A held key decides once.
   The card takes these keys before the focused control. Approve shows and publishes the platform's own (`Ctrl+Enter`,
   with `⌘` on a Mac) and Deny
   `Escape` as keyboard shortcuts.

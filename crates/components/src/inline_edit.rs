@@ -319,7 +319,7 @@ impl<'a> InlineEdit<'a> {
         );
         let sense = crate::common::click_sense(enabled);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let response = ui.interact(rect, read_id, sense);
+        let response = crate::common::press::once(ui.interact(rect, read_id, sense));
         let f2 = response.has_focus()
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2));
         let open = enabled && (response.clicked() || f2);
@@ -406,6 +406,7 @@ impl<'a> InlineEdit<'a> {
             &mut memory.composing,
             CommitRule {
                 plain_enter: true,
+                first_enter: true,
                 ..CommitRule::default()
             },
         );
@@ -414,9 +415,11 @@ impl<'a> InlineEdit<'a> {
         if on_button {
             enter = false;
         }
-        if enter || escape {
+        // A held Enter's repeats neither save nor take the focus from the text box.
+        let takes_enter = enter || text_focused_before && !on_button && !memory.composing;
+        if takes_enter || escape {
             ui.input_mut(|input| {
-                if enter {
+                if takes_enter {
                     input.consume_key(Modifiers::NONE, Key::Enter);
                 }
                 if escape {
