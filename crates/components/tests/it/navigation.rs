@@ -1778,3 +1778,33 @@ fn two_reaction_bars_answer_their_own_presses() {
     }
     assert_eq!(*harness.state(), [0, 1]);
 }
+// RC-NAVIGATION-RAIL-2.3: the count of a collapsed rail hangs off the icon's corner, over the next
+// entry's fill, and leaves the icon readable.
+#[test]
+fn a_collapsed_count_leaves_the_icon_readable() {
+    use rusty_components::{NavigationRail, RailItem};
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 400.0))
+        .build_ui(|ui| {
+            let _ = NavigationRail::new("rail", "Main", &mut true).show(ui, |rail| {
+                let mail = RailItem::new("Mail").icon(rusty_components::Glyph::Bell);
+                let _ = rail.item(RailItem::new("Home").icon(rusty_components::Glyph::Bell));
+                let _ = rail.item(mail.count(120));
+                let _ = rail.item(RailItem::new("Plans").icon(rusty_components::Glyph::Bell));
+            });
+        });
+    harness.run();
+    let entry = harness.rect_of(Role::Link, "Mail 99+");
+    let icon = egui::Rect::from_center_size(entry.center(), egui::vec2(18.0, 18.0));
+    let text = crate::drawing::painted_text(&harness, "99+");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert_eq!(text.color, theme.muted(), "a count badge");
+    let badge = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .rfind(|shape| shape.rect.contains_rect(text.rect))
+        .expect("the badge's ground")
+        .rect;
+    let covered = badge.intersect(icon);
+    let covered = covered.width().max(0.0) * covered.height().max(0.0);
+    assert!(covered < icon.area() / 4.0, "{badge:?} over {icon:?}");
+}

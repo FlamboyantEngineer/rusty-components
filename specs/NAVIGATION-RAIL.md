@@ -27,8 +27,8 @@ collapse button, sections of links and groups, a footer and an optional resize h
   18 px icon and its medium-weight label, truncated. A press reports its label in `pressed`.
   `current` marks it `aria-current="page"`, with the selected fill;
   hover takes the hover fill.
-- **2.3** A positive `count` shows after the label as a small badge, capped as `99+`, and over the
-  icon's top end while collapsed; the link's name ends with it (`rail_count_text`).
+- **2.3** A positive `count` shows after the label as a small badge, capped as `99+`, and hanging
+  off the icon's top end corner while collapsed; the link's name ends with it (`rail_count_text`).
 - **2.4** Collapsed, labels hide and show in a tooltip; an item without an icon shows its initials
   in a 24 px monogram.
 - **2.5** `group(label, icon, ..)` is a button with an indicator chevron (end, down while open)
