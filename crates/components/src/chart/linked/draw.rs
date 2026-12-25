@@ -16,7 +16,7 @@ use crate::chart::frame::{self, RefAxis, Side};
 use crate::chart::path;
 use crate::chart::viewport::{self, Axis, AxisScale, ViewState};
 use crate::chart::{XValue, series_color};
-use crate::common::{focus_visible, galley};
+use crate::common::{dashed_line, focus_visible, galley};
 use crate::menu::{Menu, context_menu};
 
 mod rows;
@@ -954,8 +954,9 @@ pub(super) fn paint_lane(
                 .iter()
                 .filter_map(|(x, value)| place(*x, *value))
                 .collect();
-            painter.extend(Shape::dashed_line(
-                &inside_dashes(thin_dense(&points, columns), plot),
+            painter.extend(dashed_line(
+                painter.clip_rect(),
+                &thin_dense(&points, columns),
                 Stroke::new(1.5, reference_color(chart, theme, color)),
                 DASH.0,
                 DASH.1,
@@ -1097,35 +1098,6 @@ fn thin_edges(edges: &[Option<(Pos2, Pos2)>], columns: f32) -> Vec<Option<(Pos2,
         thinned.extend(kept.into_iter().map(|(_, edge)| Some(edge)));
     }
     thinned
-}
-
-/// A dashed line's points with the parts well outside `plot` cut away, so a deep zoom dashes the
-/// plot's width only. The start moves by whole dash periods, so the dashes stay where they were.
-fn inside_dashes(mut line: Vec<Pos2>, plot: Rect) -> Vec<Pos2> {
-    let period = DASH.0 + DASH.1;
-    let (left, right) = (plot.min.x - period, plot.max.x + period);
-    if let [a, b, ..] = line[..]
-        && a.x < left
-        && b.x > a.x
-    {
-        let length = a.distance(b);
-        let before = length * (left - a.x) / (b.x - a.x);
-        let skipped = (before / period).floor() * period;
-        if skipped > 0.0
-            && skipped < length
-            && let Some(first) = line.first_mut()
-        {
-            *first = a + (b - a) * (skipped / length);
-        }
-    }
-    if let [.., a, b] = line[..]
-        && b.x > right
-        && b.x > a.x
-        && let Some(end) = line.last_mut()
-    {
-        *end = a + (b - a) * ((right - a.x) / (b.x - a.x)).max(0.0);
-    }
-    line
 }
 
 /// A channel's fixed points: labelled circles that select their readout row. Returns where their
@@ -1564,21 +1536,56 @@ mod tests {
         assert_eq!(runs[1], vec![pos2(2.0, 8.0), pos2(3.0, 7.0)]);
     }
 
-    // RC-CHART-15.1: a deep zoom dashes the plot's width only, and the dashes stay in phase.
+    // RC-CHART-15.1: a deep zoom dashes the plot only, along either axis, and the dashes stay in
+    // phase.
     #[test]
     fn dashes_are_bounded_and_keep_their_phase() {
         let plot = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 50.0));
-        let line = vec![pos2(-1.0e6, 10.0), pos2(1.0e6, 10.0)];
-        let cut = inside_dashes(line.clone(), plot);
-        let skipped = cut[0].x - line[0].x;
-        assert!(skipped > 0.0 && (skipped % 8.0).abs() < 1e-3, "{skipped}");
-        assert!(cut[0].x <= -8.0 && cut[0].x > -16.0, "{:?}", cut[0]);
-        assert_eq!(cut[1], pos2(108.0, 10.0));
-        let dashes = Shape::dashed_line(&cut, Stroke::new(1.0, Color32::RED), DASH.0, DASH.1);
-        assert!(dashes.len() <= 16, "{}", dashes.len());
-        // A line inside the plot is left alone.
-        let inside = vec![pos2(0.0, 1.0), pos2(50.0, 2.0), pos2(100.0, 3.0)];
-        assert_eq!(inside_dashes(inside.clone(), plot), inside);
+        let stroke = Stroke::new(1.0, Color32::RED);
+        let dashes = |line: &[Pos2]| {
+            let shapes = dashed_line(plot, line, stroke, DASH.0, DASH.1);
+            let ends = shapes.into_iter().map(|shape| {
+                let Shape::LineSegment { points, .. } = shape else {
+                    panic!("no dash: {shape:?}");
+                };
+                points
+            });
+            ends.collect::<Vec<_>>()
+        };
+        for (from, to) in [
+            (pos2(-1.0e6, 10.0), pos2(1.0e6, 10.0)),
+            (pos2(10.0, -1.0e6), pos2(10.0, 1.0e6)),
+        ] {
+            let drawn = dashes(&[from, to]);
+            assert!((8..=20).contains(&drawn.len()), "{}", drawn.len());
+            for [start, end] in drawn {
+                let phase = (start.distance(from) + 1.0) % 8.0 - 1.0;
+                assert!(phase.abs() < 0.2, "{start:?}");
+                assert!((start.distance(end) - 5.0).abs() < 0.1, "{start:?}");
+            }
+        }
+        // Around a corner and across it, as egui dashes the whole path.
+        let path = [
+            pos2(0.0, 1.0),
+            pos2(50.0, 2.0),
+            pos2(50.0, 40.0),
+            pos2(90.0, 3.0),
+        ];
+        let whole = Shape::dashed_line(&path, stroke, DASH.0, DASH.1);
+        let drawn = dashes(&path);
+        assert_eq!(drawn.len(), whole.len());
+        for (dash, whole) in drawn.iter().zip(&whole) {
+            let whole = whole.visual_bounding_rect();
+            let dash = Shape::line_segment(*dash, stroke).visual_bounding_rect();
+            assert!(
+                dash.min.distance(whole.min) < 0.01,
+                "{dash:?} is not {whole:?}"
+            );
+            assert!(
+                dash.max.distance(whole.max) < 0.01,
+                "{dash:?} is not {whole:?}"
+            );
+        }
     }
 
     // RC-CHART-15.1: sparse envelopes keep every edge and break where a limit is missing; a dense

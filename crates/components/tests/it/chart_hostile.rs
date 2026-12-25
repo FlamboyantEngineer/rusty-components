@@ -540,3 +540,57 @@ fn date_axes_reach_the_ends_of_the_calendar() {
         assert_eq!(harness.query_all_by_role(Role::Image).count(), 2);
     }
 }
+
+/// How many strokes and other shapes the last frame painted.
+fn shape_count(harness: &Harness<'_, impl Sized>) -> usize {
+    fn count(shape: &egui::Shape) -> usize {
+        if let egui::Shape::Vec(shapes) = shape {
+            shapes.iter().map(count).sum()
+        } else {
+            1
+        }
+    }
+    let shapes = harness.output().shapes.iter();
+    shapes.map(|clipped| count(&clipped.shape)).sum()
+}
+
+// RC-CHART-15.1: the dashed reference trace is dashed in the plot only, however far a zoom along
+// the value axis or a far-off sample takes it out of there.
+#[test]
+fn a_reference_trace_is_dashed_in_the_plot_only() {
+    let wave = |i: i32| (f64::from(i), (f64::from(i) * 0.1).sin());
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui(move |ui| {
+            let channel =
+                LinkedChannel::new("a", "Alpha", (0..600).map(wave)).reference((0..600).map(wave));
+            let _ = LinkedLineChart::new("l", "Capture")
+                .allows_y_zoom(true)
+                .show_readings(false)
+                .channel(channel)
+                .show(ui);
+        });
+    harness.run_steps(2);
+    let plot = harness.rect_of(Role::Pane, "Alpha plot");
+    harness.event(Event::PointerMoved(pos2(
+        plot.min.x - 10.0,
+        plot.center().y,
+    )));
+    for notch in 0..4 {
+        harness.event(Event::Zoom(2.7));
+        harness.run_steps(2);
+        let count = shape_count(&harness);
+        assert!(count < 8_000, "{count} shapes at notch {notch}");
+    }
+    let harness = drawn(vec2(700.0, 400.0), |ui| {
+        let channel = LinkedChannel::new("a", "Alpha", [(0.0, 0.0), (4.0, 5.0)])
+            .y_range(0.0, 5.0)
+            .reference([(0.0, 1.0), (1.0, 100_000.0), (4.0, 2.0)]);
+        let _ = LinkedLineChart::new("l", "Capture")
+            .show_readings(false)
+            .channel(channel)
+            .show(ui);
+    });
+    let count = shape_count(&harness);
+    assert!(count < 1_000, "{count} shapes with a far-off sample");
+}
