@@ -583,8 +583,10 @@ fn disabled_marks_on_a_fill_are_mixed_with_the_canvas() {
     assert!(ink.is_opaque());
     let shapes = &harness.output().shapes;
     assert!(!outline(shapes, ink).is_empty(), "no tick in {ink:?}");
-    let round = circles_in(&harness, ink).len();
-    assert_eq!(round, 2, "the dot and the thumb");
+    // The tick's line ends are circles too, of its width.
+    let round = circles_in(&harness, ink);
+    let marks = round.iter().filter(|(_, radius)| *radius > 2.0).count();
+    assert_eq!(marks, 2, "the dot and the thumb: {round:?}");
 }
 
 // RC-BUTTON-1.7: in every look a button that is on stands out from one that is off, and not by

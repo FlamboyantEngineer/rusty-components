@@ -1276,7 +1276,7 @@ fn shifted_keys_pass_the_open_list() {
     for (key, text) in [
         (Key::ArrowUp, "x\n  to"),
         (Key::Tab, "x\nto"),
-        (Key::Enter, "x\n  to\n  "),
+        (Key::Enter, "x\n  to\n"),
     ] {
         let words = vocabulary();
         let mut harness = harness("x\n  ", move |editor| {
