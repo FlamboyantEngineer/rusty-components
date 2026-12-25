@@ -85,7 +85,9 @@ fn the_document_is_a_labelled_multiline_text_box() {
     ]})));
     let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
     assert_eq!(node.accesskit_node().value().as_deref(), Some("Hello"));
-    assert_eq!(node.accesskit_node().placeholder(), Some("Write…"));
+    // AccessKit tells it of an empty document only.
+    let node = node.accesskit_node();
+    assert_eq!(node.data().placeholder(), Some("Write…"));
 }
 
 // RC-RICH-TEXT-EDITOR-1.3: typing reports the document as ProseMirror JSON, without the engine's
@@ -1219,4 +1221,109 @@ fn a_dismissed_selection_toolbar_stays_hidden_while_the_text_scrolls() {
     harness.press_with(Modifiers::SHIFT, Key::ArrowRight).run();
     harness.run();
     assert!(shown(&harness), "another selection");
+}
+
+/// What a braille display or a screen reader has of the editor: its text, by line, and the
+/// characters the selection holds or the caret's place in them.
+fn read_out(harness: &Harness<'_, Page>) -> (Vec<String>, Option<(usize, String)>) {
+    let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
+    let node = node.accesskit_node();
+    let lines = node
+        .children()
+        .filter(|child| child.role() == Role::TextRun)
+        .map(|child| child.data().value().unwrap_or_default().to_owned())
+        .collect();
+    let selected = node.text_selection().map(|range| {
+        let mut before = node.document_range();
+        before.set_end(range.start());
+        (before.text().chars().count(), range.text())
+    });
+    (lines, selected)
+}
+
+// RC-RICH-TEXT-EDITOR-1.7: the lines in view, the caret and the selection are told as text runs
+// with a place for each character.
+#[test]
+fn the_text_the_caret_and_the_selection_are_told() {
+    let mut harness = harness(doc(json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [
+            { "type": "text", "text": "Rye " },
+            { "type": "text", "text": "brød", "marks": [{ "type": "bold" }] },
+        ] },
+        { "type": "paragraph" },
+        { "type": "bulletList", "content": [{ "type": "listItem", "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Salt" }] },
+        ] }] },
+    ]})));
+    focus(&mut harness);
+    press(&mut harness, Modifiers::COMMAND, Key::Home);
+    let (lines, selected) = read_out(&harness);
+    assert_eq!(lines, ["Rye brød\n", "\n", "Salt"], "without the bullet");
+    assert_eq!(selected, Some((0, String::new())));
+    for _ in 0..7 {
+        press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    }
+    assert_eq!(read_out(&harness).1, Some((7, String::new())));
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(
+        read_out(&harness).1,
+        Some((9, String::new())),
+        "the empty line"
+    );
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert_eq!(
+        read_out(&harness).1,
+        Some((0, "Rye brød\n\nSalt".to_owned()))
+    );
+
+    let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
+    let first = node.accesskit_node().children().next().expect("a line");
+    let (line, frame) = (first.bounding_box().expect("its place"), node.rect());
+    assert!(line.x0 >= f64::from(frame.left()) && line.x1 <= f64::from(frame.right()));
+    let widths = first.data().character_widths().expect("widths");
+    assert_eq!(widths.len(), 9, "eight letters and the break");
+    assert!(widths[..8].iter().all(|width| *width > 1.0), "{widths:?}");
+    let last = first.data().character_positions().expect("places")[7] + widths[7];
+    assert!((f64::from(last) - (line.x1 - line.x0)).abs() < 0.5);
+}
+
+// RC-RICH-TEXT-EDITOR-1.7: a placeholder is no text of the document.
+#[test]
+fn a_placeholder_is_not_told_as_text() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    assert_eq!(
+        read_out(&harness),
+        (vec![String::new()], Some((0, String::new())))
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-1.7: a dictation program's text takes the selection's place, unless the
+// document is read-only.
+#[test]
+fn dictated_text_replaces_the_selection() {
+    for read_only in [false, true] {
+        let mut harness = harness_with(Page {
+            doc: doc(json!({ "type": "doc", "content": [
+                { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
+            ]})),
+            read_only,
+            ..Page::default()
+        });
+        focus(&mut harness);
+        press(&mut harness, Modifiers::COMMAND, Key::A);
+        let (target_node, target_tree) = harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+            .accesskit_node()
+            .locate();
+        harness.event(Event::AccessKitActionRequest(accesskit::ActionRequest {
+            action: accesskit::Action::ReplaceSelectedText,
+            target_tree,
+            target_node,
+            data: Some(accesskit::ActionData::Value("Good day".into())),
+        }));
+        harness.run();
+        let text = if read_only { "Hello" } else { "Good day" };
+        assert_eq!(content(&harness)[0]["content"][0]["text"], text);
+    }
 }

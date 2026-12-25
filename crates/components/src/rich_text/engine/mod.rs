@@ -12,7 +12,7 @@ mod paint;
 mod slash;
 mod style;
 
-use crate::common::part::slice_part;
+use crate::common::part::{slice_part, str_part};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,7 +22,7 @@ use canvist::core::{
     NavigationError, Platform, Update,
 };
 use canvist::extensions::{Heading, HeadingLevel, Link, StarterKit};
-use canvist::layout::{Caret, DisplayOptions, DocumentLayout, LayoutOptions};
+use canvist::layout::{Affinity, Caret, DisplayOptions, DocumentLayout, LayoutOptions};
 pub(crate) use canvist::model::Selection;
 use canvist::model::{Attrs, Document, Point};
 use egui::epaint::text::FontsView;
@@ -38,6 +38,20 @@ pub(crate) use style::EditorLook;
 
 use self::measure::EguiMeasurer;
 use super::RichTextCommand;
+
+/// One laid-out line of text, in document coordinates.
+#[derive(Clone, Debug)]
+pub(crate) struct TextLine {
+    pub block: BlockId,
+    /// The byte of the block's text it starts at.
+    pub start: u32,
+    pub text: String,
+    pub rect: Rect,
+    /// Where each character starts across the line, and the last one ends.
+    pub edges: Vec<f32>,
+    /// It is its block's last, and another block follows.
+    pub ends_block: bool,
+}
 
 /// Why a document could not be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -665,6 +679,53 @@ impl Engine {
     /// The caret's rectangle at `point`, in document coordinates.
     pub(crate) fn point_rect(&self, point: Point) -> Option<Rect> {
         self.layout.caret_rect(Caret::new(point)).map(paint::rect)
+    }
+
+    /// The lines of text between `top` and `bottom` (document coordinates), in document order.
+    pub(crate) fn text_lines(&self, top: f32, bottom: f32) -> Vec<TextLine> {
+        let doc = self.editor.state().doc();
+        let last = self.layout.blocks_between(top, f32::INFINITY);
+        let last = last.last().copied();
+        let mut found = Vec::new();
+        for block in self.layout.blocks_between(top, bottom) {
+            let (Some(inline), Some(lines)) = (doc.inline(block), self.layout.line_ranges(block))
+            else {
+                continue;
+            };
+            let count = lines.len();
+            for (index, line) in lines.into_iter().enumerate() {
+                let caret = Caret::new(Point::new(block, line.start));
+                let Some(caret) = self.layout.caret_rect(caret).map(paint::rect) else {
+                    continue;
+                };
+                if caret.bottom() < top || caret.top() > bottom {
+                    continue;
+                }
+                let part = line.start as usize..line.end as usize;
+                let text = str_part(inline.as_str(), part).to_owned();
+                // The last edge belongs to this line, not to the start of the next.
+                let starts = text
+                    .char_indices()
+                    .map(|(at, _)| (line.start + at as u32, Affinity::Downstream));
+                let mut edges = Vec::new();
+                let offsets = starts.chain([(line.end, Affinity::Upstream)]);
+                self.layout.caret_xs_in_block(block, offsets, &mut edges);
+                found.push(TextLine {
+                    block,
+                    start: line.start,
+                    text,
+                    rect: super::access::line_rect(&edges, caret),
+                    edges,
+                    ends_block: index + 1 == count && Some(block) != last,
+                });
+            }
+        }
+        found
+    }
+
+    /// Where `block` comes among the document's rows.
+    pub(crate) fn block_order(&self, block: BlockId) -> Option<usize> {
+        self.layout.block_order(block)
     }
 
     /// The top-level blocks with rows between `top` and `bottom` (document coordinates), with
