@@ -108,6 +108,9 @@ pub fn style(theme: &Theme) -> Style {
     // Text lines are `line-height: 1.5` of the body size, as in the reference document.
     spacing.extra_text_line_spacing = theme.leading(tokens.font_size);
     spacing.button_padding = Vec2::new(10.0, 4.0);
+    // Fades at the edges of a scrolling part are an option of its own, off by default
+    // (UIC-SCROLL-REGION-4.6): egui's would wash out pinned columns and frames.
+    spacing.scroll.fade.strength = 0.0;
     spacing.interact_size = Vec2::new(40.0, Size::Md.control_height(tokens));
     spacing.combo_height = 320.0;
     spacing.menu_margin = Margin::same(4);
