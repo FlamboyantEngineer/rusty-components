@@ -1641,7 +1641,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         /// The control size.
         size(size: Size) = size;
         /// The button's width; the widest option's by default, so picking never resizes it.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Names the dropdown for assistive technology, which reads the current option as its value; by
         /// default the option is the name too (RC-SELECT-1.5).
         label(label: impl Into<String>) = Some(label.into());

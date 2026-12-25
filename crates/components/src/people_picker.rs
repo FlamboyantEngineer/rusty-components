@@ -242,7 +242,7 @@ impl<'a> PeoplePicker<'a> {
         /// The control size: `sm`, `md` (the default) or `lg`.
         size(size: Size) = size;
         /// The field's width; 280 px by default (`.ui-people-picker { width: 280px }`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Disables the field.
         enabled(enabled: bool) = enabled;
         /// Shows the value but changes nothing.

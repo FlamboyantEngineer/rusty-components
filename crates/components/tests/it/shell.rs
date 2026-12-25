@@ -1988,3 +1988,57 @@ fn a_jump_in_the_first_frame_holds_in_a_region_that_sticks() {
     harness.run_steps(4);
     assert!((harness.state().offset - harness.state().range).abs() < 1.0);
 }
+
+// RC-LAYOUT-1.6: the rest of the controls with a width keep their own when given one that is no
+// length.
+#[cfg(feature = "conversation")]
+#[test]
+fn controls_keep_their_width_without_a_length() {
+    use rusty_components::{
+        CommentComposer, CommentThread, MessageComposer, Segment, SegmentedBar, Select,
+    };
+
+    /// Draws one control as wide as asked, or as it is by itself.
+    type Draw = fn(&mut Ui, Option<f32>);
+    macro_rules! sized {
+        ($given:ident, $control:expr) => {
+            match $given {
+                Some(width) => $control.width(width),
+                None => $control,
+            }
+        };
+    }
+    let controls: [(&str, Draw); 6] = [
+        ("Select", |ui, given| {
+            let mut one = 1;
+            ui.add(sized!(given, Select::new(&mut one, [(1, "One")])));
+        }),
+        ("FileUpload", |ui, given| {
+            let _ = sized!(given, FileUpload::new("Files")).show(ui);
+        }),
+        ("MessageComposer", |ui, given| {
+            let _ = sized!(given, MessageComposer::new("message")).show(ui);
+        }),
+        ("CommentComposer", |ui, given| {
+            let _ = sized!(given, CommentComposer::new("comment")).show(ui);
+        }),
+        ("CommentThread", |ui, given| {
+            let _ = sized!(given, CommentThread::new("thread", &[])).show(ui);
+        }),
+        ("SegmentedBar", |ui, given| {
+            let bar = SegmentedBar::new([Segment::new("Passed", 3.0)]);
+            ui.add(sized!(given, bar));
+        }),
+    ];
+    for (name, draw) in controls {
+        let rect = |given: Option<f32>| {
+            let harness = app(500.0, 600.0, Rect::NOTHING, move |ui, rect: &mut Rect| {
+                *rect = ui.scope(|ui| draw(ui, given)).response.rect;
+            });
+            *harness.state()
+        };
+        for bad in [f32::NAN, -50.0] {
+            assert_eq!(rect(Some(bad)), rect(None), "{name}: {bad}");
+        }
+    }
+}

@@ -245,7 +245,7 @@ impl<'a> CommentComposer<'a> {
         /// a [`crate::pending_image_source`] until stored, or images the host already keeps.
         insert_images(images: Vec<CommentImageData>) => insert = images;
         /// The width; the space available by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Draws the composer.

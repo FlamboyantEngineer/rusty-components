@@ -237,13 +237,9 @@ impl<'a> CodeEditor<'a> {
         submits(on: bool) = on;
     }
 
-    /// The width; the available width, at most 420 points, by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
     setters! {
+        /// The width; the available width, at most 420 points, by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Problems to mark in the source, list below it and step through with F8
         /// (RC-CODE-EDITOR-3).
         diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;

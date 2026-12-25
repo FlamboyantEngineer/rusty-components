@@ -562,7 +562,7 @@ impl<'a> CommentThread<'a> {
         /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
         markup_images(images: crate::MarkupImagePolicy) = images;
         /// The width; the space available up to 440 by default (`max-width: 440px`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// The host's controls in the header, after the resolve button (`headerActions`).
         header_actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
         /// Draws a comment's body in place of its text; return `false` to draw the text after all.

@@ -146,7 +146,7 @@ impl ProgressBar {
         /// The fill's tone; neutral fills with the accent, and success once complete.
         tone(tone: Tone) = tone;
         /// The bar's width; the available width by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 }
 

@@ -550,13 +550,9 @@ impl<'a> Input<'a> {
         size(size: Size) = size;
     }
 
-    /// The width; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
     setters! {
+        /// The width; the space available by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Draws the border in the danger color and marks the input invalid.
         invalid(invalid: bool) = invalid;
         /// Masks the text, as a password input does.

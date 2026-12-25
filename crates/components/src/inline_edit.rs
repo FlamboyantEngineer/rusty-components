@@ -162,12 +162,8 @@ impl<'a> InlineEdit<'a> {
         editing(editing: &'a mut bool) = Some(editing);
         /// Whether the editor is open at first, while the caller does not control it.
         default_editing(editing: bool) = editing;
-    }
-
-    /// The width of the editor; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
+        /// The width of the editor; the space available by default.
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Names the kept state; the label by default.

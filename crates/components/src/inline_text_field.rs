@@ -92,12 +92,8 @@ impl<'a> InlineTextField<'a> {
         /// Shows the text without letting it change; nothing commits or cancels
         /// (RC-INLINE-TEXT-FIELD-1.6).
         read_only(read_only: bool) = read_only;
-    }
-
-    /// The width; the space available by default (`width: 100%`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
+        /// The width; the space available by default (`width: 100%`).
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Names the draft's kept state; the label by default.

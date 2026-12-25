@@ -225,7 +225,7 @@ impl SegmentedBar {
         /// Fills the segments in order, once, the first time the bar is seen (RC-SEGMENTED-BAR-4).
         animated(animated: bool) = animated;
         /// The bar's width; the available width by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Formats counts and the total, such as with a unit.
         format(format: impl Fn(f64) -> String + 'static) = Some(Box::new(format));
     }

@@ -137,7 +137,7 @@ impl<'a> MathField<'a> {
         /// Takes focus the first time it shows (`autoFocus`); otherwise it never takes it itself.
         auto_focus(auto_focus: bool) = auto_focus;
         /// The field's width; the space available by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Names the field's kept state; its label by default.

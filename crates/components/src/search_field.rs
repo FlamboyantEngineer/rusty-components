@@ -131,13 +131,9 @@ impl<'a> SearchField<'a> {
         size(size: Size) = size;
     }
 
-    /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
     setters! {
+        /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
+        width(width: f32) = crate::layout::bound(width);
         /// Shows a busy indicator after the query while results load (RC-SEARCH-FIELD-2.3).
         pending(pending: bool) = pending;
         /// Shows the query without letting it change.

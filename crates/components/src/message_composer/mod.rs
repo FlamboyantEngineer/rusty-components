@@ -516,7 +516,7 @@ impl<'a> MessageComposer<'a> {
         /// own, first in the row, when the host places none (RC-MESSAGE-COMPOSER-5.6).
         menu_sections(sections: Vec<ComposerMenuSection>) = sections;
         /// The composer's width; the space left by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Whether the device has a touch screen, where a bare Enter breaks the line
         /// (RC-MESSAGE-COMPOSER-1.7); by default on Android and iOS.
         touch(touch: bool) = Some(touch);
