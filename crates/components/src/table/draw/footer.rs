@@ -153,6 +153,8 @@ impl<T> Run<'_, '_, T> {
         self.memory.footers = kept.map(|order| (order, texts));
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() && !is_current {
             self.next = Some(spot);

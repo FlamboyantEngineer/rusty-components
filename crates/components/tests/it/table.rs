@@ -2673,3 +2673,33 @@ fn an_infinite_number_reads_the_same_everywhere() {
     let filter = ColumnFilterValue::Set(vec!["Infinity".to_owned()]);
     assert!(column_filter_matches(&infinite, &filter));
 }
+
+// RC-TABLE-3.4: assistive technology can focus any row, header or resizer, not only the tab
+// stop: it becomes the tab stop, and the arrow keys go on from it.
+#[test]
+fn assistive_technology_focuses_any_row() {
+    let mut harness = table(desk());
+    harness.run();
+    harness.focus(Role::Row, "Apple").run();
+    assert!(harness.has_focus(Role::Row, "Apple"));
+    harness.focus(Role::Row, "Banana").run();
+    assert!(harness.has_focus(Role::Row, "Banana"));
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.has_focus(Role::Row, "Cherry"));
+    for (role, name) in [
+        (Role::ColumnHeader, "Color"),
+        (Role::Slider, "Resize Name"),
+        (Role::Cell, "Yellow"),
+        (Role::Row, "Apple"),
+    ] {
+        let node = harness.get_by_role_and_label(role, name);
+        let offered = node
+            .accesskit_node()
+            .data()
+            .supports_action(egui::accesskit::Action::Focus);
+        assert!(offered, "{name} offers the focus");
+        node.focus();
+        harness.run();
+        assert!(harness.has_focus(role, name), "{name}");
+    }
+}
