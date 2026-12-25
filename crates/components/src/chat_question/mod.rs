@@ -220,7 +220,8 @@ impl<'a> ChatQuestion<'a> {
             .inner_margin(Margin::symmetric(18, 16));
         let shown = crate::common::column(ui, width, |ui| {
             frame.show(ui, |ui| {
-                ui.set_width((width - 36.0).max(0.0));
+                // The padding and the 1 px border.
+                ui.set_width((width - 38.0).max(0.0));
                 ui.spacing_mut().item_spacing.y = 12.0;
                 match self.data.status {
                     ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),
