@@ -436,3 +436,73 @@ fn escape_abandons_a_swipe() {
         },
     );
 }
+
+/// Holds what `from` finds over what `to` finds and lets every frame the page asks for pass:
+/// [`Harness::run`] fails when a page never comes to rest. Gives the frames of the last hold.
+fn frames_while_held(show: impl FnMut(&mut Ui) + 'static, from: &str, to: Option<&str>) -> u64 {
+    let mut show = show;
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 500.0))
+        .build_ui(move |ui| show(ui));
+    harness.run();
+    let start = harness.rect_of_label(from).center();
+    let end = to.map_or(start + vec2(0.0, 40.0), |to| {
+        harness.rect_of_label(to).center()
+    });
+    harness.event(Event::PointerMoved(start));
+    harness.run();
+    harness.event(primary(start, true));
+    harness.run();
+    for step in 1..=5_u8 {
+        harness.event(Event::PointerMoved(start.lerp(end, f32::from(step) / 5.0)));
+        harness.run_steps(2);
+    }
+    harness.run_steps(2);
+    harness.run()
+}
+
+// RC-STEP-LIST-EDITOR-2.4, RC-FILE-UPLOAD-3.10, RC-SCROLL-REGION-2.9: a step, a file or a scroll
+// thumb held still asks for no more frames.
+#[test]
+fn a_held_step_file_or_thumb_lets_the_page_rest() {
+    let mut steps: Vec<EditorStep> = ["a", "b", "c"].into_iter().map(EditorStep::new).collect();
+    let step = frames_while_held(
+        move |ui| {
+            let columns = [StepColumn::new("action", "Action")];
+            StepListEditor::new("steps", &columns).show(ui, &mut steps);
+        },
+        "Move step 1",
+        Some("Move step 3"),
+    );
+    let files: Vec<FileUploadItem> = ["one.pdf", "two.pdf", "three.pdf"]
+        .iter()
+        .map(|name| FileUploadItem::new(*name, *name).size(10))
+        .collect();
+    let file = frames_while_held(
+        move |ui| {
+            let _ = FileUpload::new("Upload files")
+                .files(&files)
+                .reorderable(true)
+                .show(ui);
+        },
+        "Move one.pdf",
+        Some("Move three.pdf"),
+    );
+    let thumb = frames_while_held(
+        |ui| {
+            let _ = rusty_components::ScrollRegion::new("log")
+                .scrollbar(rusty_components::ScrollbarMode::Overlay)
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for line in 0..60 {
+                        ui.label(format!("line {line}"));
+                    }
+                });
+        },
+        "Scroll vertically",
+        None,
+    );
+    for (what, frames) in [("step", step), ("file", file), ("thumb", thumb)] {
+        assert!(frames <= 2, "a held {what}: {frames} frames");
+    }
+}

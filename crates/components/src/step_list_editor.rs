@@ -647,7 +647,6 @@ impl<'a> StepListEditor<'a> {
         {
             drop_line(ui, *rect, change.after, (1.0, 0.5));
         }
-        ui.ctx().request_repaint();
     }
 }
 

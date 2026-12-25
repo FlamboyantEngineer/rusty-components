@@ -422,6 +422,5 @@ fn drag_feedback(
     }
     // `border-color: accent; box-shadow: 0 1px 0 accent`: two pixels over the edge.
     drop_line(ui, *rows.get(to)?, to > from, (2.0, 0.0));
-    ui.ctx().request_repaint();
     None
 }

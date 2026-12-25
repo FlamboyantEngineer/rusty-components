@@ -455,7 +455,10 @@ impl ScrollRegion {
                     next[axis] = value.clamp(0.0, scroll_range);
                     state.pending = Some(next);
                     state.last_scroll = now;
-                    ui.ctx().request_repaint();
+                    // A thumb held still moves nothing: the page rests.
+                    if (next[axis] - offset[axis]).abs() > f32::EPSILON {
+                        ui.ctx().request_repaint();
+                    }
                 }
                 let opacity =
                     if response.hovered() || response.dragged() || focus_visible(&response) {
