@@ -553,6 +553,59 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
     assert!(takes_focus(&mut harness));
 }
 
+// RC-CODE-BLOCK-1.6: wrapped code breaks at a space, and inside a word only when the word alone is
+// wider than the block.
+#[test]
+fn wrapped_code_breaks_at_spaces() {
+    let rows = |harness: &Harness<'_, Host>, start: &str| -> Vec<String> {
+        let shapes = &harness.output().shapes;
+        let galley = shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text().starts_with(start) => {
+                Some(text.galley.clone())
+            }
+            _ => None,
+        });
+        let galley = galley.map(|galley| galley.rows.iter().map(|row| row.text()).collect());
+        galley.unwrap_or_default()
+    };
+    // Started at four places of a word, a line cannot end at a space each time by chance.
+    for code in [
+        "plant the brassicas in the northern bed and the beans in the southern one for next year",
+        "I plant the brassicas in the northern bed and the beans in the southern one for next year",
+        "We plant the brassicas in the northern bed and the beans in the southern one for next year",
+        "You plant the brassicas in the northern bed and the beans in the southern one for next year",
+    ] {
+        let mut shown = harness(|code| CodeBlock::new(code).wrap(true), code);
+        shown.run();
+        let words = rows(&shown, code);
+        assert!(words.len() > 1, "{words:?}");
+        for word in words.iter().flat_map(|row| row.split_whitespace()) {
+            assert!(
+                code.split(' ').any(|whole| whole == word),
+                "{word} in {words:?}"
+            );
+        }
+    }
+    let long = "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij";
+    let mut shown = harness(|code| CodeBlock::new(code).wrap(true), long);
+    shown.run();
+    assert!(rows(&shown, "abc").len() > 1);
+}
+
+// RC-CODE-BLOCK-1.2: the header is as tall as its line of buttons and its padding.
+#[test]
+fn the_header_is_a_line_of_small_buttons() {
+    let mut harness = harness(|code| CodeBlock::new(code).language("rust"), "let a = 1;");
+    rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+    harness.run();
+    let block = harness.get_by_role(Role::Group).rect();
+    let button = harness.get_by_role(Role::Button).rect();
+    assert!(
+        (button.top() - block.top() - 3.0).abs() < 1.0,
+        "{block:?} {button:?}"
+    );
+}
+
 // RC-CODE-BLOCK-1.4: the largest first line number neither overflows nor wraps.
 #[test]
 fn a_line_number_stops_at_the_largest() {

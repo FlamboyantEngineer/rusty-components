@@ -311,6 +311,8 @@ impl<'a> CodeBlock<'a> {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.set_min_height(Size::Sm.control_height(tokens_theme));
+                    // The line is as tall as its buttons, not as egui's least control.
+                    ui.spacing_mut().interact_size.y = 0.0;
                     crate::common::row_with_trail(
                         ui,
                         id.with("header"),

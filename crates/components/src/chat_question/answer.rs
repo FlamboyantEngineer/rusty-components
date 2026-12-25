@@ -343,6 +343,7 @@ fn rows(
                             ui.style_mut().interaction.selectable_labels = false;
                             let shown = Markdown::new(("description", index), description.as_str())
                                 .images(kept.images)
+                                .small()
                                 .show(ui);
                             described = Some(shown.document);
                             kept.follow(shown.clicked_link);

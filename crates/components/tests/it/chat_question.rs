@@ -571,3 +571,18 @@ fn a_question_that_opens_with_a_table_or_a_list_reads_as_words() {
         );
     }
 }
+
+// RC-CHAT-QUESTION-1.5: an option's description is smaller than the label it explains.
+#[test]
+fn a_description_is_smaller_than_its_label() {
+    let mut harness = harness(loaves(), true);
+    harness.run();
+    let size = |text: &str| {
+        super::drawing::painted_text(&harness, text)
+            .format
+            .font_id
+            .size
+    };
+    assert!((size("Dense and dark.") - 12.0).abs() < 0.01);
+    assert!(size("Dense and dark.") < size("Rye"));
+}

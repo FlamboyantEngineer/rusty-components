@@ -131,6 +131,7 @@ pub struct Markdown<'a> {
     citations: &'a [ChatSource],
     tokens: &'a [MessageToken],
     references: Option<MessageReferenceResolver<'a>>,
+    small: bool,
     #[cfg(feature = "math")]
     math: MarkdownMath<'a>,
 }
@@ -157,6 +158,9 @@ struct InlineStyle {
 /// What the drawing of a document shares.
 struct Context<'c, 'r> {
     theme: &'c Theme,
+    /// The size of its text, and a line's height in it.
+    size: f32,
+    line: f32,
     document: &'c Arc<MarkdownDocument>,
     id: Id,
     images: MarkupImagePolicy,
@@ -201,9 +205,17 @@ impl<'a> Markdown<'a> {
             citations: &[],
             tokens: &[],
             references: None,
+            small: false,
             #[cfg(feature = "math")]
             math: MarkdownMath::default(),
         }
+    }
+
+    /// Draws it as the small print beside a control: 12 px text on 15 px lines.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn small(mut self) -> Self {
+        self.small = true;
+        self
     }
 
     /// Typesets the tokens among [`Markdown::tokens`] that stand for math, by the tokens' order
@@ -257,8 +269,15 @@ impl<'a> Markdown<'a> {
             .map(|token| (token_label(token), token.kind))
             .collect();
         let chips = self.chips(&listed);
+        let (size, line) = if self.small {
+            (theme.tokens.font_size_sm, 1.25)
+        } else {
+            (theme.tokens.font_size, 1.6)
+        };
         let mut context = Context {
             theme: &theme,
+            size,
+            line,
             document: &document,
             id,
             images: self.images,
@@ -407,8 +426,7 @@ fn percent_decode(text: &str) -> String {
 }
 
 /// The space above a block (`margin-top`, collapsed with the previous block's `margin-bottom`).
-fn block_margins(theme: &Theme, block: &MarkdownBlock, tight: bool) -> (f32, f32) {
-    let size = theme.tokens.font_size;
+fn block_margins(size: f32, block: &MarkdownBlock, tight: bool) -> (f32, f32) {
     match block {
         // `margin: 1.2em 0 0.5em`, in the heading's own size.
         MarkdownBlock::Heading { level, .. } => {
@@ -449,11 +467,11 @@ fn draw_blocks(
     if depth > MAX_DEPTH {
         return;
     }
-    let theme = context.theme;
+    let size = context.size;
     let gap = |index: usize| {
         let margins = |at: Option<usize>| {
             at.and_then(|at| blocks.get(at))
-                .map_or((0.0, 0.0), |block| block_margins(theme, block, tight))
+                .map_or((0.0, 0.0), |block| block_margins(size, block, tight))
         };
         let (_, above) = margins(index.checked_sub(1));
         let (below, _) = margins(Some(index));
@@ -488,7 +506,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             id,
             children,
         } => {
-            let size = tokens.font_size * heading_scale(*level);
+            let size = context.size * heading_scale(*level);
             let base = InlineStyle {
                 strong: true,
                 ..InlineStyle::default()
@@ -511,8 +529,8 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 ui,
                 context,
                 children,
-                tokens.font_size,
-                1.6,
+                context.size,
+                context.line,
                 InlineStyle::default(),
             );
             response.describe(&|| {
@@ -561,7 +579,7 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
     let theme = context.theme;
     let tokens = theme.tokens;
     let key = context.key();
-    let font = theme.mono(tokens.font_size * 0.9);
+    let font = theme.mono(context.size * 0.9);
     let restored = restore_pill_text(text, &context.pills);
     let code = restored.strip_suffix('\n').unwrap_or(&restored);
     egui::Frame::new()
@@ -603,8 +621,8 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
 /// `1.5em` gutter (`padding-inline-start: 1.5em`).
 fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, depth: usize) {
     let theme = context.theme;
-    let tokens = theme.tokens;
-    let gutter = 1.5 * tokens.font_size;
+    let size = context.size;
+    let gutter = 1.5 * size;
     let left = ui.max_rect().left();
     let width = ui.available_width();
     let top = ui.cursor().min.y;
@@ -638,7 +656,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                 .accessibility_role(Role::ListItem),
         );
         item_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let line = tokens.font_size * 1.6;
+        let line = context.size * context.line;
         let mut blocks: &[MarkdownBlock] = &item.children;
         if let Some(checked) = item.checked {
             // `.ui-markdown__task`: a read-only checkbox labelled by the first paragraph.
@@ -672,7 +690,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             } else {
                 "\u{2022}".to_owned()
             };
-            let font = theme.font(tokens.font_size, Weight::Regular);
+            let font = theme.font(context.size, Weight::Regular);
             let galley = list_ui
                 .painter()
                 .layout_no_wrap(marker, font, theme.muted());
