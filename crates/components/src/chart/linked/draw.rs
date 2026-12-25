@@ -274,7 +274,7 @@ fn gutters(
         right -= width;
         let axis = y_axis(channel, linked, plot);
         let shown = |value: f64| channel.y_scale.forward(value).unwrap_or(0.0);
-        let current = (shown(axis.domain.0), shown(axis.domain.1));
+        let mut current = (shown(axis.domain.0), shown(axis.domain.1));
         let home = channel.home();
         let home = (shown(home.0), shown(home.1));
         let response = ui.interact(
@@ -313,7 +313,8 @@ fn gutters(
                 };
                 if let Some(zoomed) = zoomed {
                     set_shown(linked, channel, zoomed, home);
-                    // A drag of this axis goes on from the zoomed range.
+                    // A drag of this axis starts or goes on from the zoomed range.
+                    current = zoomed;
                     if let Some(drag) = &mut linked.y_drag
                         && drag.channel == channel.id
                     {
