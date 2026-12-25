@@ -290,3 +290,24 @@ fn asks_without_approval_data() {
     harness.click(Role::Button, "Approve").run_steps(2);
     assert_eq!(harness.state().approved, 1);
 }
+
+// RC-CHAT-TOOL-CALL-1.7: the letter is a whole one: with its accent, and as it is where its
+// capital is two letters.
+#[test]
+fn a_letter_mark_shows_a_whole_letter() {
+    for (source, letter) in [
+        ("e\u{301}cole", "E\u{301}"),
+        ("\u{df}eta", "\u{df}"),
+        ("--notes", "N"),
+    ] {
+        let call = ToolCallData {
+            status: ToolCallStatus::Succeeded,
+            source: Some(source.to_owned()),
+            ..ToolCallData::new("1", "lookup")
+        };
+        let harness = Harness::new_ui(move |ui| {
+            let _ = ChatToolCall::new(&call).show(ui);
+        });
+        crate::drawing::assert_painted(&harness, letter);
+    }
+}

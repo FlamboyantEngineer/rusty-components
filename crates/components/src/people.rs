@@ -32,6 +32,21 @@ pub fn initials(name: &str) -> String {
     taken.to_uppercase()
 }
 
+/// The first letter or digit of `name` with its accents and signs, as ui-components'
+/// `getLeadingLetter`: its capital, or itself where the capital is two letters ("ß").
+#[cfg(feature = "conversation")]
+pub(crate) fn leading_letter(name: &str) -> Option<String> {
+    let letter = name
+        .graphemes(true)
+        .find(|letter| letter.starts_with(char::is_alphanumeric))?;
+    let capital = letter.to_uppercase();
+    Some(if capital.graphemes(true).nth(1).is_none() {
+        capital
+    } else {
+        letter.to_owned()
+    })
+}
+
 /// A stable color slot for `key` from 0 to `count - 1`: the key's trimmed unsigned 32-bit rolling
 /// hash (`hash * 31 + UTF-16 code unit`) modulo `count`, the same as ui-components'
 /// `getColorIndex`; 0 for a count of 0 (RC-AVATAR-1.3).
