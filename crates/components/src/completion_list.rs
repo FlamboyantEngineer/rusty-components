@@ -450,6 +450,7 @@ impl<'a> CompletionList<'a> {
                             });
                             accesskit_node(ui.ctx(), response.id, &mut |node| {
                                 node.set_selected(active);
+                                node.set_position_in_set(index);
                             });
                             if response.hovered() && moved && !active {
                                 hovered = Some(index);
@@ -466,6 +467,7 @@ impl<'a> CompletionList<'a> {
         let label = self.label.unwrap_or(strings::SUGGESTIONS).to_owned();
         accesskit_node(ui.ctx(), self.id, &mut |node| {
             node.set_role(Role::ListBox);
+            node.set_size_of_set(self.items.len());
             node.set_label(label.as_str());
         });
         ui.interact(scroll.inner_rect, self.id, Sense::hover());

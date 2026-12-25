@@ -48,6 +48,9 @@
   arrow keys do, with or without keyboard focus.
 - **2.2** A group of controls that takes focus itself (a message, a margin card, an outline entry, a
   compared row, a conversation) tells assistive technology its place once it is laid out.
+- **2.3** The rows of a list, a tree and a list of conversations and the options of a completion
+  list tell their place among all of them, and what holds them how many there are, also while only
+  the ones in view are drawn (`aria-posinset`, `aria-setsize`). A tree row counts its siblings.
 
 ## RC-FOCUS-3 Drags
 

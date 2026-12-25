@@ -69,6 +69,18 @@ pub fn accesskit_node(ctx: &Context, id: Id, write: &mut dyn FnMut(&mut accesski
     ctx.accesskit_node_builder(id, |node| write(node));
 }
 
+/// Writes the place of a row, tree item or option among its siblings, from 0: assistive technology
+/// reads "3 of 20", also where the rows out of view are not drawn (RC-FOCUS-2.3). How many there
+/// are stands on the node that holds them, as [`set_size`] writes it.
+pub(crate) fn place_in_set(ctx: &Context, id: Id, place: usize) {
+    accesskit_node(ctx, id, &mut |node| node.set_position_in_set(place));
+}
+
+/// Writes how many items [`place_in_set`] counts in the list, grid or tree `id`.
+pub(crate) fn set_size(ctx: &Context, id: Id, count: usize) {
+    accesskit_node(ctx, id, &mut |node| node.set_size_of_set(count));
+}
+
 /// Writes where the widget is on its node. A `Ui` that takes focus enters the tree before its
 /// content is laid out, with a place made of infinities: call this once its size is known, with
 /// its response (RC-FOCUS-2.2).

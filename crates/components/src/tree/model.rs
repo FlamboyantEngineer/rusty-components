@@ -17,6 +17,8 @@ pub(crate) struct Visit<'a> {
     pub parent: Option<usize>,
     /// 1 for a top-level node.
     pub level: usize,
+    /// The node's place among its siblings, from 0.
+    pub place: usize,
     /// One past the last visit of this node's subtree: its children start at the next index and
     /// each child's own `end` leads to its next sibling.
     pub end: usize,
@@ -37,22 +39,25 @@ pub(crate) fn children<'v>(
 /// Every loaded node, in reading order.
 pub(crate) fn preorder(nodes: &[TreeNode]) -> Vec<Visit<'_>> {
     let mut visits = Vec::new();
-    // (node, parent visit, level), pushed in reverse so the first child pops first.
-    let mut stack: Vec<(&TreeNode, Option<usize>, usize)> =
-        nodes.iter().rev().map(|node| (node, None, 1)).collect();
-    while let Some((node, parent, level)) = stack.pop() {
+    // (node, parent visit, level, place), pushed in reverse so the first child pops first.
+    let mut stack: Vec<(&TreeNode, Option<usize>, usize, usize)> = (nodes.iter().enumerate().rev())
+        .map(|(place, node)| (node, None, 1, place))
+        .collect();
+    while let Some((node, parent, level, place)) = stack.pop() {
         let index = visits.len();
         visits.push(Visit {
             node,
             parent,
             level,
+            place,
             end: index + 1,
         });
         stack.extend(
             node.children
                 .iter()
+                .enumerate()
                 .rev()
-                .map(|child| (child, Some(index), level + 1)),
+                .map(|(place, child)| (child, Some(index), level + 1, place)),
         );
     }
     // Descendants come after their ancestors, so a backward pass closes every subtree.

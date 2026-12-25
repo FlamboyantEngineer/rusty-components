@@ -671,6 +671,7 @@ impl ListView {
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading.is_some();
+        crate::common::access::set_size(ui.ctx(), response.id, items.len());
         crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if !label.is_empty() {
@@ -778,7 +779,10 @@ impl ListView {
                 let previous_item = index
                     .checked_sub(1)
                     .is_some_and(|before| matches!(lines.get(before), Some(Line::Item(_))));
-                self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme)
+                let rect =
+                    self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme);
+                crate::common::access::place_in_set(ui.ctx(), row_id, index - headers);
+                rect
             }
         }
     }

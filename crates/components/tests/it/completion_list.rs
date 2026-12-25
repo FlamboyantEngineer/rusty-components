@@ -194,3 +194,16 @@ fn rc_completion_list_1_1_floats_at_the_caret() {
     // Kept on its side, it is cut to its least height and covers the caret rather than flip.
     assert!(list.bottom() > low.bottom(), "kept below: {list:?}");
 }
+
+// RC-FOCUS-2.3: an option says which of how many it is.
+#[test]
+fn options_tell_their_place() {
+    let harness = harness(Shown {
+        items: sample(),
+        ..Shown::default()
+    });
+    let option = harness.get_by_role_and_label(Role::ListBoxOption, "count");
+    let list = harness.get_by_role_and_label(Role::ListBox, "Suggestions");
+    assert_eq!(option.accesskit_node().data().position_in_set(), Some(3));
+    assert_eq!(list.accesskit_node().data().size_of_set(), Some(4));
+}

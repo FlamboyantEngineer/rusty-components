@@ -769,6 +769,7 @@ impl<'a> Tree<'a> {
         let busy = self.loading && !empty;
         crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(Role::Tree);
+            node.set_size_of_set(nodes.len());
             node.set_label(label.as_str());
             if multiple {
                 node.set_multiselectable();

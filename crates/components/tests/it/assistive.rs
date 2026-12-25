@@ -395,3 +395,49 @@ fn disabled_and_read_only_pickers_say_so() {
         assert_eq!(node.data().is_read_only(), !disabled, "{label}");
     }
 }
+
+// RC-FOCUS-2.3: a row says which of how many it is, also in a long list that draws only the ones in
+// view: a list's among its rows and not its headers, a tree's among its siblings.
+#[test]
+fn rows_tell_their_place_among_all_of_them() {
+    use rusty_components::{ListViewSection, Tree, TreeNode, TreeState};
+    let harness = page((), |ui, ()| {
+        let mut entries: Vec<ListViewEntry<'_>> = vec![ListViewItem::new("first", "First").into()];
+        let rows = (0..400).map(|n| ListViewItem::new(format!("r{n}"), format!("Row {n}")));
+        entries.push(ListViewSection::new("rest", "Rest", rows.collect()).into());
+        let _ = ListView::new("rows").label("Rows").max_height(200.0).show(
+            ui,
+            &entries,
+            &mut std::collections::BTreeSet::new(),
+            |_, _| {},
+        );
+        let nodes = [
+            TreeNode::new("a", "Apples"),
+            TreeNode::new("b", "Beans").children(vec![
+                TreeNode::new("c", "Broad"),
+                TreeNode::new("d", "Runner"),
+            ]),
+        ];
+        let mut state = TreeState {
+            expanded: ["b".to_owned()].into(),
+            ..TreeState::default()
+        };
+        let _ = Tree::new("tree", "Produce").show(ui, &nodes, &mut state, |_, _| {});
+    });
+    let place = |role, label: &str| {
+        let node = harness.get_by_role_and_label(role, label);
+        node.accesskit_node().data().position_in_set()
+    };
+    let size = |role, label: &str| {
+        let node = harness.get_by_role_and_label(role, label);
+        node.accesskit_node().data().size_of_set()
+    };
+    assert_eq!(size(Role::Grid, "Rows"), Some(401));
+    assert_eq!(place(Role::Row, "First"), Some(0));
+    assert_eq!(place(Role::Row, "Row 1"), Some(2));
+    assert!(!harness.shows(Role::Row, "Row 300"));
+    assert_eq!(size(Role::Tree, "Produce"), Some(2));
+    assert_eq!(size(Role::TreeItem, "Beans"), Some(2));
+    assert_eq!(place(Role::TreeItem, "Beans"), Some(1));
+    assert_eq!(place(Role::TreeItem, "Runner"), Some(1));
+}
