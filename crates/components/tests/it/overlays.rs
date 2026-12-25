@@ -2100,3 +2100,53 @@ fn a_hover_card_stays_under_the_pointer() {
     harness.run_steps(8);
     assert!(!harness.shows_label("About Ana Lopez"));
 }
+
+// RC-DIALOG-4.3: an info, success or warning dialog draws its tone's glyph before the title,
+// neutral and danger none; `icon` replaces the glyph or removes it.
+#[test]
+fn a_dialogs_tone_draws_its_glyph() {
+    use rusty_components::Glyph;
+    let cases = [
+        (Tone::Neutral, None, None),
+        (Tone::Info, None, Some(Glyph::InformationCircle)),
+        (Tone::Success, None, Some(Glyph::CheckCircle)),
+        (Tone::Warning, None, Some(Glyph::WarningTriangle)),
+        (Tone::Danger, None, None),
+        (Tone::Info, Some(None), None),
+        (Tone::Info, Some(Some(Glyph::Users)), Some(Glyph::Users)),
+    ];
+    let mut plain = f32::NAN;
+    for (tone, icon, drawn) in cases {
+        let harness = harness(true, move |ui, open| {
+            let mut dialog = Dialog::new("toned").title("Move the files?").tone(tone);
+            if let Some(icon) = icon {
+                dialog = dialog.icon(icon);
+            }
+            let _ = dialog.show(ui.ctx(), open, |ui, _| ui.label("Body"));
+        });
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let title = text_at(&harness, "Move the files?").expect("the title is painted");
+        if tone == Tone::Neutral {
+            plain = title.left();
+        }
+        let side = theme.tokens.icon_size_md;
+        let shift = if drawn.is_some() { side + 6.0 } else { 0.0 };
+        let moved = title.left() - plain;
+        assert!((moved - shift).abs() < 0.5, "{tone:?} {icon:?}: {moved}");
+        let Some(glyph) = drawn else { continue };
+        let color = tone.color(&theme);
+        let area = egui::Rect::from_center_size(
+            egui::pos2(plain + side / 2.0, title.center().y),
+            egui::Vec2::splat(side + 4.0),
+        );
+        let mut shapes = harness.output().shapes.clone();
+        shapes.retain(|clipped| area.contains_rect(clipped.shape.visual_bounding_rect()));
+        super::drawing::assert_draws_glyph(
+            &super::drawing::outline(&shapes, color),
+            glyph,
+            side,
+            color,
+            "the tone",
+        );
+    }
+}
