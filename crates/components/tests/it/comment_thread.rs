@@ -927,3 +927,37 @@ fn every_reply_shows_when_the_limit_is_the_largest() {
         assert_eq!(articles(&harness), 6, "{limit}");
     }
 }
+
+// RC-COMMENT-THREAD-3.4, RC-FOCUS-1.1: a mention with a card shows that it has the focus.
+#[test]
+fn a_focused_mention_chip_draws_a_ring() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(|ui| {
+            let comments = [comment("1", "Ben Okafor", "Ask @[Ana Lopez](1) today")];
+            let _ = CommentThread::new("ring", &comments)
+                .mention_card(|ui, _| {
+                    if let Some(ui) = ui {
+                        ui.label("Designer");
+                    }
+                    true
+                })
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run();
+    for _ in 0..12 {
+        if harness.has_focus(Role::Button, "Ana Lopez") {
+            break;
+        }
+        harness.press(egui::Key::Tab).run_steps(3);
+    }
+    assert!(harness.has_focus(Role::Button, "Ana Lopez"));
+    let chip = harness.rect_of(Role::Button, "Ana Lopez");
+    let focus = rusty_theme::Theme::of_ctx(&harness.ctx).focus();
+    let rings = super::drawing::rings_in(&harness.output().shapes, focus);
+    assert!(
+        rings.iter().any(|(ring, _)| ring.contains_rect(chip)),
+        "{chip:?}: {rings:?}"
+    );
+}
