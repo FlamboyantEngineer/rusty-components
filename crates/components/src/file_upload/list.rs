@@ -117,9 +117,10 @@ pub(super) fn show(
                     }
                 }
                 let row = ui
-                    .push_id(id.with(("file", &file.id)), |ui| {
-                        row(ui, file, options, memory)
-                    })
+                    .scope_builder(
+                        crate::common::keyed(ui, id.with(("file", &file.id))),
+                        |ui| row(ui, file, options, memory),
+                    )
                     .inner;
                 rows.push(row.rect);
                 if files.len() > WINDOWED {

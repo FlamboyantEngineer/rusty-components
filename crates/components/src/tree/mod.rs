@@ -880,9 +880,8 @@ impl<'a> Tree<'a> {
         let indent = (visit.level as f32 - 1.0) * self.indent_of(&Theme::of(ui)) + 24.0; // .ui-tree__loader
         let inner = Rect::from_min_max(pos2(rect.min.x + indent, rect.min.y), rect.max);
         let mut child = ui.new_child(
-            UiBuilder::new()
+            crate::common::keyed(ui, ("loader", &visit.node.id))
                 .max_rect(inner)
-                .id_salt(("loader", &visit.node.id))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         let id = &visit.node.id;
@@ -1041,8 +1040,7 @@ impl<'a> Tree<'a> {
         );
         // The controls lay out from where they ended last frame; the first frame measures them.
         let mut trail = ui.new_child(
-            UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(ui, trail_key)
                 .max_rect(Rect::from_min_max(
                     pos2(trail_rect.min.x, rect.min.y),
                     pos2(trail_rect.min.x + 1000.0, rect.max.y),

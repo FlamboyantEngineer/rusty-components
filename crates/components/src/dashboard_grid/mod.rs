@@ -6,7 +6,7 @@ mod layout;
 
 use egui::{
     Align, CursorIcon, Id, Key, Layout, Modifiers, Pos2, Rect, Response, Role, Sense, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -497,8 +497,7 @@ impl Run<'_> {
         // The tile's own Ui is its group and a context menu target, under its handles and content
         // (RC-DASHBOARD-GRID-1.1, RC-DASHBOARD-GRID-5.1).
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("tile", &placed.id))
+            crate::common::keyed(ui, ("tile", &placed.id))
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min))
                 .sense(Sense::CLICK),

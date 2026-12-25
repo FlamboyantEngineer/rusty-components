@@ -990,3 +990,90 @@ fn a_gap_parts_the_ring_from_a_filled_button() {
         [(button.expand(4.0), 2.0)]
     );
 }
+
+/// Focus on the button "Act k3" of the item `k3` stays on it when the item before leaves and when
+/// one arrives.
+fn check_focus_stays_in_its_item(what: &str, show: fn(&mut egui::Ui, &[String])) {
+    let items: Vec<String> = (0..6).map(|item| format!("k{item}")).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(move |ui, items: &mut Vec<String>| show(ui, items), items);
+    harness.run();
+    harness.focus(Role::Button, "Act k3").run();
+    harness.state_mut().remove(0);
+    harness.run();
+    let left = focused(&harness).map(|(name, _)| name);
+    assert_eq!(left.as_deref(), Some("Act k3"), "{what}: k0 left");
+    harness.state_mut().insert(0, "new".to_owned());
+    harness.run();
+    let arrived = focused(&harness).map(|(name, _)| name);
+    assert_eq!(arrived.as_deref(), Some("Act k3"), "{what}: one arrived");
+}
+
+fn act(ui: &mut egui::Ui, key: &str) {
+    let _ = ui.add(Button::new(format!("Act {key}")));
+}
+
+// RC-FOCUS-1.10: a control inside an item of a list keeps focus while items before it come and go.
+#[test]
+fn focus_stays_in_an_item_while_others_come_and_go() {
+    check_focus_stays_in_its_item("list", |ui, items| {
+        let entries: Vec<rusty_components::ListViewEntry> = items
+            .iter()
+            .map(|key| rusty_components::ListViewItem::new(key.clone(), key.clone()).into())
+            .collect();
+        rusty_components::ListView::new("list").show(
+            ui,
+            &entries,
+            &mut std::collections::BTreeSet::new(),
+            |ui, item| act(ui, item.key()),
+        );
+    });
+    check_focus_stays_in_its_item("tree", |ui, items| {
+        let nodes: Vec<rusty_components::TreeNode> = items
+            .iter()
+            .map(|key| rusty_components::TreeNode::new(key.clone(), key.clone()))
+            .collect();
+        rusty_components::Tree::new("tree", "Items").show(
+            ui,
+            &nodes,
+            &mut rusty_components::TreeState::default(),
+            |ui, node| act(ui, &node.id),
+        );
+    });
+    check_focus_stays_in_its_item("card grid", |ui, items| {
+        let cards: Vec<rusty_components::CardGridItem> = items
+            .iter()
+            .map(|key| rusty_components::CardGridItem::new(key.clone(), key.clone()))
+            .collect();
+        rusty_components::CardGrid::new("cards")
+            .label("Items")
+            .show(
+                ui,
+                &cards,
+                &mut std::collections::BTreeSet::new(),
+                |ui, item, _| act(ui, item.key()),
+            );
+    });
+    check_focus_stays_in_its_item("overflow list", |ui, items| {
+        rusty_components::OverflowList::new("row").show(
+            ui,
+            items,
+            Clone::clone,
+            |ui, key, _| act(ui, key),
+            |_, _| {},
+        );
+    });
+}
+
+#[cfg(feature = "data-views")]
+#[test]
+fn focus_stays_in_a_card_while_others_come_and_go() {
+    check_focus_stays_in_its_item("board", |ui, items| {
+        let columns = [rusty_components::BoardColumn::new("todo", "To do")];
+        rusty_components::Board::new("Chores", &columns, items, Clone::clone, |_: &String| {
+            "todo".to_owned()
+        })
+        .show(ui, |ui, card, _| act(ui, card));
+    });
+}

@@ -566,7 +566,10 @@ impl<'a> ChatTranscript<'a> {
                             highlighted: highlighted == Some(entry.key.as_ref()),
                             embedded,
                         };
-                        ui.push_id(("transcript-row", &entry.key), |ui| row(ui, &context));
+                        ui.scope_builder(
+                            crate::common::keyed(ui, ("transcript-row", &entry.key)),
+                            |ui| row(ui, &context),
+                        );
                         let bottom = ui.min_rect().max.y.max(top);
                         let content_top = top - origin;
                         if let Some(slot) = measured.get_mut(index) {

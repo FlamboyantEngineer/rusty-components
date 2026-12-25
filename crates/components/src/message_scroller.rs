@@ -443,7 +443,7 @@ impl<'a> MessageScroller<'a> {
                                 .clone()
                                 .unwrap_or_else(|| format!("#{index}"));
                             let inner = ui.scope_builder(
-                                UiBuilder::new().id_salt(("scroller-item", &key)),
+                                crate::common::keyed(ui, ("scroller-item", &key)),
                                 |ui| {
                                     if item.streaming {
                                         accesskit_node(

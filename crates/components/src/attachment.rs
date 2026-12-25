@@ -289,7 +289,7 @@ impl<'a> Attachment<'a> {
         let failed: Option<String> = memory::load(ui.ctx(), failed_id);
         let thumbnail = thumbnail.filter(|uri| failed.as_deref() != Some(*uri));
         let mut events = AttachmentEvents::default();
-        let ui_response = ui.push_id(id, |ui| match thumbnail {
+        let ui_response = ui.scope_builder(crate::common::keyed(ui, id), |ui| match thumbnail {
             Some(uri) => self.tile(ui, id, uri, status, &mut events),
             None => self.chip(ui, kind, status, &mut events),
         });

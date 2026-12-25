@@ -587,8 +587,7 @@ impl ListUi<'_> {
             pos2(right - 8.0, cursor_y + primary_height),
         );
         let mut trail_ui = self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(self.ui, trail_key)
                 .max_rect(trail_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );

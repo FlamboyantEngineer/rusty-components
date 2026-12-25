@@ -891,8 +891,7 @@ impl ListView {
             pos2(left + width - 8.0, top + height),
         );
         let mut trail_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(ui, trail_key)
                 .max_rect(trail_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );

@@ -832,6 +832,13 @@ pub(crate) fn rich_body(ui: &Ui, text: impl Into<String>) -> RichText {
     RichText::new(text).line_height(Some(Theme::of(ui).line_height(font.size)))
 }
 
+/// The `Ui` of the item `key` of a list. The ids of the widgets inside count from its own id, so
+/// they stay (and with them focus, a held press and an open menu) while items before it come and
+/// go; `id_salt` and `push_id` mix the item's place into them. `key` is unique within `ui`.
+pub(crate) fn keyed(ui: &Ui, key: impl egui::AsIdSalt) -> egui::UiBuilder {
+    egui::UiBuilder::new().scope_id(ui.scope_id().with(key))
+}
+
 /// Adds `text` in `font` and `color`, wrapped to the width.
 pub(crate) fn text(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
     let text = rich(&Theme::of(ui), text, font).color(color);

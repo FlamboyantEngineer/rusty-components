@@ -38,6 +38,8 @@
   a group, a cell of the grid size picker, an answer) leaves the focus on that item: the
   arrows and Tab go on from there. A plain button, and a checkbox or switch of its own, takes no
   focus from a click, as in browsers that leave buttons alone.
+- **1.10** A control inside an item of a list, tree, grid, board or overflowing row keeps its focus,
+  and its menu stays open, while items before it come, go or scroll out.
 
 ## RC-FOCUS-2 Assistive technology
 

@@ -438,7 +438,7 @@ impl<'a> StepListEditor<'a> {
             action: None,
             by_keys: false,
         };
-        let shown = ui.push_id(&step_id, |ui| {
+        let shown = ui.scope_builder(crate::common::keyed(ui, &step_id), |ui| {
             if dragging {
                 ui.multiply_opacity(tokens.dragging_opacity);
             }

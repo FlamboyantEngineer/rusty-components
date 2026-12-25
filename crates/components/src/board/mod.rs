@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use egui::{
     Align, CornerRadius, Id, Key, Layout, Modifiers, Pos2, Rect, Response, Role, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -535,13 +535,15 @@ impl<T> Board<'_, T> {
                             run.theme.canvas(),
                         );
                         let mut cell_ui = ui.new_child(
-                            UiBuilder::new()
-                                .id_salt(("cell", lane_index, column_index))
-                                .max_rect(Rect::from_min_size(
-                                    rect.min,
-                                    vec2(rect.width(), f32::INFINITY),
-                                ))
-                                .layout(Layout::top_down(Align::Min)),
+                            crate::common::keyed(
+                                ui,
+                                ("cell", lane.map(|lane| &lane.id), &column.id),
+                            )
+                            .max_rect(Rect::from_min_size(
+                                rect.min,
+                                vec2(rect.width(), f32::INFINITY),
+                            ))
+                            .layout(Layout::top_down(Align::Min)),
                         );
                         cell_ui.spacing_mut().item_spacing.y = 0.0;
                         cell_ui.add_space(4.0);
@@ -852,8 +854,7 @@ impl<T> Board<'_, T> {
             Layout::left_to_right(Align::Center)
         };
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("column", &column.id))
+            crate::common::keyed(ui, ("column", &column.id))
                 .max_rect(inner)
                 .layout(layout),
         );
@@ -973,8 +974,7 @@ impl<T> Board<'_, T> {
             ui.allocate_exact_size(vec2(width.min(400.0), LANE_HEADER_HEIGHT), Sense::hover());
         let collapsed = memory.collapsed_lanes.contains(&lane.id);
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("lane", &lane.id))
+            crate::common::keyed(ui, ("lane", &lane.id))
                 .max_rect(rect.shrink2(vec2(0.0, 4.0)))
                 .layout(Layout::left_to_right(Align::Center)),
         );
@@ -1075,8 +1075,7 @@ impl<T> Board<'_, T> {
             let handle_rect = Rect::from_min_size(inner.min, vec2(16.0, 20.0));
             // A child, so the cell's cursor stays below the card.
             let mut handle_ui = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(("card-handle", key))
+                crate::common::keyed(ui, ("card-handle", key))
                     .max_rect(handle_rect)
                     .layout(Layout::left_to_right(Align::Min)),
             );
@@ -1090,8 +1089,7 @@ impl<T> Board<'_, T> {
             handle_response = Some(handle);
         }
         let mut content_ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("card-content", key))
+            crate::common::keyed(ui, ("card-content", key))
                 .max_rect(Rect::from_min_size(
                     inner.min,
                     vec2(inner.width(), f32::INFINITY),

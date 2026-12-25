@@ -4,7 +4,7 @@ use crate::common::{memory, setters};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use std::collections::BTreeSet;
 
-use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, pos2, vec2};
 use rusty_theme::Theme;
 
 use crate::{
@@ -235,8 +235,7 @@ impl CardGrid {
                     selected,
                 };
                 let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .id_salt(item_id.with("content"))
+                    crate::common::keyed(ui, item_id.with("content"))
                         .max_rect(Rect::from_min_size(
                             pos2(x, y),
                             vec2(cell_width, f32::INFINITY),
