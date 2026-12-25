@@ -36,6 +36,7 @@ use crate::common::part::{slice_part, str_part};
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{access::Describe as _, setters};
 use crate::prose_table::{CellAt, Part, TableCells};
+use crate::text_match::{TextMatchQuery, mark_job, published_query};
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
     ProseRow, ProseTable, Separator, TokenKind,
@@ -173,6 +174,9 @@ struct Context<'c, 'r> {
     /// The math among the pills.
     #[cfg(feature = "math")]
     math: MarkdownMath<'r>,
+    /// The query a search around the document published, whose hits its text marks
+    /// (RC-MARKDOWN-2.21).
+    query: Option<TextMatchQuery>,
     /// A counter that keys the links, images and tables in drawing order.
     next: usize,
     /// Counts the links and other focusable parts drawn or left out so far.
@@ -271,6 +275,7 @@ impl<'a> Markdown<'a> {
             chips,
             #[cfg(feature = "math")]
             math: self.math,
+            query: published_query(ui.ctx()),
             next: 0,
             stops: 0,
         };
@@ -587,6 +592,9 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
                             ..TextFormat::default()
                         },
                     );
+                    if let Some(query) = &context.query {
+                        mark_job(theme, &mut job, query);
+                    }
                     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
                     ui.painter().galley(rect.min, galley, theme.text());
@@ -1320,6 +1328,13 @@ fn layout_inlines(
         pieces.push(Piece::Text(run.piece));
     } else {
         run.flush(&mut pieces);
+    }
+    if let Some(query) = &context.query {
+        for piece in &mut pieces {
+            if let Piece::Text(piece) = piece {
+                mark_job(theme, &mut piece.job, query);
+            }
+        }
     }
     pieces
 }
