@@ -7,7 +7,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{focus_visible, galley, paint_focus_halo, setters},
+    common::{focus_visible, galley, memory, paint_focus_halo, setters},
 };
 
 /// Where a step stands (`data-status`).
@@ -206,9 +206,44 @@ impl Steps {
                 } else {
                     self.horizontal_list(ui, &statuses, current, &mut action);
                 }
+                self.hand_focus_on(ui, &statuses, current);
             })
             .response;
         StepsResponse { response, action }
+    }
+
+    /// Gives the focus of a step that was pressed, and as the current one is no button, to the
+    /// nearest step that is, one before it first (RC-FOCUS-1.5).
+    fn hand_focus_on(&self, ui: &Ui, statuses: &[StepStatus], current: Option<usize>) {
+        let key = ui.scope_id().with("focused-step");
+        let id_of = |index: usize| ui.scope_id().with(("step", index));
+        let focused = ui.memory(egui::Memory::focused);
+        let held = (0..self.items.len()).find(|&index| focused == Some(id_of(index)));
+        let left = memory::load::<usize>(ui.ctx(), key);
+        // egui takes the focus of the step as it draws it without a press.
+        if let (None, Some(left)) = (focused, left)
+            && current == Some(left)
+        {
+            let takes = |&index: &usize| {
+                let settled = statuses.get(index).is_some_and(|status| status.settled());
+                let enabled = self.items.get(index).is_some_and(|step| step.enabled);
+                index != left && settled && enabled
+            };
+            let mut nearest = (0..left).rev().chain(left..self.items.len());
+            if let Some(next) = nearest.find(takes)
+                && self.pressable
+                && self.enabled
+            {
+                ui.memory_mut(|memory| memory.request_focus(id_of(next)));
+            }
+        }
+        match held {
+            Some(index) => {
+                memory::store_if_changed(ui.ctx(), key, index);
+            }
+            None if left.is_some() => ui.data_mut(|data| data.remove::<usize>(key)),
+            None => {}
+        }
     }
 
     fn horizontal_list(

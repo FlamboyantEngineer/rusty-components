@@ -17,7 +17,8 @@
 ## RC-STEPS-2 Going back
 
 - **2.1** With `pressable`, settled steps other than the current one are buttons; pressing one
-  returns its index in `StepsResponse::action`. Disabled steps and `enabled(false)` refuse.
+  returns its index in `StepsResponse::action`. Disabled steps and `enabled(false)` refuse. A
+  pressed step that becomes the current one hands its focus to the nearest step that is a button.
 - **2.2** Several lists in one place are apart: each step of each has its own focus and node.
 
 ## RC-STEPS-3 Names

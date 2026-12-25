@@ -969,3 +969,78 @@ fn a_click_on_a_plain_button_takes_no_focus() {
     }
     assert!(*harness.state());
 }
+
+// RC-FOCUS-1.5, RC-STEPS-2.1: a step pressed to go back becomes the current one and hands its focus
+// to the step beside it, so Tab goes on from there.
+#[test]
+fn going_back_a_step_keeps_the_place() {
+    use rusty_components::{Step, Steps};
+    for vertical in [false, true] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, current: &mut String| {
+                let _ = ui.button("Before");
+                let names = ["One", "Two", "Three"];
+                let steps = Steps::new(names.map(|name| Step::new(name, name)))
+                    .current(current.clone())
+                    .pressable(true)
+                    .vertical(vertical);
+                if let Some(step) = steps.show(ui).action {
+                    *current = step;
+                }
+                let _ = ui.button("After");
+            },
+            "Three".to_owned(),
+        );
+        harness.run();
+        harness.focus(Role::Button, "Two Completed").run();
+        harness.press(Key::Enter).run();
+        assert_eq!(harness.state(), "Two");
+        assert!(harness.has_focus(Role::Button, "One Completed"));
+        harness.press(Key::Tab).run();
+        assert!(harness.has_focus(Role::Button, "After"));
+    }
+}
+
+// RC-FOCUS-1.5, RC-RELATION-COLUMNS-2.1: a walk started anew from an item with nothing on its side
+// goes on in the middle column, as one cut back by a crumb does.
+#[test]
+#[cfg(feature = "data-views")]
+fn a_walk_from_a_leaf_keeps_the_focus() {
+    use rusty_components::{RelationColumns, RelationDirection, RelationItem, RelationPath};
+    let next = |of: &RelationItem, direction: RelationDirection| {
+        let links = [("need", "goal"), ("goal", "check"), ("check", "end")];
+        links
+            .iter()
+            .filter_map(|(from, to)| match direction {
+                RelationDirection::Upstream => (*to == of.id).then_some(*from),
+                RelationDirection::Downstream => (*from == of.id).then_some(*to),
+            })
+            .map(|id| RelationItem::new(id, id))
+            .collect()
+    };
+    let mut harness = Harness::builder()
+        .with_size(vec2(1400.0, 500.0))
+        .build_ui_state(
+            move |ui, (start, path): &mut (RelationItem, RelationPath)| {
+                let shown = RelationColumns::new("walk", "Links", start).show(ui, path, next);
+                if let Some(id) = shown.action {
+                    *start = RelationItem::new(id.clone(), id);
+                    *path = RelationPath::default();
+                }
+            },
+            (RelationItem::new("goal", "goal"), RelationPath::default()),
+        );
+    harness.run();
+    harness.focus(Role::Row, "need, 0 upstream").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().0.id, "need");
+    assert!(harness.has_focus(Role::Row, "need"));
+
+    harness.focus(Role::Row, "goal, 1 downstream").run();
+    harness.press(Key::Space).run();
+    harness.click(Role::Row, "check, 1 downstream").run();
+    harness.focus(Role::Link, "goal").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().1.downstream, ["goal"]);
+    assert!(harness.has_focus(Role::Row, "need"));
+}
