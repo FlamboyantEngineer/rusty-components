@@ -1,8 +1,9 @@
 //! The pure pivot of records: groups by row and column fields and aggregates value fields per
 //! group, with row, column and grand totals computed from the records (RC-PIVOT-TABLE-1).
 
+use std::cell::Cell;
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::rc::Rc;
 
@@ -260,123 +261,244 @@ pub struct PivotResult {
 
 /// A level of the row groups being built: the groups still to build, the rows built so far and
 /// the group they belong in.
-struct Level<'t> {
-    pending: std::vec::IntoIter<(PivotKey, Vec<&'t Fact>)>,
+struct Level {
+    pending: std::vec::IntoIter<(PivotKey, Vec<u32>)>,
     built: Vec<PivotRow>,
     parent: Option<PivotRow>,
 }
 
-/// What the layout uses of a record: its key in each row field and in each column field, the key of
-/// the column it falls in, and what each value aggregates.
-struct Fact {
-    rows: Vec<PivotKey>,
-    columns: Vec<PivotKey>,
-    column: String,
-    values: Vec<CellValue>,
+/// Which of a number of places each record has: the keys of a field, or the columns.
+#[derive(Default)]
+struct Places {
+    /// The place of each record.
+    of: Vec<u32>,
+    /// Which part of [`Self::split`] a place went to; [`FREE`] between calls.
+    parts: Vec<Cell<u32>>,
 }
 
-impl Fact {
-    /// Reads each field `layout` uses once.
-    fn new(layout: &PivotLayout, read: impl Fn(&str) -> CellValue) -> Self {
-        let mut known: BTreeMap<&str, CellValue> = BTreeMap::new();
-        for field in layout.rows.iter().chain(&layout.columns) {
-            known.entry(field).or_insert_with(|| read(field));
+/// A place without a part.
+const FREE: u32 = u32::MAX;
+
+impl Places {
+    /// The `records` by their place, in the order the places first appear among them.
+    fn split(&self, records: &[u32]) -> Vec<(u32, Vec<u32>)> {
+        let mut parts: Vec<(u32, Vec<u32>)> = Vec::new();
+        for &record in records {
+            let place = self.of.get(record as usize).copied();
+            let Some((place, part)) =
+                place.and_then(|place| Some((place, self.parts.get(place as usize)?)))
+            else {
+                continue;
+            };
+            if part.get() == FREE {
+                part.set(number(parts.len()));
+                parts.push((place, Vec::new()));
+            }
+            if let Some((_, members)) = parts.get_mut(part.get() as usize) {
+                members.push(record);
+            }
         }
-        for value in &layout.values {
-            let field = value.field.as_str();
-            known.entry(field).or_insert_with(|| read(field));
+        for (place, _) in &parts {
+            if let Some(part) = self.parts.get(*place as usize) {
+                part.set(FREE);
+            }
         }
-        let keys = |fields: &[String]| -> Vec<PivotKey> {
-            let values = fields.iter().filter_map(|field| known.get(field.as_str()));
-            values.map(PivotKey::of).collect()
+        parts
+    }
+}
+
+/// A count of records or keys as the number they are kept by.
+fn number(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(FREE)
+}
+
+/// A row or column field: each key its records have, kept once.
+#[derive(Default)]
+struct KeyField {
+    keys: Vec<PivotKey>,
+    /// Where each key sorts; keys that compare equal share a rank.
+    ranks: Vec<u32>,
+    places: Places,
+}
+
+impl KeyField {
+    /// The `records` by their key, groups in key order, equal keys as they first appear.
+    fn group(&self, records: &[u32]) -> Vec<(PivotKey, Vec<u32>)> {
+        let mut parts = self.places.split(records);
+        parts.order_by_key(|(place, _)| self.ranks.get(*place as usize).copied());
+        parts
+            .into_iter()
+            .filter_map(|(place, members)| Some((self.keys.get(place as usize)?.clone(), members)))
+            .collect()
+    }
+}
+
+/// Collects the keys of a [`KeyField`], finding each by what its JSON tells apart.
+#[derive(Default)]
+struct KeyReader {
+    field: KeyField,
+    texts: HashMap<String, u32>,
+    numbers: HashMap<u64, u32>,
+    yes: Option<u32>,
+    no: Option<u32>,
+    empty: Option<u32>,
+}
+
+impl KeyReader {
+    /// Notes the key of the next record.
+    fn push(&mut self, value: &CellValue) {
+        let known = match value {
+            CellValue::Text(text) => self.texts.get(text.as_str()).copied(),
+            CellValue::Empty | CellValue::Number(_) | CellValue::Bool(_) | CellValue::Date(_) => {
+                None
+            }
         };
-        let columns = keys(&layout.columns);
+        let place = known.unwrap_or_else(|| self.place(PivotKey::of(value)));
+        self.field.places.of.push(place);
+    }
+
+    /// The place of `key`, a new one for a key not seen before.
+    fn place(&mut self, key: PivotKey) -> u32 {
+        let next = number(self.field.keys.len());
+        let place = match &key {
+            // JSON writes no negative zero.
+            PivotKey::Number(value) => *self.numbers.entry((value + 0.0).to_bits()).or_insert(next),
+            PivotKey::Text(text) => *self.texts.entry(text.clone()).or_insert(next),
+            PivotKey::Bool(true) => *self.yes.get_or_insert(next),
+            PivotKey::Bool(false) => *self.no.get_or_insert(next),
+            PivotKey::Empty => *self.empty.get_or_insert(next),
+        };
+        if place == next {
+            self.field.keys.push(key);
+        }
+        place
+    }
+
+    /// The field, its keys ranked.
+    fn finish(self) -> KeyField {
+        let mut field = self.field;
+        let mut sorted: Vec<(usize, &PivotKey)> = field.keys.iter().enumerate().collect();
+        sorted.order_by(|a, b| compare_pivot_keys(a.1, b.1));
+        let mut ranks = vec![0; sorted.len()];
+        let mut before: Option<&PivotKey> = None;
+        let mut rank = 0;
+        for (place, key) in sorted {
+            if before.is_some_and(|before| compare_pivot_keys(before, key).is_ne()) {
+                rank += 1;
+            }
+            before = Some(key);
+            if let Some(slot) = ranks.get_mut(place) {
+                *slot = rank;
+            }
+        }
+        field.ranks = ranks;
+        field.places.parts = vec![Cell::new(FREE); field.keys.len()];
+        field
+    }
+}
+
+/// The layout the records are pivoted by, and what it uses of them, a list for each field.
+struct Pivoting<'r> {
+    layout: &'r PivotLayout,
+    rows: Vec<Rc<KeyField>>,
+    columns: Vec<Rc<KeyField>>,
+    /// The values each value of the layout aggregates, one a record.
+    values: Vec<Rc<Vec<CellValue>>>,
+    /// The column each record falls in, and each column's key.
+    column: Places,
+    column_keys: Vec<String>,
+}
+
+impl<'r> Pivoting<'r> {
+    /// Reads each field `layout` uses once a record.
+    fn new<T>(
+        records: &[T],
+        read: impl Fn(&T, &str) -> CellValue,
+        layout: &'r PivotLayout,
+    ) -> Self {
+        let mut keys: BTreeMap<&str, Rc<KeyField>> = BTreeMap::new();
+        let mut values: BTreeMap<&str, Rc<Vec<CellValue>>> = BTreeMap::new();
+        let aggregated = |field: &str| layout.values.iter().any(|value| value.field == field);
+        for field in layout.rows.iter().chain(&layout.columns) {
+            if keys.contains_key(field.as_str()) {
+                continue;
+            }
+            let mut reader = KeyReader::default();
+            let mut kept = Vec::new();
+            for record in records {
+                let value = read(record, field);
+                reader.push(&value);
+                if aggregated(field) {
+                    kept.push(value);
+                }
+            }
+            keys.insert(field, Rc::new(reader.finish()));
+            if aggregated(field) {
+                values.insert(field, Rc::new(kept));
+            }
+        }
+        for PivotValue { field, .. } in &layout.values {
+            values.entry(field).or_insert_with(|| {
+                Rc::new(records.iter().map(|record| read(record, field)).collect())
+            });
+        }
+        let fields = |names: &[String]| -> Vec<Rc<KeyField>> {
+            let fields = names.iter().filter_map(|name| keys.get(name.as_str()));
+            fields.cloned().collect()
+        };
+        let columns = fields(&layout.columns);
+        let (column, column_keys) = column_places(records.len(), &columns);
         Self {
-            rows: keys(&layout.rows),
-            column: pivot_path_key(&columns),
+            layout,
+            rows: fields(&layout.rows),
             columns,
             values: layout
                 .values
                 .iter()
-                .filter_map(|value| known.get(value.field.as_str()).cloned())
+                .filter_map(|value| values.get(value.field.as_str()).cloned())
                 .collect(),
+            column,
+            column_keys,
         }
     }
-}
 
-/// The layout the records are pivoted by.
-struct Pivoting<'r> {
-    layout: &'r PivotLayout,
-}
-
-impl Pivoting<'_> {
-    /// The records grouped by the `key` each has, groups in key order.
-    fn group<'t>(
-        records: &[&'t Fact],
-        key: impl Fn(&'t Fact) -> Option<&'t PivotKey>,
-    ) -> Vec<(PivotKey, Vec<&'t Fact>)> {
-        let mut groups: Vec<(PivotKey, Vec<&'t Fact>)> = Vec::new();
-        let mut index: BTreeMap<String, usize> = BTreeMap::new();
-        for &record in records {
-            let Some(key) = key(record) else {
-                continue;
-            };
-            let mut json = String::new();
-            key.write_json(&mut json);
-            let at = *index.entry(json).or_insert_with(|| {
-                groups.push((key.clone(), Vec::new()));
-                groups.len() - 1
-            });
-            if let Some((_, members)) = groups.get_mut(at) {
-                members.push(record);
-            }
-        }
-        groups.order_by(|a, b| compare_pivot_keys(&a.0, &b.0));
-        groups
-    }
-
-    fn aggregate_all(&self, records: &[&Fact]) -> PivotAggregates {
+    fn aggregate_all(&self, records: &[u32]) -> PivotAggregates {
         self.layout
             .values
             .iter()
-            .enumerate()
-            .map(|(at, value)| {
-                let values: Vec<&CellValue> = records
-                    .iter()
-                    .filter_map(|record| record.values.get(at))
-                    .collect();
-                aggregate_values(&values, &value.aggregate)
+            .zip(&self.values)
+            .map(|(value, read)| {
+                let values = records.iter().filter_map(|&at| read.get(at as usize));
+                aggregate_values(values, &value.aggregate)
             })
             .collect()
     }
 
     /// The aggregates of records in each column they fall in, by column key.
-    fn aggregate_columns(&self, records: &[&Fact]) -> BTreeMap<String, PivotAggregates> {
-        let mut by_column: BTreeMap<&str, Vec<&Fact>> = BTreeMap::new();
-        for &record in records {
-            by_column.entry(&record.column).or_default().push(record);
-        }
-        by_column
+    fn aggregate_columns(&self, records: &[u32]) -> BTreeMap<String, PivotAggregates> {
+        self.column
+            .split(records)
             .into_iter()
-            .map(|(key, members)| (key.to_owned(), self.aggregate_all(&members)))
+            .filter_map(|(column, members)| {
+                let key = self.column_keys.get(column as usize)?;
+                Some((key.clone(), self.aggregate_all(&members)))
+            })
             .collect()
     }
 
     /// Every combination of column keys the records hold, walked with a stack.
-    fn columns(&self, records: &[&Fact]) -> Vec<PivotColumn> {
+    fn columns(&self, records: &[u32]) -> Vec<PivotColumn> {
         let mut columns = Vec::new();
-        let mut stack: Vec<(Vec<PivotKey>, Vec<&Fact>)> = vec![(Vec::new(), records.to_vec())];
+        let mut stack: Vec<(Vec<PivotKey>, Vec<u32>)> = vec![(Vec::new(), records.to_vec())];
         while let Some((path, members)) = stack.pop() {
-            let depth = path.len();
-            if depth >= self.layout.columns.len() {
+            let Some(field) = self.columns.get(path.len()) else {
                 columns.push(PivotColumn {
                     key: pivot_path_key(&path),
                     path,
                 });
                 continue;
-            }
-            let groups = Self::group(&members, |record| record.columns.get(depth));
-            for (key, group) in groups.into_iter().rev() {
+            };
+            for (key, group) in field.group(&members).into_iter().rev() {
                 let mut next = path.clone();
                 next.push(key);
                 stack.push((next, group));
@@ -386,12 +508,12 @@ impl Pivoting<'_> {
     }
 
     /// The row groups under `parent`, nested, built with an explicit stack of levels.
-    fn rows(&self, records: &[&Fact]) -> Vec<PivotRow> {
-        if self.layout.rows.is_empty() {
+    fn rows(&self, records: &[u32]) -> Vec<PivotRow> {
+        let Some(outermost) = self.rows.first() else {
             return Vec::new();
-        }
+        };
         let mut levels = vec![Level {
-            pending: Self::group(records, |record| record.rows.first()).into_iter(),
+            pending: outermost.group(records).into_iter(),
             built: Vec::new(),
             parent: None,
         }];
@@ -415,10 +537,9 @@ impl Pivoting<'_> {
                     total: self.aggregate_all(&members),
                     children: Vec::new(),
                 };
-                if depth + 1 < self.layout.rows.len() {
-                    let groups = Self::group(&members, |record| record.rows.get(depth + 1));
+                if let Some(inner) = self.rows.get(depth + 1) {
                     levels.push(Level {
-                        pending: groups.into_iter(),
+                        pending: inner.group(&members).into_iter(),
                         built: Vec::new(),
                         parent: Some(row),
                     });
@@ -441,17 +562,41 @@ impl Pivoting<'_> {
     }
 }
 
+/// The column each of `count` records falls in by its keys in `fields`, and each column's key.
+fn column_places(count: usize, fields: &[Rc<KeyField>]) -> (Places, Vec<String>) {
+    let mut of = vec![0; count];
+    let mut paths: Vec<Vec<PivotKey>> = vec![Vec::new()];
+    for field in fields {
+        let mut known: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut longer: Vec<Vec<PivotKey>> = Vec::new();
+        for (column, &key) in of.iter_mut().zip(&field.places.of) {
+            let outer = *column;
+            *column = *known.entry((outer, key)).or_insert_with(|| {
+                let mut path = paths.get(outer as usize).cloned().unwrap_or_default();
+                path.extend(field.keys.get(key as usize).cloned());
+                longer.push(path);
+                number(longer.len() - 1)
+            });
+        }
+        paths = longer;
+    }
+    let parts = vec![Cell::new(FREE); paths.len()];
+    let keys = paths.iter().map(|path| pivot_path_key(path)).collect();
+    (Places { of, parts }, keys)
+}
+
 /// A summary of the finite numbers among values.
-fn aggregate_values(values: &[&CellValue], aggregate: &PivotAggregate) -> Option<f64> {
-    let numbers = || values.iter().filter_map(|value| value.finite());
+fn aggregate_values<'v>(
+    values: impl Iterator<Item = &'v CellValue> + Clone,
+    aggregate: &PivotAggregate,
+) -> Option<f64> {
+    let numbers = || values.clone().filter_map(CellValue::finite);
     match aggregate {
         PivotAggregate::Custom(function) => {
-            let values: Vec<CellValue> = values.iter().map(|&value| value.clone()).collect();
+            let values: Vec<CellValue> = values.cloned().collect();
             function(&values)
         }
-        PivotAggregate::Count => {
-            Some(values.iter().filter(|value| !is_empty(value)).count() as f64)
-        }
+        PivotAggregate::Count => Some(values.filter(|value| !is_empty(value)).count() as f64),
         PivotAggregate::Sum => numbers().reduce(|a, b| a + b),
         PivotAggregate::Min => numbers().reduce(f64::min),
         PivotAggregate::Max => numbers().reduce(f64::max),
@@ -491,12 +636,8 @@ pub fn pivot<T>(
     read: impl Fn(&T, &str) -> CellValue,
     layout: &PivotLayout,
 ) -> PivotResult {
-    let facts: Vec<Fact> = records
-        .iter()
-        .map(|record| Fact::new(layout, |field| read(record, field)))
-        .collect();
-    let at = Pivoting { layout };
-    let all: Vec<&Fact> = facts.iter().collect();
+    let at = Pivoting::new(records, read, layout);
+    let all: Vec<u32> = (0..number(records.len())).collect();
     PivotResult {
         rows: at.rows(&all),
         columns: at.columns(&all),
@@ -748,5 +889,38 @@ mod tests {
         );
         assert_eq!(result.grand_total, vec![Some(3.0), Some(2.0)]);
         assert_eq!(reads.get(), 2 * 3, "two records of three fields");
+    }
+
+    // RC-PIVOT-TABLE-1.1: however many records share a key, it is kept once, as is a column's.
+    #[test]
+    fn a_key_many_records_share_is_kept_once() {
+        let names = ["Ada", "ada", "Ben"];
+        let records: Vec<Record> = (0..3000)
+            .map(|at| {
+                let side = CellValue::Number(if at % 2 == 0 { 0.0 } else { -0.0 });
+                Record(vec![
+                    ("key", CellValue::Text(names[at % 3].into())),
+                    ("side", side),
+                ])
+            })
+            .collect();
+        let layout = layout(
+            &["key"],
+            &["side", "key"],
+            vec![PivotValue::new("side", PivotAggregate::Count)],
+        );
+        let read_records = Pivoting::new(&records, read, &layout);
+        assert_eq!(read_records.rows[0].keys.len(), 3);
+        // Names that differ only in case share a place in the order and stay apart.
+        assert_eq!(read_records.rows[0].ranks, [0, 0, 1]);
+        assert_eq!(
+            read_records.column_keys,
+            ["[0,\"Ada\"]", "[0,\"ada\"]", "[0,\"Ben\"]"]
+        );
+        let result = pivot(&records, read, &layout);
+        let rows: Vec<&str> = result.rows.iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(rows, ["[\"Ada\"]", "[\"ada\"]", "[\"Ben\"]"]);
+        assert_eq!(result.rows[1].total, [Some(1000.0)]);
+        assert_eq!(result.rows[1].cells.len(), 1);
     }
 }
