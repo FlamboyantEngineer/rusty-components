@@ -1105,3 +1105,53 @@ fn an_outline_draws_the_entries_in_view() {
     assert!(all > 400, "a reader meets every entry: {all}");
     assert!(few < all / 4, "{few} of {all} widgets");
 }
+
+// RC-OUTLINE-4.2: a toggle is forgotten with its heading: one that comes back starts as
+// `collapse_below_level` says.
+#[test]
+fn an_outline_forgets_the_toggle_of_a_heading_that_left() {
+    let mut harness = Harness::new_ui_state(
+        |ui, there: &mut bool| {
+            let mut headings = headings();
+            headings.retain(|heading| *there || heading.id != "model" && heading.id != "views");
+            let _ = Outline::new("forgetful", &headings)
+                .collapse_below_level(2)
+                .show(ui);
+        },
+        true,
+    );
+    harness.run();
+    harness.click(Role::Button, "Sections in Model").run();
+    assert!(harness.shows_label("Views"));
+    *harness.state_mut() = false;
+    harness.run();
+    assert!(!harness.shows_label("Model"));
+    *harness.state_mut() = true;
+    harness.run();
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Sections in Model"),
+        Some(false)
+    );
+    assert!(!harness.shows_label("Views"));
+}
+
+// RC-OUTLINE-1.2, RC-OUTLINE-1.3: each level stands 14 px further in, its number muted before it.
+#[test]
+fn an_outline_steps_14_px_a_level_with_muted_numbers() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Outline::new("steps", &headings())
+            .numbered(NumberOptions::default())
+            .show(ui);
+    });
+    harness.run();
+    let muted = rusty_theme::Theme::of_ctx(&harness.ctx).muted();
+    let numbers =
+        ["2", "2.1", "2.1.1"].map(|number| crate::drawing::painted_text(&harness, number));
+    for pair in numbers.windows(2) {
+        let step = pair[1].rect.left() - pair[0].rect.left();
+        assert!((step - 14.0).abs() < 0.5, "{step}");
+    }
+    for number in &numbers {
+        assert_eq!(number.color, muted, "{}", number.text);
+    }
+}
