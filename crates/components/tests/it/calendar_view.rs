@@ -664,6 +664,7 @@ fn the_focused_day_stops_at_the_ends() {
 fn the_day_view_shows_one_day() {
     let mut harness = calendar(book(CalendarViewKind::Day));
     harness.run();
+    harness.get_by_role_and_label(Role::Group, "Team");
     assert_eq!(harness.query_all_by_role(Role::ColumnHeader).count(), 1);
     harness.get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM");
     assert!(harness.query_by_label_contains("Retro").is_none());

@@ -204,6 +204,12 @@ fn jump_buttons() {
     assert!(harness.has_focus(Role::Region, "Conversation"));
     harness.click(Role::Button, "Jump to latest").run_steps(6);
     assert!(visible(&harness, "m19"));
+    // Where the scroller follows nothing the button brings the end into view too.
+    let mut harness = self::harness(host(20, ScrollerMode::None, ScrollerOpening::Start));
+    harness.run_steps(6);
+    assert!(!visible(&harness, "m19"));
+    harness.click(Role::Button, "Jump to latest").run_steps(6);
+    assert!(visible(&harness, "m19"));
 }
 
 // RC-MESSAGE-SCROLLER-1.2: a completed arrival is announced; a streaming one once it completes.

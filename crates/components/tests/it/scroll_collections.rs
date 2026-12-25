@@ -187,6 +187,8 @@ fn outline_follows_entries() {
     assert_eq!(harness.state().followed, ["model"]);
     assert_eq!(harness.state().current.as_deref(), Some("model"));
     assert_eq!(harness.state().reasons, [CurrentReason::Follow]);
+    // RC-OUTLINE-5.1: the arrows go on from the entry that was pressed.
+    assert!(harness.has_focus(Role::Link, "Model"));
 }
 
 // RC-OUTLINE-2.2: a tracked heading becomes current for scroll, and a followed entry holds until

@@ -932,6 +932,8 @@ fn detail_rows_draw_the_owner_content_and_are_never_selected() {
         .map(|node| node.rect().min.y)
         .fold(f32::INFINITY, f32::min);
     assert!(detail.rect().min.y > wheel);
+    let named = harness.query_all_by_role_and_label(Role::Row, "Wheel");
+    assert_eq!(named.count(), 2, "the row and its details");
     detail.click();
     harness.run();
     assert_eq!(harness.state().state.selected, BTreeSet::new());
