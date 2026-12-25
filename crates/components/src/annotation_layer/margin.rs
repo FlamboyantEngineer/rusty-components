@@ -578,19 +578,8 @@ fn draw_marker(
     };
     if state.orphaned {
         // `border-style: dashed` around the round marker.
-        let ring = MARKER_SIZE / 2.0 - 0.5;
-        let points: Vec<Pos2> = (0..=48)
-            .map(|step| {
-                let angle = step as f32 / 48.0 * std::f32::consts::TAU;
-                rect.center() + egui::Vec2::angled(angle) * ring
-            })
-            .collect();
-        painter.extend(Shape::dashed_line(
-            &points,
-            Stroke::new(1.0, border),
-            3.0,
-            3.0,
-        ));
+        let stroke = Stroke::new(1.0, border);
+        painter.extend(crate::common::dashed_pill(rect.shrink(0.5), stroke));
     } else {
         painter.rect_stroke(
             rect,

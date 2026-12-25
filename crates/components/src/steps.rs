@@ -489,18 +489,8 @@ impl Steps {
         };
         painter.circle_filled(center, 10.0, fill);
         if status == StepStatus::Skipped {
-            let points: Vec<egui::Pos2> = (0..=48)
-                .map(|step| {
-                    let angle = step as f32 / 48.0 * std::f32::consts::TAU;
-                    center + vec2(angle.cos(), angle.sin()) * 9.5
-                })
-                .collect();
-            painter.extend(egui::Shape::dashed_line(
-                &points,
-                Stroke::new(1.0, border),
-                3.0,
-                2.0,
-            ));
+            let ring = Rect::from_center_size(center, Vec2::splat(19.0));
+            painter.extend(crate::common::dashed_pill(ring, Stroke::new(1.0, border)));
         } else {
             crate::common::paint_ring(
                 painter,

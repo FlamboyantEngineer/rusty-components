@@ -476,37 +476,11 @@ fn remove_button(ui: &mut Ui, rect: Rect, label: &str) -> bool {
 /// The chip's 1-pixel border, dashed while incomplete.
 fn paint_border(ui: &Ui, rect: Rect, corner: CornerRadius, color: egui::Color32, dashed: bool) {
     let stroke = Stroke::new(1.0, color);
-    if !dashed {
+    if dashed {
+        let pill = crate::common::dashed_pill(rect.shrink(0.5), stroke);
+        ui.painter().extend(pill);
+    } else {
         ui.painter()
             .rect_stroke(rect, corner, stroke, StrokeKind::Inside);
-        return;
     }
-    let inner = rect.shrink(0.5);
-    let radius = inner.height() / 2.0;
-    let mut points = Vec::new();
-    // Top edge, right cap, bottom edge, left cap, as one closed path.
-    let steps = 12;
-    let left = inner.min.x + radius;
-    let right = inner.max.x - radius;
-    let center_y = inner.center().y;
-    for step in 0..=steps {
-        let angle =
-            -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * step as f32 / steps as f32;
-        points.push(pos2(
-            right + radius * angle.cos(),
-            center_y + radius * angle.sin(),
-        ));
-    }
-    for step in 0..=steps {
-        let angle = std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * step as f32 / steps as f32;
-        points.push(pos2(
-            left + radius * angle.cos(),
-            center_y + radius * angle.sin(),
-        ));
-    }
-    if let Some(&first) = points.first() {
-        points.push(first);
-    }
-    ui.painter()
-        .extend(egui::Shape::dashed_line(&points, stroke, 4.0, 3.0));
 }

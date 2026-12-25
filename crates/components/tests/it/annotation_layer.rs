@@ -855,3 +855,23 @@ fn rc_annotation_layer_2_12_cards_appear_in_their_places() {
     harness.state_mut().away = false;
     super::first_frame::assert_stands_from_here("cards", &mut harness);
 }
+
+// RC-ANNOTATION-LAYER-2.5: the marker of an orphaned annotation is a ring of even dashes.
+#[test]
+fn an_orphaned_marker_is_edged_in_even_dashes() {
+    let mut harness = layer(Review {
+        annotations: vec![Annotation::target("gone", "nowhere on the page")],
+        presentation: AnnotationPresentation::Icons,
+        ..review()
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let marker = harness.rect_of(Role::Button, "Annotation 1 of 1");
+    let dashes = crate::widgets::lines_in(&harness, theme.border());
+    // 3 px on 3 px round a ring 27 px across.
+    assert_eq!(dashes.len(), 14);
+    for at in dashes.iter().flatten() {
+        let off = at.distance(marker.center()) - 13.5;
+        assert!(off.abs() < 0.1, "{off} px off the ring");
+    }
+}

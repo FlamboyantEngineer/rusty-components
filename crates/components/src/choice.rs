@@ -12,7 +12,7 @@ use crate::common::rove::{Group, focus_clicked};
 use crate::common::{part::slice_part, setters};
 use crate::{
     Glyph,
-    common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
+    common::{access::accesskit_node, dashed_pill, focus_visible, galley, paint_focus_inset, wrapping_galley},
 };
 
 /// The outline ui-components draws 2 pixels off a focused mark (`outline-offset: 2px`).
@@ -415,18 +415,6 @@ pub(crate) struct RadioMark {
     pub read_only: bool,
 }
 
-/// `border-style: dashed` around the ring of a radio as wide as `rect`.
-fn dashed_ring(rect: Rect, stroke: Stroke) -> Vec<Shape> {
-    let radius = rect.width() / 2.0 - stroke.width / 2.0;
-    let points: Vec<_> = (0..=32)
-        .map(|step| {
-            let angle = step as f32 / 32.0 * std::f32::consts::TAU;
-            rect.center() + radius * vec2(angle.cos(), angle.sin())
-        })
-        .collect();
-    Shape::dashed_line(&points, stroke, 2.0, 2.0)
-}
-
 /// Paints a radio's ring into `rect`, its transition named by the radio's `id`, and returns its
 /// corner for the focus outline.
 pub(crate) fn paint_radio_mark(
@@ -461,7 +449,8 @@ pub(crate) fn paint_radio_mark(
             // `border: 1px dashed var(--ref-accent)`, and the filled ring a pixel inside it
             // (`inset: 1px; border-width: calc(size * 0.3 - 1px)`): the edge and that pixel are
             // taken half from the ring and half from the dot.
-            painter.extend(dashed_ring(rect, Stroke::new(1.0, accent)));
+            let stroke = Stroke::new(1.0, accent);
+            painter.extend(dashed_pill(rect.shrink(0.5), stroke));
             disc -= 2.0;
             dot -= 1.0;
         }
@@ -479,7 +468,7 @@ pub(crate) fn paint_radio_mark(
         painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
         let stroke = Stroke::new(width, fade(border));
         if look.read_only {
-            painter.extend(dashed_ring(rect, stroke));
+            painter.extend(dashed_pill(rect.shrink(stroke.width / 2.0), stroke));
         } else {
             crate::common::paint_ring(
                 painter,
@@ -583,44 +572,6 @@ pub(crate) fn switch_size(size: Size) -> (f32, f32, f32) {
         Size::Md => (30.0, 18.0, 10.0),
         Size::Lg => (34.0, 20.0, 12.0),
     }
-}
-
-/// `border-style: dashed` along a pill whose stroke's middle is `rect`: dashes about 3 pixels long
-/// and as far apart, a whole number of them all the way round, each one bent line.
-fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<Shape> {
-    // Short enough that a piece of the smallest arc looks round.
-    const PIECE: f32 = 0.5;
-    let radius = rect.height() / 2.0;
-    let straight = (rect.width() - rect.height()).max(0.0);
-    let arc = std::f32::consts::PI * radius;
-    let length = 2.0 * (straight + arc);
-    // The point `at` pixels clockwise from the left end of the top edge.
-    let point = |at: f32| {
-        let (half, side) = if at < straight + arc {
-            (at, 1.0)
-        } else {
-            (at - straight - arc, -1.0)
-        };
-        let offset = if half < straight {
-            vec2(half - straight / 2.0, -radius)
-        } else {
-            let (sin, cos) = ((half - straight) / radius).sin_cos();
-            vec2(straight / 2.0 + radius * sin, -radius * cos)
-        };
-        rect.center() + side * offset
-    };
-    let count = (length / 6.0).round().max(1.0);
-    let dash = length / count / 2.0;
-    let pieces = (dash / PIECE).ceil().max(1.0);
-    (0..count as usize)
-        .map(|index| {
-            let start = index as f32 * dash * 2.0;
-            let points = (0..=pieces as usize)
-                .map(|piece| point(start + dash * piece as f32 / pieces))
-                .collect();
-            Shape::line(points, stroke)
-        })
-        .collect()
 }
 
 /// What a switch shows; `on` is `None` while its value is unset.

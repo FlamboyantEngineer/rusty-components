@@ -409,6 +409,45 @@ pub(crate) fn dashed_rect(
     egui::Shape::dashed_line(&rect_outline(rect, corner), stroke, dash, gap)
 }
 
+/// `border-style: dashed` along a pill whose stroke's middle is `rect`, a circle where it is
+/// square: dashes about 3 pixels long
+/// and as far apart, a whole number of them all the way round, each one bent line.
+pub(crate) fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<egui::Shape> {
+    // Short enough that a piece of the smallest arc looks round.
+    const PIECE: f32 = 0.5;
+    let radius = rect.height() / 2.0;
+    let straight = (rect.width() - rect.height()).max(0.0);
+    let arc = std::f32::consts::PI * radius;
+    let length = 2.0 * (straight + arc);
+    // The point `at` pixels clockwise from the left end of the top edge.
+    let point = |at: f32| {
+        let (half, side) = if at < straight + arc {
+            (at, 1.0)
+        } else {
+            (at - straight - arc, -1.0)
+        };
+        let offset = if half < straight {
+            egui::vec2(half - straight / 2.0, -radius)
+        } else {
+            let (sin, cos) = ((half - straight) / radius).sin_cos();
+            egui::vec2(straight / 2.0 + radius * sin, -radius * cos)
+        };
+        rect.center() + side * offset
+    };
+    let count = (length / 6.0).round().max(1.0);
+    let dash = length / count / 2.0;
+    let pieces = (dash / PIECE).ceil().max(1.0);
+    (0..count as usize)
+        .map(|index| {
+            let start = index as f32 * dash * 2.0;
+            let points = (0..=pieces as usize)
+                .map(|piece| point(start + dash * piece as f32 / pieces))
+                .collect();
+            egui::Shape::line(points, stroke)
+        })
+        .collect()
+}
+
 /// A dashed line along `path`, as [`egui::Shape::dashed_line`] draws it, with only the dashes near
 /// `clip`: a line as long as a year axis, or one that leaves a zoomed plot far behind, would
 /// otherwise make millions of them. They stand where they would on the whole path.

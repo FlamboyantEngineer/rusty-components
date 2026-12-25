@@ -1323,7 +1323,7 @@ fn a_disabled_switch_has_no_darker_edge() {
 }
 
 /// The lines painted in `color`: the points of each.
-fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
+pub(crate) fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
     harness
         .output()
         .shapes
@@ -1474,19 +1474,23 @@ fn a_read_only_radio_shows_its_dashes() {
                 let (center, disc) = discs[0];
                 let dot = side / 2.0 - (side * 0.3).floor();
                 if !read_only {
-                    assert_eq!(dash_ends_in(&harness, theme.accent()), [], "{what}");
-                    assert_eq!(dash_ends_in(&harness, theme.border_strong()), [], "{what}");
+                    for edge in [theme.accent(), theme.border_strong()] {
+                        assert_eq!(lines_in(&harness, edge).len(), 0, "{what}");
+                    }
                     assert_eq!(disc, side / 2.0, "{what}");
                     assert!(has_dot(&harness, center, dot), "{what}");
                     continue;
                 }
                 for edge in [theme.accent(), theme.border_strong()] {
-                    let ends = dash_ends_in(&harness, edge);
-                    assert!(ends.len() >= 16, "{what}: {} ends", ends.len());
-                    let edge = egui::Rect::from_points(&ends).expand(0.5);
+                    // Dashes 3 px long and 3 px apart, a whole number of them.
+                    let dashes = lines_in(&harness, edge);
+                    let around = std::f32::consts::PI * (side - 1.0);
+                    assert_eq!(dashes.len(), (around / 6.0).round() as usize, "{what}");
+                    let points: Vec<egui::Pos2> = dashes.into_iter().flatten().collect();
+                    let edge = egui::Rect::from_points(&points).expand(0.5);
                     assert!((edge.width() - side).abs() < 0.6, "{what}: {edge:?}");
                 }
-                for end in dash_ends_in(&harness, theme.accent()) {
+                for end in lines_in(&harness, theme.accent()).into_iter().flatten() {
                     // The dashes reach half a pixel further in than their middle.
                     let gap = end.distance(center) - 0.5 - disc;
                     assert!((gap - 1.0).abs() < 0.1, "{what}: a gap of {gap}");

@@ -391,8 +391,8 @@ fn a_read_only_questionnaire_edges_its_radios_in_dashes() {
         harness.run();
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
         for color in [theme.accent(), theme.border_strong()] {
-            let dashes = dash_ends_in(&harness, color);
-            assert_eq!(dashes.len() >= 16, read_only, "{color:?}: {dashes:?}");
+            let dashes = crate::widgets::lines_in(&harness, color);
+            assert_eq!(dashes.len() >= 4, read_only, "{color:?}: {dashes:?}");
         }
     }
 }
