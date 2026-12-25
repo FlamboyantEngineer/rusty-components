@@ -5,10 +5,10 @@ pub(crate) mod salts;
 
 use egui::{
     Align, Align2, CornerRadius, CursorIcon, Key, Layout, Rect, Response, Role, ScrollArea, Sense,
-    Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
     scroll_area::ScrollBarVisibility, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use self::salts::Salt;
 use crate::common::memory;
@@ -18,7 +18,10 @@ use crate::common::{keys::removal_pressed, setters};
 use crate::fit::Arrows;
 use crate::{
     DropPosition, Glyph,
-    common::{drag_dropped, focus_visible, galley, paint_focus_inset, reorder::alt_step, touch},
+    common::{
+        drag_dropped, focus_visible, galley, paint_focus_halo, paint_focus_inset,
+        reorder::alt_step, touch,
+    },
     menu::{Menu, MenuItem, context_menu_opened},
     strings,
     text::Badge,
@@ -353,6 +356,85 @@ struct Strip<'s> {
     salts: Option<Vec<Salt>>,
 }
 
+/// The measures of a strip of tabs, by its size and flavor.
+#[derive(Clone, Copy)]
+struct StripLook {
+    /// The shadcn look: a muted pill with the selected tab raised as a chip (RC-TABS-1.12).
+    pill: bool,
+    /// The list's padding.
+    inset: f32,
+    /// A tab's height and side padding.
+    height: f32,
+    padding: f32,
+    font_size: f32,
+}
+
+impl StripLook {
+    fn new(size: Size, theme: &Theme) -> Self {
+        let tokens = theme.tokens;
+        let (height, padding, font_size) = match size {
+            Size::Xs | Size::Sm => (30.0, 10.0, tokens.font_size_sm),
+            Size::Md => (36.0, 12.0, tokens.font_size_md),
+            Size::Lg => (42.0, 16.0, tokens.font_size),
+        };
+        match theme.flavor {
+            Flavor::Reference => Self {
+                pill: false,
+                inset: 0.0,
+                height,
+                padding,
+                font_size,
+            },
+            // labs/shadcn/tabs.css: `.ui-tabs__list { height: control; padding: 3px }`, a tab 7 px
+            // lower than the control, its `padding: 2px 6px` (8 at lg) inside a 1 px border.
+            Flavor::Shadcn => Self {
+                pill: true,
+                inset: 3.0,
+                height: size.control_height(tokens) - 7.0,
+                padding: if size == Size::Lg { 9.0 } else { 7.0 },
+                font_size,
+            },
+        }
+    }
+
+    /// The painter of a tab: in the pill it reaches into the list's padding, to its `bounds`.
+    fn painter(self, ui: &Ui, bounds: Rect) -> egui::Painter {
+        if self.pill {
+            ui.painter().with_clip_rect(bounds)
+        } else {
+            ui.painter().clone()
+        }
+    }
+
+    /// What lies under a tab's label: the chip of the selected one in the pill, else the wash of a
+    /// hovered one.
+    fn paint_ground(
+        self,
+        painter: &egui::Painter,
+        theme: &Theme,
+        rect: Rect,
+        (selected, washed, enabled): (bool, bool, bool),
+    ) {
+        if self.pill && selected {
+            paint_chip(painter, theme, rect, enabled);
+        } else if !self.pill && washed {
+            painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
+        }
+    }
+
+    /// The ring of the tab with keyboard focus.
+    fn paint_focus(self, painter: &egui::Painter, theme: &Theme, response: &Response) {
+        if !focus_visible(response) {
+            return;
+        }
+        if self.pill {
+            paint_focus_halo(painter, response.rect, chip_corner(theme), theme);
+        } else {
+            paint_focus_inset(painter, response.rect, CornerRadius::ZERO, theme);
+        }
+    }
+}
+
 impl Strip<'_> {
     /// Each tab's id under the strip's own `group`, by its salt and not its place (RC-TABS-1.9).
     fn ids(&self, ui: &Ui, group: egui::Id) -> Vec<egui::Id> {
@@ -369,6 +451,34 @@ impl Strip<'_> {
 
     fn is_disabled(&self, index: usize) -> bool {
         crate::common::flag(self.disabled, index)
+    }
+
+    /// How wide each tab is with its icon, count and close mark; `reserved` are the labels.
+    fn widths(
+        &self,
+        ui: &Ui,
+        reserved: &[std::sync::Arc<egui::Galley>],
+        padding: f32,
+        mark_room: f32,
+    ) -> Vec<f32> {
+        let icon_side = Theme::of(ui).tokens.icon_size_lg;
+        reserved
+            .iter()
+            .enumerate()
+            .map(|(index, label)| {
+                let icon_room = if self.icons.get(index).copied().flatten().is_some() {
+                    icon_side + 6.0
+                } else {
+                    0.0
+                };
+                let close = if self.closes(index) { mark_room } else { 0.0 };
+                // .ui-tabs__count after the label, 6 px apart.
+                let count = self
+                    .count(index)
+                    .map_or(0.0, |badge| 6.0 + badge.desired_size(ui).x);
+                label.size().x + icon_room + count + close + padding * 2.0
+            })
+            .collect()
     }
 
     /// The badge after the tab's label, if it shows a count.
@@ -495,26 +605,53 @@ impl Strip<'_> {
     ) -> StripResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let (height, padding, font_size) = match self.size {
-            Size::Xs | Size::Sm => (30.0, 10.0, tokens.font_size_sm),
-            Size::Md => (36.0, 12.0, tokens.font_size_md),
-            Size::Lg => (42.0, 16.0, tokens.font_size),
-        };
+        let look = StripLook::new(self.size, &theme);
+        let StripLook {
+            pill,
+            inset,
+            height,
+            padding,
+            font_size,
+        } = look;
         // Each tab reserves its strong width, so selecting one never moves the others.
+        let weight = if pill { Weight::Medium } else { Weight::Strong };
         let strong: Vec<_> = self
             .labels
             .iter()
-            .map(|label| galley(ui, (*label).clone(), theme.font(font_size, Weight::Strong)))
+            .map(|label| galley(ui, (*label).clone(), theme.font(font_size, weight)))
             .collect();
+        // .ui-tabs__tab { gap: 6px } before .ui-tabs__remove { width: 16px; margin-inline-end: -4px }
+        let mark_side = 16.0;
+        let mark_room = 6.0 + mark_side - 4.0;
+        // Lay the tabs out first: a drag reads every tab's place.
+        let widths = self.widths(ui, &strong, padding, mark_room);
+        let total: f32 = widths.iter().sum();
         let width = ui.available_width();
-        // `.ui-tabs__list { border-bottom: 1px }` lies under the tabs, outside their height.
-        let (list, group) = ui.allocate_exact_size(vec2(width, height + 1.0), Sense::hover());
+        let size = if pill {
+            // The list hugs its tabs: `align-self: flex-start; max-width: 100%`.
+            vec2(
+                (total + inset * 2.0).ceil().min(width),
+                self.size.control_height(tokens),
+            )
+        } else {
+            // `.ui-tabs__list { border-bottom: 1px }` lies under the tabs, outside their height.
+            vec2(width, height + 1.0)
+        };
+        let (list, group) = ui.allocate_exact_size(size, Sense::hover());
         crate::common::access::info_labeled(&group, Role::TabList, ui.is_enabled(), self.name);
-        ui.painter().hline(
-            list.x_range(),
-            list.max.y - 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        if pill {
+            let corner = rusty_theme::radius(tokens.radius);
+            ui.painter().rect_filled(list, corner, theme.surface());
+        } else {
+            ui.painter().hline(
+                list.x_range(),
+                list.max.y - 0.5,
+                Stroke::new(1.0, theme.border()),
+            );
+        }
+        // Shadows and focus rings reach into the pill's padding.
+        let bounds = ui.clip_rect().intersect(list);
+        let view = list.shrink(inset);
         let count = self.labels.len();
         let enabled = ui.is_enabled();
         let ids = self.ids(ui, group.id);
@@ -537,34 +674,12 @@ impl Strip<'_> {
             .filter(usable)
             .or_else(|| (0..count).find(usable));
         let reorder = self.reorder && enabled;
-        // .ui-tabs__tab { gap: 6px } before .ui-tabs__remove { width: 16px; margin-inline-end: -4px }
-        let mark_side = 16.0;
-        let mark_room = 6.0 + mark_side - 4.0;
-        // Lay the tabs out first: a drag reads every tab's place.
-        let widths: Vec<f32> = strong
-            .iter()
-            .enumerate()
-            .map(|(index, reserved)| {
-                let icon_room = if self.icons.get(index).copied().flatten().is_some() {
-                    tokens.icon_size_lg + 6.0
-                } else {
-                    0.0
-                };
-                let close = if self.closes(index) { mark_room } else { 0.0 };
-                // .ui-tabs__count after the label, 6 px apart.
-                let count = self
-                    .count(index)
-                    .map_or(0.0, |badge| 6.0 + badge.desired_size(ui).x);
-                reserved.size().x + icon_room + count + close + padding * 2.0
-            })
-            .collect();
-        let total: f32 = widths.iter().sum();
         // Tabs that do not fit scroll sideways, by wheel or trackpad, without a bar (RC-TABS-1.4).
         let mut strip_ui = ui.new_child(
             UiBuilder::new()
                 .id_salt(group.id.with("strip"))
                 .accessibility_parent(group.id)
-                .max_rect(list)
+                .max_rect(view)
                 .layout(Layout::left_to_right(Align::Min)),
         );
         // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
@@ -574,7 +689,7 @@ impl Strip<'_> {
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .show_revealing(&mut strip_ui, |ui| {
                 let (inner, _) =
-                    ui.allocate_exact_size(vec2(total.max(list.width()), height), Sense::hover());
+                    ui.allocate_exact_size(vec2(total.max(view.width()), height), Sense::hover());
                 let mut x = inner.min.x;
                 let rects: Vec<Rect> = widths
                     .iter()
@@ -704,18 +819,18 @@ impl Strip<'_> {
                         && (response.hovered()
                             || mark.as_ref().is_some_and(Response::hovered)
                             || menu_open);
-                    let mut painter = ui.painter().clone();
+                    let mut painter = look.painter(ui, bounds);
                     // .ui-tabs__tab[data-dragging] { opacity: var(--ref-dragging-opacity) }
                     painter.multiply_opacity(if dragging {
                         tokens.dragging_opacity
                     } else {
                         1.0
                     });
-                    if hovered && !dragging {
-                        painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
-                    }
+                    let washed = hovered && !dragging;
+                    look.paint_ground(&painter, &theme, rect, (selected, washed, enabled));
                     let color = tab_color(&theme, selected || hovered, enabled);
-                    let label = tab_label(ui, &theme, (*label_text, reserved), font_size, selected);
+                    let strong = selected || pill;
+                    let label = tab_label(ui, &theme, (*label_text, reserved), font_size, strong);
                     let icon = self.icons.get(index).copied().flatten();
                     // .ui-tabs__icon is an Icon of 1rem; margin-inline-end: 6px.
                     let icon_room = icon.map_or(0.0, |_| tokens.icon_size_lg + 6.0);
@@ -753,11 +868,10 @@ impl Strip<'_> {
                         paint_close_mark(&painter, &theme, mark);
                     }
                     selected_rect = selected_rect.or(selected.then_some(rect));
-                    if focus_visible(&response) {
-                        paint_focus_inset(&painter, rect, CornerRadius::ZERO, &theme);
-                    }
+                    look.paint_focus(&painter, &theme, &response);
                 }
-                paint_tab_indicator(ui, group.id, selected_rect, inner.min, &theme);
+                let marked = selected_rect.filter(|_| !pill);
+                paint_tab_indicator(ui, group.id, marked, inner.min, &theme);
                 if let Some((index, dropped)) = drag {
                     ui.ctx().set_cursor_icon(if dropped {
                         CursorIcon::Default
@@ -939,6 +1053,38 @@ fn paint_tab_indicator(
         .rect_filled(bar, CornerRadius::ZERO, theme.accent());
 }
 
+/// `border-radius: calc(var(--ref-radius) - 2px)` of a tab in the shadcn look.
+fn chip_corner(theme: &Theme) -> CornerRadius {
+    rusty_theme::radius(theme.tokens.radius - 2.0)
+}
+
+/// The selected tab of the shadcn look: the page's color with `--ref-shadcn-shadow-sm`, or in the
+/// dark a wash of the input color inside its border.
+fn paint_chip(painter: &egui::Painter, theme: &Theme, rect: Rect, enabled: bool) {
+    let corner = chip_corner(theme);
+    // `0 1px 2px 0 oklch(0 0 0 / 0.05)`.
+    let shadow = egui::Shadow {
+        offset: [0, 1],
+        blur: 2,
+        spread: 0,
+        color: egui::Color32::from_black_alpha(13),
+    };
+    painter.add(shadow.as_shape(rect, corner));
+    let input = theme.tokens.field_border.color();
+    let (fill, border) = if theme.dark {
+        (input.gamma_multiply(0.3), input)
+    } else {
+        (theme.canvas(), egui::Color32::TRANSPARENT)
+    };
+    painter.rect(
+        rect,
+        corner,
+        theme.faded(fill, enabled),
+        Stroke::new(1.0, theme.faded(border, enabled)),
+        StrokeKind::Inside,
+    );
+}
+
 /// How a tab takes the pointer: a disabled tab only shows it; the others press, drag when tabs
 /// reorder, and the Tab stop takes focus.
 fn tab_sense(ui: &Ui, enabled: bool, reorder: bool, tab_stop: bool) -> Sense {
@@ -954,9 +1100,14 @@ fn tab_sense(ui: &Ui, enabled: bool, reorder: bool, tab_stop: bool) -> Sense {
     }
 }
 
-/// A tab's ink: the text while it is selected or hovered, else muted; faded while disabled.
+/// A tab's ink: the text while it is selected or hovered, else muted, or in the shadcn look
+/// `color-mix(in oklab, var(--foreground) 60%, transparent)`; faded while disabled.
 fn tab_color(theme: &Theme, strong: bool, enabled: bool) -> egui::Color32 {
-    let color = if strong { theme.text() } else { theme.muted() };
+    let color = match (strong, theme.flavor) {
+        (true, _) => theme.text(),
+        (false, Flavor::Reference) => theme.muted(),
+        (false, Flavor::Shadcn) => theme.text().gamma_multiply(0.6),
+    };
     theme.faded(color, enabled)
 }
 

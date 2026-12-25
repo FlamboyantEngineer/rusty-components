@@ -94,6 +94,11 @@
   selected one, else the first that is not disabled. Assistive technology can focus any tab.
 - **1.11** The tab list is named by `.label` (`TabsList`'s `aria-label`) and holds its tabs for
   assistive technology, which hears the current one as selected (`aria-selected`).
+- **1.12** The shadcn flavor draws `labs/shadcn/tabs.css`: the list is a pill on the surface, as tall
+  as a control and as wide as its tabs with 3 px of padding, without a rule or accent bar. Its tabs
+  are 7 px lower than the control, 6 px padded (8 at `Lg`) in medium type, the text color at 60%, in
+  full while hovered or selected; the selected one is a raised chip of the page's color, in dark 30%
+  of the input color in its border. The focused one has the ring of a control.
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 

@@ -1,10 +1,10 @@
 //! What the six widgets that follow their own shadcn stylesheets draw in the shadcn look
 //! (RC-THEME-1.3), checked against `labs/shadcn/*.css` of ui-components.
 
-use egui::{Color32, Role};
+use egui::{Color32, Rect, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Badge, BadgeVariant, Banner, Button, Glyph, Size, ToggleButton, Tone, Variant,
+    Badge, BadgeVariant, Banner, Button, Glyph, Size, Tabs, ToggleButton, Tone, Variant,
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
@@ -226,8 +226,8 @@ fn banners_follow_their_stylesheet() {
             let medium = theme.font(theme.tokens.font_size_md, Weight::Medium);
             assert_eq!(title.format.font_id, medium, "{what}");
             let mark = points_in(&harness.output().shapes, ink);
-            let glyph = mark.iter().fold(egui::Rect::NOTHING, |glyph, point| {
-                glyph.union(egui::Rect::from_pos(*point))
+            let glyph = mark.iter().fold(Rect::NOTHING, |glyph, point| {
+                glyph.union(Rect::from_pos(*point))
             });
             assert!(
                 (glyph.center().y - title.rect.center().y).abs() < 1.5,
@@ -236,4 +236,61 @@ fn banners_follow_their_stylesheet() {
             );
         }
     }
+}
+
+// RC-TABS-1.12: the list is a pill as wide as its tabs, the selected one a raised chip without an
+// accent bar; the others are the text color at 60%.
+#[test]
+fn tabs_follow_their_stylesheet() {
+    for size in [Size::Sm, Size::Md, Size::Lg] {
+        for (harness, theme) in shadcn(move |ui| {
+            let tabs = Tabs::new(&mut 0, [(0, "Code"), (1, "Issues")]).label("Views");
+            let _ = tabs.size(size).show(ui);
+        }) {
+            let what = format!("{size:?}, dark {}", theme.dark);
+            let shapes = &harness.output().shapes;
+            let list = harness.rect_of(Role::TabList, "Views");
+            let (code, issues) = (
+                harness.rect_of(Role::Tab, "Code"),
+                harness.rect_of(Role::Tab, "Issues"),
+            );
+            let control = size.control_height(theme.tokens);
+            assert_eq!(list.height(), control, "{what}");
+            assert_eq!(code.height(), control - 7.0, "{what}");
+            assert!((code.left() - list.left() - 3.0).abs() < 0.1, "{what}");
+            assert!((list.right() - issues.right() - 3.0).abs() < 1.1, "{what}");
+            let pill = frame_over(shapes, list).map(|(fill, _)| fill);
+            assert_eq!(pill, Some(theme.surface()), "{what}");
+            let input = theme.tokens.field_border.color();
+            let chip = if theme.dark {
+                (input.gamma_multiply(0.3), input)
+            } else {
+                (theme.canvas(), CLEAR)
+            };
+            let drawn = painted_rects(shapes);
+            let chips: Vec<_> = drawn
+                .iter()
+                .filter(|rect| rect.blur_width <= 0.0 && same_place(rect.rect, code))
+                .map(|rect| (rect.fill, rect.stroke.color))
+                .collect();
+            assert_eq!(chips, [chip], "{what}");
+            assert!(!drawn.iter().any(|rect| same_place(rect.rect, issues)));
+            assert!(
+                !drawn.iter().any(|rect| rect.fill == theme.accent()),
+                "{what}"
+            );
+            let (on, off) = (
+                painted_text(&harness, "Code"),
+                painted_text(&harness, "Issues"),
+            );
+            assert_eq!(on.color, theme.text(), "{what}");
+            assert_eq!(off.color, theme.text().gamma_multiply(0.6), "{what}");
+            assert_eq!(on.format.font_id, off.format.font_id, "{what}");
+        }
+    }
+}
+
+/// Whether two rects are the same to half a pixel.
+fn same_place(a: Rect, b: Rect) -> bool {
+    (a.min - b.min).length() < 0.5 && (a.max - b.max).length() < 0.5
 }
