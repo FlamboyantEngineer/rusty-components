@@ -36,7 +36,7 @@ fn a_card_is_a_region_named_by_its_title() {
     });
     assert!(harness.shows(Role::Region, "Orchard row"));
     let heading = harness.get_by_role_and_label(Role::Heading, "Orchard row");
-    assert_eq!(heading.accesskit_node().level(), Some(2));
+    assert_eq!(heading.accesskit_node().level(), Some(1));
     for text in ["Twelve trees", "Body text", "Updated Monday"] {
         assert!(harness.shows_label(text), "{text}");
     }

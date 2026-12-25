@@ -82,7 +82,7 @@ impl<T> Run<'_, '_, T> {
         accesskit_node(ui.ctx(), row_id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
             node.set_expanded(expanded);
         });
 

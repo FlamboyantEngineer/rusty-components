@@ -598,7 +598,7 @@ impl<'a> Outline<'a> {
                     if has_children {
                         builder.set_expanded(open);
                     }
-                    builder.set_level(node.depth + 1);
+                    crate::common::access::set_level(builder, node.depth + 1);
                 });
                 if response.clicked() {
                     followed = Some(heading);

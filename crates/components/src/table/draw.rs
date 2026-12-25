@@ -1782,7 +1782,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
         });
         // `.ui-table__detail-cell { padding: 12px 16px; background: var(--ref-surface) }`.
         self.paint_surface(ui, rect, rect.bottom() - 0.5);
@@ -2353,7 +2353,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot_row);
             if nests {
-                node.set_level(level);
+                crate::common::access::set_level(node, level);
                 if expandable {
                     node.set_expanded(expanded);
                 }

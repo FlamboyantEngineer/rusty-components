@@ -618,13 +618,9 @@ impl<'a> ChatMessage<'a> {
                     &mut egui::accesskit::Node::set_busy,
                 );
             }
-            if let Some(row) = row {
-                let (position, size) = row.position;
+            if let Some(place) = row.and_then(|row| row.place) {
                 accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_position_in_set(position);
-                    if let Some(size) = size {
-                        node.set_size_of_set(size);
-                    }
+                    node.set_position_in_set(place);
                 });
             }
             // The highlight tint, behind everything.

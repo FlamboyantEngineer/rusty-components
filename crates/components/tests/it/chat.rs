@@ -1816,7 +1816,7 @@ fn rc_chat_5_2_chat_header() {
             .actions(|ui| drop(ui.add(rusty_components::Button::new("Search"))))
     });
     let heading = one.get_by_role_and_label(Role::Heading, "Saturday walk");
-    assert_eq!(heading.accesskit_node().level(), Some(3));
+    assert_eq!(heading.accesskit_node().level(), Some(2));
     one.get_by_label("Ana Ruiz");
     let status = crate::drawing::painted_text(&one, "Ana is typing");
     assert_eq!(status.color, theme_of(&one).muted());
@@ -1909,7 +1909,7 @@ fn rc_chat_transcript_3_1_focus_after_deleting_from_the_menu() {
         .query_all_by_role(Role::Article)
         .find(egui_kittest::Node::is_focused)
         .and_then(|node| node.accesskit_node().position_in_set());
-    assert_eq!(focused, Some(2));
+    assert_eq!(focused, Some(1));
 }
 
 // RC-CHAT-PARTS-2.7: the chat reports the link the reader followed in a message.

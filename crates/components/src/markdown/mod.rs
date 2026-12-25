@@ -500,7 +500,9 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
-            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                crate::common::access::set_level(node, level);
+            });
             if context.scroll_to.as_deref() == Some(id.as_str()) {
                 ui.scroll_to_rect(response.rect, Some(Align::Min));
                 context.scroll_to = None;
@@ -793,6 +795,11 @@ impl TableCells for MarkdownCells<'_, '_, '_> {
         let mut job = self.piece(ui, at, strong).job;
         job.wrap.max_width = wrap;
         job
+    }
+
+    fn has_stops(&self, ui: &Ui, at: CellAt) -> bool {
+        let piece = self.piece(ui, at, false);
+        !(piece.links.is_empty() && piece.icons.is_empty() && piece.menus.is_empty())
     }
 
     fn paint(&mut self, ui: &mut Ui, at: CellAt, galley: Arc<egui::Galley>, origin: egui::Pos2) {

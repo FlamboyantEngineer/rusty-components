@@ -337,7 +337,7 @@ impl<'a> FacetList<'a> {
             WidgetInfo::labeled(Role::Heading, true, &label)
         });
         accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_level(usize::from(level));
+            crate::common::access::set_level(node, usize::from(level));
         });
         ui.painter().galley(rect.min, text, theme.muted());
     }

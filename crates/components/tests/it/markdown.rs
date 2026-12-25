@@ -215,7 +215,7 @@ fn rc_markdown_2_draws_native_semantics() {
     let mut harness = harness(MarkupImagePolicy::Link);
     harness.run();
     let heading = harness.get_by_role_and_label(Role::Heading, "Setup");
-    assert_eq!(heading.accesskit_node().level(), Some(2));
+    assert_eq!(heading.accesskit_node().level(), Some(1));
     assert!(harness.query_by_role(Role::List).is_some());
     let task = harness.get_by_label("Water the beds");
     assert!(task.accesskit_node().is_read_only());

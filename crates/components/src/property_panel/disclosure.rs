@@ -177,7 +177,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_expanded(open);
         if let Some(level) = level {
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
         }
     });
     if let Some(actions) = header.actions {

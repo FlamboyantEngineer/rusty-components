@@ -185,7 +185,7 @@ fn header(
                 ui.scope_builder(builder, |ui| {
                     let level = usize::from(level);
                     crate::common::access::accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                        node.set_level(level);
+                        crate::common::access::set_level(node, level);
                     });
                     trigger_button(ui, &parts.title, trigger.expanded);
                 });

@@ -590,7 +590,7 @@ fn panel_heading(ui: &mut Ui, theme: &Theme, text: &str, level: u8, take: bool) 
         WidgetInfo::labeled(egui::Role::Heading, true, text)
     });
     accesskit_node(ui.ctx(), response.id, &mut |node| {
-        node.set_level(usize::from(level));
+        crate::common::access::set_level(node, usize::from(level));
     });
     if take {
         response.request_focus();

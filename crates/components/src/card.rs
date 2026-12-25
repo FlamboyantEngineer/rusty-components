@@ -817,7 +817,7 @@ impl<'a> Card<'a> {
             });
             if role == Role::Heading {
                 crate::common::access::accesskit_node(ui.ctx(), title_id, &mut |node| {
-                    node.set_level(usize::from(level));
+                    crate::common::access::set_level(node, usize::from(level));
                 });
             }
             if title.clicked() {

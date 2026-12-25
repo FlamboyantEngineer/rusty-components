@@ -290,6 +290,11 @@ pub(crate) enum RowKey {
 }
 
 impl Row<'_> {
+    /// Whether it is an option or the add row, which count in the list's places.
+    pub(crate) fn is_choice(&self) -> bool {
+        matches!(self, Row::Option(_) | Row::Create(_))
+    }
+
     /// The key of a row the highlight can rest on: an enabled option or the add row.
     pub(crate) fn key(&self) -> Option<RowKey> {
         match self {
@@ -695,7 +700,7 @@ fn describe_row(
     accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_selected(look.selected);
         if let Some(tree) = tree {
-            node.set_level(tree.depth + 1);
+            crate::common::access::set_level(node, tree.depth + 1);
             if let Some(expanded) = tree.branch {
                 node.set_expanded(expanded);
             }

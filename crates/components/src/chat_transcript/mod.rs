@@ -138,7 +138,8 @@ pub struct TranscriptRow {
     pub key: String,
     pub(crate) id: Id,
     pub(crate) tab_stop: bool,
-    pub(crate) position: (usize, Option<usize>),
+    /// Its place among the messages, from 0; none for a part.
+    pub(crate) place: Option<usize>,
     pub(crate) highlighted: bool,
     pub(crate) embedded: bool,
 }
@@ -454,11 +455,11 @@ impl<'a> ChatTranscript<'a> {
         } else {
             Frame::new().inner_margin(Margin::same(1))
         };
-        // Each row's place among the messages, from 1; 0 for a part.
-        let mut positions = vec![0; self.entries.len()];
+        // Each row's place among the messages; a part has none.
+        let mut positions = vec![None; self.entries.len()];
         for (position, &index) in message_keys.iter().enumerate() {
             if let Some(slot) = positions.get_mut(index) {
-                *slot = position + 1;
+                *slot = Some(position);
             }
         }
         let set_size = if self.has_older {
@@ -502,6 +503,11 @@ impl<'a> ChatTranscript<'a> {
                     builder = builder.disabled();
                 }
                 ui.scope_builder(builder, |ui| {
+                    if let Some(size) = set_size {
+                        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                            node.set_size_of_set(size);
+                        });
+                    }
                     if self.loading_older {
                         accesskit_node(
                             ui.ctx(),
@@ -562,7 +568,7 @@ impl<'a> ChatTranscript<'a> {
                             id: self.row_id(&entry.key),
                             tab_stop: entry_key.as_deref() == Some(entry.key.as_ref())
                                 || memory.pending_focus.as_deref() == Some(entry.key.as_ref()),
-                            position: (positions.get(index).copied().unwrap_or(0), set_size),
+                            place: positions.get(index).copied().flatten(),
                             highlighted: highlighted == Some(entry.key.as_ref()),
                             embedded,
                         };

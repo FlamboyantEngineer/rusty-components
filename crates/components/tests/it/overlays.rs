@@ -73,7 +73,7 @@ fn disabled_disclosure_keeps_its_state() {
             });
     });
     let trigger = harness.get_by_role_and_label(Role::Button, "Details");
-    assert_eq!(trigger.accesskit_node().level(), Some(2));
+    assert_eq!(trigger.accesskit_node().level(), Some(1));
     trigger.click();
     harness.run();
     assert!(harness.shows_label("Shown text"));

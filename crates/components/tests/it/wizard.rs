@@ -584,6 +584,8 @@ fn wizard_heading_level(place: Place) -> Option<usize> {
         .get_by_role_and_label(Role::Heading, "Account")
         .accesskit_node()
         .level()
+        // accesskit counts from 0.
+        .map(|level| level + 1)
 }
 
 // RC-WIZARD-1.2: the heading takes `heading_level`, else one below its section's, else 3.
@@ -610,7 +612,7 @@ fn the_heading_level_follows_its_section() {
             .get_by_role_and_label(Role::Heading, "Account")
             .accesskit_node()
             .level(),
-        Some(5)
+        Some(4)
     );
 }
 

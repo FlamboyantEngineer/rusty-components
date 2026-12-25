@@ -251,7 +251,7 @@ fn trigger(
         info_labeled(&response, Role::Button, enabled, &name);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_expanded(expanded);
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
         });
         if let Some(actions) = actions {
             let start = ui.cursor().min.x;

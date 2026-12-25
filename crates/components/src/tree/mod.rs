@@ -945,7 +945,7 @@ impl<'a> Tree<'a> {
         let is_new = node.new;
         let link = node.link;
         crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
-            builder.set_level(level);
+            crate::common::access::set_level(builder, level);
             if selects {
                 builder.set_selected(selected);
             }

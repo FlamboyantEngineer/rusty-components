@@ -196,7 +196,7 @@ fn virtualized_draws_the_rows_near_the_view() {
         .query_all_by_role(Role::Article)
         .find(|node| node.accesskit_node().is_focused())
         .and_then(|node| node.accesskit_node().position_in_set());
-    assert_eq!(focused, Some(1));
+    assert_eq!(focused, Some(0));
     assert!(harness.query_all_by_role(Role::Article).count() < 60);
 }
 
@@ -1451,6 +1451,8 @@ fn focused_position(harness: &Harness<'_, Host>) -> Option<usize> {
         .query_all_by_role(Role::Article)
         .find(|node| node.accesskit_node().is_focused())
         .and_then(|node| node.accesskit_node().position_in_set())
+        // accesskit counts from 0.
+        .map(|place| place + 1)
 }
 
 // RC-CHAT-TRANSCRIPT-3.1: when the message that holds focus leaves, focus moves to the message

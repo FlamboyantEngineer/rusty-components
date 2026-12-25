@@ -12,14 +12,15 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ActionRow, Board, BoardColumn, BooleanField, BooleanVariant, Button, CardGrid, CardGridItem,
-    Choice, ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, CommentComposer, DateTimeField,
-    Disclosure, DockPane, DockPanel, DropdownMenu, EmojiPicker, GridSizePicker, GroupBy, ListView,
-    ListViewEntry, ListViewItem, MentionCandidate, MentionSearch, NavigationLink, NavigationMenu,
-    Orientation, Outline, OutlineHeading, Pane, PeoplePicker, PickerOption, PinInput, RatingField,
-    ResizeHandle, RowAction, SegmentedChoice, SelectField, SelectionMode, SplitView, Step, Steps,
-    SwatchItem, Table, TableColumn, TableSlot, TableState, Tabs, Tag, TagGroup, TagsInput, Tree,
-    TreeNode, TreeState, ZoomControl,
+    ActionRow, Board, BoardColumn, BooleanField, BooleanVariant, Breadcrumb, Button, CardGrid,
+    CardGridItem, Choice, ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, CommentComposer,
+    Crumb, DateTimeField, Disclosure, DockPane, DockPanel, DropdownMenu, EmojiPicker,
+    GridSizePicker, GroupBy, ListView, ListViewEntry, ListViewItem, MentionCandidate,
+    MentionSearch, NavigationLink, NavigationMenu, Orientation, Outline, OutlineHeading, Pane,
+    PeoplePicker, PickerOption, PinInput, ProgressBar, RatingField, ResizeHandle, RowAction,
+    SegmentedChoice, SelectField, SelectionMode, SplitView, Step, Steps, SwatchItem, Table,
+    TableColumn, TableSlot, TableState, Tabs, Tag, TagGroup, TagsInput, Tree, TreeNode, TreeState,
+    ZoomControl,
 };
 
 use super::support::Drive as _;
@@ -404,7 +405,7 @@ fn disabled_and_read_only_pickers_say_so() {
 
 /// The nodes around a control, from the nearest out, without the plain containers egui's layouts
 /// add: their role, name and place.
-fn around(harness: &Harness<'_, ()>, role: Role, label: &str) -> Vec<(Role, String, bool)> {
+fn around<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Vec<(Role, String, bool)> {
     let mut chain = Vec::new();
     let mut at = harness
         .get_by_role_and_label(role, label)
@@ -755,4 +756,55 @@ fn a_mention_list_answers_collapse() {
     assert_eq!(composer.is_expanded(role, label), Some(false));
     let text = composer.get_by_role_and_label(role, label).value();
     assert_eq!(text.as_deref(), Some("@"));
+}
+
+// RC-BREADCRUMB-1.2: the last crumb is told as the current page, not as a pressed button.
+#[test]
+fn the_last_crumb_is_the_current_page() {
+    let mut harness = page((), |ui, ()| {
+        let _ = Breadcrumb::new(vec![Crumb::new("Orchard"), Crumb::new("Row four")]).show(ui);
+    });
+    harness.run();
+    let state = |label: &str| {
+        let crumb = harness.get_by_role_and_label(Role::Link, label);
+        let node = crumb.accesskit_node();
+        (node.toggled(), node.data().aria_current())
+    };
+    assert_eq!(state("Orchard"), (None, None));
+    assert_eq!(state("Row four"), (None, Some(AriaCurrent::Page)));
+}
+
+// RC-PROGRESS-2.4: a bar tells its percentage without a rounding error, the range it is in and
+// the text it draws.
+#[test]
+fn a_progress_bar_tells_its_range_and_its_text() {
+    for (value, percent, text) in [(0.62, 62.0, "62%"), (299.0 / 300.0, 99.7, "99%")] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(ProgressBar::new(value).label("Uploading"));
+        });
+        harness.run();
+        let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Uploading");
+        let node = bar.accesskit_node();
+        assert_eq!(node.numeric_value(), Some(percent));
+        assert_eq!(node.min_numeric_value(), Some(0.0));
+        assert_eq!(node.max_numeric_value(), Some(100.0));
+        assert_eq!(node.value().as_deref(), Some(text));
+    }
+}
+
+// RC-SELECT-FIELD-3.7: of a long list, whose options out of view are not there, each option tells
+// its place, from 0 as accesskit counts, and the list around them how many there are.
+#[test]
+fn an_option_of_a_long_list_tells_its_place() {
+    let mut harness = page(None, |ui, value| {
+        let options = (1..=300).map(|at| PickerOption::new(at.to_string(), format!("Row {at}")));
+        SelectField::single("Row", value).options(options).show(ui);
+    });
+    harness.click(Role::ComboBox, "Row").run();
+    let first = harness.get_by_role_and_label(Role::ListBoxOption, "Row 1");
+    assert_eq!(first.accesskit_node().position_in_set(), Some(0));
+    let list = harness.get_by_role(Role::ListBox);
+    assert_eq!(list.accesskit_node().data().size_of_set(), Some(300));
+    let option = around(&harness, Role::ListBoxOption, "Row 1");
+    assert!(option.iter().any(|(role, _, _)| *role == Role::ListBox));
 }
