@@ -253,10 +253,15 @@ fn canonical_type(mime: &str) -> &str {
         .map_or(mime, |(_, name)| name)
 }
 
+/// The accept entry that takes any file.
+const ANY_TYPE: &str = "*/*";
+
 fn matches_type(name: &str, mime: &str, entry: &str) -> bool {
     let entry = entry.trim().to_lowercase();
     if entry.is_empty() {
         false
+    } else if entry == ANY_TYPE {
+        true
     } else if entry.starts_with('.') {
         name.to_lowercase().ends_with(&entry)
     } else if let Some(family) = entry.strip_suffix('*') {
@@ -444,8 +449,12 @@ fn name_file_kind(entry: &str) -> String {
     }
 }
 
-/// The accepted types as distinct kinds, in order, joined as `A, B, or C`.
+/// The accepted types as distinct kinds, in order, joined as `A, B, or C`; none when any file is
+/// accepted.
 pub(crate) fn name_file_kinds(types: &[String]) -> String {
+    if types.iter().any(|entry| entry.trim() == ANY_TYPE) {
+        return String::new();
+    }
     let mut kinds: Vec<String> = Vec::new();
     for entry in types.iter().filter(|entry| !entry.trim().is_empty()) {
         let kind = name_file_kind(entry);
@@ -599,6 +608,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    // RC-FILE-UPLOAD-1.2, RC-FILE-UPLOAD-2.1: `*/*` takes any file, and names no kind.
+    #[test]
+    fn any_type_takes_every_file() {
+        let rules = rules(&["image/*", " */* "]);
+        for (name, mime) in [
+            ("b.csv", "text/csv"),
+            ("c.pdf", "application/pdf"),
+            ("d", ""),
+        ] {
+            assert!(is_file_type_accepted(name, mime, &rules.accepted), "{name}");
+        }
+        assert_eq!(rules.description(), "");
     }
 
     #[test]
