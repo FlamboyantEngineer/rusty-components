@@ -3469,7 +3469,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             *selection.range = Range::default();
             let before = selection.selected.len();
             if !keeps {
-                selection.selected.retain(|key| !keys.contains(key));
+                for key in &keys {
+                    selection.selected.remove(key);
+                }
             }
             selection.selected.len() != before
         });
