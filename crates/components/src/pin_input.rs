@@ -227,8 +227,22 @@ impl<'a> PinInput<'a> {
         if let Some(index) = focused {
             crate::fit::hold_arrows_of(ui, cell_id(group_id, index));
             let events = crate::fit::typed_events(ui);
+            // One frame can bring several keys: each goes to the cell the one before it left
+            // focused.
+            let mut at = index;
             for event in &events {
-                cell_event(ui, event, index, &mut edit, &mut memory.whole);
+                cell_event(ui, event, at, &mut edit, &mut memory.whole);
+                if let Some(next) = edit.focus {
+                    at = next.min(active_cell(edit.value, shape.length));
+                }
+            }
+        }
+        for index in 0..shape.length {
+            if let Some(text) = asked_text(ui, cell_id(group_id, index)) {
+                memory.whole = false;
+                let base = edit.value.clone();
+                let at = index.min(active_cell(&base, shape.length));
+                edit.fill(at, &text, &base, true);
             }
         }
 
@@ -358,6 +372,20 @@ impl<'a> PinInput<'a> {
             report,
         )
     }
+}
+
+/// The text assistive technology sets on the cell `id` this pass, such as dictation or a password
+/// manager (RC-PIN-INPUT-1.2).
+fn asked_text(ui: &Ui, id: Id) -> Option<String> {
+    ui.input(|input| {
+        input
+            .accesskit_action_requests(id, accesskit::Action::SetValue)
+            .filter_map(|request| match &request.data {
+                Some(accesskit::ActionData::Value(text)) => Some(text.to_string()),
+                _ => None,
+            })
+            .last()
+    })
 }
 
 fn cell_id(group: Id, index: usize) -> Id {
@@ -519,6 +547,7 @@ fn cell_event(ui: &Ui, event: &Event, index: usize, edit: &mut Edit<'_>, whole: 
         Event::Key {
             key,
             pressed: true,
+            repeat,
             modifiers,
             ..
         } if !modifiers.command && !modifiers.alt => {
@@ -531,7 +560,8 @@ fn cell_event(ui: &Ui, event: &Event, index: usize, edit: &mut Edit<'_>, whole: 
                 Key::ArrowRight => edit.focus = Some((index + 1).min(active)),
                 Key::Home => edit.focus = Some(0),
                 Key::End => edit.focus = Some(active),
-                Key::Enter => {
+                // A held Enter presses once (RC-FOCUS-1.4).
+                Key::Enter if !repeat => {
                     edit.complete();
                     crate::form::request_submit(ui);
                 }
@@ -688,6 +718,8 @@ fn draw_cells(
             }
             if look.frame.read_only {
                 node.set_read_only();
+            } else if look.enabled {
+                node.add_action(accesskit::Action::SetValue);
             }
         });
         if response.clicked() {

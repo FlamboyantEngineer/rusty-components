@@ -12,7 +12,8 @@ composition inside a cell, undo and redo chords, the field menu, cells wrapping 
   (role `Group`) named by the label, holding `length` cells (1 to 64). Its value is the code as
   one string.
 - **1.2** Each cell is named `Character n of length` and, unless concealed, carries its
-  character as its value.
+  character as its value. Assistive technology can set the text of a cell that can be edited,
+  which counts as a paste into it: a whole code set on the first cell fills all of them.
 - **1.3** `kind` chooses what a cell takes: `Numeric` (the default) the digits 0 to 9,
   `Alphanumeric` Latin letters and digits, `Alphabetic` Latin letters. A decimal digit of any
   script (`٤`, `４`) is entered as its ASCII digit; other characters are dropped.
@@ -41,7 +42,7 @@ composition inside a cell, undo and redo chords, the field menu, cells wrapping 
 - **2.5** An edit that makes a full code commits it (`committed`) and, when it filled the last
   empty cell or brought a whole code at once (a paste of `length` characters or more, even over a
   full code), reports it in `completed`. Overwriting a cell of a full code commits without
-  completing; Enter on a full code completes it. Focus leaving a changed code commits it.
+  completing; Enter on a full code completes it, a held one once. Focus leaving a changed code commits it.
 - **2.6** A value is checked as it is: a character its cells do not take is a pattern mismatch,
   then more characters than `length` too long and fewer too short (an empty code is the field's
   to require), before the caller's `validate`.
@@ -52,6 +53,8 @@ composition inside a cell, undo and redo chords, the field menu, cells wrapping 
 - **2.9** Ctrl+A (Cmd+A) selects the whole code, drawn in the selection color. On that selection
   Backspace or Delete empties it and focuses the first cell, a typed character or a paste
   replaces it from the first cell, and copy and cut take the whole code. Any other key ends it.
+- **2.11** However many keys one frame brings, each goes to the cell the one before it left
+  focused.
 - **2.10** The focused cell of a code that can be edited asks for the on-screen keyboard, as a
   password while `concealed`. Text its input method commits counts as typed, and a deletion before
   the caret as Backspace.
