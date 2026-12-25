@@ -526,6 +526,28 @@ impl ListUi<'_> {
         crate::common::keep_size(self.ui, key, known, measured, "a list row's controls");
     }
 
+    /// Reports a press of an enabled row's primary control, and follows a link row's address.
+    fn report_press(&mut self, row: &ListRow<'_>, kind: Kind, response: &Response) {
+        if response.clicked() {
+            match kind {
+                Kind::Link => {
+                    if let Some(url) = &row.url {
+                        crate::common::press::follow(self.ui, url);
+                    }
+                    self.pressed = Some(row.key.clone());
+                }
+                Kind::Action => self.pressed = Some(row.key.clone()),
+                Kind::Static => {}
+            }
+        }
+        if kind == Kind::Link && response.middle_clicked() {
+            if let Some(url) = &row.url {
+                crate::common::press::open_link(self.ui.ctx(), url, true);
+            }
+            self.aux_pressed = Some(row.key.clone());
+        }
+    }
+
     /// [`ListUi::row_between`]'s body, compiled once for every caller's controls.
     fn row_dyn(
         &mut self,
@@ -712,23 +734,8 @@ impl ListUi<'_> {
             }
         }
         // Reports and keys.
-        if enabled && response.clicked() {
-            match kind {
-                Kind::Link => {
-                    if let Some(url) = &row.url {
-                        crate::common::press::follow(self.ui, url);
-                    }
-                    self.pressed = Some(row.key.clone());
-                }
-                Kind::Action => self.pressed = Some(row.key.clone()),
-                Kind::Static => {}
-            }
-        }
-        if enabled && kind == Kind::Link && response.middle_clicked() {
-            if let Some(url) = &row.url {
-                crate::common::press::open_link(self.ui.ctx(), url, true);
-            }
-            self.aux_pressed = Some(row.key.clone());
+        if enabled {
+            self.report_press(&row, kind, &response);
         }
         // A press or a focus request on another row makes it the tab stop and focuses it.
         let asked = self.ui.input(|input| {
