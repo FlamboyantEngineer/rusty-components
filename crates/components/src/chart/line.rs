@@ -264,7 +264,8 @@ impl LineChart {
         let ys = read
             .iter()
             .fold(ys, |spread, series| spread.merge(series.values));
-        (Spread::of(xs).span(), ys.span())
+        // A series without a readable point has no first or last x.
+        (Spread::of(xs.filter(|x| x.is_finite())).span(), ys.span())
     }
 
     fn table(&self, dates: bool, (across, up): (f64, f64)) -> Table {

@@ -4,8 +4,8 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    AxisScale, BusValue, ChannelState, ChartCursor, ChartEvent, EventChart, LinkedChannel,
-    LinkedLayout, LinkedLineChart, Radix,
+    AxisScale, BusValue, ChannelState, ChartCursor, ChartEvent, EventChart, LineChart, LineSeries,
+    LinkedChannel, LinkedLayout, LinkedLineChart, Radix,
 };
 
 use super::support::Drive as _;
@@ -849,4 +849,19 @@ fn a_zoom_during_a_drag_is_kept() {
     point_at(&mut harness, at(0.55) + vec2(0.0, 1.0));
     let after = harness.state().expect("the axis is zoomed");
     assert!(close(after, zoomed, 0.1), "{after:?} after {zoomed:?}");
+}
+
+// RC-CHART-4.2: a series that has no points yet leaves the decimals of the others' x values alone.
+#[test]
+fn an_empty_series_keeps_the_decimals_of_the_x_values() {
+    let harness = Harness::new_ui(|ui| {
+        let two = LineSeries::new("a", "Alpha", [(1.0001, 3.0), (1.0002, 5.0)]);
+        let empty = LineSeries::new("b", "Beta", Vec::<(f64, f64)>::new());
+        LineChart::new("c", "Levels")
+            .series(two)
+            .series(empty)
+            .show(ui);
+    });
+    assert!(harness.shows_label("Alpha, 1.0001: 3"));
+    assert!(harness.shows_label("Alpha, 1.0002: 5"));
 }
