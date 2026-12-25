@@ -401,7 +401,12 @@ fn confirmation_focuses_cancel_and_reports() {
             *open = false;
         }
     });
-    let _ = harness.get_by_role_and_label(Role::AlertDialog, "Delete this project?");
+    let dialog = harness.get_by_role_and_label(Role::AlertDialog, "Delete this project?");
+    assert_eq!(
+        dialog.accesskit_node().description().as_deref(),
+        Some("This cannot be undone."),
+        "the message describes it"
+    );
     assert_eq!(focused_label(&harness).as_deref(), Some("Cancel"));
     harness.click(Role::Button, "Delete").run();
     assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));

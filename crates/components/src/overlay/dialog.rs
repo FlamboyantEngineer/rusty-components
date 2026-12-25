@@ -1094,6 +1094,9 @@ impl<'a> ConfirmDialog<'a> {
             if let Some(message) = &message {
                 let theme = Theme::of(ui);
                 muted_text(ui, message, theme.tokens.font_size);
+                accesskit_node(ui.ctx(), ui.layer_id().id, &mut |node| {
+                    node.set_description(message.as_str());
+                });
             }
             if let Some(extra) = extra {
                 extra(ui);
