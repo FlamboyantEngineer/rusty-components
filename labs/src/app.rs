@@ -196,6 +196,26 @@ impl Options {
         }
         options
     }
+
+    /// The parameters of the web labs' address that open what is shown now (RC-LABS-1.2).
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn address(&self) -> [(&'static str, &'static str); 3] {
+        let theme = match self.theme {
+            ThemePreference::Light => "light",
+            ThemePreference::Dark => "dark",
+            ThemePreference::System => "system",
+        };
+        let flavor = match self.flavor {
+            Flavor::Reference => "reference",
+            Flavor::Shadcn => "shadcn",
+        };
+        [("lab", self.lab.id()), ("theme", theme), ("flavor", flavor)]
+    }
+
+    /// The title of the labs' window or browser tab.
+    pub(crate) fn title(&self) -> String {
+        format!("{} \u{b7} rusty-components labs", self.lab.title())
+    }
 }
 
 /// The labs as an eframe app.
@@ -203,6 +223,8 @@ pub struct LabApp {
     options: Options,
     state: State,
     outline: PageOutline,
+    /// What the window's title and the web's address last said.
+    announced: Option<Options>,
 }
 
 impl LabApp {
@@ -214,7 +236,20 @@ impl LabApp {
             options,
             state: State::default(),
             outline: PageOutline::default(),
+            announced: None,
         }
+    }
+
+    /// Names the shown lab in the window's title and, on the web, writes it, the theme and the
+    /// flavor into the page's address, when one of them changed (RC-LABS-1.2).
+    fn announce(&mut self, ctx: &egui::Context) {
+        if self.announced == Some(self.options) {
+            return;
+        }
+        self.announced = Some(self.options);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.options.title()));
+        #[cfg(target_arch = "wasm32")]
+        crate::web_address::follow(&self.options);
     }
 
     fn bar(&mut self, ui: &mut Ui) {
@@ -297,6 +332,7 @@ impl eframe::App for LabApp {
                     .inner_margin(Margin::symmetric(16, 15)),
             )
             .show(ui, |ui| self.bar(ui));
+        self.announce(ui.ctx());
         self.outline.open(self.options.lab);
         if self.options.outline && self.outline.shows(ui.ctx().content_rect().width()) {
             Panel::left("lab-outline")
@@ -367,6 +403,50 @@ mod tests {
         assert_eq!(options.lab, Lab::Select);
         assert_eq!(options.theme, ThemePreference::Dark);
         assert_eq!(options.flavor, Flavor::Shadcn);
+    }
+
+    // RC-LABS-1.2: the title names the lab picked last, and the address opens what is shown.
+    #[test]
+    fn the_title_and_address_follow_what_is_shown() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let titles = |harness: &egui_kittest::Harness<'static, Option<LabApp>>| -> Vec<String> {
+            let commands = harness
+                .output()
+                .viewport_output
+                .values()
+                .flat_map(|viewport| &viewport.commands);
+            commands
+                .filter_map(|command| match command {
+                    egui::ViewportCommand::Title(title) => Some(title.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut harness = labs(Lab::Link, vec2(1280.0, 400.0));
+        assert_eq!(titles(&harness), Vec::<String>::new());
+        if let Some(app) = harness.state_mut() {
+            app.options.lab = Lab::Button;
+        }
+        harness.step();
+        assert_eq!(titles(&harness), ["Button \u{b7} rusty-components labs"]);
+        harness.get_by_label("Dark").click();
+        harness.run_steps(4);
+        harness.get_by_label(Flavor::Shadcn.name()).click();
+        harness.run_steps(4);
+        let shown = harness.state().as_ref().map(|app| app.options);
+        let address = shown.map(|options| options.address());
+        assert_eq!(
+            address,
+            Some([("lab", "button"), ("theme", "dark"), ("flavor", "shadcn")])
+        );
+        let args = address.into_iter().flatten().flat_map(|(key, value)| {
+            (key != "lab")
+                .then(|| format!("--{key}"))
+                .into_iter()
+                .chain([value.to_owned()])
+        });
+        assert_eq!(Some(Options::from_args(args)), shown);
     }
 
     // RC-LABS-1.2: light and the reference stylesheet are the defaults.

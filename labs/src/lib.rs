@@ -3,7 +3,8 @@
 //! Each lab shows one widget in every variant, size and state, under either ui-components
 //! stylesheet in light and dark. Run them natively behind a picker with
 //! `python3 tools/clean-build.py run -p rusty-labs -- [lab]`. On the web, `tools/build-web.sh`
-//! builds the same labs; `?lab=<lab>&theme=dark&flavor=shadcn` picks one.
+//! builds the same labs; `?lab=<lab>&theme=dark&flavor=shadcn` picks one, and the address follows
+//! what is shown.
 
 mod app;
 mod arrange_labs;
@@ -52,6 +53,8 @@ mod settings_labs;
 mod signal_labs;
 mod simple_field_labs;
 mod text_labs;
+#[cfg(target_arch = "wasm32")]
+mod web_address;
 
 pub use app::{LabApp, Options};
 pub use lab_groups::LabGroup;
@@ -65,7 +68,7 @@ pub use registry::Lab;
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_native() -> eframe::Result {
     let options = Options::from_args(std::env::args().skip(1));
-    let title = format!("{} · rusty-components labs", options.lab.title());
+    let title = options.title();
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1100.0, 800.0])
