@@ -11,7 +11,7 @@ use rusty_components::{
     ValidationStatus, ValueDisplay,
 };
 
-use super::support::{Drive as _, fruits, names_of, primary, wheel_event};
+use super::support::{Drive as _, fruits, key_event, names_of, primary, wheel_event};
 
 #[derive(Default)]
 struct Picks {
@@ -1015,4 +1015,43 @@ fn the_wheel_brings_in_the_options_out_of_view() {
         .filter(|row| list.contains_rect(row.rect()))
         .count();
     assert!(shown >= 5, "{shown} options in the view");
+}
+
+// RC-SELECT-FIELD-3.6: letters typed on the closed trigger add up, case and accents aside, and a
+// space among them is one of them.
+#[test]
+fn letters_on_the_closed_trigger_add_up() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<String>| {
+            let options = [
+                "Avocado", "Cherry", "Carrot", "Cabbage", "New beet", "New yam", "Évora",
+            ]
+            .map(|name| PickerOption::new(name, name));
+            SelectField::single("Food", value).options(options).show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness.focus(Role::ComboBox, "Food").run();
+    let mut type_all = |letters: &str| {
+        for letter in letters.chars() {
+            if letter == ' ' {
+                harness.event(key_event(Key::Space, egui::Modifiers::NONE));
+            }
+            harness.event(egui::Event::Text(letter.to_string()));
+            harness.step();
+        }
+        // The pause that ends a search.
+        harness.run_steps(80);
+        harness.state().clone().unwrap_or_default()
+    };
+    assert_eq!(type_all("c"), "Cherry");
+    assert_eq!(
+        type_all("ca"),
+        "Carrot",
+        "`ca` starts at the letter after Cherry"
+    );
+    assert_eq!(type_all("cab"), "Cabbage");
+    assert_eq!(type_all("new y"), "New yam");
+    assert_eq!(type_all("e"), "Évora");
 }

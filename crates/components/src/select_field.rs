@@ -13,6 +13,7 @@ use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::common::{access::Describe as _, setters};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
@@ -75,6 +76,8 @@ struct Memory {
     /// The trigger or the search box, when it had the keyboard as the last pass of an open list
     /// ended (RC-SELECT-FIELD-3.4).
     keyboard: Option<Id>,
+    /// The letters typed on the closed trigger (RC-SELECT-FIELD-3.6).
+    typeahead: Typeahead,
 }
 
 /// The id that stands for no value in a single select's list (`emptyLabel`).
@@ -383,6 +386,7 @@ impl SelectField<'_> {
             run.focus_trigger = true;
         }
         if editable && trigger_focused && !run.memory.open {
+            run.memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
             run.typed_on_trigger(
                 ui,
                 filterable,
@@ -860,7 +864,7 @@ impl Run {
     }
 
     /// A printable key on the closed trigger opens a filtering list with it in the filter, or
-    /// picks the next enabled option of a `single` value after the chosen one that it starts.
+    /// picks the next enabled option of a `single` value that the letters of a second start.
     fn typed_on_trigger(
         &mut self,
         ui: &Ui,
@@ -868,24 +872,26 @@ impl Run {
         single: Option<&[PickerEntry]>,
         chosen: Option<&String>,
     ) {
-        let typed = ui.input(|input| typed_text(&input.events));
-        if typed.is_empty() {
-            return;
-        }
         if filterable {
-            self.set_open(true);
-            self.memory.filter = typed;
+            let typed = ui.input(|input| typed_text(&input.events));
+            if !typed.is_empty() {
+                self.set_open(true);
+                self.memory.filter = typed;
+            }
         } else if let Some(entries) = single {
-            let lowered = typed.to_lowercase();
             let options: Vec<&PickerOption> = picker_options(entries)
                 .filter(|option| !option.disabled)
                 .collect();
-            let at = chosen
+            let count = options.len();
+            // Without a chosen option a search starts at the first, the one after the last.
+            let from = chosen
                 .and_then(|chosen| options.iter().position(|option| option.id == *chosen))
-                .map_or(0, |at| at + 1);
-            let next = (options.iter().cycle().skip(at).take(options.len()))
-                .find(|option| option.label.to_lowercase().starts_with(&lowered));
-            if let Some(next) = next {
+                .unwrap_or(count.saturating_sub(1));
+            let label = |at: usize| options.get(at).map(|option| option.label.as_str());
+            let fold = TypeaheadFold::Lowercase;
+            let typeahead = &mut self.memory.typeahead;
+            let next = typeahead.step(ui, TYPEAHEAD_PAUSE, fold, from, count, label);
+            if let Some(next) = next.and_then(|at| options.get(at)) {
                 self.activate = Some(RowKey::Option(next.id.clone()));
             }
         }

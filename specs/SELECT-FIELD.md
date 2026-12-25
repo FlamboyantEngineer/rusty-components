@@ -60,7 +60,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **3.6** Escape, a press outside the trigger and the list, the keyboard moving on or the trigger
   scrolling out of sight (RC-OVERLAY-1.7) closes the list without changing the value; Escape
   returns focus to the trigger. A printable key on the closed trigger opens the
-  filterable list with that text, or picks the next option starting with it.
+  filterable list with that text, or picks the next option starting with it; letters typed within
+  a second add up, case and accents aside.
 - **3.7** A list of more than 100 rows (options and headings) draws, and hands to assistive
   technology, only the rows within a list's height of the view and the highlighted one; each
   option says its place among all of them. The scroll bar spans every row, each counted at its
