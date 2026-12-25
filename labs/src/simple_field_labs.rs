@@ -995,7 +995,9 @@ pub fn color_swatch(ui: &mut Ui, state: &mut SimpleFieldState) {
         |ui| {
             ui.horizontal(|ui| {
                 let accent = state.swatches[0].clone();
-                ui.add(ColorSwatchButton::new(Glyph::FontColor, "Text color").color(accent.as_deref()));
+                ui.add(
+                    ColorSwatchButton::new(Glyph::FontColor, "Text color").color(accent.as_deref()),
+                );
                 ui.add(
                     ColorSwatchButton::new(Glyph::BackgroundColor, "Fill color")
                         .color(Some("#fde047"))
