@@ -2,6 +2,8 @@
 //! current user, known and recent people before a search, and draws each person with their
 //! avatar (`specs/PEOPLE-PICKER.md`, after ui-components' `PeoplePicker`).
 
+use std::{collections::HashSet, sync::Arc};
+
 use egui::Ui;
 use rusty_theme::Size;
 
@@ -117,9 +119,38 @@ pub struct PeoplePickerResponse {
 #[derive(Clone, Debug, Default)]
 struct Memory {
     query: String,
-    /// Every person a search returned, by id, so chips keep their names.
-    learned: Vec<PickerPerson>,
+    /// The people searches returned, those returned last at the end, so chips keep their names.
+    learned: Arc<Vec<PickerPerson>>,
     search_key: Option<String>,
+}
+
+/// How many people a picker remembers from its searches (RC-PEOPLE-PICKER-3.1).
+const LEARNED: usize = 1000;
+
+impl Memory {
+    /// Remembers the people a search `found` as the newest and forgets the oldest past
+    /// [`LEARNED`], but nobody `chosen`.
+    fn learn(&mut self, found: &[PickerPerson], chosen: &[String]) {
+        // The same results as last pass change nothing.
+        if self.learned.ends_with(found) {
+            return;
+        }
+        let ids: HashSet<&str> = found.iter().map(|person| person.id.as_str()).collect();
+        let learned = Arc::make_mut(&mut self.learned);
+        learned.retain(|person| !ids.contains(person.id.as_str()));
+        let mut spare = (learned.len() + found.len()).saturating_sub(LEARNED);
+        learned.retain(|person| {
+            let forgotten = spare > 0 && !chosen.contains(&person.id);
+            spare -= usize::from(forgotten);
+            !forgotten
+        });
+        learned.extend_from_slice(found);
+    }
+
+    /// The person `id` as a search last returned them.
+    fn learned(&self, id: &str) -> Option<&PickerPerson> {
+        self.learned.iter().rfind(|person| person.id == id)
+    }
 }
 
 /// One person or several, chosen by searching (RC-PEOPLE-PICKER-1).
@@ -318,29 +349,16 @@ impl<'a> PeoplePicker<'a> {
         let memory_id = ui.make_persistent_id(salt).with("people");
         let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         if memory.search_key != self.search_key {
-            memory.learned.clear();
+            memory.learned = Arc::default();
             memory.search_key.clone_from(&self.search_key);
         }
         // Every person a search returns stays known, so their chip and name keep showing.
-        for person in &self.results {
-            match memory
-                .learned
-                .iter_mut()
-                .find(|known| known.id == person.id)
-            {
-                Some(known) => {
-                    if known != person {
-                        known.clone_from(person);
-                    }
-                }
-                None => memory.learned.push(person.clone()),
-            }
-        }
+        let chosen = self.value.ids();
+        memory.learn(&self.results, &chosen);
         // One copy of each person, a search's as the newest (RC-PEOPLE-PICKER-3.6).
         let given = self.current_user.iter_mut();
         for person in given.chain(&mut self.known).chain(&mut self.recent) {
-            let mut learned = memory.learned.iter();
-            if let Some(newest) = learned.find(|newest| newest.id == person.id) {
+            if let Some(newest) = memory.learned(&person.id) {
                 person.clone_from(newest);
             }
         }
@@ -358,7 +376,7 @@ impl<'a> PeoplePicker<'a> {
             .into_iter()
             .map(|person| person.option(current.as_deref() == Some(&person.id)))
             .collect();
-        for person in &memory.learned {
+        for person in chosen.iter().filter_map(|id| memory.learned(id)) {
             if !known.iter().any(|option| option.id == person.id) {
                 known.push(person.option(current.as_deref() == Some(&person.id)));
             }
@@ -402,12 +420,6 @@ impl<'a> PeoplePicker<'a> {
             }
             None => {}
         }
-        // Only the chosen people and this search's results stay learned, so the list does not
-        // grow with every search.
-        let chosen = value.ids();
-        memory.learned.retain(|person| {
-            chosen.contains(&person.id) || self.results.iter().any(|found| found.id == person.id)
-        });
         let query_changed = memory.query != before;
         let query = memory.query.clone();
         memory::store(ui.ctx(), memory_id, memory);

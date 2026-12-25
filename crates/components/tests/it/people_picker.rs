@@ -120,6 +120,36 @@ fn searches_as_the_reader_types() {
     );
 }
 
+/// RC-PEOPLE-PICKER-3.1: a person an earlier search returned keeps their name when the caller
+/// chooses them later, up to the last 1,000 people; a chosen one is never forgotten.
+#[test]
+fn people_of_earlier_searches_keep_their_names() {
+    let mut harness = picker(true, None, &[]);
+    let people = |range: std::ops::Range<u32>| -> Vec<PickerPerson> {
+        range
+            .map(|at| PickerPerson::new(format!("p{at}"), format!("Person {at}")))
+            .collect()
+    };
+    let set = |harness: &mut Harness<'_, State>, results: Vec<PickerPerson>, chosen: &str| {
+        harness.state_mut().results = results;
+        harness.state_mut().many = vec![chosen.to_owned()];
+        harness.run_steps(2);
+    };
+    set(&mut harness, people(0..1), "p0");
+    set(&mut harness, people(1..2), "p0");
+    set(&mut harness, people(2..3), "p1");
+    harness.get_by_label("Person 1");
+    set(&mut harness, people(3..1000), "p0");
+    harness.get_by_label("Person 0");
+    // Two more push out the two returned longest ago that are not chosen.
+    set(&mut harness, people(1000..1002), "p0");
+    harness.get_by_label("Person 0");
+    set(&mut harness, Vec::new(), "p3");
+    harness.get_by_label("Person 3");
+    set(&mut harness, Vec::new(), "p1");
+    harness.get_by_label("p1");
+}
+
 /// RC-PEOPLE-PICKER-1.2, RC-PEOPLE-PICKER-3.1: a multiple picker shows chips; a person learned
 /// from a search keeps their name after later results leave them out.
 #[test]
