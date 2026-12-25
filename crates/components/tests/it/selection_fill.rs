@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 /// The fills and the border colors one pass painted.
-fn painted(harness: &Harness<'_>) -> (Vec<Color32>, Vec<Color32>) {
+pub(super) fn painted(harness: &Harness<'_>) -> (Vec<Color32>, Vec<Color32>) {
     fn walk(shape: &Shape, fills: &mut Vec<Color32>, borders: &mut Vec<Color32>) {
         let mut stroke = |stroke: &Stroke| {
             if stroke.width > 0.0 {

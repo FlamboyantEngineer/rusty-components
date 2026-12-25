@@ -205,12 +205,9 @@ impl<'a> ExpressionField<'a> {
         let (field, salt) = self.options.field();
         let salt = egui::IdSalt::new(("expression-field", salt));
         let enabled = self.options.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     fn control(

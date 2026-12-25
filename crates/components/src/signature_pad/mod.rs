@@ -268,184 +268,179 @@ impl<'a> SignaturePad<'a> {
                 Validation::hidden()
             }
         };
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| {
-                    let id = context.id;
-                    let mut memory: Memory = crate::form::kept(ui, id).unwrap_or_default();
-                    let was_shown = validation_was_shown(ui, id, options.validation_mode);
-                    let status = decide(value, was_shown).status;
-                    let differs = |value: &Option<SignatureValue>| {
-                        committed
-                            .as_ref()
-                            .is_some_and(|committed| committed != value)
-                    };
-                    let dirty_before = differs(value);
-                    let mut outcome = Outcome::default();
-                    let mode = shown_mode(value.as_ref(), &modes, &memory);
-                    let control = ui
-                        .scope_builder(
-                            UiBuilder::new().layout(Layout::top_down(Align::Min)),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.y = 6.0;
-                                let mut chosen = mode;
-                                if modes.len() > 1 {
-                                    let choice = ui.add_enabled(
-                                        !locked,
-                                        SegmentedChoice::new(
-                                            &mut chosen,
-                                            modes.iter().map(|mode| (*mode, mode.label())),
-                                        )
-                                        .label(strings::SIGNATURE_METHOD)
-                                        .size(Size::Sm)
-                                        .icon_only(modes.iter().map(|mode| mode.glyph()).collect()),
-                                    );
-                                    outcome.focus_within |= ui
-                                        .ctx()
-                                        .memory(egui::Memory::focused)
-                                        .is_some_and(|focused| {
-                                            (0..modes.len())
-                                                .any(|index| focused == choice.id.with(index))
-                                        });
-                                    let at = modes.iter().position(|mode| *mode == chosen);
-                                    outcome.stop = Some(choice.id.with(at.unwrap_or(0)));
+        field
+            .show(ui, salt, |ui, context| {
+                let id = context.id;
+                let mut memory: Memory = crate::form::kept(ui, id).unwrap_or_default();
+                let was_shown = validation_was_shown(ui, id, options.validation_mode);
+                let status = decide(value, was_shown).status;
+                let differs = |value: &Option<SignatureValue>| {
+                    committed
+                        .as_ref()
+                        .is_some_and(|committed| committed != value)
+                };
+                let dirty_before = differs(value);
+                let mut outcome = Outcome::default();
+                let mode = shown_mode(value.as_ref(), &modes, &memory);
+                let control = ui
+                    .scope_builder(
+                        UiBuilder::new().layout(Layout::top_down(Align::Min)),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            let mut chosen = mode;
+                            if modes.len() > 1 {
+                                let choice = ui.add_enabled(
+                                    !locked,
+                                    SegmentedChoice::new(
+                                        &mut chosen,
+                                        modes.iter().map(|mode| (*mode, mode.label())),
+                                    )
+                                    .label(strings::SIGNATURE_METHOD)
+                                    .size(Size::Sm)
+                                    .icon_only(modes.iter().map(|mode| mode.glyph()).collect()),
+                                );
+                                outcome.focus_within |= ui
+                                    .ctx()
+                                    .memory(egui::Memory::focused)
+                                    .is_some_and(|focused| {
+                                        (0..modes.len())
+                                            .any(|index| focused == choice.id.with(index))
+                                    });
+                                let at = modes.iter().position(|mode| *mode == chosen);
+                                outcome.stop = Some(choice.id.with(at.unwrap_or(0)));
+                            }
+                            if chosen != mode {
+                                memory.mode = Some(chosen);
+                                memory.stroke = None;
+                                memory.message = None;
+                                // A value of the old mode never stays hidden.
+                                if value.is_some() {
+                                    outcome.set(value, None, true);
                                 }
-                                if chosen != mode {
-                                    memory.mode = Some(chosen);
-                                    memory.stroke = None;
-                                    memory.message = None;
-                                    // A value of the old mode never stays hidden.
-                                    if value.is_some() {
-                                        outcome.set(value, None, true);
-                                    }
+                            }
+                            let look = Look {
+                                label: &options.label,
+                                state: FrameState {
+                                    focused: false,
+                                    dirty: dirty_before,
+                                    status,
+                                    read_only: options.read_only,
+                                    disabled: !enabled,
+                                },
+                                locked,
+                                enabled,
+                            };
+                            if chosen != SignatureMode::Draw {
+                                // The drawing was replaced by a value of another mode.
+                                memory.stroke = None;
+                            }
+                            let control = match chosen {
+                                SignatureMode::Draw => {
+                                    forget_image(ui, &mut memory);
+                                    draw_mode(ui, id, value, &look, &mut memory, &mut outcome)
                                 }
-                                let look = Look {
-                                    label: &options.label,
-                                    state: FrameState {
-                                        focused: false,
-                                        dirty: dirty_before,
-                                        status,
-                                        read_only: options.read_only,
-                                        disabled: !enabled,
-                                    },
-                                    locked,
-                                    enabled,
-                                };
-                                if chosen != SignatureMode::Draw {
-                                    // The drawing was replaced by a value of another mode.
-                                    memory.stroke = None;
+                                SignatureMode::Type => {
+                                    forget_image(ui, &mut memory);
+                                    type_mode(ui, id, value, &look, &mut memory, &mut outcome)
                                 }
-                                let control = match chosen {
-                                    SignatureMode::Draw => {
-                                        forget_image(ui, &mut memory);
-                                        draw_mode(ui, id, value, &look, &mut memory, &mut outcome)
-                                    }
-                                    SignatureMode::Type => {
-                                        forget_image(ui, &mut memory);
-                                        type_mode(ui, id, value, &look, &mut memory, &mut outcome)
-                                    }
-                                    SignatureMode::Image => {
-                                        if !locked {
-                                            if let Some((bytes, mime)) = &offered {
-                                                match image::read_image(bytes, mime, max_image_size)
-                                                {
-                                                    Ok(image) => {
-                                                        memory.message = None;
-                                                        outcome.set(
-                                                            value,
-                                                            Some(SignatureValue::Image(image)),
-                                                            true,
-                                                        );
-                                                    }
-                                                    Err(message) => {
-                                                        memory.message = Some(message);
-                                                    }
+                                SignatureMode::Image => {
+                                    if !locked {
+                                        if let Some((bytes, mime)) = &offered {
+                                            match image::read_image(bytes, mime, max_image_size) {
+                                                Ok(image) => {
+                                                    memory.message = None;
+                                                    outcome.set(
+                                                        value,
+                                                        Some(SignatureValue::Image(image)),
+                                                        true,
+                                                    );
                                                 }
-                                            } else if no_paste {
-                                                memory.message = Some(
-                                                    strings::SIGNATURE_IMAGE_NO_PASTE.to_owned(),
-                                                );
+                                                Err(message) => {
+                                                    memory.message = Some(message);
+                                                }
                                             }
+                                        } else if no_paste {
+                                            memory.message =
+                                                Some(strings::SIGNATURE_IMAGE_NO_PASTE.to_owned());
                                         }
-                                        image_mode(ui, value, &look, &mut memory, &mut outcome)
                                     }
-                                };
-                                if let Some(kind) = value.as_ref().map(SignatureMode::of) {
-                                    memory.mode = Some(kind);
-                                } else if outcome.changed && memory.mode.is_none() {
-                                    memory.mode = Some(chosen);
+                                    image_mode(ui, value, &look, &mut memory, &mut outcome)
                                 }
-                                (control, chosen)
-                            },
-                        )
-                        .inner;
-                    let (control, chosen) = control;
-                    // Unchanged this frame, the value is as dirty as it was before.
-                    let dirty_now = if outcome.changed {
-                        differs(value)
-                    } else {
-                        dirty_before
-                    };
-                    let restore = (options.show_restore_button && dirty_now && !locked)
-                        .then(|| restore_button(ui, id, &options.label, options.size));
-                    crate::focus::recover(ui, id, ui.min_rect(), None);
-                    if let Some(restore) = &restore {
-                        outcome.focus_within |= restore.has_focus();
-                        if restore.clicked()
-                            && let Some(committed) = &committed
-                        {
-                            memory.stroke = None;
-                            outcome.set(value, committed.clone(), false);
-                            outcome.committed = false;
-                        }
-                    }
-                    let shown = validation_shown(
-                        ui,
-                        id,
-                        options.validation_mode,
-                        outcome.changed,
-                        outcome.focus_within,
-                    );
-                    let (validation, actual) = crate::form::split(shown, decide(value, true));
-                    let dirty = if outcome.changed {
-                        differs(value)
-                    } else {
-                        dirty_now
-                    };
-                    let mut response = control;
-                    if outcome.changed {
-                        response.mark_changed();
-                        ui.ctx().request_repaint();
-                    }
-                    memory::store(ui.ctx(), id, memory);
-                    let report = crate::FieldReport {
-                        focus_id: outcome.stop,
-                        ..crate::FieldReport::of(
-                            response.id,
-                            validation.clone(),
-                            options.read_only,
-                            actual,
-                        )
-                    };
-                    (
-                        SignaturePadResponse {
-                            response,
-                            changed: outcome.changed,
-                            // Locking the pad takes its focus, which commits nothing
-                            // (RC-FIELD-6.7).
-                            committed: outcome.committed && !locked,
-                            dirty,
-                            validation,
-                            mode: chosen,
-                            upload_requested: outcome.upload,
-                            paste_requested: outcome.paste,
+                            };
+                            if let Some(kind) = value.as_ref().map(SignatureMode::of) {
+                                memory.mode = Some(kind);
+                            } else if outcome.changed && memory.mode.is_none() {
+                                memory.mode = Some(chosen);
+                            }
+                            (control, chosen)
                         },
-                        report,
                     )
-                })
-                .inner
-        })
-        .inner
+                    .inner;
+                let (control, chosen) = control;
+                // Unchanged this frame, the value is as dirty as it was before.
+                let dirty_now = if outcome.changed {
+                    differs(value)
+                } else {
+                    dirty_before
+                };
+                let restore = (options.show_restore_button && dirty_now && !locked)
+                    .then(|| restore_button(ui, id, &options.label, options.size));
+                crate::focus::recover(ui, id, ui.min_rect(), None);
+                if let Some(restore) = &restore {
+                    outcome.focus_within |= restore.has_focus();
+                    if restore.clicked()
+                        && let Some(committed) = &committed
+                    {
+                        memory.stroke = None;
+                        outcome.set(value, committed.clone(), false);
+                        outcome.committed = false;
+                    }
+                }
+                let shown = validation_shown(
+                    ui,
+                    id,
+                    options.validation_mode,
+                    outcome.changed,
+                    outcome.focus_within,
+                );
+                let (validation, actual) = crate::form::split(shown, decide(value, true));
+                let dirty = if outcome.changed {
+                    differs(value)
+                } else {
+                    dirty_now
+                };
+                let mut response = control;
+                if outcome.changed {
+                    response.mark_changed();
+                    ui.ctx().request_repaint();
+                }
+                memory::store(ui.ctx(), id, memory);
+                let report = crate::FieldReport {
+                    focus_id: outcome.stop,
+                    ..crate::FieldReport::of(
+                        response.id,
+                        validation.clone(),
+                        options.read_only,
+                        actual,
+                    )
+                };
+                (
+                    SignaturePadResponse {
+                        response,
+                        changed: outcome.changed,
+                        // Locking the pad takes its focus, which commits nothing
+                        // (RC-FIELD-6.7).
+                        committed: outcome.committed && !locked,
+                        dirty,
+                        validation,
+                        mode: chosen,
+                        upload_requested: outcome.upload,
+                        paste_requested: outcome.paste,
+                    },
+                    report,
+                )
+            })
+            .inner
     }
 }
 

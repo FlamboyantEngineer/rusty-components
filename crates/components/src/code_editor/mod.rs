@@ -287,8 +287,8 @@ impl<'a> CodeEditor<'a> {
     /// Shows the editor.
     pub fn show(self, ui: &mut Ui) -> CodeEditorResponse {
         let enabled = self.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| self.show_inner(ui, enabled))
-            .inner
+        crate::common::wrap_for(ui, self.width.unwrap_or_else(|| ui.available_width()));
+        crate::common::enabled_ui(ui, enabled, |ui| self.show_inner(ui, enabled)).inner
     }
 
     fn show_inner(self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {

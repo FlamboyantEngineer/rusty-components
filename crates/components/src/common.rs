@@ -788,6 +788,29 @@ pub(crate) fn row_scope<R>(
     })
 }
 
+/// Goes to the next line of a wrapping row that has no room left for a block `width` wide. Call it
+/// on the row's own `Ui`: a child's cannot move it.
+pub(crate) fn wrap_for(ui: &mut Ui, width: f32) {
+    let layout = ui.layout();
+    if layout.main_dir() == egui::Direction::LeftToRight
+        && layout.main_wrap()
+        && ui.available_size_before_wrap().x < width
+        && ui.cursor().min.x > ui.max_rect().min.x + 0.5
+    {
+        ui.end_row();
+    }
+}
+
+/// `ui.add_enabled_ui`, but in a disabled `Ui` it dims nothing a second time (RC-THEME-2.5).
+pub(crate) fn enabled_ui<R>(
+    ui: &mut Ui,
+    enabled: bool,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let disables = !enabled && ui.is_enabled();
+    ui.add_enabled_ui(!disables, content)
+}
+
 /// Draws `content` top down in a block at most `width` wide. In a row or a grid cell the block
 /// starts at the top of the row, where egui would start it at the row's middle and let it grow
 /// down from there, and in a wrapping row it goes to the next line when this one has no room.
@@ -803,12 +826,7 @@ pub(crate) fn column<R>(
     {
         return ui.allocate_ui_with_layout(egui::vec2(width, 0.0), down, content);
     }
-    if layout.main_wrap()
-        && ui.available_size_before_wrap().x < width
-        && ui.cursor().min.x > ui.max_rect().min.x + 0.5
-    {
-        ui.end_row();
-    }
+    wrap_for(ui, width);
     let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(width, 0.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(down));
     let inner = content(&mut child);

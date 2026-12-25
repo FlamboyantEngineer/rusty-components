@@ -1093,60 +1093,57 @@ impl<'a> MessageComposer<'a> {
         let min_rows = self.min_rows;
         let max_length = self.max_length;
         // An edit of this frame leaves the text the pills were read from behind.
-        inner
-            .add_enabled_ui(enabled, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt(control_id.with("scroll"))
-                    .auto_shrink([false, true])
-                    .max_height(max_height)
-                    .show(ui, |ui| {
-                        let mut layouter =
-                            |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
-                                let measure = |font: &egui::FontId, c: char| {
-                                    ui.fonts_mut(|fonts| fonts.glyph_width(font, c))
-                                };
-                                let current = follow_tokens(pills, read, buffer.as_str());
-                                let mut job = token_job(buffer.as_str(), &current, look, &measure);
-                                job.wrap.max_width = wrap_width;
-                                ui.fonts_mut(|fonts| fonts.layout_job(job))
-                            };
-                        let behind = ui.painter().add(Shape::Noop);
-                        let hint =
-                            crate::common::placeholder(ui, &placeholder, &font, theme.muted());
-                        let before = crate::common::typing::before_edit(ui, control_id, text);
-                        let mut edit = TextEdit::multiline(text)
-                            .id(control_id)
-                            .interactive(ui.is_enabled())
-                            .frame(egui::Frame::NONE.inner_margin(INPUT_PAD))
-                            .font(font.clone())
-                            .text_color(color)
-                            .desired_rows(min_rows)
-                            .desired_width(f32::INFINITY)
-                            .hint_text(hint);
-                        if !pills.is_empty() {
-                            edit = edit.layouter(&mut layouter);
-                        }
-                        if let Some(limit) = max_length {
-                            edit = edit.char_limit(limit);
-                        }
-                        let mut output = edit.show(ui);
-                        before.settle(&mut output.response.response, text);
-                        if !pills.is_empty() {
-                            let shown = output.galley.job.text.as_str();
-                            let shapes = pill_shapes(
-                                &output.galley,
-                                output.galley_pos,
-                                shown,
-                                &follow_tokens(pills, read, shown),
-                                look,
-                            );
-                            ui.painter().set(behind, Shape::Vec(shapes));
-                        }
-                        output.response.response
-                    })
-                    .inner
-            })
-            .inner
+        crate::common::enabled_ui(inner, enabled, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(control_id.with("scroll"))
+                .auto_shrink([false, true])
+                .max_height(max_height)
+                .show(ui, |ui| {
+                    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+                        let measure = |font: &egui::FontId, c: char| {
+                            ui.fonts_mut(|fonts| fonts.glyph_width(font, c))
+                        };
+                        let current = follow_tokens(pills, read, buffer.as_str());
+                        let mut job = token_job(buffer.as_str(), &current, look, &measure);
+                        job.wrap.max_width = wrap_width;
+                        ui.fonts_mut(|fonts| fonts.layout_job(job))
+                    };
+                    let behind = ui.painter().add(Shape::Noop);
+                    let hint = crate::common::placeholder(ui, &placeholder, &font, theme.muted());
+                    let before = crate::common::typing::before_edit(ui, control_id, text);
+                    let mut edit = TextEdit::multiline(text)
+                        .id(control_id)
+                        .interactive(ui.is_enabled())
+                        .frame(egui::Frame::NONE.inner_margin(INPUT_PAD))
+                        .font(font.clone())
+                        .text_color(color)
+                        .desired_rows(min_rows)
+                        .desired_width(f32::INFINITY)
+                        .hint_text(hint);
+                    if !pills.is_empty() {
+                        edit = edit.layouter(&mut layouter);
+                    }
+                    if let Some(limit) = max_length {
+                        edit = edit.char_limit(limit);
+                    }
+                    let mut output = edit.show(ui);
+                    before.settle(&mut output.response.response, text);
+                    if !pills.is_empty() {
+                        let shown = output.galley.job.text.as_str();
+                        let shapes = pill_shapes(
+                            &output.galley,
+                            output.galley_pos,
+                            shown,
+                            &follow_tokens(pills, read, shown),
+                            look,
+                        );
+                        ui.painter().set(behind, Shape::Vec(shapes));
+                    }
+                    output.response.response
+                })
+                .inner
+        })
+        .inner
     }
 
     /// Mention and command completions (RC-MESSAGE-COMPOSER-4.4). Returns the command picked

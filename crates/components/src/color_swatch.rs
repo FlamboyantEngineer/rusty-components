@@ -72,7 +72,7 @@ pub fn is_swatch_color(color: &str) -> bool {
 fn faded(ui: &Ui, disabled: bool, theme: &Theme) -> Painter {
     let mut painter = ui.painter().clone();
     if disabled {
-        painter.multiply_opacity(theme.tokens.disabled_opacity);
+        painter.multiply_opacity(theme.disabled_opacity());
     }
     painter
 }

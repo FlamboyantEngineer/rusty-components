@@ -419,7 +419,6 @@ impl Field {
         id: Id,
         control: &mut dyn FnMut(&mut Ui, &FieldContext) -> Option<FieldReport>,
     ) -> (Validation, Rect) {
-        let theme = Theme::of(ui);
         let context = FieldContext {
             id,
             control_id: id.with("control"),
@@ -434,12 +433,10 @@ impl Field {
         let width = self.width.unwrap_or(280.0).min(ui.available_width());
         let enabled = self.enabled && ui.is_enabled();
         let inner = column(ui, width, |ui| {
-            if !self.enabled {
-                // The label, the messages and the control fade themselves: only once.
-                let opacity = ui.opacity();
+            if !enabled && ui.is_enabled() {
                 ui.disable();
-                ui.set_opacity(opacity);
             }
+            let theme = Theme::of(ui);
             ui.set_width(width);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             match self.layout {

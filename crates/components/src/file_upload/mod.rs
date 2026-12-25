@@ -555,7 +555,7 @@ impl<'a> FileUpload<'a> {
             ui.set_width(ui.available_width());
             ui.set_min_height(56.0 - 16.0);
             if !enabled {
-                ui.set_opacity(tokens.disabled_opacity);
+                ui.multiply_opacity(theme.disabled_opacity());
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;

@@ -380,7 +380,7 @@ impl<'a> ColorField<'a> {
         {
             let mut painter = ui.painter().clone();
             if disabled {
-                painter.multiply_opacity(tokens.disabled_opacity);
+                painter.multiply_opacity(theme.disabled_opacity());
             }
             paint_swatch(
                 &painter,

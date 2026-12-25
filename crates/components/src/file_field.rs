@@ -561,16 +561,15 @@ fn removed_files<'r>(
                             .truncate(),
                         );
                         if options.restore {
-                            let button = ui
-                                .add_enabled_ui(options.enabled, |ui| {
-                                    restore_button(
-                                        ui,
-                                        ui.make_persistent_id(("restore-file", &item.id)),
-                                        &item.name,
-                                        options.size,
-                                    )
-                                })
-                                .inner;
+                            let button = crate::common::enabled_ui(ui, options.enabled, |ui| {
+                                restore_button(
+                                    ui,
+                                    ui.make_persistent_id(("restore-file", &item.id)),
+                                    &item.name,
+                                    options.size,
+                                )
+                            })
+                            .inner;
                             crate::focus::watch(&button, options.field);
                             focus_within |= button.has_focus();
                             if button.clicked() {

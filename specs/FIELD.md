@@ -36,7 +36,7 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   6 px apart and centred on its first line, named `Help for <label>`; its tooltip shows the
   help, which also describes the button. Every field control takes `help` and `help_button`.
 - **1.9** In a row or a grid cell a field starts at the top of the row, so fields side by side stay
-  level.
+  level, and in a row that wraps a field without room goes to the next line.
 - **1.10** Pressing the label focuses the control, unless the field is disabled. A control of a
   host's own finds the press in `FieldContext::label_pressed`.
 - **1.11** A field, and every other widget that edits a value of the caller's, marks its `response`

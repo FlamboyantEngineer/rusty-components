@@ -237,13 +237,9 @@ impl<'a> NumberField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> NumberFieldResponse {
-        let enabled = self.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| self.show_enabled(ui)).inner
-    }
-
-    fn show_enabled(mut self, ui: &mut Ui) -> NumberFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> NumberFieldResponse {
         let mut field = Field::new(self.label.clone())
+            .enabled(self.enabled)
             .label_layout(self.layout)
             .required(self.required)
             .size(self.size)

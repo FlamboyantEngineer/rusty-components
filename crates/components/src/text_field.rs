@@ -139,11 +139,11 @@ pub(crate) fn plain_text_box(
         },
         ..options
     };
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            text_box(ui, value, width, &options, None, None)
-        })
-        .inner;
+    crate::common::wrap_for(ui, width);
+    let response = crate::common::enabled_ui(ui, enabled, |ui| {
+        text_box(ui, value, width, &options, None, None)
+    })
+    .inner;
     describe_text(
         ui.ctx(),
         options.control_id,
@@ -774,12 +774,9 @@ impl<'a> TextField<'a> {
     pub fn show(self, ui: &mut Ui) -> TextFieldResponse {
         let (field, salt) = self.options.field();
         let enabled = self.options.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     fn control(

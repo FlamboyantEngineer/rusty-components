@@ -25,6 +25,8 @@
   (`--ref-control-height-*`), and its type and icon sizes follow the scale ui-components uses.
 - **2.4** `Theme::mix` is CSS `color-mix(in srgb, …)`, alpha included, for the tints the
   stylesheets compute per component.
+- **2.5** A disabled widget is dimmed to the disabled opacity once: by its own colors when it is
+  disabled itself, by egui when the `Ui` around it is, and once when both are.
 
 ## RC-THEME-3 Fonts
 

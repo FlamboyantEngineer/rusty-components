@@ -968,7 +968,7 @@ impl<'a> Tree<'a> {
         let corner = CornerRadius::from(tokens.radius);
         let painter = ui.painter().clone();
         let opacity = if node.disabled && self.picker {
-            tokens.disabled_opacity
+            theme.disabled_opacity()
         } else {
             1.0
         };

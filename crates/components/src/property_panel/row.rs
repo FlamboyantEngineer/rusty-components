@@ -488,7 +488,7 @@ impl<'a> PropertyRow<'a> {
             0.0,
             4.0,
             |ui| {
-                ui.add_enabled_ui(!disabled, |ui| control(ui));
+                crate::common::enabled_ui(ui, !disabled, |ui| control(ui));
             },
             |ui| {
                 if let Some(unit) = &unit {

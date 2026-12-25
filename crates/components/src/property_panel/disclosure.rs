@@ -113,7 +113,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
             .layout(Layout::left_to_right(Align::Center)),
     );
     if !header.enabled {
-        child.multiply_opacity(tokens.disabled_opacity);
+        child.multiply_opacity(theme.disabled_opacity());
     }
     // `gap: 6px`.
     child.spacing_mut().item_spacing.x = 6.0;

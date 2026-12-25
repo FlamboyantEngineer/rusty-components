@@ -430,101 +430,89 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
     let (field, salt) = options.field();
     let enabled = options.enabled && ui.is_enabled();
     let mut own_name = None;
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| {
-                    let decide = |value: &T, shown: bool| {
-                        if shown {
-                            crate::Validation::decide(
-                                options.required,
-                                (rules.empty)(value),
-                                (rules.issues)(value),
-                                rules.pending,
-                            )
-                        } else {
-                            crate::Validation::hidden()
-                        }
-                    };
-                    let was_shown = validation_was_shown(ui, context.id, options.validation_mode);
-                    let state = ControlState {
-                        locked: options.read_only || !enabled,
-                        invalid: decide(value, was_shown).is_invalid(),
-                        enabled,
-                    };
-                    let dirty_before =
-                        !state.locked && committed.is_some_and(|committed| committed != value);
-                    let (control, restore) = ui
-                        .horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            let control = draw(ui, context, value, state);
-                            let restore =
-                                (options.show_restore_button && dirty_before).then(|| {
-                                    restore_button(ui, context.id, &options.label, options.size)
-                                });
-                            (control, restore)
-                        })
-                        .inner;
-                    crate::focus::recover(ui, context.id, ui.min_rect(), control.stop);
-                    let mut changed = false;
-                    let mut picked = None;
-                    let mut restored = false;
-                    if let Some(pick) = control.pick
-                        && !state.locked
-                        && pick != *value
-                    {
-                        *value = pick.clone();
-                        changed = true;
-                        picked = Some(pick);
-                    }
-                    if let Some(restore) = &restore
-                        && restore.clicked()
-                        && let Some(committed) = committed
-                    {
-                        *value = committed.clone();
-                        changed = true;
-                        restored = true;
-                    }
-                    let focus_within =
-                        control.focus_within || restore.as_ref().is_some_and(Response::has_focus);
-                    let shown = validation_shown(
-                        ui,
-                        context.id,
-                        options.validation_mode,
-                        changed,
-                        focus_within,
-                    );
-                    let (validation, actual) = crate::form::split(shown, decide(value, true));
-                    let name = control.name;
-                    let mut response = control.response;
-                    if changed {
-                        response.mark_changed();
-                        ui.ctx().request_repaint();
-                    }
-                    let report = crate::FieldReport {
-                        focus_id: control.stop,
-                        ..crate::FieldReport::of(
-                            response.id,
-                            validation.clone(),
-                            options.read_only,
-                            actual,
-                        )
-                    };
-                    own_name = name;
-                    (
-                        PickResponse {
-                            response,
-                            changed,
-                            committed: picked,
-                            restored,
-                            dirty: !state.locked
-                                && committed.is_some_and(|committed| committed != value),
-                            validation,
-                        },
-                        report,
+    let response = field
+        .show(ui, salt, |ui, context| {
+            let decide = |value: &T, shown: bool| {
+                if shown {
+                    crate::Validation::decide(
+                        options.required,
+                        (rules.empty)(value),
+                        (rules.issues)(value),
+                        rules.pending,
                     )
+                } else {
+                    crate::Validation::hidden()
+                }
+            };
+            let was_shown = validation_was_shown(ui, context.id, options.validation_mode);
+            let state = ControlState {
+                locked: options.read_only || !enabled,
+                invalid: decide(value, was_shown).is_invalid(),
+                enabled,
+            };
+            let dirty_before =
+                !state.locked && committed.is_some_and(|committed| committed != value);
+            let (control, restore) = ui
+                .horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let control = draw(ui, context, value, state);
+                    let restore = (options.show_restore_button && dirty_before)
+                        .then(|| restore_button(ui, context.id, &options.label, options.size));
+                    (control, restore)
                 })
-                .inner
+                .inner;
+            crate::focus::recover(ui, context.id, ui.min_rect(), control.stop);
+            let mut changed = false;
+            let mut picked = None;
+            let mut restored = false;
+            if let Some(pick) = control.pick
+                && !state.locked
+                && pick != *value
+            {
+                *value = pick.clone();
+                changed = true;
+                picked = Some(pick);
+            }
+            if let Some(restore) = &restore
+                && restore.clicked()
+                && let Some(committed) = committed
+            {
+                *value = committed.clone();
+                changed = true;
+                restored = true;
+            }
+            let focus_within =
+                control.focus_within || restore.as_ref().is_some_and(Response::has_focus);
+            let shown = validation_shown(
+                ui,
+                context.id,
+                options.validation_mode,
+                changed,
+                focus_within,
+            );
+            let (validation, actual) = crate::form::split(shown, decide(value, true));
+            let name = control.name;
+            let mut response = control.response;
+            if changed {
+                response.mark_changed();
+                ui.ctx().request_repaint();
+            }
+            let report = crate::FieldReport {
+                focus_id: control.stop,
+                ..crate::FieldReport::of(response.id, validation.clone(), options.read_only, actual)
+            };
+            own_name = name;
+            (
+                PickResponse {
+                    response,
+                    changed,
+                    committed: picked,
+                    restored,
+                    dirty: !state.locked && committed.is_some_and(|committed| committed != value),
+                    validation,
+                },
+                report,
+            )
         })
         .inner;
     // The field names its control by the label; a control with a name of its own keeps it.

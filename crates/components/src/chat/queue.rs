@@ -154,37 +154,36 @@ fn row(
                 )
                 .variant(Variant::Ghost)
                 .size(Size::Sm);
-                let (_, chosen) = ui
-                    .add_enabled_ui(enabled, |ui| {
-                        DropdownMenu::from_button(trigger).show(ui, |menu| {
-                            if menu
-                                .add(
-                                    MenuItem::new(strings::chat_edit_queued(position))
-                                        .glyph(Glyph::PencilSquare),
-                                )
-                                .clicked()
-                            {
-                                return Some(Move::Edit);
-                            }
-                            if menu
-                                .add(MenuItem::new(strings::CHAT_MOVE_UP).enabled(index > 0))
-                                .clicked()
-                            {
-                                return Some(Move::Up);
-                            }
-                            if menu
-                                .add(
-                                    MenuItem::new(strings::CHAT_MOVE_DOWN)
-                                        .enabled(index + 1 < queue.len()),
-                                )
-                                .clicked()
-                            {
-                                return Some(Move::Down);
-                            }
-                            None
-                        })
+                let (_, chosen) = crate::common::enabled_ui(ui, enabled, |ui| {
+                    DropdownMenu::from_button(trigger).show(ui, |menu| {
+                        if menu
+                            .add(
+                                MenuItem::new(strings::chat_edit_queued(position))
+                                    .glyph(Glyph::PencilSquare),
+                            )
+                            .clicked()
+                        {
+                            return Some(Move::Edit);
+                        }
+                        if menu
+                            .add(MenuItem::new(strings::CHAT_MOVE_UP).enabled(index > 0))
+                            .clicked()
+                        {
+                            return Some(Move::Up);
+                        }
+                        if menu
+                            .add(
+                                MenuItem::new(strings::CHAT_MOVE_DOWN)
+                                    .enabled(index + 1 < queue.len()),
+                            )
+                            .clicked()
+                        {
+                            return Some(Move::Down);
+                        }
+                        None
                     })
-                    .inner;
+                })
+                .inner;
                 match chosen.flatten() {
                     Some(Move::Edit) => action.edit = Some(message.id.clone()),
                     Some(Move::Up) => action.change = Some(reorder(queue, index, index - 1)),

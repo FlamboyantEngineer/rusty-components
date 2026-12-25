@@ -363,12 +363,9 @@ impl<'a> TagsInput<'a> {
     pub fn show(self, ui: &mut Ui) -> TagsInputResponse {
         let (field, salt) = self.options.field();
         let enabled = self.options.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     /// Reads the input's keys and paste before the text edit sees them (RC-TAGS-INPUT-1.4):

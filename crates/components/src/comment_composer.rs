@@ -437,7 +437,7 @@ impl<'a> CommentComposer<'a> {
                         }),
                         ..TextBox::new(control_id, frame)
                     };
-                    ui.add_enabled_ui(enabled, |ui| {
+                    crate::common::enabled_ui(ui, enabled, |ui| {
                         text_box(ui, &mut draft, width, &options, None, None)
                     })
                     .inner

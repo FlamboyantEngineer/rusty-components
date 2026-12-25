@@ -508,8 +508,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
                     Stroke::new(1.0, theme.border()),
                 );
                 ui.add_space(8.0);
-                ui.add_enabled_ui(editable, |ui| inspector(ui, &mut draft))
-                    .inner
+                crate::common::enabled_ui(ui, editable, |ui| inspector(ui, &mut draft)).inner
             })
             .inner;
         if !changed || !editable {
@@ -961,7 +960,7 @@ impl Canvas<'_> {
                                 );
                             }
                             None => {
-                                ui.add_enabled_ui(self.enabled, |ui| {
+                                crate::common::enabled_ui(ui, self.enabled, |ui| {
                                     leaf(ui, node, FormLayoutMode::Design);
                                 });
                             }

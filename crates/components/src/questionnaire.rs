@@ -564,7 +564,7 @@ fn item(
         });
         // `.ui-questionnaire__item { gap: 8px }`.
         ui.spacing_mut().item_spacing.y = 8.0;
-        ui.add_enabled_ui(enabled, |ui| {
+        crate::common::enabled_ui(ui, enabled, |ui| {
             ui.add(
                 egui::Label::new(
                     crate::common::rich(
@@ -694,32 +694,31 @@ fn choices(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    let response = ui
-                        .add_enabled_ui(!option.disabled, |ui| {
-                            if multiple {
-                                let mut on = selected;
-                                let response = ui.add(Checkbox::new(&mut on, option.label.clone()));
-                                if on != selected {
-                                    if on {
-                                        next.push(option.value.clone());
-                                    } else {
-                                        next.retain(|value| *value != option.value);
-                                    }
+                    let response = crate::common::enabled_ui(ui, !option.disabled, |ui| {
+                        if multiple {
+                            let mut on = selected;
+                            let response = ui.add(Checkbox::new(&mut on, option.label.clone()));
+                            if on != selected {
+                                if on {
+                                    next.push(option.value.clone());
+                                } else {
+                                    next.retain(|value| *value != option.value);
                                 }
-                                response
-                            } else {
-                                let mut chosen = held.first().cloned();
-                                let value = Some(option.value.clone());
-                                let radio = Radio::new(&mut chosen, value, option.label.clone())
-                                    .read_only(look.read_only);
-                                let response = ui.add(radio);
-                                if response.changed() {
-                                    next = chosen.into_iter().collect();
-                                }
-                                response
                             }
-                        })
-                        .inner;
+                            response
+                        } else {
+                            let mut chosen = held.first().cloned();
+                            let value = Some(option.value.clone());
+                            let radio = Radio::new(&mut chosen, value, option.label.clone())
+                                .read_only(look.read_only);
+                            let response = ui.add(radio);
+                            if response.changed() {
+                                next = chosen.into_iter().collect();
+                            }
+                            response
+                        }
+                    })
+                    .inner;
                     if let Some(description) = &option.description {
                         // Right under the label's line, past the mark and its 6-pixel gap.
                         ui.add_space(-gap);

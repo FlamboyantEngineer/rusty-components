@@ -163,6 +163,7 @@ impl InputGroup<'_> {
         let control_id = id.with("control");
         let enabled = self.enabled && ui.is_enabled();
         let width = self.width.unwrap_or_else(|| ui.available_width());
+        crate::common::wrap_for(ui, width);
         let top_left = ui.cursor().min;
         let background = ui.painter().add(Shape::Noop);
         let remembered: Option<Rect> = memory::load(ui.ctx(), id.with("rect"));
@@ -205,11 +206,10 @@ impl InputGroup<'_> {
         // lay out left to right after it and keep their Tab order.
         let control_right = top_left.x + width - 1.0 - end_width;
         let control_rect = row(left, control_right.max(left));
-        let response = ui
-            .add_enabled_ui(enabled, |ui| {
-                self.control(ui, control_id, control_rect, &theme)
-            })
-            .inner;
+        let response = crate::common::enabled_ui(ui, enabled, |ui| {
+            self.control(ui, control_id, control_rect, &Theme::of(ui))
+        })
+        .inner;
         // Focus moves once the text edit has run, so it does not take the press as one outside it.
         if hit.clicked() && enabled {
             ui.memory_mut(|memory| memory.request_focus(control_id));

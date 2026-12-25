@@ -696,7 +696,7 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
     // `.ui-tag-group__tag[data-disabled] { opacity: var(--ref-disabled-opacity) }`.
     let mut painter = ui.painter().clone();
     if !look.usable {
-        painter.multiply_opacity(theme.tokens.disabled_opacity);
+        painter.multiply_opacity(theme.disabled_opacity());
     }
     let corner = CornerRadius::same(255);
     let (fill, border) = if look.tone == Tone::Neutral {
