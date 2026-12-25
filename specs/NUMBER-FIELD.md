@@ -37,15 +37,14 @@ serves every use.
   so the submit sees the typed value. A commit reports `committed` only when the
   value differs from the committed value. Text the reader did not edit is never read back as a
   change.
-- **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off)
-  and every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for
-  display. Reading skips spaces, direction marks, `,` grouping (a last group of three digits,
-  groups of two or three before it: `1,234,567`, `12,34,567`) and `,` around the number, reads `−` and the
-  dashes written for it (`‒`, `–`, `﹣`, `－`) as a minus, and refuses
-  digits grouped as no one writes them (`1,5`, `12,50`, a `,` after the point). Text that spells
-  no decimal, partial text such as `-` included, stays in the input and reports
-  `decimalUnreadable` (validity `BadInput`); Enter and leaving leave the value as it was. Empty
-  text is an empty value.
+- **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off) and
+  every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for display.
+  Reading skips spaces, direction marks, `,` grouping (a last group of three digits, groups of two
+  or three before it: `1,234,567`, `12,34,567`) and `,` around the number, reads `−` and the dashes
+  written for it (`‒`, `–`, `﹣`, `－`) as a minus, and refuses digits grouped as no one writes them
+  (`1,5`, `12,50`, a `,` after the point). Text that spells no decimal, partial text such as `-`
+  included, stays in the input and reports `decimalUnreadable` (validity `BadInput`); Enter and
+  leaving leave the value as it was. Empty text is an empty value.
 - **2.3** Escape puts the value's text back in place of an edited draft and keeps focus (egui
   would otherwise drop focus, which reads the draft). With no edited draft the key goes on, so the
   next Escape closes a dialog around the field.

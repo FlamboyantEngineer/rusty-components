@@ -23,9 +23,9 @@ UIC-QUESTIONNAIRE-1.4).
   radio group of one choice or checkboxes for `multiple`; `Question::input` draws a text input
   named by the title. Changes write `answers` and report `changed`. Enter in an input acts as
   Next, or submits from the last question (or when every question shows).
-- **1.4** `read_only(true)` shows the answers without letting the reader change them, its
-  radios and boxes edged in dashes (RC-CHOICE-1.3, RC-CHECKBOX-1.6); the actions still step, but Submit is unavailable
-  (focusable) and Enter never submits.
+- **1.4** `read_only(true)` shows the answers without letting the reader change them, its radios and
+  boxes edged in dashes (RC-CHOICE-1.3, RC-CHECKBOX-1.6); the actions still step, but Submit is
+  unavailable (focusable) and Enter never submits.
 
 ## RC-QUESTIONNAIRE-2 Actions
 

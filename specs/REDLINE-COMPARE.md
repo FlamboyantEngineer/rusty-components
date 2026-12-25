@@ -68,8 +68,8 @@ are bytes, not UTF-16 units, and similarity counts bytes.
 - **2.5** A comparison of more than 100 rows draws only the rows in view, the current one, the one
   being focused and the one that holds the focus, itself or in a button. So that Tab goes through
   every button in turn, it also draws the first and the last row with buttons and the nearest ones
-  before and after the view and the focus. The others keep last frame's height. Another layout, or another width once
-  it is the same for a frame, measures every row again.
+  before and after the view and the focus. The others keep last frame's height. Another layout, or
+  another width once it is the same for a frame, measures every row again.
 
 ## RC-REDLINE-COMPARE-3 Navigation and decisions
 

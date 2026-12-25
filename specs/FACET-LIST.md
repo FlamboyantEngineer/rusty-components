@@ -19,10 +19,10 @@ searched, and can list the ticked values first. The owner keeps the ticked value
   in their previous order, so a value whose option is gone for now stays ticked; `changed`
   reports it.
 - **1.3** A filterable list (`filterable`, by default one of more than 10 options) starts with a sm
-  search field named "Filter <label>" which narrows the options to those whose label holds
-  every word of the query, in any order, ignoring case, composition and accents, shows the first 100 matches whatever the limit, and
-  reads "No results" when none matches. Ticked values hidden by the search stay ticked. The query
-  narrows the options only while the field shows.
+  search field named "Filter <label>" which narrows the options to those whose label holds every
+  word of the query, in any order, ignoring case, composition and accents, shows the first 100
+  matches whatever the limit, and reads "No results" when none matches. Ticked values hidden by the
+  search stay ticked. The query narrows the options only while the field shows.
 - **1.4** With more options than `limit` (5 by default) and no query, the list shows the first
   `limit` and ends with a ghost sm toggle in the accent ink reading "Show N more", N the options
   the press reveals, at most 100, reporting itself collapsed; once every option shows it reads
