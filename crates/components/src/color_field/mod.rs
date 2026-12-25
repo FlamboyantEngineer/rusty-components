@@ -220,7 +220,7 @@ impl<'a> ColorField<'a> {
         });
         let outcome = response.inner;
         ColorFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             committed: outcome.committed,
             open_changed: outcome.open_changed,

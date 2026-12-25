@@ -839,6 +839,15 @@ pub(crate) fn keyed(ui: &Ui, key: impl egui::AsIdSalt) -> egui::UiBuilder {
     egui::UiBuilder::new().scope_id(ui.scope_id().with(key))
 }
 
+/// A control's `response`, marked as egui marks one whose widget edited its value this pass
+/// (RC-FIELD-1.11).
+pub(crate) fn marked(mut response: Response, changed: bool) -> Response {
+    if changed {
+        response.mark_changed();
+    }
+    response
+}
+
 /// Adds `text` in `font` and `color`, wrapped to the width.
 pub(crate) fn text(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
     let text = rich(&Theme::of(ui), text, font).color(color);

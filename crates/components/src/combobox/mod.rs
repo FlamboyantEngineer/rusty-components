@@ -752,7 +752,7 @@ impl Combobox<'_> {
         let entry_height = entry.min_rect().height();
         let (inserts, commits) = insertion(ui);
         // A composition that ends as it stood changes no text, but completes now.
-        let typed = response.changed() && run.text != before
+        let typed = response.changed()
             || self.completes_inline && commits && editable && response.has_focus();
 
         // Typing (RC-COMBOBOX-2.2, RC-COMBOBOX-3.4).
@@ -899,7 +899,7 @@ impl Combobox<'_> {
         let result_open = run.memory.open;
         memory::store(ui.ctx(), id, run.memory);
         ComboboxResponse {
-            response,
+            response: crate::common::marked(response, run.changed.is_some()),
             changed: run.changed,
             input_changed: run.input_changed,
             open_changed: run.open_changed,

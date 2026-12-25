@@ -86,7 +86,7 @@ impl<'f> BareText<'f> {
         text: &mut String,
         edit: impl for<'t> FnOnce(&'t mut dyn TextBuffer) -> TextEdit<'t>,
     ) -> TextEditOutput {
-        before_edit(ui, self.id, text);
+        let before = before_edit(ui, self.id, text);
         let mut fixed;
         let mut edit = if self.locked {
             fixed = text.as_str();
@@ -118,11 +118,7 @@ impl<'f> BareText<'f> {
             edit = edit.hint_text(placeholder(ui, text, self.font, color));
         }
         let mut output = edit.show(ui);
-        if self.locked {
-            // egui says a refused key changed its text, though nothing did.
-            let response = &mut output.response.response;
-            *response = crate::input_group::unchanged(response.clone());
-        }
+        before.settle(&mut output.response.response, text);
         if let Some(frame) = self.frame {
             reveal_focus_at(&output.response.response, frame);
         }

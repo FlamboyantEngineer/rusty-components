@@ -39,6 +39,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   level.
 - **1.10** Pressing the label focuses the control, unless the field is disabled. A control of a
   host's own finds the press in `FieldContext::label_pressed`.
+- **1.11** A field, and every other widget that edits a value of the caller's, marks its `response`
+  changed in the frames its own `changed` tells of, as egui's widgets do.
 
 ## RC-FIELD-2 Control frame
 
@@ -65,6 +67,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **3.4** The message shows under the control in the danger color while invalid, the warning
   color while warning, muted italic while pending; it describes the control, which is marked
   invalid while the field is.
+- **3.5** A key that edits nothing (Backspace in an empty text, Delete at its end, a paste of the text
+  it replaces) is no change: it reports none and shows no validation.
 
 ## RC-FIELD-6 Typing
 

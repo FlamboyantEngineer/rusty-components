@@ -207,7 +207,7 @@ fn text_box_upright(
     end: Option<&mut dyn FnMut(&mut Ui)>,
 ) -> Response {
     crate::common::typing::settle_composition(ui.ctx(), options.control_id);
-    crate::common::typing::before_edit(ui, options.control_id, value);
+    let before = crate::common::typing::before_edit(ui, options.control_id, value);
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let height = options.size.control_height(tokens);
@@ -341,7 +341,7 @@ fn text_box_upright(
         (None, None) => None,
     };
     let pills = options.tokens;
-    let response = if options.multiline {
+    let mut response = if options.multiline {
         let line = crate::common::edit_line(&child, &font);
         let mut scroll = egui::ScrollArea::vertical()
             .id_salt(options.control_id.with("scroll"))
@@ -393,11 +393,7 @@ fn text_box_upright(
     if frame_hit.clicked() && ui.is_enabled() {
         ui.memory_mut(|memory| memory.request_focus(options.control_id));
     }
-    let response = if options.read_only {
-        crate::input_group::unchanged(response)
-    } else {
-        response
-    };
+    before.settle(&mut response, value);
     let used_height = if options.multiline {
         // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
         let floor = if options.autosize { 0.0 } else { 64.0 };

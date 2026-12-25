@@ -260,7 +260,7 @@ impl<'a> FourSidePropertyStrip<'a> {
         }
         let (changed, linked_changed) = shown.inner;
         FourSideResponse {
-            response: shown.response,
+            response: crate::common::marked(shown.response, changed),
             changed,
             linked_changed,
             reset: shown.reset,

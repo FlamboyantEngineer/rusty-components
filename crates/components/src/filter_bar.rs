@@ -274,7 +274,7 @@ impl<'a> FilterBar<'a> {
         memory.open = open;
         memory::store(ui.ctx(), id, memory);
         FilterBarResponse {
-            response,
+            response: crate::common::marked(response, changed),
             changed,
             search: has_search.then_some(()),
         }

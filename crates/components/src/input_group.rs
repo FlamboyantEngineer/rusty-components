@@ -304,13 +304,6 @@ impl InputGroup<'_> {
     }
 }
 
-/// The response of a read-only text edit: egui says a refused key changed its text, though nothing
-/// did.
-pub(crate) fn unchanged(mut response: Response) -> Response {
-    response.flags.remove(egui::response::Flags::CHANGED);
-    response
-}
-
 /// Lays the addons of a block edge out as full-width rows from `y`, returning where they end.
 fn block_addons(
     ui: &mut Ui,

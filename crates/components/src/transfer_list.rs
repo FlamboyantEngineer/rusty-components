@@ -488,7 +488,7 @@ impl<'a> TransferList<'a> {
         }
         memory::store(ui.ctx(), id, memory);
         TransferListResponse {
-            response,
+            response: crate::common::marked(response, changed),
             changed,
             transferred,
         }

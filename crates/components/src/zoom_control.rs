@@ -281,7 +281,7 @@ impl<'a> ZoomControl<'a> {
             *self.value = level;
         }
         ZoomResponse {
-            response,
+            response: crate::common::marked(response, requested.is_some()),
             requested,
             preset,
         }

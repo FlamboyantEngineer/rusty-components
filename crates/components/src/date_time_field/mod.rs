@@ -321,7 +321,7 @@ impl DateTimeField<'_> {
         });
         let outcome = response.inner;
         DateTimeFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             committed: outcome.committed,
             open_changed: outcome.open_changed,

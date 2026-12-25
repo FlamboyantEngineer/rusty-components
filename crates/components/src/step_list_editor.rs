@@ -366,7 +366,7 @@ impl<'a> StepListEditor<'a> {
         }
         memory::store(ui.ctx(), id, memory);
         StepListResponse {
-            response: inner.response,
+            response: crate::common::marked(inner.response, changed),
             changed,
             dirty,
         }

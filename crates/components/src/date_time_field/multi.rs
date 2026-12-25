@@ -152,7 +152,7 @@ impl<'a> MultiDateField<'a> {
         });
         let (calendar, changed) = response.inner;
         MultiDateFieldResponse {
-            response: calendar,
+            response: crate::common::marked(calendar, changed),
             changed,
             validation: response.validation,
         }

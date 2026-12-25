@@ -318,7 +318,7 @@ impl<'a> FacetList<'a> {
         }
         memory::store(ui.ctx(), id, memory);
         FacetListResponse {
-            response: inner.response,
+            response: crate::common::marked(inner.response, changed),
             changed,
         }
     }

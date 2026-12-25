@@ -175,7 +175,10 @@ impl<'a> ConditionBuilder<'a> {
             ui.ctx().request_repaint();
         }
         memory::store(ui.ctx(), id, memory);
-        ConditionBuilderResponse { response, changed }
+        ConditionBuilderResponse {
+            response: crate::common::marked(response, changed),
+            changed,
+        }
     }
 }
 

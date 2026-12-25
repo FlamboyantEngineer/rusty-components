@@ -1,7 +1,7 @@
 //! Behaviour of the property panel family and the four-side property strip, driven by role and
 //! label with keys and clicks as a user would.
 
-use egui::{Role, accesskit::Toggled};
+use egui::{Key, Role, accesskit::Toggled};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -694,4 +694,19 @@ fn strip_cells_lay_letters_before_their_controls() {
         2,
         "the field and the tooltip"
     );
+}
+
+// RC-FOUR-SIDE-2.2, RC-FIELD-3.5: a key that edits nothing in a linked side leaves the other
+// side its own value.
+#[test]
+fn a_key_that_edits_nothing_leaves_the_linked_side() {
+    let mut harness = strip(Strip {
+        linked: [true, false],
+        ..Strip::default()
+    });
+    harness.focus(Role::TextInput, "Margin top").run();
+    harness.press(Key::End).run();
+    harness.press(Key::Delete).run();
+    assert_eq!(harness.state().values, ["1", "2", "3", "4"]);
+    assert_eq!(harness.state().changes, 0);
 }

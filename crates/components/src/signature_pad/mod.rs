@@ -764,7 +764,7 @@ fn type_mode(
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     crate::common::typing::settle_composition(ui.ctx(), id.with("name"));
-    crate::common::typing::before_edit(ui, id.with("name"), &text);
+    let before = crate::common::typing::before_edit(ui, id.with("name"), &text);
     // Read-only, the name takes focus to be read and copied, and no edit (RC-SIGNATURE-PAD-1.4).
     let locked_text = look.locked.then(|| text.clone());
     let mut fixed = locked_text.as_deref().unwrap_or_default();
@@ -786,9 +786,10 @@ fn type_mode(
         .interactive(look.enabled)
         .layouter(&mut layouter);
     let inner = Rect::from_min_max(rect.min + vec2(10.0, 0.0), rect.max - vec2(10.0, 0.0));
-    let response = ui.put(inner, edit);
+    let mut response = ui.put(inner, edit);
+    before.settle(&mut response, &text);
     crate::common::reveal_focus_at(&response, rect);
-    if response.changed() && !look.locked {
+    if response.changed() {
         memory.typing = true;
         let next = (!text.trim().is_empty()).then(|| SignatureValue::Typed(text.clone()));
         outcome.set(value, next, false);

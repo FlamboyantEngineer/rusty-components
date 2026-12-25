@@ -1113,7 +1113,7 @@ impl<'a> MessageComposer<'a> {
                         let behind = ui.painter().add(Shape::Noop);
                         let hint =
                             crate::common::placeholder(ui, &placeholder, &font, theme.muted());
-                        crate::common::typing::before_edit(ui, control_id, text);
+                        let before = crate::common::typing::before_edit(ui, control_id, text);
                         let mut edit = TextEdit::multiline(text)
                             .id(control_id)
                             .interactive(ui.is_enabled())
@@ -1129,7 +1129,8 @@ impl<'a> MessageComposer<'a> {
                         if let Some(limit) = max_length {
                             edit = edit.char_limit(limit);
                         }
-                        let output = edit.show(ui);
+                        let mut output = edit.show(ui);
+                        before.settle(&mut output.response.response, text);
                         if !pills.is_empty() {
                             let shown = output.galley.job.text.as_str();
                             let shapes = pill_shapes(

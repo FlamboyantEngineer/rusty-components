@@ -252,7 +252,7 @@ impl<'a> PeriodField<'a> {
         });
         let outcome = response.inner;
         PeriodFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             open_changed: outcome.open_changed,
             open: outcome.open,
