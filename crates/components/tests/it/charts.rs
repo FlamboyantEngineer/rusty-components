@@ -376,7 +376,7 @@ fn donut_slices_are_named_with_their_share() {
         figure.accesskit_node().description().as_deref(),
         Some("Total 120, largest Apples at 50%")
     );
-    let _ = harness.get_by_role_and_label(Role::Image, "Pears: 45, 38%");
+    let _ = harness.get_by_role_and_label(Role::Image, "Pears: 45, 37.5%");
     // Apples, the first half of the ring, spans from the centre to the right edge.
     let apples = harness.rect_of(Role::Image, "Apples: 60, 50%");
     let (centre, radius) = (egui::pos2(apples.min.x, apples.center().y), apples.width());
@@ -384,7 +384,7 @@ fn donut_slices_are_named_with_their_share() {
     let turn = std::f32::consts::TAU * 0.6875;
     harness.hover_at(centre + vec2(turn.sin(), -turn.cos()) * radius * 0.8);
     harness.run();
-    let _ = harness.get_by_label("45 (38%)");
+    let _ = harness.get_by_label("45 (37.5%)");
 }
 
 // RC-CHART-7.1: segments whose sum no number holds keep their proportions.
@@ -846,7 +846,7 @@ fn donut_table_lists_category_value_and_share() {
     assert_eq!(rows, ["Apples", "Pears", "Plums"]);
     let _ = harness.get_by_role_and_label(Role::Cell, "60");
     let _ = harness.get_by_role_and_label(Role::Cell, "50%");
-    let _ = harness.get_by_role_and_label(Role::Cell, "13%");
+    let _ = harness.get_by_role_and_label(Role::Cell, "12.5%");
 }
 
 // RC-CHART-8.2: axes, references, lines and the donut's total make no nodes: only the figure,

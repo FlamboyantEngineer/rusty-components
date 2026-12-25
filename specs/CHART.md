@@ -139,8 +139,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   around a hole of 60 % of the radius, with a 1 px canvas stroke, 80 % while active, and the
   total in the middle (`<total> total`, `--ref-font-size-md`, strong). The drawing is 160 px
   (`diameter`). Slices are named `<label>: <value>, <share>` and their tooltip reads `<value>
-  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`. Segments whose sum
-  passes every number keep their proportions.
+  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`. Shares have at
+  most one decimal (`12.5%`). Segments whose sum passes every number keep their proportions.
 - **7.2** The table lists every segment under `Category`, `Value` and `Share`.
 
 ## RC-CHART-8 Accessibility
