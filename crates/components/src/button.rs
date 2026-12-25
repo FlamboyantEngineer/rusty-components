@@ -554,13 +554,10 @@ impl Widget for Button {
                 glyph_at(glyph, &mut x, turns);
             }
             if this.pending {
-                Spinner::new()
-                    .size(icon)
-                    .color(theme.disabled(theme.text()))
-                    .paint(
-                        ui,
-                        egui::Rect::from_center_size(rect.center(), Vec2::splat(icon)),
-                    );
+                Spinner::new().size(icon).color(text).paint(
+                    ui,
+                    egui::Rect::from_center_size(rect.center(), Vec2::splat(icon)),
+                );
             }
         }
         let response = match (this.tooltip, this.icon_only) {

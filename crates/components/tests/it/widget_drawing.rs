@@ -614,3 +614,25 @@ fn a_selected_button_stands_out_in_every_look() {
         }
     }
 }
+
+// RC-BUTTON-1.5: the spinner of a pending button has the ink of its variant, dimmed.
+#[test]
+fn a_pending_spinner_takes_the_ink_of_its_variant() {
+    for variant in [Variant::Primary, Variant::Accent, Variant::Destructive] {
+        let harness = harness_in(all_looks()[0], move |ui| {
+            let _save = ui.add(Button::new("Save").variant(variant).pending(true));
+        });
+        let theme = Theme::of_ctx(&harness.ctx);
+        let ink = if variant == Variant::Destructive {
+            theme.disabled(theme.tokens.danger.color())
+        } else {
+            Theme::mix(
+                theme.canvas(),
+                theme.on_fill(),
+                theme.tokens.disabled_opacity,
+            )
+        };
+        let arc = outline(&harness.output().shapes, ink);
+        assert!(!arc.is_empty(), "{variant:?}: no spinner in {ink:?}");
+    }
+}
