@@ -1327,3 +1327,35 @@ fn escape_keeps_the_last_row_of_a_list_that_needs_one() {
     harness.press(Key::Escape).run();
     assert_eq!(chosen(&harness), ["1"]);
 }
+
+// RC-LIST-ROW-1.6: a loading list shows the progress cursor over its rows, those with a command
+// too, and leaves the pointer alone elsewhere in the window.
+#[test]
+fn a_loading_list_changes_the_cursor_over_itself_only() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 300.0))
+        .build_ui(|ui| {
+            ui.set_max_width(300.0);
+            let _ = List::new("rows")
+                .label("Rows")
+                .loading(Some(ListLoading::Loading))
+                .show(ui, |list| {
+                    list.row(ListRow::new("open", "Open").action());
+                    list.row(ListRow::new("plain", "Plain"));
+                });
+        });
+    harness.step();
+    let mut cursor = |at: egui::Pos2| {
+        harness.event(Event::PointerMoved(at));
+        harness.run_steps(2);
+        harness.output().platform_output.cursor_icon
+    };
+    assert_eq!(cursor(pos2(500.0, 200.0)), egui::CursorIcon::Default);
+    let open = cursor(pos2(100.0, 20.0));
+    assert_eq!(open, egui::CursorIcon::Progress, "over a command");
+    let plain = harness.rect_of_label("Plain").center();
+    harness.event(Event::PointerMoved(plain));
+    harness.run_steps(2);
+    let over = harness.output().platform_output.cursor_icon;
+    assert_eq!(over, egui::CursorIcon::Progress, "over a plain row");
+}
