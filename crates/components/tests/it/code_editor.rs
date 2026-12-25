@@ -1352,3 +1352,20 @@ fn the_grip_meets_a_pointer_that_ran_past_the_smallest_size() {
     let after = surface(&harness).size();
     assert!((after - before).length() < 1.0, "{before:?} {after:?}");
 }
+
+// RC-CODE-EDITOR-1.5: the caller's text in the toolbar is muted small type, in a row at least
+// 28 px tall.
+#[test]
+fn the_toolbar_writes_muted_small_type() {
+    let mut harness = self::harness("let a = 1;", |editor| {
+        editor.toolbar(|ui| drop(ui.label("main.rs")))
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let text = super::drawing::painted_text(&harness, "main.rs");
+    assert_eq!(text.color, theme.muted());
+    let small = theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular);
+    assert_eq!(text.format.font_id, small);
+    let row = 2.0 * (editor_rect(&harness).top() - text.rect.center().y);
+    assert!((28.0..=31.0).contains(&row), "{row}");
+}

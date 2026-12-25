@@ -1205,6 +1205,8 @@ fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) ->
     row.spacing_mut().item_spacing.x = 8.0;
     row.style_mut().override_text_style = None;
     row.visuals_mut().override_text_color = Some(theme.muted());
+    let small = theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular);
+    row.style_mut().override_font_id = Some(small);
     toolbar(&mut row);
     (row.min_rect().height() + 4.0).max(28.0)
 }
