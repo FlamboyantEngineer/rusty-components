@@ -2673,3 +2673,100 @@ fn an_infinite_number_reads_the_same_everywhere() {
     let filter = ColumnFilterValue::Set(vec!["Infinity".to_owned()]);
     assert!(column_filter_matches(&infinite, &filter));
 }
+
+// RC-TABLE-3.3, 11.3: a control in a cell works in every row though it has the same name in each,
+// wherever its column aligns it and in the row's details.
+#[test]
+fn controls_of_one_name_work_in_every_row() {
+    for align in [ColumnAlign::Start, ColumnAlign::Center, ColumnAlign::End] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 300.0))
+            .build_ui_state(
+                move |ui, notes: &mut [String; 2]| {
+                    let columns = [
+                        TableColumn::new("name", "Name", |row: &usize| row.to_string().into())
+                            .width(ColumnWidth::Points(80.0)),
+                        TableColumn::new("note", "Notes", |_: &usize| CellValue::Empty)
+                            .custom(true)
+                            .align(align),
+                    ];
+                    let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
+                        .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+                            if let TableSlot::Cell(_) = slot
+                                && let Some(note) = notes.get_mut(*row)
+                            {
+                                ui.add(rusty_components::Input::new(note).label("Note"));
+                            }
+                        });
+                },
+                ["a", "b"].map(str::to_owned),
+            );
+        harness.run();
+        for row in 0..2 {
+            let at = harness
+                .query_all_by_role_and_label(Role::TextInput, "Note")
+                .map(|node| node.rect().center())
+                .nth(row)
+                .expect("a field in the row");
+            harness.event(primary(at, true));
+            harness.run();
+            harness.event(primary(at, false));
+            harness.run();
+            harness.press(Key::End).run();
+            harness.event(Event::Text("X".to_owned()));
+            harness.run();
+        }
+        assert_eq!(*harness.state(), ["aX", "bX"], "{align:?}");
+    }
+}
+
+// RC-TABLE-3.3: the same for the row's own controls and for two open rows' details.
+#[test]
+fn row_controls_and_details_of_one_name_work_in_every_row() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, (state, notes): &mut (TableState, [String; 4])| {
+                let columns = [TableColumn::new("name", "Name", |row: &usize| {
+                    row.to_string().into()
+                })];
+                let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
+                    .row_controls(200.0)
+                    .row_details(|_| true)
+                    .show_with(ui, state, |ui, row, slot| {
+                        let (label, at) = match slot {
+                            TableSlot::Actions => ("Note", *row),
+                            TableSlot::Detail => ("Detail", row + 2),
+                            _ => return,
+                        };
+                        if let Some(note) = notes.get_mut(at) {
+                            ui.add(rusty_components::Input::new(note).label(label));
+                        }
+                    });
+            },
+            (
+                TableState {
+                    expanded: ["0", "1"].map(str::to_owned).into(),
+                    ..TableState::default()
+                },
+                Default::default(),
+            ),
+        );
+    harness.run();
+    for label in ["Note", "Detail"] {
+        for row in 0..2 {
+            let at = harness
+                .query_all_by_role_and_label(Role::TextInput, label)
+                .map(|node| node.rect().center())
+                .nth(row)
+                .expect("a field in the row");
+            harness.event(primary(at, true));
+            harness.run();
+            harness.event(primary(at, false));
+            harness.run();
+            harness.event(Event::Text(format!("{row}")));
+            harness.run();
+        }
+    }
+    assert_eq!(harness.state().1, ["0", "1", "0", "1"]);
+}
