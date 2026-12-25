@@ -25,6 +25,9 @@
   (`--ref-control-height-*`), and its type and icon sizes follow the scale ui-components uses.
 - **2.4** `Theme::mix` is CSS `color-mix(in srgb, …)`, alpha included, for the tints the
   stylesheets compute per component.
+- **2.5** A disabled control fades as one picture, as CSS `opacity` does: its fill is see-through at
+  the disabled opacity, and a mark on that fill is `Theme::disabled_on`, the mark mixed with the
+  canvas, so white text on the accent stays readable.
 
 ## RC-THEME-3 Fonts
 

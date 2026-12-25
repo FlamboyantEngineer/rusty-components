@@ -367,7 +367,8 @@ pub(crate) fn paint_checkbox_mark(
     };
     let fill = if on { theme.accent() } else { theme.canvas() };
     let fade = |color| theme.faded(color, state.enabled);
-    let (fill, border, glyph) = (fade(fill), fade(border), fade(theme.on_fill()));
+    let (fill, border) = (fade(fill), fade(border));
+    let glyph = theme.faded_on(theme.on_fill(), state.enabled);
     let corner = rusty_theme::radius(tokens.radius_sm);
     let painter = ui.painter();
     let stroke = Stroke::new(1.0, border);
@@ -378,10 +379,11 @@ pub(crate) fn paint_checkbox_mark(
     });
     paint_box(painter, (mark, corner), fill, stroke, on, dashes);
     let inner = mark.shrink(2.0);
+    let marks = crate::common::mark_painter(ui);
     if state.indeterminate {
-        Glyph::Minus.paint_with_width(painter, inner, glyph, 2.5);
+        Glyph::Minus.paint_with_width(&marks, inner, glyph, 2.5);
     } else if state.checked {
-        Glyph::Check.paint_with_width(painter, inner, glyph, 2.5);
+        Glyph::Check.paint_with_width(&marks, inner, glyph, 2.5);
     }
     corner
 }
@@ -444,7 +446,8 @@ pub(crate) fn paint_radio_mark(
             dot -= 1.0;
         }
         painter.circle_filled(rect.center(), disc, accent);
-        painter.circle_filled(rect.center(), dot, fade(theme.on_fill()));
+        let ink = theme.faded_on(theme.on_fill(), look.enabled);
+        crate::common::mark_painter(ui).circle_filled(rect.center(), dot, ink);
     } else {
         let border = if look.invalid {
             theme.tokens.danger.color()
@@ -653,15 +656,13 @@ pub(crate) fn paint_switch(
         crate::motion::Ease::Smooth,
     );
     let left = track.min.x + 1.0 + inset + travel * (track.width() - 2.0 - thumb - 2.0 * inset);
-    painter.circle_filled(
-        pos2(left + thumb / 2.0, track.center().y),
-        thumb / 2.0,
-        fade(if on {
-            theme.on_fill()
-        } else {
-            theme.border_strong()
-        }),
-    );
+    let middle = pos2(left + thumb / 2.0, track.center().y);
+    if on {
+        let ink = theme.faded_on(theme.on_fill(), look.enabled);
+        crate::common::mark_painter(ui).circle_filled(middle, thumb / 2.0, ink);
+    } else {
+        painter.circle_filled(middle, thumb / 2.0, fade(theme.border_strong()));
+    }
     if focus_visible(response) {
         paint_focus_outline(ui, track, corner, theme);
     }

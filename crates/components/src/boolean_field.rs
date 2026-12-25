@@ -459,7 +459,12 @@ impl Look {
         let pos = Align2::CENTER_CENTER
             .anchor_size(rect.center(), caption.size())
             .min;
-        painter.galley(pos, caption, fade(text));
+        if on && !read_only {
+            let ink = theme.faded_on(text, enabled);
+            crate::common::mark_painter(ui).galley(pos, caption, ink);
+        } else {
+            painter.galley(pos, caption, fade(text));
+        }
         if focus_visible(&response) {
             crate::choice::paint_focus_outline(ui, rect, corner, &theme);
         }

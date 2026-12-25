@@ -260,6 +260,17 @@ pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, the
     }
 }
 
+/// The painter for what lies on a disabled control's own fill: [`Theme::disabled_on`] has dimmed it
+/// already, and egui's fade of a disabled `Ui` would make it see-through.
+pub(crate) fn mark_painter(ui: &Ui) -> Painter {
+    let mut painter = ui.painter().clone();
+    let faded = ui.visuals().disabled_alpha();
+    if !ui.is_enabled() && faded > 0.0 {
+        painter.set_opacity(ui.opacity() / faded);
+    }
+    painter
+}
+
 /// `--ref-focus-inset`: a ring inside the widget, for rows that fill their container.
 pub fn paint_focus_inset(painter: &Painter, rect: Rect, corner: CornerRadius, theme: &Theme) {
     painter.rect_stroke(

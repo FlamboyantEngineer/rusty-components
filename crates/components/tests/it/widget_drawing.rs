@@ -2,7 +2,8 @@
 //! checked against the reference partials' rules.
 
 use crate::drawing::{
-    assert_draws_glyph, assert_draws_turned_glyph, frame_over, outline, painted_text, painted_texts,
+    assert_draws_glyph, assert_draws_turned_glyph, circles_in, frame_over, outline, painted_text,
+    painted_texts,
 };
 use egui::{Color32, Rect, Role, Shape};
 use egui_kittest::{Harness, kittest::Queryable as _};
@@ -10,7 +11,7 @@ use rusty_components::{
     Badge, BadgeVariant, Button, DropdownMenu, Glyph, Link, Separator, Size, Tone, Underline,
     Variant,
 };
-use rusty_theme::{Theme, Weight};
+use rusty_theme::{Flavor, Theme, Weight};
 
 use super::support::Drive as _;
 
@@ -499,4 +500,89 @@ fn separators_rule_the_width_with_a_centred_label() {
         (vertical.0.x - vertical.1.x).abs() < 0.01 && vertical.1.y > vertical.0.y,
         "a vertical rule down the row: {vertical:?}"
     );
+}
+
+/// How far two colors stand apart, as WCAG counts contrast.
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |color: Color32| {
+        let [r, g, b, _] = egui::Rgba::from(color).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The four looks a widget draws in.
+fn all_looks() -> [(Flavor, egui::Theme); 4] {
+    [
+        (Flavor::Reference, egui::Theme::Light),
+        (Flavor::Reference, egui::Theme::Dark),
+        (Flavor::Shadcn, egui::Theme::Light),
+        (Flavor::Shadcn, egui::Theme::Dark),
+    ]
+}
+
+fn harness_in(
+    (flavor, theme): (Flavor, egui::Theme),
+    show: impl FnMut(&mut egui::Ui) + 'static,
+) -> Harness<'static> {
+    let mut harness = Harness::new_ui(show);
+    rusty_theme::install(&harness.ctx, flavor);
+    harness.ctx.set_theme(theme);
+    harness.run();
+    harness
+}
+
+// RC-BUTTON-1.6, RC-THEME-2.5: a disabled filled button fades as one picture: its text is mixed
+// with the canvas and stays readable on the paler fill.
+#[test]
+fn a_disabled_primary_button_stays_readable() {
+    for look in all_looks() {
+        for variant in [Variant::Primary, Variant::Accent] {
+            let harness = harness_in(look, move |ui| {
+                ui.add(Button::new("Save").variant(variant).enabled(false));
+            });
+            let theme = Theme::of_ctx(&harness.ctx);
+            let (fill, _, ink) = drawn_look(&harness).expect("a frame");
+            let ground = theme.canvas().blend(fill);
+            let ink = ground.blend(ink);
+            let full = Theme::mix(
+                theme.canvas(),
+                theme.on_fill(),
+                theme.tokens.disabled_opacity,
+            );
+            assert!(contrast(ink, full) < 1.02, "{look:?} {variant:?}: {ink:?}");
+            let least = if look == (Flavor::Reference, egui::Theme::Light) {
+                2.2
+            } else {
+                1.5
+            };
+            let seen = contrast(ink, ground);
+            assert!(seen >= least, "{look:?} {variant:?}: {seen}");
+        }
+    }
+}
+
+// RC-CHECKBOX-1.5, RC-THEME-2.5: so do the tick of a disabled box, the dot of a radio, the thumb of
+// a switch and the text of a boolean field's button.
+#[test]
+fn disabled_marks_on_a_fill_are_mixed_with_the_canvas() {
+    let harness = harness_in(all_looks()[1], |ui| {
+        ui.add_enabled_ui(true, |ui| {
+            ui.add_enabled(false, rusty_components::Checkbox::new(&mut true, "Tick"));
+            ui.add_enabled(false, rusty_components::Switch::new(&mut true, "Switch"));
+            ui.add_enabled(false, rusty_components::Radio::new(&mut 1, 1, "Dot"));
+        });
+    });
+    let theme = Theme::of_ctx(&harness.ctx);
+    let ink = Theme::mix(
+        theme.canvas(),
+        theme.on_fill(),
+        theme.tokens.disabled_opacity,
+    );
+    assert!(ink.is_opaque());
+    let shapes = &harness.output().shapes;
+    assert!(!outline(shapes, ink).is_empty(), "no tick in {ink:?}");
+    let round = circles_in(&harness, ink).len();
+    assert_eq!(round, 2, "the dot and the thumb");
 }

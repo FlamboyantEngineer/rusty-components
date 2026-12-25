@@ -173,11 +173,11 @@ impl EffortSlider<'_> {
         for step in 0..dots {
             let center = pos2(step_x(step), track.center().y);
             let color = if step <= shown {
-                theme.on_fill().gamma_multiply(0.7)
+                theme.faded_on(theme.on_fill(), enabled).gamma_multiply(0.7)
             } else {
-                theme.muted()
+                fade(theme.muted())
             };
-            painter.circle_filled(center, 2.0, fade(color));
+            painter.circle_filled(center, 2.0, color);
         }
         let thumb = Rect::from_center_size(pos2(thumb_x, track.center().y), vec2(THUMB, THUMB));
         painter.add(egui::Shape::Circle(egui::epaint::CircleShape {
@@ -186,7 +186,8 @@ impl EffortSlider<'_> {
             fill: theme.border(),
             stroke: Stroke::NONE,
         }));
-        painter.circle_filled(thumb.center(), THUMB / 2.0, fade(theme.on_fill()));
+        let ink = theme.faded_on(theme.on_fill(), enabled);
+        crate::common::mark_painter(ui).circle_filled(thumb.center(), THUMB / 2.0, ink);
         if focus_visible(&response) {
             paint_focus_halo(painter, thumb, round, &theme);
         }

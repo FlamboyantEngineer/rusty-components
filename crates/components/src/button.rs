@@ -311,9 +311,15 @@ impl Button {
             text = theme.text();
         }
         if !self.enabled || self.pending {
+            // Text on a fill of the button's own fades with it (RC-THEME-2.5).
+            let filled = matches!(self.variant, Variant::Primary | Variant::Accent);
+            text = if filled && !self.current {
+                theme.disabled_on(text)
+            } else {
+                theme.disabled(text)
+            };
             fill = theme.disabled(fill);
             border = theme.disabled(border);
-            text = theme.disabled(text);
         }
         (fill, border, text)
     }
@@ -461,6 +467,9 @@ impl Widget for Button {
             if focus_visible(&response) {
                 paint_focus_halo(painter, rect, corner, &theme);
             }
+            let on_fill = matches!(this.variant, Variant::Primary | Variant::Accent);
+            let marks = crate::common::mark_painter(ui);
+            let painter = if on_fill { &marks } else { painter };
             // The content keeps its place under the spinner, so pending never resizes the button.
             let content_color = if this.pending {
                 Color32::TRANSPARENT
