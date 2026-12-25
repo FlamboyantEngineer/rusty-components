@@ -1364,3 +1364,24 @@ fn the_text_box_keeps_its_padding() {
     let text = crate::drawing::painted_text(&harness, "Hello").rect;
     assert_eq!((text.min - field.min).round(), vec2(6.0, 4.0));
 }
+
+// RC-MESSAGE-COMPOSER-3.12: another run of the application never gives a pasted picture the
+// address of one pasted in this run, which a saved message may still name.
+#[test]
+fn a_pasted_picture_has_an_address_of_its_run() {
+    let pasted = || {
+        let mut harness = harness(host());
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .focus();
+        harness.run();
+        harness.event(bitmap());
+        harness.run_steps(2);
+        let file = harness.state().pasted.first();
+        file.and_then(|file| file.thumbnail_url.clone())
+    };
+    let first = pasted();
+    assert!(first.is_some());
+    assert_ne!(pasted(), first);
+}
