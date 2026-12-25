@@ -161,6 +161,26 @@ impl Rules {
         (if up { next > value } else { next < value }).then_some(next)
     }
 
+    /// One press up or down from `value`: by `increment` from where the value is, settled as a
+    /// typed value would be, or without one [`Self::step_from`]. `None` when nothing moves that
+    /// way (RC-NUMBER-FIELD-5.1).
+    pub fn move_from(
+        &self,
+        value: Option<Decimal>,
+        up: bool,
+        increment: Option<Decimal>,
+    ) -> Option<Decimal> {
+        let (Some(from), Some(by)) = (value, increment.filter(|by| *by > Decimal::ZERO)) else {
+            return self.step_from(value, up);
+        };
+        self.reachable()?;
+        let next = self.settle(
+            from.checked_add(if up { by } else { -by })?,
+            CommitBehavior::Snap,
+        );
+        (if up { next > from } else { next < from }).then_some(next)
+    }
+
     /// What `value` breaks: below or above the range, off the grid, or with more fraction digits
     /// than the scale (RC-NUMBER-FIELD-3.4); before all of these, that no value meets the rules
     /// (RC-NUMBER-FIELD-3.6).

@@ -705,7 +705,7 @@ pub use navigation_rail::{
     NavigationRail, NavigationRailResponse, RailItem, RailUi, rail_count_text,
 };
 pub use number_field::{
-    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
+    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding, Stepper,
 };
 pub use outline::{
     CurrentReason, NumberOptions, NumberStyle, Outline, OutlineHeading, OutlineResponse,

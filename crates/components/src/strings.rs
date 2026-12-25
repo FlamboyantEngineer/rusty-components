@@ -85,6 +85,24 @@ pub fn number_decrease(label: &str) -> String {
     format!("Decrease {label}")
 }
 
+/// Names the button that turns a number field's angle counterclockwise, up.
+pub fn number_turn_counterclockwise(label: &str) -> String {
+    format!("Turn {label} counterclockwise")
+}
+
+/// Names the button that turns a number field's angle clockwise, down.
+pub fn number_turn_clockwise(label: &str) -> String {
+    format!("Turn {label} clockwise")
+}
+
+/// What a step button does: its name, how far a press moves the value and how far one with Shift.
+pub fn number_step_hint(name: &str, by: &str, fine: Option<&str>) -> String {
+    match fine {
+        Some(fine) => format!("{name}: {by}, with Shift {fine}"),
+        None => format!("{name}: {by}"),
+    }
+}
+
 /// `attribution`: the default attribution sentence with a person.
 pub const ATTRIBUTION: &str = "{time} by {person}";
 

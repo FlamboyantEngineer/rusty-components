@@ -4,21 +4,19 @@
 
 mod decimal;
 mod rules;
+mod stepper;
 mod text;
 
-use egui::{
-    CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
-};
+use egui::{EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 pub use decimal::{Decimal, DecimalError, Rounding};
 pub use rules::CommitBehavior;
+pub use stepper::Stepper;
 
 use crate::common::text_edit::{BareText, set_caret};
 use crate::common::{access::Describe as _, setters};
 use crate::{
-    Glyph,
     field::{
         Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
         control_frame_shapes,
@@ -26,6 +24,7 @@ use crate::{
     strings,
 };
 use rules::{Breach, Rules};
+use stepper::StepButton;
 use text::Format;
 
 /// The input's text and whether the reader edited it since it last showed the value, kept in
@@ -104,7 +103,10 @@ pub struct NumberField<'a> {
     rules: Rules,
     behavior: CommitBehavior,
     format: Format,
+    increment: Option<Decimal>,
+    fine_increment: Option<Decimal>,
     show_stepper: bool,
+    stepper: Stepper,
     start_adornment: Option<String>,
     end_adornment: Option<String>,
     placeholder: Option<String>,
@@ -131,7 +133,10 @@ impl<'a> NumberField<'a> {
             rules: Rules::default(),
             behavior: CommitBehavior::default(),
             format: Format::default(),
+            increment: None,
+            fine_increment: None,
             show_stepper: false,
+            stepper: Stepper::default(),
             start_adornment: None,
             end_adornment: None,
             placeholder: None,
@@ -184,6 +189,17 @@ impl<'a> NumberField<'a> {
         /// Draws the decrement and increment buttons (`showStepper`); the arrow keys step without
         /// them.
         show_stepper(show: bool) = show;
+        /// What the step buttons draw and which side steps up; minus and plus by default
+        /// (RC-NUMBER-FIELD-5.4).
+        stepper(stepper: Stepper) = stepper;
+        /// How far one press of an arrow key or a step button moves the value, apart from the
+        /// grid of [`Self::step`]: the value moves from where it is, and typed values settle as
+        /// they would without it. The step buttons then say how far they go in a tooltip
+        /// (RC-NUMBER-FIELD-5.1).
+        increment(increment: impl Into<Decimal>) = Some(increment.into());
+        /// How far one press moves the value while Shift is held (RC-NUMBER-FIELD-5.2). Without
+        /// one, Shift changes nothing.
+        fine_increment(increment: impl Into<Decimal>) = Some(increment.into());
         /// Literal text before the number, inside the frame (`startAdornment`).
         start_adornment(text: impl Into<String>) = Some(text.into());
         /// Literal text after the number at the frame's edge, such as a unit (`endAdornment`). The
@@ -366,6 +382,8 @@ impl<'a> NumberField<'a> {
             ui.painter().galley(pos, galley, text_color);
         };
         let (start, end) = (self.start_adornment.take(), self.end_adornment.take());
+        let fine_held = ui.input(|input| input.modifiers.shift);
+        let increment = self.fine_increment.filter(|_| fine_held).or(self.increment);
 
         // A slot for the frame under the input and buttons, filled once this frame's state is
         // known.
@@ -451,7 +469,7 @@ impl<'a> NumberField<'a> {
         let (rules, format) = (self.rules, self.format);
         // Where no step is left the draft and its issue stay (RC-NUMBER-FIELD-3.5).
         let mut step = |up: bool, draft: &mut Draft, value: &mut Option<Decimal>| {
-            let next = Some(rules.step_from(shown, up)?);
+            let next = Some(rules.move_from(shown, up, increment)?);
             if next != *value {
                 *value = next;
                 changed = true;
@@ -468,18 +486,32 @@ impl<'a> NumberField<'a> {
             commit(Some(next), &mut draft, &mut out_committed);
         }
         if self.show_stepper {
-            for (rect, up) in [(decrement_rect, false), (increment_rect, true)] {
-                let name = if up {
-                    strings::number_increase(&self.label)
-                } else {
-                    strings::number_decrease(&self.label)
-                };
-                let active = editable && rules.step_from(shown, up).is_some();
+            let start_up = self.stepper.start_steps_up();
+            for (rect, up, at_start) in [
+                (decrement_rect, start_up, true),
+                (increment_rect, !start_up, false),
+            ] {
+                let name = self.stepper.name(&self.label, up);
+                let active = editable && rules.move_from(shown, up, increment).is_some();
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
                 button.describe(&|| WidgetInfo::labeled(egui::Role::Button, active, &name));
-                paint_stepper(ui, &theme, &button, rect, up, active, self.size);
+                let look = StepButton {
+                    glyph: self.stepper.glyph(up),
+                    at_start,
+                    active,
+                    size: self.size,
+                };
+                look.paint(ui, &theme, &button, rect);
+                let button = match self.increment.filter(|_| active) {
+                    Some(by) => {
+                        let unit = end.as_deref().unwrap_or_default();
+                        let hint = stepper::hint(&name, up, by, self.fine_increment, unit, format);
+                        crate::tooltip::tooltip(button, hint)
+                    }
+                    None => button,
+                };
                 if button.clicked() {
                     if let Some(next) = step(up, &mut draft, self.value) {
                         commit(Some(next), &mut draft, &mut out_committed);
@@ -619,68 +651,4 @@ impl FieldKeys {
 /// does when an input's value is set (RC-NUMBER-FIELD-2.6).
 fn caret_to_end(ui: &Ui, control_id: Id, text: &str) {
     set_caret(ui, control_id, text.chars().count());
-}
-
-/// A step button: the surface fill, a border toward the input, hover and press fills, and the
-/// plus or minus glyph at the field's icon size (`labs/reference/number-field.css`).
-fn paint_stepper(
-    ui: &Ui,
-    theme: &Theme,
-    response: &Response,
-    rect: Rect,
-    up: bool,
-    active: bool,
-    size: Size,
-) {
-    let painter = ui.painter();
-    let fill = if response.is_pointer_button_down_on() {
-        theme.pressed()
-    } else if response.hovered() && active {
-        theme.hover()
-    } else {
-        theme.surface()
-    };
-    let fill = theme.faded(fill, ui.is_enabled());
-    let corner = rusty_theme::radius(theme.tokens.radius - 1.0);
-    let rounding = if up {
-        egui::CornerRadius {
-            nw: 0,
-            sw: 0,
-            ..corner
-        }
-    } else {
-        egui::CornerRadius {
-            ne: 0,
-            se: 0,
-            ..corner
-        }
-    };
-    painter.rect_filled(rect, rounding, fill);
-    // `border-inline-start/end: 1px solid var(--ref-border)`.
-    let x = if up {
-        rect.min.x - 0.5
-    } else {
-        rect.max.x + 0.5
-    };
-    painter.line_segment(
-        [pos2(x, rect.min.y), pos2(x, rect.max.y)],
-        Stroke::new(1.0, theme.border()),
-    );
-    // `--ref-number-field-icon`: sm for xs and sm fields, md for md, lg for lg.
-    let icon = match size {
-        Size::Xs | Size::Sm => theme.tokens.icon_size_sm,
-        Size::Md => theme.tokens.icon_size_md,
-        Size::Lg => theme.tokens.icon_size_lg,
-    };
-    let color = if active { theme.text() } else { theme.muted() };
-    let color = theme.faded(color, ui.is_enabled());
-    let glyph = if up { Glyph::Plus } else { Glyph::Minus };
-    glyph.paint(
-        painter,
-        Rect::from_center_size(rect.center(), Vec2::splat(icon)),
-        color,
-    );
-    if active && response.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
 }

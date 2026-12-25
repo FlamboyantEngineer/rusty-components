@@ -4,7 +4,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    Button, CommitBehavior, Decimal, LabelLayout, NumberField, Rounding, Size, Switch, Variant,
+    Button, CommitBehavior, Decimal, LabelLayout, NumberField, Rounding, Size, Stepper, Switch,
+    Variant,
 };
 
 use crate::section::{caption, log, row, section};
@@ -30,6 +31,7 @@ pub struct NumberFieldState {
     gain: Option<Decimal>,
     limit: Option<Decimal>,
     exact: Option<Decimal>,
+    offset: [Option<Decimal>; 2],
     sizes: [Option<Decimal>; 4],
     empty: Option<Decimal>,
     states: [Option<Decimal>; 3],
@@ -48,6 +50,7 @@ impl Default for NumberFieldState {
             gain: d("1.25"),
             limit: d("12.5"),
             exact: d("9007199254740993.000000000001"),
+            offset: [d("12.7"), d("0")],
             sizes: [d("12"), d("12"), d("12"), d("12")],
             empty: None,
             states: [d("42.5"), d("42.5"), d("42.5")],
@@ -121,6 +124,7 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
             });
         },
     );
+    increments(ui, state);
     section(ui, "Sizes", "xs, sm, md and lg, with step buttons.", |ui| {
         fields(ui, |ui| {
             for (size, value) in Size::ALL.into_iter().zip(&mut state.sizes) {
@@ -155,6 +159,43 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
             let _ = NumberField::new("Beside", beside)
                 .label_layout(LabelLayout::LabelColonControl)
                 .show(ui);
+        },
+    );
+}
+
+/// Steps apart from the grid, finer with Shift, for a length and for an angle.
+fn increments(ui: &mut Ui, state: &mut NumberFieldState) {
+    section(
+        ui,
+        "Increments",
+        "The arrows and buttons move the value from where it is, less far while Shift is held. Typed values are not rounded. The angle's buttons turn counterclockwise, which is up, and clockwise.",
+        |ui| {
+            let [offset, angle] = &mut state.offset;
+            fields(ui, |ui| {
+                let edit = NumberField::new("Offset", offset)
+                    .increment(1)
+                    .fine_increment(Decimal::from_scaled(1, 1))
+                    .end_adornment("mm")
+                    .show_stepper(true)
+                    .description("1 mm, or 0.1 mm with Shift")
+                    .show(ui);
+                if edit.committed {
+                    let value = text(*offset);
+                    log(ui, format!("Offset committed {value}"));
+                }
+                let edit = NumberField::new("Angle", angle)
+                    .increment(90)
+                    .fine_increment(5)
+                    .end_adornment("°")
+                    .show_stepper(true)
+                    .stepper(Stepper::Turn)
+                    .description("A quarter turn, or 5° with Shift")
+                    .show(ui);
+                if edit.committed {
+                    let value = text(*angle);
+                    log(ui, format!("Angle committed {value}"));
+                }
+            });
         },
     );
 }

@@ -6,7 +6,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{CommitBehavior, Decimal, NumberField, Rounding, ValidationStatus};
+use rusty_components::{CommitBehavior, Decimal, NumberField, Rounding, Stepper, ValidationStatus};
 
 use super::drawing::painted_rects;
 use super::support::Drive as _;
@@ -746,4 +746,120 @@ fn rc_number_field_3_1_the_grid_of_the_step() {
     );
     no_grid.press(Key::ArrowDown).run();
     assert_eq!(no_grid.state().value, Some(d("3.25")));
+}
+
+/// Clicks the button `label` with Shift held.
+fn shift_click(harness: &mut Harness<'_, One>, label: &str) {
+    let node = harness.get_by_role_and_label(Role::Button, label);
+    node.click_modifiers(egui::Modifiers::SHIFT);
+    harness.run();
+}
+
+fn length(value: &mut Option<Decimal>) -> NumberField<'_> {
+    NumberField::new("Offset", value)
+        .increment(1)
+        .fine_increment(d("0.1"))
+        .end_adornment("mm")
+        .show_stepper(true)
+}
+
+fn angle(value: &mut Option<Decimal>) -> NumberField<'_> {
+    NumberField::new("Angle", value)
+        .increment(90)
+        .fine_increment(5)
+        .end_adornment("°")
+        .show_stepper(true)
+        .stepper(Stepper::Turn)
+}
+
+// RC-NUMBER-FIELD-5.1, RC-NUMBER-FIELD-5.2, RC-NUMBER-FIELD-5.5: a press moves the value from
+// where it is, less far with Shift, and each press commits once.
+#[test]
+fn increments_move_from_the_value_and_finer_with_shift() {
+    let mut harness = harness(Some(d("12.75")), length);
+    harness.click(Role::Button, "Increase Offset").run();
+    assert_eq!(harness.state().value, Some(d("13.75")));
+    shift_click(&mut harness, "Increase Offset");
+    assert_eq!(harness.state().value, Some(d("13.85")));
+    shift_click(&mut harness, "Decrease Offset");
+    harness.click(Role::Button, "Decrease Offset").run();
+    assert_eq!(harness.state().value, Some(d("12.75")));
+    assert_eq!(harness.state().commits, 4);
+
+    harness.focus(Role::TextInput, "Offset").run();
+    harness.press(Key::ArrowUp).run();
+    assert_eq!(harness.state().value, Some(d("13.75")));
+    harness
+        .press_with(egui::Modifiers::SHIFT, Key::ArrowDown)
+        .run();
+    assert_eq!(harness.state().value, Some(d("13.65")));
+}
+
+// RC-NUMBER-FIELD-5.1: a typed value is not rounded to the increment, and an end stops a press.
+#[test]
+fn increments_leave_typed_values_and_stop_at_the_ends() {
+    let mut harness = harness(Some(d("5")), |value| length(value).max(6));
+    typed(&mut harness, "Offset", "5.4321");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("5.4321")));
+    harness.click(Role::Button, "Increase Offset").run();
+    assert_eq!(harness.state().value, Some(d("6")));
+    assert!(harness.is_disabled(Role::Button, "Increase Offset"));
+    assert!(!harness.is_disabled(Role::Button, "Decrease Offset"));
+}
+
+// RC-NUMBER-FIELD-5.2: without a finer increment Shift changes nothing.
+#[test]
+fn shift_steps_as_far_without_a_fine_increment() {
+    let mut harness = harness(Some(d("5")), |value| {
+        NumberField::new("Level", value).show_stepper(true)
+    });
+    shift_click(&mut harness, "Increase Level");
+    assert_eq!(harness.state().value, Some(d("6")));
+}
+
+// RC-NUMBER-FIELD-5.4: counterclockwise is at the start and steps up, clockwise at the end and
+// steps down.
+#[test]
+fn the_buttons_of_an_angle_turn_it() {
+    let mut harness = harness(Some(d("0")), angle);
+    let (left, right) = ("Turn Angle counterclockwise", "Turn Angle clockwise");
+    let at = |harness: &Harness<'_, One>, label| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .rect()
+            .min
+            .x
+    };
+    assert!(at(&harness, left) < at(&harness, right));
+    harness.click(Role::Button, left).run();
+    assert_eq!(harness.state().value, Some(d("90")));
+    shift_click(&mut harness, left);
+    assert_eq!(harness.state().value, Some(d("95")));
+    harness.click(Role::Button, right).run();
+    shift_click(&mut harness, right);
+    assert_eq!(harness.state().value, Some(d("0")));
+}
+
+// RC-NUMBER-FIELD-5.3: the tooltip of a button says how far it goes and which way.
+#[test]
+fn a_step_button_says_how_far_it_goes() {
+    assert_says(
+        harness(Some(d("0")), length),
+        "Decrease Offset",
+        "Decrease Offset: \u{2212}1 mm, with Shift \u{2212}0.1 mm",
+    );
+    assert_says(
+        harness(Some(d("0")), angle),
+        "Turn Angle counterclockwise",
+        "Turn Angle counterclockwise: +90°, with Shift +5°",
+    );
+}
+
+/// Rests the pointer on the button `label` and looks for its tooltip.
+#[track_caller]
+fn assert_says(mut harness: Harness<'_, One>, label: &str, hint: &str) {
+    harness.get_by_role_and_label(Role::Button, label).hover();
+    harness.run_steps(60);
+    assert!(harness.query_by_label(hint).is_some(), "{hint}");
 }
