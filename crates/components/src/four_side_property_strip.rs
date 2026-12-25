@@ -537,7 +537,8 @@ impl Strip<'_> {
             theme.muted().gamma_multiply(0.6)
         };
         let stroke = Stroke::new(1.0, color);
-        let mid = rect.center().y;
+        // On the middle of a pixel row, so the 1 px rule is sharp.
+        let mid = rect.center().y.floor() + 0.5;
         // `gap: 2px` between the rules and the toggle; each rule half the height, ticks at the
         // outer ends.
         let left = [

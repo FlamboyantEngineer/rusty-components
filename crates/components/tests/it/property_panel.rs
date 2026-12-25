@@ -710,3 +710,29 @@ fn a_key_that_edits_nothing_leaves_the_linked_side() {
     assert_eq!(harness.state().values, ["1", "2", "3", "4"]);
     assert_eq!(harness.state().changes, 0);
 }
+
+// RC-FOUR-SIDE-1.1, RC-FOUR-SIDE-2.1: a value stands level with the letter of its side, and the
+// rules between two linked sides lie on whole rows of pixels.
+#[test]
+fn a_strip_draws_level_and_sharp() {
+    let mut harness = strip(Strip::default());
+    harness.run();
+    let text = |text| super::drawing::painted_text(&harness, text).rect.center().y;
+    assert!(
+        (text("1") - text("T")).abs() <= 1.0,
+        "{} {}",
+        text("1"),
+        text("T")
+    );
+    let mut rules = 0;
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+            && (points[0].y - points[1].y).abs() < 0.01
+            && (stroke.width - 1.0).abs() < 0.01
+        {
+            rules += 1;
+            assert_eq!(points[0].y.fract(), 0.5, "{points:?}");
+        }
+    }
+    assert!(rules > 0, "the unlinked pairs have dashed rules");
+}
