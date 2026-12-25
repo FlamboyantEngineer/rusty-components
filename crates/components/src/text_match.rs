@@ -31,6 +31,21 @@ pub struct MatchOptions {
     pub ignore_accents: bool,
 }
 
+/// How the library's collection filters compare text: without case, composition or accents.
+#[cfg(any(feature = "data-views", feature = "conversation"))]
+pub(crate) const FILTER_MATCH: MatchOptions = MatchOptions {
+    match_words: false,
+    ignore_accents: true,
+};
+
+/// The test a collection filter makes of its texts: they hold every word of `query`, in any order.
+/// `None` for a query without words, which filters nothing.
+#[cfg(any(feature = "data-views", feature = "conversation"))]
+pub(crate) fn text_filter(query: &str) -> Option<impl Fn(&str) -> bool + use<>> {
+    let terms = split_match_terms(query, FILTER_MATCH);
+    (!terms.is_empty()).then(|| terms_matcher(&terms, FILTER_MATCH))
+}
+
 /// One hit: `range` of the original text matched the term at index `term`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchRange {
@@ -312,7 +327,7 @@ pub fn text_matches_terms<S: AsRef<str>>(text: &str, terms: &[S], options: Match
 pub(crate) fn terms_matcher<S: AsRef<str>>(
     terms: &[S],
     options: MatchOptions,
-) -> impl Fn(&str) -> bool {
+) -> impl Fn(&str) -> bool + use<S> {
     let terms = folded_terms(terms, options);
     let matchable = terms.iter().all(|(_, term)| !term.is_empty());
     move |text| {

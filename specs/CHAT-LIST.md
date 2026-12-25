@@ -72,8 +72,8 @@ and reduced motion for the activity dots.
 
 - **6.1** `show_search` shows a small search field named and hinted "Search conversations";
   without it the list filters nothing, whatever the field held.
-- **6.2** By default the list keeps the conversations whose title or last message holds the
-  text, ignoring case and accents, and marks the matching text. With `host_search`, it reports
+- **6.2** By default the list keeps the conversations whose title and last message together
+  hold every word of the text, in any order, ignoring case and accents, and marks the matching text. With `host_search`, it reports
   each change as `search`, shows the conversations as given and still marks the text.
 
 ## RC-CHAT-LIST-7 New chat

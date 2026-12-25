@@ -13,7 +13,7 @@ use rusty_components::{
     matches_filter_condition,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -479,4 +479,29 @@ fn removing_a_filter_closes_its_editor() {
     assert_eq!(harness.state().conditions, [named("two")]);
     assert!(harness.query_by_role(Role::Dialog).is_none());
     assert!(harness.has_focus(Role::Button, "Add filter"));
+}
+
+// RC-FILTER-BAR-2.2: a people field finds every typed word of a name, in any order and without
+// accents.
+#[test]
+fn a_people_field_finds_every_word_of_a_name() {
+    let mut harness = bar(vec![condition(
+        "owner",
+        FilterOperator::AnyOf,
+        FilterValue::List(Vec::new()),
+    )]);
+    harness.state_mut().fields = vec![
+        FilterField::new("owner", "Owner", FilterFieldType::Person).options([
+            FilterOption::new("ana", "Ana López"),
+            FilterOption::new("ben", "Ben Okafor"),
+        ]),
+    ];
+    harness.run();
+    harness.click(Role::Button, "Owner is any of").run();
+    harness.focus(Role::EditableComboBox, "Value").run();
+    harness
+        .type_in(Role::EditableComboBox, "Value", "lopez ana")
+        .run();
+    harness.run();
+    assert_eq!(names_of(&harness, Role::ListBoxOption), ["Ana López"]);
 }
