@@ -411,7 +411,7 @@ mod diagram {
     fn escape_gives_up_a_connection_begun_by_keyboard_and_no_dialog() {
         assert_keys_keep_the_dialog(
             canvas(|shown| shown.connected.is_some()),
-            "Inlet, Port",
+            ("Inlet, Port", "Inlet, Port"),
             &[Key::Enter, Key::Escape],
         );
     }
@@ -488,18 +488,27 @@ fn escape_abandons_a_swipe() {
 }
 
 /// Presses `keys` one after another on what `show` draws in a dialog, from the widget called
-/// `start`, then asserts that the last, an Escape, was taken by what was under way: focus is back
-/// on `start`, the dialog stays open and the next Escape closes it.
-fn assert_keys_keep_the_dialog(show: impl FnMut(&mut Ui) -> bool, start: &str, keys: &[Key]) {
+/// `start` (a table's row is pressed first), then asserts that the last, an Escape, was taken by
+/// what was under way: focus is on `end`, the dialog stays open and the next Escape closes it.
+fn assert_keys_keep_the_dialog(
+    show: impl FnMut(&mut Ui) -> bool,
+    (start, end): (&str, &str),
+    keys: &[Key],
+) {
     let (mut harness, open) = in_dialog(show);
     harness.run_steps(6);
-    harness.focus_label(start).run_steps(2);
+    if let Some(row) = harness.query_by_role_and_label(egui::Role::RowHeader, start) {
+        row.click();
+    } else {
+        harness.focus_label(start);
+    }
+    harness.run_steps(2);
     for key in keys {
         harness.press(*key).run_steps(3);
     }
     assert_eq!(*harness.state(), 0, "{start}: nothing moved");
     assert!(open.get(), "{start}: the dialog stays open");
-    assert_eq!(focused_label(&harness).as_deref(), Some(start));
+    assert_eq!(focused_label(&harness).as_deref(), Some(end));
     harness.press(Key::Escape).run_steps(3);
     assert!(!open.get(), "{start}: the next Escape is the dialog's");
 }
@@ -522,10 +531,18 @@ fn escape_ends_a_keyboard_edit_and_no_dialog() {
             .is_some()
     };
     let moving = [Key::Enter, Key::ArrowDown, Key::Escape];
-    assert_keys_keep_the_dialog(table.clone(), "Drag a Name", &moving);
-    assert_keys_keep_the_dialog(table.clone(), "a Name", &[Key::F2, Key::Escape]);
-    let resizing = [Key::Enter, Key::ArrowRight, Key::Escape];
-    assert_keys_keep_the_dialog(table, "Resize Name", &resizing);
+    let editing = [Key::ArrowRight, Key::ArrowRight, Key::F2, Key::Escape];
+    let from_row = [&[Key::ArrowRight], &moving[..]].concat();
+    assert_keys_keep_the_dialog(table.clone(), ("a Name", "Drag a Name"), &from_row);
+    assert_keys_keep_the_dialog(table.clone(), ("a Name", "a Name"), &editing);
+    let resizing = [
+        Key::ArrowUp,
+        Key::ArrowRight,
+        Key::Enter,
+        Key::ArrowRight,
+        Key::Escape,
+    ];
+    assert_keys_keep_the_dialog(table, ("a Name", "Resize Name"), &resizing);
     let list = |ui: &mut Ui| {
         let rows = ["Apples", "Pears"].map(|name| ListViewItem::new(name, name).into());
         ListView::new("list")
@@ -534,5 +551,5 @@ fn escape_ends_a_keyboard_edit_and_no_dialog() {
             .moved
             .is_some()
     };
-    assert_keys_keep_the_dialog(list, "Drag Apples", &moving);
+    assert_keys_keep_the_dialog(list, ("Drag Apples", "Drag Apples"), &moving);
 }
