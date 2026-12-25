@@ -2067,3 +2067,21 @@ fn escape_gives_up_a_toasts_swipe() {
         assert_eq!(*harness.state(), dismissed, "escape: {escape}");
     }
 }
+
+// RC-TOUR-3.1: skipping a tour is remembered like finishing it.
+#[test]
+fn a_skipped_tour_is_remembered() {
+    let mut harness = harness((true, 0_usize), |ui, (open, step)| {
+        let steps = [
+            TourStep::new("First step", "Start here."),
+            TourStep::new("Last step", "That is all."),
+        ];
+        let _ = Tour::new("skipped", &steps)
+            .persist_key("skipped")
+            .show(ui.ctx(), open, step);
+    });
+    assert!(!Tour::completed(&harness.ctx, "skipped"));
+    harness.click(Role::Button, "Skip").run();
+    assert!(!harness.state().0);
+    assert!(Tour::completed(&harness.ctx, "skipped"));
+}
