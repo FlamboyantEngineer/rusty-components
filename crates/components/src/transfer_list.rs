@@ -669,6 +669,8 @@ impl<'a> TransferList<'a> {
             .disabled_keys(blocked)
             .virtualized(self.virtualized)
             .max_height(LIST_HEIGHT - 2.0)
+            // .ui-transfer-list__list .ui-list-view-item { min-height: 32px; padding: 2px 8px }
+            .row_measure(32.0, 2.0)
             .empty_state(if filtering { "No results" } else { "No items" });
         if let Some(height) = self.row_height {
             view = view
