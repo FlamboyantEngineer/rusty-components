@@ -353,6 +353,7 @@ fn facet_option(
     let enabled = ui.is_enabled() && !option.disabled;
     let label = option.label.as_str().into();
     let row = MarkRow {
+        weight: Weight::Regular,
         id: None,
         size: Size::Sm,
         mark: Vec2::splat(Size::Sm.mark_size(theme.tokens)),

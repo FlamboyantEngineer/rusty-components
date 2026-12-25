@@ -4,13 +4,13 @@
 use egui::{Color32, Rect, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Badge, BadgeVariant, Banner, Button, Glyph, SegmentedChoice, Size, Tabs, ToggleButton, Tone,
-    Variant,
+    Badge, BadgeVariant, Banner, BooleanField, BooleanVariant, Button, Glyph, Issue,
+    SegmentedChoice, Size, Switch, Tabs, ToggleButton, Tone, Variant,
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
 use super::{
-    drawing::{frame_over, painted_rects, painted_text, points_in},
+    drawing::{circles_in, frame_over, painted_rects, painted_text, points_in, rings_in},
     support::Drive as _,
 };
 
@@ -339,6 +339,73 @@ fn segments_follow_their_stylesheet() {
             );
             let medium = theme.control_font(size, Weight::Medium);
             assert_eq!(label.format.font_id, medium, "{what}");
+        }
+    }
+}
+
+// RC-SWITCH-1.4: the track and thumb of each size, without an edge, in the input color while off.
+#[test]
+fn switches_follow_their_stylesheet() {
+    let sizes = [
+        (Size::Xs, (24.0, 14.0), 12.0),
+        (Size::Sm, (28.0, 16.0), 14.0),
+        (Size::Md, (32.0, 18.4), 16.0),
+        (Size::Lg, (36.0, 20.0), 18.0),
+    ];
+    for (size, (width, height), thumb) in sizes {
+        for on in [false, true] {
+            for (harness, theme) in shadcn(move |ui| {
+                let mut on = on;
+                ui.add(Switch::new(&mut on, "Alerts").size(size));
+            }) {
+                let what = format!("{size:?} {on}, dark {}", theme.dark);
+                let input = theme.tokens.field_border.color();
+                let (fill, ink) = match (on, theme.dark) {
+                    (true, false) => (theme.accent(), theme.canvas()),
+                    (true, true) => (theme.accent(), theme.on_fill()),
+                    (false, false) => (input, theme.canvas()),
+                    (false, true) => (input.gamma_multiply(0.8), theme.text()),
+                };
+                let drawn = painted_rects(&harness.output().shapes);
+                let track = drawn
+                    .iter()
+                    .find(|rect| rect.fill == fill)
+                    .expect("a track");
+                let side = track.rect.size() - egui::vec2(width, height);
+                assert!(side.length() < 0.1, "{what}: {:?}", track.rect);
+                assert_eq!(track.stroke.color, CLEAR, "{what}");
+                let circles = circles_in(&harness, ink);
+                let [(center, radius)] = circles.as_slice() else {
+                    panic!("{what}: one thumb: {circles:?}");
+                };
+                assert_eq!(*radius, thumb / 2.0, "{what}");
+                assert_eq!(center.x > track.rect.center().x, on, "{what}");
+                let label = painted_text(&harness, "Alerts");
+                let medium = theme.control_font(size, Weight::Medium);
+                assert_eq!(label.format.font_id, medium, "{what}");
+            }
+        }
+    }
+}
+
+// RC-SWITCH-1.4, RC-SEGMENTED-1.9: an invalid switch and an invalid group have a 3 px ring of 20%
+// danger, the switch inside it an edge of danger.
+#[test]
+fn invalid_choices_have_a_ring() {
+    for variant in [BooleanVariant::Switch, BooleanVariant::Segmented] {
+        for (harness, theme) in shadcn(move |ui| {
+            let _ = BooleanField::new("Alerts", &mut Some(false))
+                .variant(variant)
+                .validate(|_| vec![Issue::error("Turn it on")])
+                .show(ui);
+        }) {
+            let ring = theme.tokens.danger_fill.color().gamma_multiply(0.2);
+            let rings = rings_in(&harness.output().shapes, ring);
+            assert_eq!(rings.len(), 1, "{variant:?}: {rings:?}");
+            assert_eq!(rings[0].1, 3.0, "{variant:?}");
+            let edges = rings_in(&harness.output().shapes, theme.tokens.danger.color());
+            let edged = edges.iter().any(|(rect, _)| *rect == rings[0].0);
+            assert_eq!(edged, variant == BooleanVariant::Switch, "{edges:?}");
         }
     }
 }

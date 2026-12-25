@@ -13,8 +13,8 @@ use crate::common::{part::slice_part, setters};
 use crate::{
     Glyph,
     common::{
-        access::accesskit_node, dashed_pill, focus_visible, galley, paint_focus_inset,
-        wrapping_galley,
+        access::accesskit_node, dashed_pill, focus_visible, galley, paint_focus_halo,
+        paint_focus_inset, wrapping_galley,
     },
 };
 
@@ -77,6 +77,7 @@ pub(crate) struct MarkRow<'l> {
     pub mark: Vec2,
     pub gap: f32,
     pub label: &'l WidgetText,
+    pub weight: Weight,
     /// How the row fills a list's width, or `None` for one as wide as its parts.
     pub full: Option<FullRow<'l>>,
     pub sense: Sense,
@@ -94,7 +95,7 @@ impl MarkRow<'_> {
     /// Lays the label out in the room the row leaves beside the mark. `.ui-checkbox`: a label that
     /// wraps makes the row taller (RC-CHECKBOX-1.4).
     pub fn text(&self, ui: &Ui, theme: &Theme) -> Arc<Galley> {
-        let font = theme.control_font(self.size, Weight::Regular);
+        let font = theme.control_font(self.size, self.weight);
         let beside = self.mark.x + self.gap;
         let Some(full) = self.full else {
             let room = ui.available_width() - beside;
@@ -160,11 +161,12 @@ fn mark_row(
     size: Size,
     mark: Vec2,
     gap: f32,
-    label: &WidgetText,
+    (label, weight): (&WidgetText, Weight),
     theme: &Theme,
 ) -> (Rect, Response) {
     let enabled = ui.is_enabled();
     let row = MarkRow {
+        weight,
         id: None,
         size,
         mark,
@@ -277,7 +279,7 @@ impl Checkbox<'_> {
             self.size,
             Vec2::splat(side),
             MARK_GAP,
-            &self.label,
+            (&self.label, Weight::Regular),
             &theme,
         );
         if !self.read_only && crate::form::flips(ui, &response) {
@@ -548,7 +550,15 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, look: RadioMark) -> R
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
-    let (mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), MARK_GAP, label, &theme);
+    let label_look = (label, Weight::Regular);
+    let (mark, mut response) = mark_row(
+        ui,
+        size,
+        Vec2::splat(mark_side),
+        MARK_GAP,
+        label_look,
+        &theme,
+    );
     let picked = crate::form::flips(ui, &response);
     if picked && !look.selected {
         response.mark_changed();
@@ -574,7 +584,16 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, look: RadioMark) -> R
 }
 
 /// A switch's track width, track height and thumb, in pixels (RC-SWITCH-1.1).
-pub(crate) fn switch_size(size: Size) -> (f32, f32, f32) {
+pub(crate) fn switch_size(size: Size, flavor: Flavor) -> (f32, f32, f32) {
+    if flavor == Flavor::Shadcn {
+        // labs/shadcn/switch.css.
+        return match size {
+            Size::Xs => (24.0, 14.0, 12.0),
+            Size::Sm => (28.0, 16.0, 14.0),
+            Size::Md => (32.0, 18.4, 16.0),
+            Size::Lg => (36.0, 20.0, 18.0),
+        };
+    }
     match size {
         Size::Xs => (22.0, 12.0, 6.0),
         Size::Sm => (26.0, 14.0, 8.0),
@@ -590,6 +609,7 @@ pub(crate) struct SwitchLook {
     pub on: Option<bool>,
     /// The border of an invalid or unsaved track, in place of its own.
     pub edge: Option<Color32>,
+    pub invalid: bool,
     pub read_only: bool,
     pub enabled: bool,
 }
@@ -603,11 +623,14 @@ pub(crate) fn paint_switch(
     look: SwitchLook,
     theme: &Theme,
 ) {
-    let (_, _, thumb) = switch_size(look.size);
+    let shadcn = theme.flavor == Flavor::Shadcn;
+    let (_, _, thumb) = switch_size(look.size, theme.flavor);
     let fade = |color| theme.faded(color, look.enabled);
     let on = look.on == Some(true);
     let border = if let Some(edge) = look.edge {
         edge
+    } else if shadcn && !look.read_only {
+        Color32::TRANSPARENT
     } else if response.hovered() && !look.read_only {
         theme.accent_ink()
     } else if on {
@@ -615,7 +638,14 @@ pub(crate) fn paint_switch(
     } else {
         theme.border_strong()
     };
-    let fill = if on { theme.accent() } else { theme.surface() };
+    let input = theme.tokens.field_border.color();
+    let fill = match (on, theme.flavor) {
+        (true, _) => theme.accent(),
+        (false, Flavor::Reference) => theme.surface(),
+        // `background: var(--input)`, in the dark 80% of it.
+        (false, Flavor::Shadcn) if theme.dark => input.gamma_multiply(0.8),
+        (false, Flavor::Shadcn) => input,
+    };
     let painter = ui.painter();
     let corner = rusty_theme::radius(track.height() / 2.0);
     let stroke = Stroke::new(1.0, fade(border));
@@ -626,6 +656,9 @@ pub(crate) fn paint_switch(
     // `.ui-switch[data-pressed]`.
     if response.is_pointer_button_down_on() && !look.read_only {
         paint_focus_inset(painter, track, corner, theme);
+    }
+    if shadcn && look.invalid {
+        paint_invalid_halo(painter, track, corner, theme);
     }
     let inset = (track.height() - 2.0 - thumb) / 2.0;
     let target = match look.on {
@@ -643,14 +676,32 @@ pub(crate) fn paint_switch(
     );
     let left = track.min.x + 1.0 + inset + travel * (track.width() - 2.0 - thumb - 2.0 * inset);
     let middle = pos2(left + thumb / 2.0, track.center().y);
+    // `[data-readonly] .ui-switch__thumb`: 4 px smaller in the same place.
+    let thumb = if shadcn && look.read_only {
+        thumb - 4.0
+    } else {
+        thumb
+    };
+    // The shadcn thumb is the page's color, but in the dark the text color off and the ink on.
+    let ink = match (on, theme.flavor) {
+        (true, Flavor::Reference) => theme.on_fill(),
+        (false, Flavor::Reference) => theme.border_strong(),
+        (true, Flavor::Shadcn) if theme.dark => theme.on_fill(),
+        (false, Flavor::Shadcn) if theme.dark => theme.text(),
+        (true | false, Flavor::Shadcn) => theme.canvas(),
+    };
     if on {
-        let ink = theme.faded_on(theme.on_fill(), look.enabled);
+        let ink = theme.faded_on(ink, look.enabled);
         crate::common::mark_painter(ui).circle_filled(middle, thumb / 2.0, ink);
     } else {
-        painter.circle_filled(middle, thumb / 2.0, fade(theme.border_strong()));
+        painter.circle_filled(middle, thumb / 2.0, fade(ink));
     }
     if focus_visible(response) {
-        paint_focus_outline(ui, track, corner, theme);
+        match theme.flavor {
+            Flavor::Reference => paint_focus_outline(ui, track, corner, theme),
+            // `outline: none; box-shadow: var(--ref-focus-halo)`.
+            Flavor::Shadcn => paint_focus_halo(painter, track, corner, theme),
+        }
     }
 }
 
@@ -691,13 +742,17 @@ impl Widget for Switch<'_> {
 impl Switch<'_> {
     fn draw(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
-        let (track_width, track_height, _) = switch_size(self.size);
+        let (track_width, track_height, _) = switch_size(self.size, theme.flavor);
+        let weight = match theme.flavor {
+            Flavor::Reference => Weight::Regular,
+            Flavor::Shadcn => Weight::Medium, // `.ui-switch__label`
+        };
         let (track, mut response) = mark_row(
             ui,
             self.size,
             vec2(track_width, track_height),
             8.0,
-            &self.label,
+            (&self.label, weight),
             &theme,
         );
         if crate::form::flips(ui, &response) {
@@ -714,6 +769,7 @@ impl Switch<'_> {
                 size: self.size,
                 on: Some(on),
                 edge: None,
+                invalid: false,
                 read_only: false,
                 enabled,
             };

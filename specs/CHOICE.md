@@ -43,6 +43,11 @@
   its rounded ends. While it is on, one pixel of the ground shows between the dashes and the fill,
   since both are in the accent color; ui-components draws the dashes on the fill, where they cannot
   be seen.
+- **1.4** The shadcn flavor draws `labs/shadcn/switch.css`: tracks of 24×14, 28×16, 32×18.4 and
+  36×20 px without an edge, thumbs of 12, 14, 16 and 18 px, the label in medium type. An off track is
+  the input color (80% of it in dark). The thumb is the page's color, in dark the text color while
+  off and the ink of the accent while on. An invalid track is edged in danger within a 3 px ring of
+  20% danger; the focused one has the ring of a control; a read-only thumb is 4 px smaller.
 
 ## RC-SEGMENTED-1 Segmented choice
 
