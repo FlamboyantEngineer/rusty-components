@@ -499,7 +499,6 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
         return;
     }
     let theme = context.theme;
-    let tokens = theme.tokens;
     match block {
         MarkdownBlock::Heading {
             level,
@@ -635,11 +634,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     list_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     // Loose items stand a paragraph's margin apart.
     let gap = |_: usize| {
-        if list.tight {
-            0.0
-        } else {
-            0.75 * tokens.font_size
-        }
+        if list.tight { 0.0 } else { 0.75 * size }
     };
     let mut draw_item = |list_ui: &mut Ui, context: &mut Context<'_, '_>, index: usize| {
         let Some(item) = list.items.get(index) else {
@@ -968,10 +963,6 @@ fn draw_inlines(
     })
 }
 
-/// Draws a laid-out run of text at `origin`, with what draws over it: chip washes, links, chip
-/// icons and menus and inline math, through egui's label selection, so a drag across it, chips
-/// included, selects its text (RC-MARKDOWN-2.20). `text` is the run's response, which senses
-/// drags.
 /// What text in `rect` senses: drags that select it while egui's `selectable_labels` is on,
 /// else only the pointer over it, so a pressable row around it keeps its presses.
 fn selectable_text(ui: &Ui, id: egui::Id, rect: Rect) -> Response {
@@ -983,6 +974,10 @@ fn selectable_text(ui: &Ui, id: egui::Id, rect: Rect) -> Response {
     ui.interact(rect, id.with("selectable"), sense)
 }
 
+/// Draws a laid-out run of text at `origin`, with what draws over it: chip washes, links, chip
+/// icons and menus and inline math, through egui's label selection, so a drag across it, chips
+/// included, selects its text (RC-MARKDOWN-2.20). `text` is the run's response, which senses
+/// drags.
 fn draw_text_piece(
     ui: &mut Ui,
     context: &mut Context<'_, '_>,

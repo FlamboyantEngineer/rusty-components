@@ -329,10 +329,10 @@ pub struct ListView {
     focus_row: Option<String>,
 }
 
-/// One frame's work, shared by the rows as they draw.
 /// The meta line of a row and what assistive technology reads for it, asked for as the row is drawn.
 type DrawnMeta<'m> = &'m mut dyn FnMut(&ListViewItem<'_>) -> (String, String);
 
+/// One frame's work, shared by the rows as they draw.
 struct Pass<'s> {
     id: Id,
     memory: ViewMemory,
@@ -776,6 +776,15 @@ impl ListView {
         match line {
             Line::Header(section) => header(ui, section, fixed, theme),
             Line::Item(item) => {
+                // The headers before it are no rows of the set.
+                let headers = if lines.len() == pass.order.len() {
+                    0
+                } else {
+                    (lines.iter().take(index))
+                        .filter(|line| matches!(line, Line::Header(_)))
+                        .count()
+                };
+                let row_id = pass.id.with(("row", &item.key));
                 let previous_item = index
                     .checked_sub(1)
                     .is_some_and(|before| matches!(lines.get(before), Some(Line::Item(_))));
