@@ -334,7 +334,7 @@ impl<'a> MessageScroller<'a> {
         /// Names the viewport.
         label(label: impl Into<String>) = Some(label.into());
         /// Its height; the space left by default.
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
     }
 
     /// Adds a jump button toward `edge`, reading `label` ("Jump to latest" or "Scroll backward"

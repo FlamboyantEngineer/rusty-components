@@ -214,7 +214,7 @@ impl<'a> ResizeHandle<'a> {
         /// The accessible name ("Resize" by default).
         label(label: impl Into<String>) = label.into();
         /// The bar's length; it fills the available cross size by default.
-        length(length: f32) = Some(length);
+        length(length: f32) = crate::layout::bound(length);
     }
 }
 

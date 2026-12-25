@@ -127,9 +127,9 @@ impl<'a, T> TableColumn<'a, T> {
         /// How wide the column is (`width`, RC-TABLE-4.1); a share of 1 by default.
         width(width: ColumnWidth) = width;
         /// The narrowest the column gets (`minWidth`).
-        min_width(width: f32) = Some(width);
+        min_width(width: f32) = crate::layout::bound(width);
         /// The widest the column gets (`maxWidth`).
-        max_width(width: f32) = Some(width);
+        max_width(width: f32) = crate::layout::bound(width);
         /// Lets a press on the header sort by the column (`allowsSorting`, RC-TABLE-2.1).
         sortable(sortable: bool) = sortable;
         /// Draws a resizer at the header's end (`allowsResizing`, RC-TABLE-4.2).
@@ -563,7 +563,7 @@ impl<'a, T> Table<'a, T> {
         /// Keeps the header in view while the rows scroll (`stickyHeader`, RC-TABLE-7.2).
         sticky_header(sticky: bool) = sticky;
         /// Bounds the scroll area's height; the table grows to its rows without it.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
         /// The owner's revision of the rows: a number that changes whenever the rows, or what the
         /// columns' closures return for them, change. While it holds, the table keeps the rows'
         /// filtered and sorted order between passes instead of working it out on every frame;

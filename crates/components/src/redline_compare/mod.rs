@@ -162,11 +162,15 @@ impl<'a> RedlineCompare<'a> {
     setters! {
         /// Names the compare; by default "Document comparison".
         label(label: impl Into<String>) = Some(label.into());
-        /// Scrolls the rows past this height.
-        max_height(height: f32) = height;
         /// The decisions taken so far, which the accept and reject buttons change; without them no
         /// buttons draw (RC-REDLINE-COMPARE-3.2).
         decisions(decisions: &'a mut RedlineDecisions) = Some(decisions);
+    }
+
+    /// Scrolls the rows past this height.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = crate::layout::bound(height).unwrap_or(self.max_height);
+        self
     }
 
     /// Draws the compare.

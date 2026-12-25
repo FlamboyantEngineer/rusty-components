@@ -78,7 +78,7 @@ impl<'a> ComboboxField<'a> {
         /// The size of the field and its combobox.
         size(size: Size) = size;
         /// The field's width; 280 pixels by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// An error from outside, such as a form's.

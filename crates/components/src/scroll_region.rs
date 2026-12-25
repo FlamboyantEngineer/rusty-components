@@ -241,7 +241,7 @@ impl ScrollRegion {
 
     /// Scrolls to `offset` this frame, as following a link or restoring a position does.
     pub fn scroll_to(mut self, offset: Vec2) -> Self {
-        self.jump = Some(offset);
+        self.jump = Some(offset).filter(|offset| offset.is_finite());
         self
     }
 

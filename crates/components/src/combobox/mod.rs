@@ -262,7 +262,7 @@ impl<'a> Combobox<'a> {
         /// The size of the field and its list's rows.
         size(size: Size) = size;
         /// The width; 240 pixels by default (`.ui-combobox { width: 240px }`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// `false` disables it.
         enabled(enabled: bool) = enabled;
         /// Shows the value without letting it change.

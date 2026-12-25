@@ -544,7 +544,8 @@ impl SaveStatus {
         retry(retry: bool) = retry;
         /// Fades the `saved` label away `seconds` after the phase becomes `saved`
         /// (RC-SAVE-STATUS-1.4).
-        hide_saved_after(seconds: f32) = Some(seconds);
+        hide_saved_after(seconds: f32) =
+            Some(seconds).filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
     }
 
     /// Shows the status; [`FeedbackResponse::retry`] reports the Retry link.

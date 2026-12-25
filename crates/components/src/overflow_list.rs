@@ -145,8 +145,12 @@ impl OverflowList {
         priorities(priorities: impl Into<Vec<i32>>) = priorities.into();
         /// Keeps this many items, the first in keep order, however little room there is.
         min_visible(min_visible: usize) = min_visible;
-        /// The gap between items, and between the last kept item and the indicator.
-        gap(gap: f32) = gap;
+    }
+
+    /// The gap between items, and between the last kept item and the indicator.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = crate::layout::length_or(gap, self.gap);
+        self
     }
 
     /// How wide the row is with every item, for an owner that shares its room with it. Measures the

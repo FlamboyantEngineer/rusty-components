@@ -314,7 +314,7 @@ impl<'a> TransferList<'a> {
         /// virtualizes by itself, and `Some(false)` draws every row (RC-TRANSFER-LIST-1.5).
         virtualized(virtualized: Option<bool>) = virtualized;
         /// The row height of virtualized sides; 48 by default.
-        row_height(height: f32) = Some(height);
+        row_height(height: f32) = Some(height).filter(|height| height.is_finite() && *height > 0.0);
         /// The announcer that reads moves across (RC-TRANSFER-LIST-2.6); unset, the list keeps one
         /// of its own.
         announcer(announcer: Announcer) = Some(announcer);

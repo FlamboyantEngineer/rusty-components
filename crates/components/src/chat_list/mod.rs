@@ -200,7 +200,7 @@ impl<'a> ChatList<'a> {
         /// Times older than this many days read as dates; 7 by default.
         fallback_after_days(days: u32) = days;
         /// The list's height; the space left by default.
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
     }
 
     fn has_menu(&self, conversation: &ChatConversation) -> bool {

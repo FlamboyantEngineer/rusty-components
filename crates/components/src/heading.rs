@@ -81,7 +81,7 @@ impl Heading {
         color(color: Color32) = Some(color);
         /// Makes its lines this tall, as a container's `line-height` does; the font's own height
         /// otherwise.
-        line_height(line_height: f32) = Some(line_height);
+        line_height(height: f32) = Some(height).filter(|height| height.is_finite() && *height > 0.0);
         /// Slants it, as a heading inside italic text (an empty state's title) is.
         italics(italics: bool) = italics;
     }

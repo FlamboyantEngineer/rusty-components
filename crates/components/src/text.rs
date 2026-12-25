@@ -595,8 +595,12 @@ impl Separator {
     setters! {
         /// A muted label in the middle of a horizontal rule.
         label(label: impl Into<String>) = Some(label.into());
-        /// The space on each side of the rule.
-        spacing(spacing: f32) = spacing;
+    }
+
+    /// The space on each side of the rule.
+    pub fn spacing(mut self, spacing: f32) -> Self {
+        self.spacing = crate::layout::length_or(spacing, self.spacing);
+        self
     }
 }
 
