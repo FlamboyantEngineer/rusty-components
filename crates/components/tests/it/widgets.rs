@@ -1600,3 +1600,21 @@ fn a_short_description_stands_right_under_its_choice() {
         "{taller} for {text:?}"
     );
 }
+
+// RC-CHECKBOX-1.2: a box keeps square corners in the shadcn flavor, whose small radius is round.
+#[test]
+fn a_shadcn_checkbox_is_no_circle() {
+    use rusty_components::Size;
+    for size in Size::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Checkbox::new(&mut true, "Notes").size(size));
+        });
+        rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Shadcn);
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let rects = super::drawing::painted_rects(&harness.output().shapes);
+        let boxed = rects.iter().find(|rect| rect.fill == theme.accent());
+        let corner = boxed.map(|rect| rect.corner_radius);
+        assert_eq!(corner, Some(egui::CornerRadius::same(4)), "{size:?}");
+    }
+}

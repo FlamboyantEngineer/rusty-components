@@ -379,7 +379,12 @@ pub(crate) fn paint_checkbox_mark(
     let fill = if on { theme.accent() } else { theme.canvas() };
     let fade = |color| theme.faded(color, state.enabled);
     let (fill, border, glyph) = (fade(fill), fade(border), fade(theme.on_fill()));
-    let corner = rusty_theme::radius(tokens.radius_sm);
+    // `border-radius: var(--ref-radius-sm)` (reference/checkbox.css), `var(--ref-radius-xs)`
+    // (shadcn/checkbox.css), whose small radius would round the box to a radio.
+    let corner = rusty_theme::radius(match theme.flavor {
+        Flavor::Reference => tokens.radius_sm,
+        Flavor::Shadcn => tokens.radius_xs,
+    });
     let painter = ui.painter();
     let stroke = Stroke::new(1.0, border);
     let dashes = state.read_only.then(|| {

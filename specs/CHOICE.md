@@ -6,6 +6,8 @@
   checkbox. Enter leaves it, and submits the form around it (RC-FORM-1.9).
 - **1.2** Checked and mixed fill the box with the accent and draw a check or a dash; invalid
   borders it in danger, and assistive technology reads both states; hover borders it in accent ink. Box sizes follow `--ref-mark-size-*`.
+  Its corners are `--ref-radius-sm`, in the shadcn flavor `--ref-radius-xs`, never round as a
+  radio.
 - **1.3** In a row, a checkbox placed right after another checkbox starts 16 px after it
   (`.ui-checkbox + .ui-checkbox`); switches do the same after a switch.
 - **1.4** The label of a checkbox, a radio or a switch wraps in a column and in a wrapping row,
