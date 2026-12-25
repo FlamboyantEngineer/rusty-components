@@ -1208,64 +1208,65 @@ type Collection = (
 );
 
 /// The collections that hand focus on, each with the role and the prefix of its items' names.
-fn collections() -> [Collection; 5] {
-    [
-        ("CardGrid", Role::Row, "", |ui, names| {
-            let items: Vec<_> = names
-                .iter()
-                .map(|name| rusty_components::CardGridItem::new(*name, *name))
-                .collect();
-            let _ = rusty_components::CardGrid::new("cards").show(
-                ui,
-                &items,
-                &mut BTreeSet::new(),
-                |ui, item, _| {
-                    ui.label(format!("About {}", item.key()));
-                },
-            );
-        }),
-        ("ChatList", Role::Row, "", |ui, names| {
-            let chats: Vec<_> = names
-                .iter()
-                .map(|name| rusty_components::ChatConversation::new(*name, *name))
-                .collect();
-            let _ = rusty_components::ChatList::new("chats", &chats).show(ui);
-        }),
-        ("TagGroup", Role::Row, "", |ui, names| {
-            let tags: Vec<_> = names
-                .iter()
-                .map(|name| rusty_components::Tag::new(*name, *name))
-                .collect();
-            let _ = rusty_components::TagGroup::new("Labels").show(ui, &tags, &mut BTreeSet::new());
-        }),
-        ("Timeline", Role::Button, "", |ui, names| {
-            let rows = [rusty_components::TimelineRow::new("row", "Row")];
-            let items: Vec<_> = names
-                .iter()
-                .zip(1..)
-                .map(|(name, at)| {
-                    let day = rusty_components::Date::from_days(20_000 + at * 2);
-                    rusty_components::TimelineItem::bar(*name, "row", *name, day, day)
-                })
-                .collect();
-            let _ = rusty_components::Timeline::new("Plan", &rows, &items).show(ui);
-        }),
-        ("DashboardGrid", Role::Button, "Resize ", |ui, names| {
-            let mut layout: Vec<_> = names
-                .iter()
-                .zip(0..)
-                .map(|(name, at)| rusty_components::DashboardItem::new(*name, 0, at, 2, 1))
-                .collect();
-            let _ = rusty_components::DashboardGrid::new("Overview", &mut layout)
-                .columns(4)
-                .row_height(60.0)
-                .editing(true)
-                .show(ui, |ui, item| {
-                    ui.label(format!("About {}", item.id));
-                });
-        }),
-    ]
-}
+const COLLECTIONS: &[Collection] = &[
+    ("CardGrid", Role::Row, "", |ui, names| {
+        let items: Vec<_> = names
+            .iter()
+            .map(|name| rusty_components::CardGridItem::new(*name, *name))
+            .collect();
+        let _ = rusty_components::CardGrid::new("cards").show(
+            ui,
+            &items,
+            &mut BTreeSet::new(),
+            |ui, item, _| {
+                ui.label(format!("About {}", item.key()));
+            },
+        );
+    }),
+    #[cfg(feature = "conversation")]
+    ("ChatList", Role::Row, "", |ui, names| {
+        let chats: Vec<_> = names
+            .iter()
+            .map(|name| rusty_components::ChatConversation::new(*name, *name))
+            .collect();
+        let _ = rusty_components::ChatList::new("chats", &chats).show(ui);
+    }),
+    ("TagGroup", Role::Row, "", |ui, names| {
+        let tags: Vec<_> = names
+            .iter()
+            .map(|name| rusty_components::Tag::new(*name, *name))
+            .collect();
+        let _ = rusty_components::TagGroup::new("Labels").show(ui, &tags, &mut BTreeSet::new());
+    }),
+    #[cfg(feature = "data-views")]
+    ("Timeline", Role::Button, "", |ui, names| {
+        let rows = [rusty_components::TimelineRow::new("row", "Row")];
+        let items: Vec<_> = names
+            .iter()
+            .zip(1..)
+            .map(|(name, at)| {
+                let day = rusty_components::Date::from_days(20_000 + at * 2);
+                rusty_components::TimelineItem::bar(*name, "row", *name, day, day)
+            })
+            .collect();
+        let _ = rusty_components::Timeline::new("Plan", &rows, &items).show(ui);
+    }),
+    #[cfg(feature = "data-views")]
+    ("DashboardGrid", Role::Button, "Resize ", |ui, names| {
+        let mut layout: Vec<_> = names
+            .iter()
+            .zip(0..)
+            .map(|(name, at)| rusty_components::DashboardItem::new(*name, 0, at, 2, 1))
+            .collect();
+        let _ = rusty_components::DashboardGrid::new("Overview", &mut layout)
+            .columns(4)
+            .row_height(60.0)
+            .editing(true)
+            .show(ui, |ui, item| {
+                ui.label(format!("About {}", item.id));
+            });
+    }),
+];
 
 /// Focuses an item, by a press where assistive technology's focus reaches the tab stop only.
 fn assert_takes_focus<S>(harness: &mut Harness<'_, S>, role: Role, label: &str) {
@@ -1281,7 +1282,7 @@ fn assert_takes_focus<S>(harness: &mut Harness<'_, S>, role: Role, label: &str) 
 // removes that, or the one before it at the end.
 #[test]
 fn an_item_the_application_removes_hands_its_focus_on() {
-    for (widget, role, prefix, draw) in collections() {
+    for &(widget, role, prefix, draw) in COLLECTIONS {
         for (removed, next) in [("Charlie", "Delta"), ("Echo", "Delta")] {
             let mut harness = five(draw);
             harness.run_steps(3);
@@ -1302,7 +1303,7 @@ fn an_item_the_application_removes_hands_its_focus_on() {
 // an item that comes back does not take it.
 #[test]
 fn a_removed_item_leaves_the_focus_of_others_alone() {
-    for (widget, role, prefix, draw) in collections() {
+    for &(widget, role, prefix, draw) in COLLECTIONS {
         let mut harness = five(draw);
         harness.run_steps(3);
         assert_takes_focus(&mut harness, role, &format!("{prefix}Charlie"));
@@ -1318,6 +1319,7 @@ fn a_removed_item_leaves_the_focus_of_others_alone() {
 }
 
 // RC-CHAT-LIST-5.2: Delete in a row's menu leaves the keyboard on the row that took its place.
+#[cfg(feature = "conversation")]
 #[test]
 fn a_chat_deleted_in_its_menu_hands_its_focus_on() {
     use rusty_components::{ChatConversation, ChatList, MenuItem};

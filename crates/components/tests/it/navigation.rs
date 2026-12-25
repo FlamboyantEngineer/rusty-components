@@ -1991,6 +1991,7 @@ fn an_indicator_that_changes_width_with_the_count_settles() {
 }
 
 // RC-OVERFLOW-LIST-1.3: an item that fills the room it gets is measured in a wide but finite one.
+#[cfg(feature = "code")]
 #[test]
 fn an_item_that_fills_its_room_can_be_measured() {
     let mut harness = Harness::builder()

@@ -419,7 +419,7 @@ mod tests {
         use egui::Role;
         use egui_kittest::{
             Harness,
-            kittest::{NodeT as _, Queryable as _},
+            kittest::{AccessKitNode, NodeT as _, Queryable as _},
         };
 
         // The keyboard is in the search box, which names the highlighted lab as its active
@@ -456,7 +456,7 @@ mod tests {
         expect_search_focused(&harness, "Glyphs");
         // Only the labs near the view are drawn; the list says how many it holds.
         let option = harness.get_by_role_and_label(Role::ListBoxOption, "Glyphs");
-        let list = std::iter::successors(option.accesskit_node().parent(), |node| node.parent())
+        let list = std::iter::successors(option.accesskit_node().parent(), AccessKitNode::parent)
             .find(|node| node.role() == Role::ListBox);
         assert_eq!(
             list.and_then(|list| list.size_of_set()),

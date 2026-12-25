@@ -12,16 +12,18 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ActionRow, Board, BoardColumn, BooleanField, BooleanVariant, Breadcrumb, Button, CardGrid,
-    CardGridItem, Choice, ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, CommentComposer,
-    Crumb, DateTimeField, Disclosure, DockPane, DockPanel, DropdownMenu, EmojiPicker,
-    GridSizePicker, GroupBy, ListView, ListViewEntry, ListViewItem, MentionCandidate,
-    MentionSearch, NavigationLink, NavigationMenu, Orientation, Outline, OutlineHeading, Pane,
+    ActionRow, BooleanField, BooleanVariant, Breadcrumb, Button, CardGrid, CardGridItem, Choice,
+    ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, Crumb, DateTimeField, Disclosure,
+    DockPane, DockPanel, DropdownMenu, EmojiPicker, GridSizePicker, ListView, ListViewEntry,
+    ListViewItem, NavigationLink, NavigationMenu, Orientation, Outline, OutlineHeading, Pane,
     PeoplePicker, PickerOption, PinInput, ProgressBar, RatingField, ResizeHandle, RowAction,
-    SegmentedChoice, SelectField, SelectionMode, SplitView, Step, Steps, SwatchItem, Table,
-    TableColumn, TableSlot, TableState, Tabs, Tag, TagGroup, TagsInput, Tree, TreeNode, TreeState,
-    ZoomControl,
+    SegmentedChoice, SelectField, SelectionMode, SplitView, Step, Steps, SwatchItem, Tabs, Tag,
+    TagGroup, TagsInput, Tree, TreeNode, TreeState, ZoomControl,
 };
+#[cfg(feature = "data-views")]
+use rusty_components::{Board, BoardColumn, GroupBy, Table, TableColumn, TableSlot, TableState};
+#[cfg(feature = "conversation")]
+use rusty_components::{CommentComposer, MentionCandidate, MentionSearch};
 
 use super::support::Drive as _;
 
@@ -497,6 +499,7 @@ fn choices_are_inside_their_group() {
 }
 
 // RC-FOCUS-2.3: a table's rows are in the grid, its cells in their row, a cell's controls in it.
+#[cfg(feature = "data-views")]
 #[test]
 fn rows_and_cells_are_inside_their_table() {
     let show = |ui: &mut Ui| {
@@ -570,6 +573,7 @@ fn items_are_inside_their_collection() {
         (Role::Button, "Eat b"),
         &[(Role::TreeItem, "Pears"), (Role::Tree, "Fruit")],
     );
+    #[cfg(feature = "data-views")]
     assert_inside(
         |ui| {
             let columns = [BoardColumn::new("todo", "To do")];
@@ -696,24 +700,6 @@ fn rows_answer_expand_and_collapse() {
     assert_opens(&mut tree, Role::TreeItem, "Fruit");
     assert!(tree.state().selected.is_empty());
 
-    let mut table = page(TableState::default(), |ui, state| {
-        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
-        Table::new("Nested", &["Fruit"], &columns, |row| (*row).to_owned())
-            .child_rows(|row| if *row == "Fruit" { &["Pears"] } else { &[] })
-            .selection_mode(SelectionMode::Single)
-            .show(ui, state);
-    });
-    assert_opens(&mut table, Role::Row, "Fruit");
-    assert!(table.state().selected.is_empty());
-
-    let mut groups = page(TableState::default(), |ui, state| {
-        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
-        Table::new("Grouped", &["Pears"], &columns, |row| (*row).to_owned())
-            .group_by(vec![GroupBy::column("name")])
-            .show(ui, state);
-    });
-    assert_opens(&mut groups, Role::Row, "Name: Pears 1 item");
-
     let mut outline = page(None, |ui, followed| {
         let headings = [
             OutlineHeading::new("a", "Fruit", 1),
@@ -737,6 +723,29 @@ fn rows_answer_expand_and_collapse() {
     assert_eq!(*choice.state(), None);
 }
 
+#[cfg(feature = "data-views")]
+#[test]
+fn table_rows_answer_expand_and_collapse() {
+    let mut table = page(TableState::default(), |ui, state| {
+        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+        Table::new("Nested", &["Fruit"], &columns, |row| (*row).to_owned())
+            .child_rows(|row| if *row == "Fruit" { &["Pears"] } else { &[] })
+            .selection_mode(SelectionMode::Single)
+            .show(ui, state);
+    });
+    assert_opens(&mut table, Role::Row, "Fruit");
+    assert!(table.state().selected.is_empty());
+
+    let mut groups = page(TableState::default(), |ui, state| {
+        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+        Table::new("Grouped", &["Pears"], &columns, |row| (*row).to_owned())
+            .group_by(vec![GroupBy::column("name")])
+            .show(ui, state);
+    });
+    assert_opens(&mut groups, Role::Row, "Name: Pears 1 item");
+}
+
+#[cfg(feature = "conversation")]
 #[test]
 fn a_mention_list_answers_collapse() {
     let mut composer = page((), |ui, ()| {
@@ -861,6 +870,7 @@ fn containers_tell_their_place() {
         },
         &[Role::Grid],
     );
+    #[cfg(feature = "data-views")]
     expect(
         |ui, ()| {
             let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];

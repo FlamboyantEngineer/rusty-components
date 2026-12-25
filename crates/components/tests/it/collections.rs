@@ -1598,7 +1598,8 @@ fn a_footer_that_wrapped_goes_back_to_the_end() {
 }
 
 // RC-PROSE-TABLE-2.2: the heading row, the footer and the cells of a row header column are strong,
-// the other cells regular.
+// the other cells regular. The weights are families of their own only with the theme's fonts.
+#[cfg(feature = "geist")]
 #[test]
 fn prose_table_headers_are_strong() {
     let mut harness = Harness::new_ui(|ui| {

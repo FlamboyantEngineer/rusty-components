@@ -61,6 +61,7 @@ pub(super) fn assert_stands_from_its_first_frame<S>(name: &str, harness: &mut Ha
 }
 
 /// [`assert_stands_from_its_first_frame`] of what appears in the next frame.
+#[cfg(feature = "canvas")]
 #[track_caller]
 pub(super) fn assert_stands_from_here<S>(name: &str, harness: &mut Harness<'_, S>) {
     let jumps = jumps_from_here(name, harness);
