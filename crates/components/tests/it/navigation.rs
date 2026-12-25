@@ -7,10 +7,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, Crumb, DEFAULT_ZOOM_LEVELS,
-    DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu, NavigationRail, OverflowList,
-    Reaction, ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl,
-    ZoomPreset,
+    ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, Button, CollapseFrom, Crumb,
+    DEFAULT_ZOOM_LEVELS, DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu,
+    NavigationRail, OverflowList, Reaction, ReactionBar, ReactionPresentation, RowAction, Size,
+    Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
 use super::support::{Drive as _, focused_label, wheel_event};

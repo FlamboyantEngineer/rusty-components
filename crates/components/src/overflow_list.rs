@@ -314,9 +314,15 @@ fn hand_on_focus(ui: &Ui, id: Id, row: Rect, keys: (&[Id], Id), parts: &[(Id, Re
             let mut new = items.iter().filter(|key| !held.drawn.contains(key));
             return new.find_map(|key| first(*key));
         }
-        let at = items.iter().position(|key| *key == held.part)?;
-        let mut after = items.iter().skip(at + 1);
-        let mut before = items.iter().take(at).rev();
+        // An item the caller took out stood where the row last drew it.
+        let order = if items.contains(&held.part) {
+            items
+        } else {
+            &held.drawn
+        };
+        let at = order.iter().position(|key| *key == held.part)?;
+        let mut after = order.iter().skip(at + 1);
+        let mut before = order.iter().take(at).rev();
         after
             .find_map(|key| first(*key))
             .or_else(|| first(indicator))
