@@ -17,7 +17,7 @@ use crate::common::text_edit::{BareText, select_all};
 use crate::common::{access::Describe as _, setters};
 use crate::{
     Glyph, SelectionMode, Tone,
-    common::{focus_visible, paint_focus_halo},
+    common::focus_visible,
     fit::{Arrows, Step, one_line, step_pressed},
     strings,
 };
@@ -719,7 +719,12 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
     painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
     if look.ring {
         // `outline: var(--ref-focus-ring); outline-offset: 1px`.
-        paint_focus_halo(ui.painter(), rect.expand(1.0), corner, theme);
+        ui.painter().rect_stroke(
+            rect.expand(3.0),
+            CornerRadius::same(corner.nw.saturating_add(3)),
+            Stroke::new(2.0, theme.focus()),
+            StrokeKind::Inside,
+        );
     }
     painter
 }

@@ -501,7 +501,7 @@ fn focus_rings_take_their_place() {
             rusty_theme::Flavor::Reference => {
                 assert_eq!(
                     crate::drawing::rings_in(shapes, focus),
-                    [(button.expand(2.0), 2.0)]
+                    [(button.expand(4.0), 2.0)]
                 );
             }
             rusty_theme::Flavor::Shadcn => {
@@ -968,4 +968,25 @@ fn a_click_on_a_plain_button_takes_no_focus() {
         assert_eq!(focused(&harness), None, "{name}");
     }
     assert!(*harness.state());
+}
+
+// RC-FOCUS-1.2: 2 px of the page's color stand between a control and its ring, so that the ring
+// shows around a button filled with the accent, which the light theme draws in the ring's color.
+#[test]
+fn a_gap_parts_the_ring_from_a_filled_button() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ui.add(Button::new("Save").variant(rusty_components::Variant::Primary));
+    });
+    harness.run();
+    let button = tabbed_to(&mut harness, "Save");
+    let theme = Theme::of_ctx(&harness.ctx);
+    let shapes = &harness.output().shapes;
+    assert_eq!(
+        crate::drawing::rings_in(shapes, theme.canvas()),
+        [(button.expand(2.0), 2.0)]
+    );
+    assert_eq!(
+        crate::drawing::rings_in(shapes, theme.focus()),
+        [(button.expand(4.0), 2.0)]
+    );
 }

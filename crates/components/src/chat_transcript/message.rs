@@ -821,7 +821,7 @@ impl<'a> ChatMessage<'a> {
         if crate::focus_visible(&response) {
             crate::common::paint_focus_halo(
                 ui.painter(),
-                rect.expand(2.0),
+                rect,
                 rusty_theme::radius(tokens.radius_lg),
                 &theme,
             );

@@ -546,7 +546,7 @@ impl<'a> ColorField<'a> {
         if self.allows_typing && focus_visible(&opener) && opener.has_focus() {
             crate::common::paint_focus_halo(
                 ui.painter(),
-                swatch_rect.expand(2.0),
+                swatch_rect,
                 rusty_theme::radius(tokens.radius_sm),
                 &theme,
             );

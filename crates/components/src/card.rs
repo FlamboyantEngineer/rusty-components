@@ -830,7 +830,7 @@ impl<'a> Card<'a> {
             if focus_visible(&title) {
                 paint_focus_halo(
                     ui.painter(),
-                    title_rect.expand(2.0),
+                    title_rect,
                     rusty_theme::radius(tokens.radius_xs),
                     theme,
                 );

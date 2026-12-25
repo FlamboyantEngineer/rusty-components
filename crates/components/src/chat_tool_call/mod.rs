@@ -18,7 +18,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     AnimatedGlyph, Badge, ChatToolKind, Glyph, Size, Spinner, Tone,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, paint_focus_inset},
     glyph::animated::is_reduced_motion,
     strings,
 };
@@ -665,13 +665,13 @@ fn trigger(
         );
     }
     if focus_visible(&response) {
-        let halo = if row { rect } else { rect.shrink(2.0) };
-        paint_focus_halo(
-            ui.painter(),
-            halo,
-            rusty_theme::radius(tokens.radius_sm),
-            &theme,
-        );
+        let paint = if row {
+            paint_focus_halo
+        } else {
+            paint_focus_inset
+        };
+        let corner = rusty_theme::radius(tokens.radius_sm);
+        paint(ui.painter(), rect, corner, &theme);
     }
     ui.allocate_rect(
         Rect::from_min_max(
