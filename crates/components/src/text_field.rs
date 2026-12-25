@@ -45,6 +45,21 @@ pub enum TextFieldType {
     Url,
 }
 
+/// When a text box's frame shows focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FocusRing {
+    /// On any focus, as a field's input does.
+    Any,
+    /// Only on keyboard focus, as a plain input does.
+    Keyboard,
+    /// Never: a composer's caret shows where typing goes (`labs/reference/base.css`).
+    #[cfg_attr(
+        not(feature = "conversation"),
+        expect(dead_code, reason = "only the comment composer, a conversation widget, uses it")
+    )]
+    Never,
+}
+
 /// What the text box inside an input or a text field is given.
 #[derive(Clone, Copy)]
 pub(crate) struct TextBox<'b> {
@@ -59,9 +74,8 @@ pub(crate) struct TextBox<'b> {
     /// (`data-autosize`).
     pub autosize: bool,
     pub read_only: bool,
-    /// Draws the reference ring on any focus, as a field's input does, rather than only on
-    /// keyboard focus, as a plain input does.
-    pub ring_on_focus: bool,
+    /// When the frame shows focus with the reference ring.
+    pub focus_ring: FocusRing,
     pub frame: FrameState,
     /// Colors runs of the text, as a code editor highlights its source.
     pub highlight: Option<Highlight<'b>>,
@@ -84,7 +98,7 @@ impl TextBox<'_> {
             max_rows: None,
             autosize: false,
             read_only: false,
-            ring_on_focus: true,
+            focus_ring: FocusRing::Any,
             frame,
             highlight: None,
             mono: false,
@@ -127,7 +141,7 @@ pub(crate) fn plain_text_box(
     let enabled = !options.frame.disabled;
     let width = width.unwrap_or_else(|| ui.available_width());
     let options = TextBox {
-        ring_on_focus: false,
+        focus_ring: FocusRing::Keyboard,
         frame: FrameState {
             status: if invalid {
                 ValidationStatus::Invalid
@@ -415,10 +429,10 @@ fn text_box_upright(
     crate::common::reveal_focus_at(&response, frame_rect);
     crate::common::leave_on_press(&response, frame_rect);
     crate::common::typing::leave_text(ui.ctx(), options.control_id, value);
-    let focused = if options.ring_on_focus {
-        response.has_focus()
-    } else {
-        focus_visible(&response) && response.has_focus()
+    let focused = match options.focus_ring {
+        FocusRing::Any => response.has_focus(),
+        FocusRing::Keyboard => focus_visible(&response) && response.has_focus(),
+        FocusRing::Never => false,
     };
     ui.painter().set(
         shape,
