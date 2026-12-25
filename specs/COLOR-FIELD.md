@@ -72,8 +72,8 @@ open state and locales other than English.
 ## RC-COLOR-FIELD-4 Typing
 
 - **4.1** With `allows_typing`, the control is a frame holding a swatch button named "{label}
-  picker", which opens the picker, and a text input named by the label showing the color text or
-  the placeholder. It reads hex with or without `#`, `rgb()`, `hsl()` and `hsb()` with or without
+  picker", which opens the picker, and after a line a text input 13 digits wide, named by the
+  label and showing the color text or the placeholder. It reads hex with or without `#`, `rgb()`, `hsl()` and `hsb()` with or without
   `a`, with commas or with spaces and an alpha after a slash (`rgb(1 2 3 / 50%)`,
   `hsl(120deg 50% 50%)`), fractions without a leading zero, percent RGB channels, HSL and HSB
   channels without `%`, and the CSS color names (`rebeccapurple`), in any case.

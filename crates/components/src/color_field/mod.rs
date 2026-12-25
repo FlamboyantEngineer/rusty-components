@@ -372,7 +372,7 @@ impl<'a> ColorField<'a> {
         };
         let swatch_rect = Rect::from_min_size(
             pos2(
-                frame_rect.left() + if self.allows_typing { 5.0 } else { 9.0 },
+                frame_rect.left() + if self.allows_typing { 7.0 } else { 9.0 },
                 frame_rect.center().y - side / 2.0,
             ),
             vec2(side, side),
@@ -390,6 +390,14 @@ impl<'a> ColorField<'a> {
                 &theme,
                 true,
             );
+            if self.allows_typing {
+                // `.ui-color-field__trigger { border-inline-end: 1px solid var(--ref-border) }`.
+                painter.vline(
+                    opener.rect.right() - 0.5,
+                    frame_rect.y_range().shrink(1.0),
+                    egui::Stroke::new(1.0, theme.border()),
+                );
+            }
         }
 
         // Opening, and the clearing keys on the trigger (RC-COLOR-FIELD-1.3, RC-COLOR-FIELD-2.2).
@@ -580,12 +588,15 @@ impl<'a> ColorField<'a> {
         let editable = !disabled && !self.options.read_only;
         let height = self.options.size.control_height(tokens);
         let side = height - 10.0;
-        // `.ui-color-field__entry { width: 12em }` beside the swatch button.
+        // The frame's edge, `.ui-color-field__trigger { padding: 0 6px }` and the line at its end.
+        let button_width = 1.0 + 6.0 + side + 6.0 + 1.0;
+        // `.ui-color-field__input { width: 13ch }` and the frame's other edge.
         let font = theme.mono(tokens.font_size_sm);
-        let width = (12.0 * tokens.font_size_md + side + 10.0).min(ui.available_width());
+        let entry = 13.0 * ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0')) + 1.0;
+        let width = (button_width + entry).round().min(ui.available_width());
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
         // The swatch button: `{label} picker` (RC-COLOR-FIELD-4.1).
-        let button_rect = Rect::from_min_size(rect.min, vec2(side + 10.0, height));
+        let button_rect = Rect::from_min_size(rect.min, vec2(button_width, height));
         let button = ui.interact(
             button_rect,
             id.with("opener"),
@@ -631,7 +642,7 @@ impl<'a> ColorField<'a> {
         let before = text.clone();
         let line = crate::common::edit_line(ui, &font);
         let text_rect = Rect::from_min_max(
-            pos2(button_rect.right() + 2.0, rect.center().y - line / 2.0),
+            pos2(button_rect.right() + 8.0, rect.center().y - line / 2.0),
             pos2(rect.right() - 9.0, rect.center().y + line / 2.0),
         );
         let placeholder = self
