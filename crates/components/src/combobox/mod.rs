@@ -459,11 +459,12 @@ impl Run {
     }
 
     /// Leaving the input or Escape closes the list and puts back the chosen `label`, or
-    /// `keeps_text` that is custom, which takes the place of the option it does not name
-    /// (RC-COMBOBOX-2.5).
+    /// `keeps_text` that is custom, typed here or set by the host, which takes the place of the
+    /// option it does not name (RC-COMBOBOX-2.5).
     fn leave(&mut self, value: &mut ComboboxValue<'_>, label: String, keeps_text: bool) {
         self.open(false, ComboboxOpenChangeReason::Dismiss);
-        if !(keeps_text && self.memory.query.is_some()) {
+        let own_text = self.memory.query.is_some() || holds_own_text(value);
+        if !(keeps_text && own_text) {
             self.memory.query = None;
             self.write(label, ComboboxInputChangeReason::Sync);
         } else if self.text != label {
@@ -605,7 +606,7 @@ impl Combobox<'_> {
             run.open(false, ComboboxOpenChangeReason::Lock);
         }
         // The input shows the chosen label while the reader is not typing.
-        if run.memory.query.is_none() && !(self.allows_custom_value && !multiple && ids.is_empty())
+        if run.memory.query.is_none() && !(self.allows_custom_value && holds_own_text(&self.value))
         {
             let label = chosen_label(&run.memory, &ids);
             run.write(label, ComboboxInputChangeReason::Sync);
@@ -1012,6 +1013,12 @@ impl Combobox<'_> {
             }
         });
     }
+}
+
+/// Whether the text of a combobox that takes custom text is its own: it picks one option and none
+/// is chosen, so no label takes the text's place.
+fn holds_own_text(value: &ComboboxValue<'_>) -> bool {
+    matches!(value, ComboboxValue::Single(None))
 }
 
 /// Whether a create row offers `text`: no option's label folds to it.

@@ -961,3 +961,35 @@ fn assistive_technology_reads_the_typed_text() {
     assert!(node.supports_text_ranges());
     assert_eq!(node.value().as_deref(), Some("pe"));
 }
+
+// RC-COMBOBOX-2.5: custom text the host brings in stays when the reader only passes through the
+// field, also when it is read-only.
+#[test]
+fn custom_text_of_the_host_stays_when_the_reader_passes_through() {
+    for read_only in [false, true] {
+        for key in [Key::Tab, Key::Escape] {
+            let mut harness = Harness::new_ui_state(
+                move |ui, picks: &mut Picks| {
+                    let mut text = std::mem::take(&mut picks.text);
+                    let response = Combobox::single("fruit", &mut picks.value)
+                        .label("Fruit")
+                        .default_items(fruits())
+                        .allows_custom_value(true)
+                        .read_only(read_only)
+                        .input_value(&mut text)
+                        .show(ui);
+                    record(picks, &response);
+                },
+                Picks {
+                    text: "Custom words".to_owned(),
+                    ..Picks::default()
+                },
+            );
+            harness.focus(Role::EditableComboBox, "Fruit").run();
+            harness.press(key).run();
+            let picks = harness.state();
+            assert_eq!(picks.text, "Custom words", "{key:?}, {read_only}");
+            assert_eq!(picks.inputs, [], "{key:?}, {read_only}");
+        }
+    }
+}
