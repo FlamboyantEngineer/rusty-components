@@ -20,10 +20,11 @@ pub(super) fn show(ui: &mut Ui, data: &ToolCallData, row: bool, custom: Option<s
             bottom: 2,
         })
     } else {
-        // .ui-chat-tool-call__body { padding-inline: 10px } > :last-child { margin-bottom: 6px }
+        // .ui-disclosure__panel { padding-inline: 28px 6px }, which wins over the body's own 10px;
+        // .ui-chat-tool-call__body > :last-child { margin-bottom: 6px }
         Frame::new().inner_margin(Margin {
-            left: 10,
-            right: 10,
+            left: 28,
+            right: 6,
             top: 0,
             bottom: 6,
         })

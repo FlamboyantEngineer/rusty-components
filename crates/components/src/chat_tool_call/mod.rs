@@ -497,6 +497,23 @@ fn paint_mark(ui: &Ui, mark: &StatusMark, rect: Rect, color: Color32) {
     }
 }
 
+/// The color of a trigger's label.
+fn trigger_color(theme: &Theme, status: ToolCallStatus, row: bool, hovered: bool) -> Color32 {
+    if row {
+        return if hovered { theme.text() } else { theme.muted() };
+    }
+    // `.ui-trace__line { color: var(--ref-muted) }`; the step under way and a failed one read in
+    // the card's own color.
+    match status {
+        ToolCallStatus::Running | ToolCallStatus::Failed => theme.text(),
+        ToolCallStatus::Pending
+        | ToolCallStatus::ApprovalRequested
+        | ToolCallStatus::Succeeded
+        | ToolCallStatus::Denied
+        | ToolCallStatus::Cancelled => theme.muted(),
+    }
+}
+
 /// The trigger: in a card the chevron, the status glyph and the summary over 6 by 10 px of
 /// padding, hovered with a fill; in a row the glyph, the summary and a small chevron after it,
 /// muted until hovered.
@@ -518,17 +535,14 @@ fn trigger(
     let tokens = theme.tokens;
     let id = ui.scope_id().with("trigger");
     let hovered = ui.ctx().read_response(id).is_some_and(|r| r.hovered());
-    let text_color = if row && !hovered {
-        theme.muted()
+    let text_color = trigger_color(&theme, data.status, row, hovered);
+    // A card's trigger is a disclosure's heading: the page's size, strong.
+    let (size, label_weight, gap_before) = if row {
+        (tokens.font_size_sm, Weight::Regular, 0.0)
     } else {
-        theme.text()
+        // `.ui-chat-tool-call__summary > * + * { margin-inline-start: 4px }`, beside the space.
+        (tokens.font_size, Weight::Strong, 4.0)
     };
-    let size = if row {
-        tokens.font_size_sm
-    } else {
-        tokens.font_size_md
-    };
-    let label_weight = if row { Weight::Regular } else { Weight::Medium };
     let quiet = theme.font(tokens.font_size_sm, Weight::Medium);
     let finished = matches!(
         data.status,
@@ -537,7 +551,11 @@ fn trigger(
     let mut job = LayoutJob::default();
     let append = |job: &mut LayoutJob, text: &str, font: FontId, color: Color32| {
         if !job.text.is_empty() {
-            job.append(" ", 0.0, egui::TextFormat::simple(font.clone(), color));
+            job.append(
+                " ",
+                gap_before,
+                egui::TextFormat::simple(font.clone(), color),
+            );
         }
         job.append(text, 0.0, egui::TextFormat::simple(font, color));
     };

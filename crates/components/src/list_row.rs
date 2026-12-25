@@ -158,7 +158,8 @@ impl<'a> ListRowContent<'a> {
         let title_size = match self.size {
             Size::Xs => tokens.font_size_xs,
             Size::Sm => tokens.font_size_sm,
-            Size::Md | Size::Lg => tokens.font_size_md,
+            // `.ui-list-row { font: inherit }`: the page's text.
+            Size::Md | Size::Lg => tokens.font_size,
         };
         let lead = self.lead().map(|lead| {
             let side = match lead {

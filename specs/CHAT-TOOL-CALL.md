@@ -21,7 +21,8 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
 - **1.1** Parts: a card (border, radius, surface, at most 560 px wide; the warning color for its
   border while it asks for approval) holding the trigger, then while expanded the body, then the
   approval. The trigger (6 by 10 px of padding, a hover fill) holds the disclosure chevron, the
-  16 px status glyph 6 px after it and, 8 px on, the summary: the label in medium weight, the
+  16 px status glyph 6 px after it and, 8 px on, the summary: the label strong, muted (in the text
+  color while it runs or once it failed) and in the page's text size, 8 px on the
   target, the status and the duration in small muted medium text, and the badge, wrapping as one
   paragraph. The trigger is a button named by the label, the target, the status, the long duration
   and the badge, reporting `expanded`.

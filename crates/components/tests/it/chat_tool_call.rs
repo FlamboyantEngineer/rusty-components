@@ -356,3 +356,28 @@ fn escape_on_deny_goes_on_to_the_dialog() {
     }
     assert!(!*harness.state(), "the dialog closes");
 }
+// RC-CHAT-TOOL-CALL-1.1: the label is strong and muted at the page's size, 8 px stand before the
+// status, and the body begins under the label's glyph.
+#[test]
+fn a_card_reads_at_the_page_text_size() {
+    let mut harness = harness(host(search()));
+    harness.run();
+    harness
+        .click(Role::Button, "Search recipes Done 1.2 seconds")
+        .run_steps(10);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let line = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .find(|painted| painted.text.starts_with("Search recipes"))
+        .expect("the summary");
+    assert_eq!(
+        line.format.font_id,
+        theme.font(theme.tokens.font_size, rusty_theme::Weight::Strong)
+    );
+    assert_eq!(line.color, theme.muted());
+    let card = harness
+        .get_by_role_and_label(Role::Button, "Search recipes Done 1.2 seconds")
+        .rect();
+    let arguments = crate::drawing::painted_text(&harness, "Arguments").rect;
+    assert!((arguments.left() - card.left() - 28.0).abs() < 0.5);
+}

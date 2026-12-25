@@ -712,13 +712,14 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
     let rows = table.rows.iter().map(|_| ProseRow::default());
     let prose = ProseTable::new(columns).rows(rows);
     let theme = context.theme;
-    let size = theme.tokens.font_size_md;
+    let size = theme.tokens.font_size;
     let mut cells = MarkdownCells {
         context,
         table,
         key,
         size,
-        line_height: theme.line_height(size) / size,
+        // `.ui-markdown { line-height: 1.6 }`.
+        line_height: 1.6,
     };
     egui::ScrollArea::horizontal()
         .id_salt(key)
