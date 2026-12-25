@@ -138,7 +138,7 @@ impl<'a> AnnotationMargin<'a> {
 
     /// Space kept between stacked cards (`gap`, 8 by default).
     pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap.max(0.0);
+        self.gap = crate::layout::length_or(gap, 8.0);
         self
     }
 

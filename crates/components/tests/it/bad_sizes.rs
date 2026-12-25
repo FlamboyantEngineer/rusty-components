@@ -259,3 +259,76 @@ mod canvas {
         }
     }
 }
+
+#[cfg(all(feature = "canvas", feature = "data-views"))]
+mod numbers {
+    use egui::vec2;
+    use rusty_components::{
+        Annotation, AnnotationLayer, AnnotationMargin, Hotspot, ImageHotspots, Table, TableColumn,
+        TableState,
+    };
+
+    use super::{BAD, assert_default, drawn};
+
+    #[test]
+    fn notes_keep_a_gap() {
+        // RC-ANNOTATION-LAYER-2.1
+        let annotations = ["a", "b"].map(|id| Annotation::target(id, id));
+        assert_default("gap", &BAD, |ui, value| {
+            let mut margin = AnnotationMargin::new();
+            if let Some(value) = value {
+                margin = margin.gap(value);
+            }
+            AnnotationLayer::new("review", &annotations).show_with_margin(
+                ui,
+                margin,
+                |ui, targets| {
+                    for id in ["a", "b"] {
+                        let place = ui.label(id).rect;
+                        targets.mark(ui, id, place);
+                    }
+                },
+                |ui, annotation, _| {
+                    ui.label(format!("Note {}", annotation.id));
+                },
+            );
+        });
+    }
+
+    #[test]
+    fn an_image_without_a_size_draws_the_empty_stage() {
+        // RC-IMAGE-HOTSPOTS-1.1
+        let show = |natural| {
+            drawn(move |ui| {
+                let hotspots: [Hotspot; 0] = [];
+                ImageHotspots::new("test://image", "A test card", natural, &hotspots).show(ui);
+            })
+        };
+        let empty = show(vec2(0.0, 0.0));
+        for bad in &BAD[..3] {
+            assert_eq!(show(vec2(*bad, 1.0)), empty, "{bad} wide");
+            assert_eq!(show(vec2(1.0, *bad)), empty, "{bad} tall");
+        }
+    }
+
+    #[test]
+    fn a_column_is_bounded_by_lengths() {
+        // RC-TABLE-4.1
+        for widest in [false, true] {
+            assert_default("bound", &BAD, |ui, value| {
+                let mut column = TableColumn::new("name", "Name", |row: &&str| (*row).into());
+                match value {
+                    Some(value) if widest => column = column.max_width(value),
+                    Some(value) => column = column.min_width(value),
+                    None => {}
+                }
+                let columns = [column];
+                let mut state = TableState::default();
+                Table::new("Fruit", &["Apple", "Pear"], &columns, |row| {
+                    (*row).to_owned()
+                })
+                .show(ui, &mut state);
+            });
+        }
+    }
+}
