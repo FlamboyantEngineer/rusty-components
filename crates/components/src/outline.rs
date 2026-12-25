@@ -366,7 +366,8 @@ impl<'a> Outline<'a> {
         let theme = Theme::of(ui);
         let outer = ui.available_rect_before_wrap();
         let drawn = crate::common::column(ui, outer.width(), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
+            // `.ui-outline__list` has no gap; the 2px of `.ui-outline__row` lie along the row.
+            ui.spacing_mut().item_spacing.y = 0.0;
             if headings.is_empty() {
                 EmptyState::show_small(ui, self.loading, self.empty.as_deref());
                 return (None, None);
@@ -527,11 +528,10 @@ impl<'a> Outline<'a> {
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         // line-height: 1.4, padding-block: 3px
         let row_height = (theme.tokens.font_size_md * 1.4).round() + 6.0;
-        // The whole row is as high as its toggle, and as any row of controls.
+        // The whole row is as high as its toggle, and no less than its link.
         let toggle_height = if nested { toggle_size } else { 0.0 };
-        let room_height = row_height
-            .max(toggle_height)
-            .max(ui.spacing().interact_size.y);
+        let room_height = row_height.max(toggle_height);
+        ui.spacing_mut().interact_size.y = room_height;
         // Assistive technology reads every row; without it a row out of view that Tab does not
         // stop at only takes its room.
         let heard = ui

@@ -1127,3 +1127,23 @@ fn a_key_outside_the_outline_ends_the_hold() {
     harness.run();
     assert_eq!(harness.state().current.as_deref(), Some("model"));
 }
+
+// RC-OUTLINE-1.1: entries follow each other without a gap, each a line of 13 px text in 3 px of
+// padding.
+#[test]
+fn outline_entries_stand_a_line_apart() {
+    let mut harness = outline_harness();
+    harness.run();
+    let tops: Vec<f32> = ["Introduction", "Design", "Model", "Views", "Testing"]
+        .iter()
+        .map(|label| {
+            super::drawing::painted_text(&harness, label)
+                .rect
+                .center()
+                .y
+        })
+        .collect();
+    for pair in tops.windows(2) {
+        assert!((pair[1] - pair[0] - 24.0).abs() < 1.0, "{tops:?}");
+    }
+}
