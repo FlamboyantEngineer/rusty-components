@@ -493,8 +493,9 @@ fn toolbar(
                 canvas::zoom_about_centre(state, zoom);
             }
             let fit = ui.add(
-                crate::Button::icon(Glyph::ArrowsPointingIn, strings::DIAGRAM_FIT)
+                crate::Button::icon(Glyph::ArrowsPointingOut, strings::DIAGRAM_FIT)
                     .variant(crate::Variant::Ghost)
+                    .size(crate::Size::Sm)
                     .enabled(!nodes.is_empty()),
             );
             if fit.clicked() {

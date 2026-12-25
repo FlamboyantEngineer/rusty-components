@@ -213,6 +213,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     if run.has_menu(event) {
         // The entries are built only while the menu shows.
         let chosen = crate::menu::context_menu_keyed(&response, response.has_focus(), |menu| {
+            crate::menu::name_menu(menu, &crate::strings::event_actions(&event.title));
             crate::menu_entries::show_entries(menu, &run.menu_entries(event))
         })
         .flatten();

@@ -1180,7 +1180,10 @@ impl<'a> Tree<'a> {
         }
         // Read first: the menu takes the key that closes it.
         let escape = ui.input(|input| input.key_pressed(Key::Escape));
-        let content = |menu: &mut crate::Menu<'_>| show_entries(menu, &entries);
+        let content = |menu: &mut crate::Menu<'_>| {
+            crate::menu::name_menu(menu, strings::ROW_MENU);
+            show_entries(menu, &entries)
+        };
         let chosen = if keyed {
             keyed_context_menu(row, open_keys, content)
         } else {

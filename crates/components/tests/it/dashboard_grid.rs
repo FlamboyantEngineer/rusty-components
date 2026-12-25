@@ -270,6 +270,7 @@ fn the_tile_menu_moves_removes_and_reports_entries() {
     harness.run();
     let body = harness.rect_of(Role::Group, "Tile B");
     right_click(&mut harness, body.left_bottom() + egui::vec2(40.0, -8.0));
+    assert!(harness.shows(Role::Menu, "Tile B actions"));
     harness.click(Role::MenuItem, "Move Tile B").run();
     harness.run();
     assert!(harness.has_focus(Role::Button, "Move Tile B"));
@@ -313,6 +314,7 @@ fn the_empty_space_menu_reports_its_cell() {
     let gap = egui::pos2(f32::midpoint(a.right(), b.left()), a.center().y);
     assert!(grid.contains(gap));
     right_click(&mut harness, gap);
+    assert!(harness.shows(Role::Menu, "Empty space actions"));
     harness.click_label("Add a tile here").run();
     assert_eq!(
         harness.state().space,

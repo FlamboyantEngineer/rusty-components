@@ -100,7 +100,7 @@ calendars, right-to-left mirroring, long touch, and the `+n more` list's drags.
 ## RC-CALENDAR-VIEW-5 Event menus
 
 - **5.1** A secondary click on an event opens its menu at the pointer, and Shift+F10 or the Context
-  Menu key on a focused event below it. The menu lists `menu`, `[Edit]` by default: `CalendarMenuEntry::Edit` shows `Edit`
+  Menu key on a focused event below it. The menu is named `{title} actions` and lists `menu`, `[Edit]` by default: `CalendarMenuEntry::Edit` shows `Edit`
   only while the event may be edited (`CalendarChangeKind::Edit`); other entries show as given. A
   chosen entry reports its key and the event (`menu_action`, `edit` for Edit). With no entry left
   there is no menu.

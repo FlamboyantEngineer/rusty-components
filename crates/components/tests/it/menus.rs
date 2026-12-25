@@ -701,6 +701,7 @@ fn keys_open_a_context_menu() {
         focus(&mut harness, "Target");
         harness.press_with(modifiers, key).run_steps(PASSES);
         assert_eq!(focused_label(&harness).as_deref(), Some("Cut"), "{key:?}");
+        assert!(harness.shows(Role::Menu, "Context menu"));
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Cut"));
         assert_eq!(focused_label(&harness).as_deref(), Some("Target"));

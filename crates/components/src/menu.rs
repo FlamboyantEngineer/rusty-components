@@ -1309,7 +1309,11 @@ fn show_context_dyn(
     show_popup(trigger, true, popup, &mut |ui| {
         ui.set_min_width(180.0);
         ui.set_max_height(room);
-        scrolling_rows(ui, (room, 180.0), Some(level), Size::Md, content);
+        scrolling_rows(ui, (room, 180.0), Some(level), Size::Md, &mut |menu| {
+            // Until its rows' owner names it.
+            name_menu(menu, crate::strings::CONTEXT_MENU);
+            content(menu);
+        });
     })
 }
 
@@ -1418,12 +1422,15 @@ pub(crate) fn pointer_context_menu<R>(
 }
 
 /// Names a menu for assistive technology; called while its rows are drawn.
-#[cfg(feature = "conversation")]
 pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
+    describe_menu(menu, &mut |node| node.set_label(label));
+}
+
+/// Writes on a menu's own node: the popup's, around the frame and the scroll area its rows are in.
+fn describe_menu(menu: &mut Menu<'_>, write: &mut dyn FnMut(&mut egui::accesskit::Node)) {
     let ui = menu.ui();
-    // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
     if let Some(menu) = ui.stack().iter().find(|ui| ui.kind() == Some(UiKind::Menu)) {
-        accesskit_node(ui.ctx(), menu.unique_id, &mut |node| node.set_label(label));
+        accesskit_node(ui.ctx(), menu.unique_id, write);
     }
 }
 
@@ -1772,13 +1779,10 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
         let popup = Popup::menu(&response);
         let picked = show_menu(ui, trigger, popup, size, rect.width(), |menu| {
             let mut picked = None;
-            let mut around = menu.ui.stack().iter();
-            if let Some(list) = around.find(|ui| ui.kind() == Some(UiKind::Menu)) {
-                accesskit_node(menu.ui.ctx(), list.id, &mut |node| {
-                    node.set_role(Role::ListBox);
-                    node.set_label(self.label.as_deref().unwrap_or(shown));
-                });
-            }
+            describe_menu(menu, &mut |node| {
+                node.set_role(Role::ListBox);
+                node.set_label(self.label.as_deref().unwrap_or(shown));
+            });
             for (value, label) in &self.options {
                 let row = menu.add(MenuItem::new(label.as_str()).option(value == self.current));
                 if row.clicked() {

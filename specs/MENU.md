@@ -74,7 +74,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 ## RC-MENU-4 Context menu
 
 - **4.1** A secondary click on the widget opens the menu at the pointer. One longer than the window is
-  tall scrolls.
+  tall scrolls. Assistive technology reads it as `Context menu`, or by its widget's name for it: a
+  tree row's `Row actions`.
 - **4.2** While the widget has focus, Shift+F10 and the Context Menu key open the menu below it, with
   focus on the first row.
 - **4.3** Its rows, keys, focus and closing are those of a dropdown menu (RC-MENU-3.6, 3.8, 3.9). A

@@ -256,6 +256,7 @@ fn row_menu_reports_the_entry() {
         .get_by_role_and_label(Role::TreeItem, "Roots")
         .click_secondary();
     harness.run();
+    assert!(harness.shows(Role::Menu, "Row actions"));
     harness.click(Role::MenuItem, "Rename Roots").run();
     assert_eq!(
         harness.state().menu,
