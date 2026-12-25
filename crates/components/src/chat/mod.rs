@@ -1368,10 +1368,12 @@ impl<'a> Chat<'a> {
         let used = column.min_rect().height();
         let transcript_height = (total - used - state.bottom_height - gap - state.excess).max(80.0);
         // The open search's terms are marked wherever the messages show text (RC-CHAT-5.3).
-        let query = state
-            .search
-            .open
-            .then(|| crate::TextMatchQuery::with_options(&state.search.query, search::OPTIONS));
+        let query = state.search.open.then(|| {
+            crate::TextMatchQuery::with_options(
+                &state.search.query,
+                crate::text_match::FILTER_MATCH,
+            )
+        });
         let mut transcript = |ui: &mut Ui| {
             self.transcript(
                 ui,
