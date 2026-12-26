@@ -224,3 +224,37 @@ fn the_chosen_appearance_mode_is_ringed() {
         );
     }
 }
+
+// RC-DOCK-PANEL-5.2: the open menu stays inside the panel, clear of the separator on its inner
+// edge, beside either side edge: its rows and the menu's 4 px padding around them.
+#[test]
+fn user_menu_stays_clear_of_the_separator() {
+    for (position, id) in [
+        (DockPosition::Start, "test-user-clear-start"),
+        (DockPosition::End, "test-user-clear-end"),
+    ] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(900.0, 480.0))
+            .build_ui(move |ui| {
+                DockPanel::new(id, "Navigation")
+                    .position(position)
+                    .pane(DockPane::new("projects", "Projects"))
+                    .user_menu(DockUserMenu::new("Maria Santos", |menu| {
+                        drop(menu.add(MenuItem::new("Logout")));
+                    }))
+                    .show(ui, |pane| pane.content(|ui| drop(ui.label("Projects"))));
+            });
+        harness.run();
+        harness.click(Role::Button, "Maria Santos").run();
+        let row = harness.rect_of(Role::MenuItem, "Logout");
+        let separator = harness.rect_of(Role::Splitter, "Resize Navigation");
+        let gap = match position {
+            DockPosition::Start => separator.min.x - row.max.x,
+            DockPosition::End | DockPosition::Bottom => row.min.x - separator.max.x,
+        };
+        assert!(
+            gap >= 4.0,
+            "the menu ends before the separator: {row:?} {separator:?}"
+        );
+    }
+}

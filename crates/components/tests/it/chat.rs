@@ -2676,3 +2676,40 @@ fn avatars_look_as_everywhere_else() {
         }
     }
 }
+
+// RC-BUBBLE-1.3: while a side panel narrows, every frame draws the messages where they settle: the
+// reader's own messages keep their end edge on the row's end as their text wraps anew.
+#[test]
+fn rc_bubble_1_3_messages_hold_still_while_the_chat_narrows() {
+    let long = "is long enough to wrap over more lines as the panel narrows, so its width follows the panel.";
+    let messages: Vec<ChatMessageData> = (0..8)
+        .map(|i| {
+            let author = if i % 2 == 0 { "ana" } else { "me" };
+            message(
+                &format!("m{i}"),
+                Some(author),
+                "2026-03-02T09:40:00Z",
+                &format!("Note {i} {long}"),
+            )
+        })
+        .collect();
+    for preset in [ChatPreset::Standard, ChatPreset::Assistant] {
+        let mut harness = harness(host(messages.clone(), preset));
+        harness.run_steps(6);
+        let notes = |harness: &Harness<'_, Host>| -> Vec<(String, egui::Rect)> {
+            crate::drawing::painted_texts(harness)
+                .into_iter()
+                .filter(|painted| painted.text.starts_with("Note "))
+                .map(|painted| (painted.text, painted.rect))
+                .collect()
+        };
+        for step in 1..=30_u8 {
+            let width = 720.0 - 9.0 * f32::from(step);
+            harness.set_size(egui::vec2(width, 640.0));
+            harness.step();
+            let drawn = notes(&harness);
+            harness.run_steps(4);
+            assert_eq!(drawn, notes(&harness), "{preset:?} at {width} px wide");
+        }
+    }
+}
