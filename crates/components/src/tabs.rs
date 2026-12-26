@@ -728,7 +728,6 @@ impl Strip<'_> {
                 let mut keyed_removal = false;
                 let mut focus_next = None;
                 let mut drag = None;
-                let mut selected_rect = None;
                 for (index, (((label_text, reserved), &rect), &id)) in self
                     .labels
                     .iter()
@@ -881,11 +880,10 @@ impl Strip<'_> {
                     if let Some(mark) = &mark {
                         paint_close_mark(&painter, &theme, mark);
                     }
-                    selected_rect = selected_rect.or(selected.then_some(rect));
                     look.paint_focus(&painter, &theme, &response);
                 }
-                let marked = selected_rect.filter(|_| !pill);
-                paint_tab_indicator(ui, group.id, marked, inner.min, &theme);
+                let marked = selected_index.filter(|index| !pill && *index < rects.len());
+                paint_tab_indicator(ui, group.id, marked, &rects, &theme);
                 if let Some((index, dropped)) = drag {
                     ui.ctx().set_cursor_icon(if dropped {
                         CursorIcon::Default
@@ -1039,32 +1037,36 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
 
 /// The selected tab's 2 px accent bar, sliding from the tab selected before over
 /// `--ref-duration` (`.ui-tabs__indicator { transition: translate, width }`, RC-TABS-1.6).
-/// `selected` is the selected tab's rect, or `None` when no tab is selected; `origin` is the
-/// strip's scrolled start, so scrolling moves the bar with its tab instead of easing it.
+/// `selected` is the selected tab, or `None` when no tab is marked; `rects` are the tabs as laid
+/// out in this pass, so scrolling the strip or resizing a tab moves the bar with it at once.
 fn paint_tab_indicator(
     ui: &Ui,
     id: egui::Id,
-    selected: Option<Rect>,
-    origin: egui::Pos2,
+    selected: Option<usize>,
+    rects: &[Rect],
     theme: &Theme,
 ) {
-    let Some(rect) = selected else {
+    let Some(index) = selected else {
         return;
     };
     // `.ui-tabs__indicator { bottom: -1px; height: 2px }`: the list scrolls (`overflow: auto
     // hidden`), which clips the pixel over its bottom border, so the bar shows as the tab's last
     // pixel row above the border.
-    let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 1.0), rect.max);
-    let bar = crate::motion::tween_within(
+    let bars: Vec<Rect> = rects
+        .iter()
+        .map(|rect| Rect::from_min_max(pos2(rect.min.x, rect.max.y - 1.0), rect.max))
+        .collect();
+    if let Some(bar) = crate::motion::slide_between(
         ui.ctx(),
         id.with("indicator"),
-        target,
-        origin,
+        &bars,
+        index,
         theme.tokens.duration,
         crate::motion::Ease::Smooth,
-    );
-    ui.painter()
-        .rect_filled(bar, CornerRadius::ZERO, theme.accent());
+    ) {
+        ui.painter()
+            .rect_filled(bar, CornerRadius::ZERO, theme.accent());
+    }
 }
 
 /// `border-radius: calc(var(--ref-radius) - 2px)` of a tab in the shadcn look.

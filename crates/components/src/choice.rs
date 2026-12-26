@@ -9,7 +9,7 @@ use egui::{
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::rove::{Group, focus_clicked};
-use crate::common::{part::slice_part, setters};
+use crate::common::setters;
 use crate::{
     Glyph,
     common::{
@@ -1087,26 +1087,30 @@ fn segmented_core(
     };
     // One thumb slides between the segments over `--ref-duration`
     // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
-    // RC-SEGMENTED-1.6).
+    // RC-SEGMENTED-1.6); it sits in its segment's layout, so a resize carries it at once.
     if let Some(index) = selected_index {
-        let left = frame.min.x + edge + slice_part(&widths, ..index).iter().sum::<f32>();
-        let target = Rect::from_min_size(
-            pos2(left, frame.min.y + edge),
-            vec2(
-                widths.get(index).copied().unwrap_or_default(),
-                height - edge * 2.0,
-            ),
-        );
-        let thumb = crate::motion::tween_within(
+        let slots: Vec<Rect> = widths
+            .iter()
+            .scan(frame.min.x + edge, |left, width| {
+                let slot = Rect::from_min_size(
+                    pos2(*left, frame.min.y + edge),
+                    vec2(*width, height - edge * 2.0),
+                );
+                *left += width;
+                Some(slot)
+            })
+            .collect();
+        if let Some(thumb) = crate::motion::slide_between(
             ui.ctx(),
             group.id.with("thumb"),
-            target,
-            frame.min,
+            &slots,
+            index,
             tokens.duration,
             crate::motion::Ease::Smooth,
-        );
-        ui.painter()
-            .rect_filled(thumb, corner_at(index), fade(theme.selected()));
+        ) {
+            ui.painter()
+                .rect_filled(thumb, corner_at(index), fade(theme.selected()));
+        }
     }
     // Tab reaches the focused segment, else the selected one, else the first (RC-SEGMENTED-1.7).
     let tab_stop = ui
