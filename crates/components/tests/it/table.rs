@@ -3096,14 +3096,15 @@ fn row_marks_tint_with_the_tones_fill_in_every_look() {
                 .output()
                 .shapes
                 .iter()
-                .filter_map(|clipped| match &clipped.shape {
-                    egui::Shape::Rect(rect)
-                        if rect.fill != egui::Color32::TRANSPARENT
-                            && row.contains_rect(rect.rect) =>
+                .filter_map(|clipped| {
+                    if let egui::Shape::Rect(rect) = &clipped.shape
+                        && rect.fill != egui::Color32::TRANSPARENT
+                        && row.contains_rect(rect.rect)
                     {
                         Some(rect.fill)
+                    } else {
+                        None
                     }
-                    _ => None,
                 })
                 .collect()
         };

@@ -1652,18 +1652,24 @@ fn donut_slices_match_their_legend_in_every_look() {
         let shapes = &harness.output().shapes;
         let slices: Vec<egui::Color32> = shapes
             .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Mesh(mesh) => mesh.vertices.first().map(|vertex| vertex.color),
-                _ => None,
+            .filter_map(|clipped| {
+                if let egui::Shape::Mesh(mesh) = &clipped.shape {
+                    mesh.vertices.first().map(|vertex| vertex.color)
+                } else {
+                    None
+                }
             })
             .collect();
         let swatches: Vec<egui::Color32> = shapes
             .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Rect(rect) if rect.rect.size() == egui::vec2(8.0, 8.0) => {
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape
+                    && rect.rect.size() == egui::vec2(8.0, 8.0)
+                {
                     Some(rect.fill)
+                } else {
+                    None
                 }
-                _ => None,
             })
             .collect();
         assert_eq!(slices.len(), 13, "one slice per segment");
