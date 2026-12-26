@@ -23,12 +23,64 @@ use crate::{
 pub(super) struct Run {
     serial: u64,
     pub(super) reply_id: String,
+    /// The replies this run streamed into before the reader steered, oldest first: their
+    /// calls and reasoning go on there (RC-CHAT-CONTROLLER-1.9).
+    earlier: Vec<String>,
     events: Receiver<ChatStreamEvent>,
     pub(super) shared: Arc<RunShared>,
     /// The parts the stream asked with `awaits`, by id.
     awaited: HashMap<String, ResponseKind>,
     /// When each reasoning part and tool call started, in milliseconds.
     starts: HashMap<String, i64>,
+}
+
+impl Run {
+    /// Whether the run streams into the message `id`, now or from before a steer.
+    pub(super) fn holds(&self, id: &str) -> bool {
+        self.reply_id == id || self.earlier.iter().any(|earlier| earlier == id)
+    }
+}
+
+/// The part an event changes by its id, when it can name one a reply already holds.
+fn event_part_id(event: &ChatStreamEvent) -> Option<&str> {
+    match event {
+        ChatStreamEvent::ReasoningDelta { id, .. }
+        | ChatStreamEvent::ReasoningEnd { id, .. }
+        | ChatStreamEvent::ToolResult { id, .. }
+        | ChatStreamEvent::ApprovalRequest { id, .. }
+        | ChatStreamEvent::Plan { id, .. }
+        | ChatStreamEvent::ToolCall(crate::ToolCallEvent { id, .. }) => Some(id),
+        ChatStreamEvent::PlanStep { plan_id, .. } => Some(plan_id),
+        ChatStreamEvent::TextDelta(_)
+        | ChatStreamEvent::Question { .. }
+        | ChatStreamEvent::Source(_)
+        | ChatStreamEvent::File(_)
+        | ChatStreamEvent::Code(_)
+        | ChatStreamEvent::Diff(_)
+        | ChatStreamEvent::Custom(_)
+        | ChatStreamEvent::Reaction { .. }
+        | ChatStreamEvent::Status(_)
+        | ChatStreamEvent::Finish
+        | ChatStreamEvent::Error(_) => None,
+    }
+}
+
+/// The message an event goes to: the earlier reply of the run that holds the part it names,
+/// else the run's current reply.
+fn route(messages: &[ChatMessageData], run: &Run, event: &ChatStreamEvent) -> Option<usize> {
+    let find = |id: &str| messages.iter().rposition(|message| message.id == id);
+    let earlier = event_part_id(event).and_then(|part| {
+        run.earlier.iter().rev().find_map(|reply| {
+            let index = find(reply)?;
+            let message = messages.get(index)?;
+            message
+                .parts
+                .iter()
+                .any(|entry| entry.id() == Some(part))
+                .then_some(index)
+        })
+    });
+    earlier.or_else(|| find(&run.reply_id))
 }
 
 /// The reply the last run streamed into, and its parts before, when it continued one.
@@ -60,6 +112,16 @@ fn with_context<R>(
         always_allowed: allowed,
         elapsed: Some(&elapsed),
     })
+}
+
+/// Settles a reply the run streamed into before a steer as the run ends: its parts settle by
+/// `outcome` and nothing continues it, so its unfinished calls are cancelled, while the reply
+/// itself stays complete; a stop or a failure shows on the run's current reply.
+fn close_earlier(reply: &mut ChatMessageData, outcome: &ChatReplyOutcome) {
+    end_chat_reply(reply, outcome, &ChatStreamContext::default());
+    cancel_unfinished_calls(reply);
+    reply.status = ChatStatus::Complete;
+    reply.error = None;
 }
 
 impl ChatController {
@@ -151,10 +213,7 @@ impl ChatController {
         {
             run.starts.entry(id.clone()).or_insert(now);
         }
-        let index = self
-            .messages
-            .iter()
-            .rposition(|message| message.id == run.reply_id);
+        let index = route(&self.messages, run, event);
         let request = reply::event_request(event);
         if request.is_some()
             && !reply::register_request(
@@ -267,22 +326,19 @@ impl ChatController {
         if run.awaited.is_empty() {
             return;
         }
-        let reply = self
-            .messages
-            .iter()
-            .rev()
-            .find(|message| message.id == run.reply_id);
-        let holds = reply.is_some_and(|reply| {
-            !reply.deleted
-                && run.awaited.iter().all(|(id, kind)| {
-                    reply.parts.iter().any(|part| {
-                        part.id() == Some(id.as_str())
-                            && match kind {
-                                ResponseKind::Approval => matches!(part, ChatPart::ToolCall(_)),
-                                ResponseKind::Question => matches!(part, ChatPart::Question(_)),
-                            }
-                            && is_awaiting_reader(part)
-                    })
+        // An awaited part stays in the reply that asked, before a steer too.
+        let holds = run.awaited.iter().all(|(id, kind)| {
+            self.messages
+                .iter()
+                .filter(|message| run.holds(&message.id) && !message.deleted)
+                .flat_map(|message| &message.parts)
+                .any(|part| {
+                    part.id() == Some(id.as_str())
+                        && match kind {
+                            ResponseKind::Approval => matches!(part, ChatPart::ToolCall(_)),
+                            ResponseKind::Question => matches!(part, ChatPart::Question(_)),
+                        }
+                        && is_awaiting_reader(part)
                 })
         });
         if !holds {
@@ -336,6 +392,16 @@ impl ChatController {
                 }
             }
         }
+        for id in &run.earlier {
+            if let Some(reply) = self
+                .messages
+                .iter_mut()
+                .rev()
+                .find(|message| &message.id == id)
+            {
+                close_earlier(reply, outcome);
+            }
+        }
         self.pending = false;
         self.settle(&run.reply_id, complete);
         if !complete {
@@ -365,6 +431,7 @@ impl ChatController {
         self.run = Some(Run {
             serial: self.serial,
             reply_id: reply_id.clone(),
+            earlier: Vec::new(),
             events,
             shared: Arc::clone(&shared),
             awaited: HashMap::new(),
@@ -397,7 +464,7 @@ impl ChatController {
         let message_id = message.id.clone();
         let kind = response.kind();
         if let Some(run) = self.run.as_mut()
-            && run.reply_id == message_id
+            && run.holds(&message_id)
             && run.awaited.get(&target.part_id) == Some(&kind)
         {
             run.awaited.remove(&target.part_id);
@@ -427,6 +494,35 @@ impl ChatController {
         self.messages.push(reply);
         self.start_run(reply_id, count, None);
         self.refresh_history();
+    }
+
+    /// Inserts the reader's steer into the running reply without stopping it
+    /// (RC-CHAT-CONTROLLER-1.9): the reply so far stays where it is, complete, with its calls
+    /// and reasoning going on there; the reader's message follows it, then a new reply the run
+    /// streams on into, and the host's steer handler receives the message.
+    pub(super) fn insert_steer(&mut self, outgoing: ChatQueuedMessage) {
+        let Some(earlier) = self.run.as_ref().map(|run| run.reply_id.clone()) else {
+            return;
+        };
+        if let Some(reply) = self.message_mut(&earlier) {
+            reply.status = ChatStatus::Complete;
+            reply.status_text = None;
+        }
+        let mut sent =
+            create_outgoing_message(outgoing, &self.current_user, self.now().to_string());
+        sent.steer = true;
+        let delivered = sent.clone();
+        self.messages.push(sent);
+        let reply = self.create_reply();
+        let reply_id = reply.id.clone();
+        self.messages.push(reply);
+        self.reply_id = Some(reply_id.clone());
+        self.refresh_history();
+        let Some(run) = self.run.as_mut() else { return };
+        run.earlier.push(earlier);
+        run.reply_id = reply_id;
+        let shared = Arc::clone(&run.shared);
+        shared.steer(&delivered);
     }
 
     /// Streams on into `reply` where it stands, from the conversation up to and including it;

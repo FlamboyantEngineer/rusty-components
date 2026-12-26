@@ -56,6 +56,9 @@ impl Wake {
 /// Callbacks to run once when a reply or an upload stops.
 type StopCallbacks = Mutex<Vec<Box<dyn FnOnce() + Send>>>;
 
+/// What takes the reader's steers into a running reply.
+type SteerHandler = Box<dyn FnMut(&ChatMessageData) + Send>;
+
 /// The stop signal both contexts share (`AbortSignal`).
 #[derive(Default)]
 struct Signal {
@@ -134,6 +137,8 @@ pub(super) struct RunShared {
     waiters: Mutex<HashMap<String, Slot>>,
     settled: Condvar,
     wake: Wake,
+    /// Takes the reader's steers while the reply runs, once the host gives one.
+    steer: Mutex<Option<SteerHandler>>,
 }
 
 impl RunShared {
@@ -144,7 +149,26 @@ impl RunShared {
             waiters: Mutex::new(HashMap::new()),
             settled: Condvar::new(),
             wake,
+            steer: Mutex::new(None),
         })
+    }
+
+    /// Whether the host takes steers into the reply while it runs.
+    pub(super) fn takes_steers(&self) -> bool {
+        !self.ended.load(Ordering::SeqCst) && lock(&self.steer).is_some()
+    }
+
+    /// Hands the reader's steer to the host's handler, without holding the lock while it runs,
+    /// so the handler may give the context another one.
+    pub(super) fn steer(&self, message: &ChatMessageData) {
+        let Some(mut handler) = lock(&self.steer).take() else {
+            return;
+        };
+        handler(message);
+        let mut slot = lock(&self.steer);
+        if slot.is_none() {
+            *slot = Some(handler);
+        }
     }
 
     /// Hands the response to the waiter `id`, made now when the host has not asked yet; a waiter
@@ -163,13 +187,16 @@ impl RunShared {
         }
     }
 
-    /// Ends the reply: every open waiter fails, and so does every later one.
+    /// Ends the reply: every open waiter fails, and so does every later one, and the steer
+    /// handler goes.
     #[expect(
         clippy::iter_over_hash_type,
         reason = "every waiter fails; the order they fail in is not observable"
     )]
     pub(super) fn end(&self) {
         self.ended.store(true, Ordering::SeqCst);
+        let handler = lock(&self.steer).take();
+        drop(handler);
         let mut wakers = Vec::new();
         for slot in lock(&self.waiters).values_mut() {
             if let Slot::Waiting(waiting) = slot {
@@ -245,6 +272,20 @@ impl ChatSendContext {
     /// has (`signal.addEventListener('abort')`). A reply that finishes runs none.
     pub fn on_stop(&self, callback: impl FnOnce() + Send + 'static) {
         self.shared.signal.on_stop(Box::new(callback));
+    }
+
+    /// Takes the reader's steers into this reply while it runs (`onSteer`,
+    /// RC-CHAT-CONTROLLER-1.9): from now on, Steer and Send now insert the reader's message into
+    /// the conversation without stopping the reply, hand it to `handler`, and the reply's events
+    /// stream on into a new reply after it. Calls and reasoning the reply started before go on
+    /// where they are. `handler` runs on the thread that applies the reader's action, and should
+    /// only pass the message on, such as to the agent's own input. A later handler replaces this
+    /// one; once the reply ends, none runs.
+    pub fn on_steer(&self, handler: impl FnMut(&ChatMessageData) + Send + 'static) {
+        if self.shared.ended.load(Ordering::SeqCst) {
+            return;
+        }
+        *lock(&self.shared.steer) = Some(Box::new(handler));
     }
 
     /// The reader's response to the approval request or question `id` that the stream asked

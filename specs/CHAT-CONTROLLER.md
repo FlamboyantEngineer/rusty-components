@@ -60,8 +60,9 @@ and the stream adapter examples of UIC-CHAT-15.2.
 - **1.5** Queue (UIC-CHAT-12.5): a message sent while a reply runs waits in `queue`, and when a
   reply finishes the first queued message goes out, and so on. A stopped or failed reply, or a
   finished one still waiting for the reader, holds the queue: the reader's next message joins
-  its end and the first goes out. `send_now` stops the running reply and sends at once, ahead of
-  the queue; `steer(id)` does the same with a queued message, except the one being edited.
+  its end and the first goes out. `send_now` steers with the reader's message at once, ahead of
+  the queue, and never stops the running reply (1.9); with no reply running it goes out now.
+  `steer(id)` does the same with a queued message, except the one being edited.
   `set_queue(queue, operation)` replaces the queue; `set_editing_queued(id)` holds the edited
   message back, so when it is next the queue waits and goes on once the edit ends. A queue change
   the chat reports applies to the queue as it stands: a message sent since the chat drew it does
@@ -76,6 +77,16 @@ and the stream adapter examples of UIC-CHAT-15.2.
 - **1.8** Reactions (UIC-CHAT-12.8): a `Reaction` event adds or takes back the assistant's
   reaction on the message it names, by default the reader's last message before the reply.
   `set_reaction` does the same at any time, as another participant with `participant_id`.
+- **1.9** Steering without stopping (UIC-CHAT-12.9): a steer (`steer`, `send_now`) never stops
+  the running reply, its calls or its stop signal. When the host gave the run a handler with
+  `ChatSendContext::on_steer`, the reply so far stays where it is, complete, the reader's message
+  follows it with `steer: true` (so the chat's view stays where it is, RC-CHAT-TRANSCRIPT-1.5), the handler receives that message, and the run streams on into a new reply after
+  it: events naming a reasoning part, tool call or plan an earlier reply of the run holds (a
+  call's result, an approval request, a plan step) land there, and the rest in the new reply.
+  Responses to requests in an earlier reply reach the run's waiters as before. When the run
+  ends, the earlier replies stay complete; a stop or a failure cancels their unfinished calls
+  and shows on the current reply. Without a handler, the steer waits first in the queue and goes
+  out as soon as the reply finishes. The handler ends with the run.
 
 ## RC-CHAT-CONTROLLER-2 Reader responses
 

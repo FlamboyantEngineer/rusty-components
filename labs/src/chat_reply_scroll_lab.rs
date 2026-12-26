@@ -150,7 +150,7 @@ pub fn chat_reply_scroll(ui: &mut Ui, lab: &mut Option<ReplyScrollLab>) {
     section(
         ui,
         "Reply to an idle chat",
-        "The message you send glides to the top of the view, speeding up, holding speed and slowing down, and leaves blank space below for the reply. A reply taller than that space is followed to the end. Scroll up, then back down: scrolling stops at the end of the conversation, as the blank space you scrolled out of is gone. Sending while a reply runs queues the message, which glides too when it is sent automatically; Steer now stops the reply and sends at once, and the view stays where it is. Turn a wheel during the glide to stop it.",
+        "The message you send glides to the top of the view, speeding up, holding speed and slowing down, and leaves blank space below for the reply. A reply taller than that space is followed to the end. Scroll up, then back down: scrolling stops at the end of the conversation, as the blank space you scrolled out of is gone. Sending while a reply runs queues the message, which glides too when it is sent automatically; Steer now hands the message to the running reply at once without stopping it, and the view stays where it is. Turn a wheel during the glide to stop it.",
         |ui| {
             lab.anchored
                 .show(ui, "reply-scroll-anchored", ScrollMode::Anchor);

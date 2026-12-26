@@ -302,7 +302,7 @@ fn rc_chat_controller_1_5_queue_goes_out_in_order() {
 }
 
 #[test]
-fn rc_chat_controller_1_5_steer_and_send_now() {
+fn rc_chat_controller_1_9_a_steer_waits_first_in_the_queue_without_a_handler() {
     let mut f = Fixture::new();
     f.send("First");
     f.send("Queued one");
@@ -310,17 +310,140 @@ fn rc_chat_controller_1_5_steer_and_send_now() {
     let steered = f.controller.queue()[1].id.clone();
     f.emit(0, [delta("Working")]);
     f.controller.steer(&steered);
-    assert_eq!(f.controller.messages()[1].status, ChatStatus::Cancelled);
-    assert_eq!(text_of(&f.sent(1)[2]), "Queued two");
-    assert_eq!(f.controller.queue().len(), 1);
+    // Nothing stops: the reply streams on, and the steer goes out first once it ends.
+    assert!(!f.stream(0).is_stopped());
+    assert_eq!(f.controller.messages()[1].status, ChatStatus::Streaming);
+    assert_eq!(f.controller.queue()[0].text, "Queued two");
     f.controller
         .send_now(outgoing("Right now"), ChatSendOptions::default());
-    assert_eq!(text_of(&f.sent(2)[4]), "Right now");
-    assert_eq!(f.controller.queue()[0].text, "Queued one");
-    // The queue goes on once the new reply finishes.
+    assert!(!f.stream(0).is_stopped());
+    assert_eq!(f.calls.borrow().len(), 1);
+    assert_eq!(f.controller.queue()[0].text, "Right now");
+    f.emit(0, [delta(" on"), ChatStreamEvent::Finish]);
+    assert_eq!(text_of(&f.controller.messages()[1]), "Working on");
+    assert_eq!(f.controller.messages()[1].status, ChatStatus::Complete);
+    assert_eq!(text_of(&f.sent(1)[2]), "Right now");
+    f.emit(1, [ChatStreamEvent::Finish]);
+    assert_eq!(text_of(&f.sent(2)[4]), "Queued two");
     f.emit(2, [ChatStreamEvent::Finish]);
+    assert_eq!(text_of(&f.sent(3)[6]), "Queued one");
+    // With no reply running, Send now goes out at once.
+    f.emit(3, [ChatStreamEvent::Finish]);
+    f.controller
+        .send_now(outgoing("Idle"), ChatSendOptions::default());
+    assert_eq!(text_of(&f.sent(4)[8]), "Idle");
+}
+
+/// Collects what the host's steer handler receives, by text.
+fn take_steers(context: &ChatSendContext) -> Arc<std::sync::Mutex<Vec<String>>> {
+    let steers = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&steers);
+    context.on_steer(move |message| {
+        if let Ok(mut seen) = seen.lock() {
+            seen.push(text_of(message));
+        }
+    });
+    steers
+}
+
+fn steers_of(steers: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
+    steers.lock().map(|seen| seen.clone()).unwrap_or_default()
+}
+
+#[test]
+fn rc_chat_controller_1_9_a_steer_goes_into_the_running_reply() {
+    let mut f = Fixture::new();
+    f.send("First");
+    let steers = take_steers(&f.stream(0));
+    f.emit(0, [delta("Looking"), call("c1", "search")]);
+    f.send("Also check tomorrow");
+    let id = f.controller.queue()[0].id.clone();
+    f.controller.steer(&id);
+    // The running call and the reply go on: nothing stops and no new reply is asked for.
+    assert!(!f.stream(0).is_stopped());
+    assert_eq!(f.calls.borrow().len(), 1);
+    assert!(f.controller.is_pending());
     assert_eq!(f.controller.queue().len(), 0);
-    assert_eq!(f.calls.borrow().len(), 4);
+    assert_eq!(steers_of(&steers), ["Also check tomorrow"]);
+    let messages = f.controller.messages();
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[1].status, ChatStatus::Complete);
+    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Running);
+    assert_eq!(messages[2].author_id.as_deref(), Some("me"));
+    assert_eq!(text_of(&messages[2]), "Also check tomorrow");
+    assert_eq!(messages[3].status, ChatStatus::Streaming);
+    // The call's result lands in the reply that started it; new text in the new reply.
+    f.emit(
+        0,
+        [
+            ChatStreamEvent::ToolResult {
+                id: "c1".to_owned(),
+                result: Some("Sunny".to_owned()),
+                error: None,
+                duration_ms: None,
+            },
+            delta("Tomorrow too"),
+        ],
+    );
+    let messages = f.controller.messages();
+    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Succeeded);
+    assert_eq!(text_of(&messages[1]), "Looking");
+    assert_eq!(text_of(&messages[3]), "Tomorrow too");
+    // Send now steers the same way.
+    f.controller
+        .send_now(outgoing("And Sunday"), ChatSendOptions::default());
+    assert_eq!(steers_of(&steers), ["Also check tomorrow", "And Sunday"]);
+    assert_eq!(f.controller.messages().len(), 6);
+    f.emit(0, [delta("Sunday as well"), ChatStreamEvent::Finish]);
+    let messages = f.controller.messages();
+    assert_eq!(text_of(&messages[5]), "Sunday as well");
+    assert!(
+        messages
+            .iter()
+            .all(|message| message.status == ChatStatus::Complete)
+    );
+    assert!(!f.controller.is_pending());
+    // The next reply receives the whole conversation, steers included.
+    f.send("Thanks");
+    assert_eq!(f.sent(1).len(), 7);
+}
+
+#[test]
+fn rc_chat_controller_1_9_stopping_after_a_steer() {
+    let mut f = Fixture::new();
+    f.send("First");
+    let _steers = take_steers(&f.stream(0));
+    f.emit(0, [call("c1", "search")]);
+    f.controller
+        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    f.controller.stop();
+    assert!(f.stream(0).is_stopped());
+    let messages = f.controller.messages();
+    // The reply before the steer stays complete; the stop shows on the current one.
+    assert_eq!(messages[1].status, ChatStatus::Complete);
+    assert_eq!(call_status(&messages[1], "c1"), ToolCallStatus::Cancelled);
+    assert_eq!(messages[3].status, ChatStatus::Cancelled);
+}
+
+#[test]
+fn rc_chat_controller_1_9_an_awaited_approval_before_a_steer_still_resolves() {
+    let mut f = Fixture::new();
+    f.send("First");
+    let _steers = take_steers(&f.stream(0));
+    f.emit(0, [call("c1", "deploy"), approval("c1", true)]);
+    let waiter = f.stream(0).wait_for("c1");
+    f.controller
+        .send_now(outgoing("Steer"), ChatSendOptions::default());
+    let earlier = f.controller.messages()[1].clone();
+    f.controller.approve(&target(&earlier, "c1"));
+    assert!(matches!(
+        waiter.try_take(),
+        Some(Ok(ChatReaderResponse::Approval {
+            decision: ApprovalDecision::Approved,
+            ..
+        }))
+    ));
+    assert!(f.controller.is_pending());
 }
 
 #[test]
