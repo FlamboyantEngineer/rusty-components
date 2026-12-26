@@ -12,9 +12,10 @@
   raised, bordered pill at least 20 px tall that overlaps the bottom (or top) edge by 14 px, 12 px
   in from the end (or start), and keeps 12 px of room on that edge so the pill covers no text.
 
-An end bubble and an end pill are placed by the width they had last frame, so a bubble whose
-content changes width settles on the next frame. A new one is measured first (`request_discard`),
-so it is never shown out of its place.
+- **1.3** An end bubble and an end pill are placed by the width they had last frame. Whenever
+  that width changes (a new one, or text that wraps anew as a side panel or window is resized),
+  the pass is laid out again by the new width (`request_discard`), so neither is ever drawn out of
+  its place: while the row is resized, its end edge stays on the row's end on every frame.
 
 ## RC-MESSAGE-1 Message
 
