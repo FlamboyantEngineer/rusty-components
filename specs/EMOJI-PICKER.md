@@ -108,9 +108,10 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   emoji font. Natively that is the platform's own at its usual path (Apple Color Emoji on macOS,
   Segoe UI Emoji on Windows, Noto Color Emoji elsewhere), else the first installed of Apple
   Color Emoji, Segoe UI Emoji, Noto Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels
-  (found with fontdb once; the file is mapped for each glyph it shapes or draws, not copied), and
-  an emoji is drawn when the font shapes its text (without variation selectors) to one glyph
-  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash; two regional
+  (found with fontdb once; its shaping tables are copied once and the file is mapped for each
+  glyph it draws, not copied), and an emoji is drawn when the font shapes its text (without
+  variation selectors) to one glyph with a color outline (COLR version 0) or color bitmap (CBDT,
+  sbix), shaped with harfrust, read with skrifa and filled with vello_cpu; two regional
   letters that are no flag of the emoji data stay text, and a black flag with unknown tags is
   the plain one. The native
   availability check excludes monochrome letters in mixed fonts such as Segoe UI Emoji.
