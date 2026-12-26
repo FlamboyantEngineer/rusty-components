@@ -64,7 +64,8 @@
 - **1.8** The group is a radio group named by `.label` (`aria-label`), and its segments are inside
   it for assistive technology.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over
-  `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)).
+  `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)); resizing the group
+  moves and sizes it with its segment at once (RC-MOTION-1.7).
 - **1.9** The shadcn flavor draws `labs/shadcn/segmented-choice.css`: no frame and no lines between
   the segments, which are as tall as the control, 8 px padded (6 at `Xs`) in medium type. An invalid
   group has a 3 px ring of 20% danger round it. In dark the segments lie on the field fill, so the
@@ -89,7 +90,7 @@
   pointer; tabs that fit, and the wheel with Control or Command, leave it to the page.
 - **1.6** The accent bar slides from the tab selected before to the new one, easing its position
   and width over `--ref-duration` (`.ui-tabs__indicator`, [MOTION](MOTION.md)); scrolling the
-  strip moves it with the tabs.
+  strip or resizing its tabs moves it with them at once (RC-MOTION-1.7).
 - **1.7** `.counts` puts a count after a tab's label, 6 px apart, in a small subtle badge; zero
   shows nothing and counts above `.count_max` (99 by default) read `<max>+` (`TabsTrigger`
   `count`, `countMax`). Each tab reserves room for its count. A non-neutral tone in

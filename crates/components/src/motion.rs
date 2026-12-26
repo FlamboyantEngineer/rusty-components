@@ -178,19 +178,28 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
     value
 }
 
-/// [`tween`] for a rect that belongs to a moving parent: the rect eases relative to `origin`
-/// (the parent's top-left), so scrolling or moving the parent carries it along at once, as a
-/// CSS transition on an element's own offsets does (RC-MOTION-1.7).
-pub(crate) fn tween_within(
+/// The rect of a part that slides between `slots` (the tab bar, the segmented thumb) towards slot
+/// `index`, over `seconds` (RC-MOTION-1.7). What eases is the slot the part stands on, not its
+/// pixels: mid-slide it lies between its two nearest slots as they are laid out now, so a resized
+/// parent carries it along at once, as a CSS indicator inset into its item follows the item's
+/// layout and transitions only when the selection moves.
+pub(crate) fn slide_between(
     ctx: &Context,
     id: Id,
-    target: Rect,
-    origin: egui::Pos2,
+    slots: &[Rect],
+    index: usize,
     seconds: f32,
     ease: Ease,
-) -> Rect {
-    let offset = origin.to_vec2();
-    tween(ctx, id, target.translate(-offset), seconds, ease).translate(offset)
+) -> Option<Rect> {
+    let last = slots.len().checked_sub(1)?;
+    let target = index.min(last);
+    // Slot counts are a handful of tabs or segments, so they fit an f32 exactly.
+    let at = tween(ctx, id, target as f32, seconds, ease).clamp(0.0, last as f32);
+    // `at` is within 0 and `last`, so its floor is a slot index.
+    let below = at.floor() as usize;
+    let from = slots.get(below)?;
+    let to = slots.get((below + 1).min(last))?;
+    Some(from.lerp(*to, at - at.floor()))
 }
 
 /// 1 when `on`, 0 when not, eased between them over `seconds` (RC-MOTION-1.1).

@@ -129,6 +129,40 @@ fn segmented_thumb_slides_between_segments() {
     assert_eq!(thumb(&harness).x_range(), month.x_range());
 }
 
+// RC-SEGMENTED-1.6, RC-MOTION-1.7: resizing a group of equal segments moves and sizes the thumb
+// with its segment at once; it does not ease after the new layout.
+#[test]
+fn segmented_thumb_follows_a_resize_at_once() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, (width, current): &mut (f32, usize)| {
+            ui.allocate_ui(egui::vec2(*width, 40.0), |ui| {
+                ui.add(SegmentedChoice::new(
+                    current,
+                    [(0, "Day"), (1, "Week"), (2, "Month")],
+                ));
+            });
+        },
+        (300.0, 1),
+    );
+    set_motion(&harness, true);
+    harness.step();
+    harness.step();
+    let selected = Theme::of_ctx(&harness.ctx).selected();
+    let thumb = |harness: &Harness<'_, (f32, usize)>| {
+        let thumbs = filled_rects(&harness.output().shapes, selected);
+        assert_eq!(thumbs.len(), 1, "one thumb: {thumbs:?}");
+        thumbs[0]
+    };
+    let week = harness.rect_of(Role::RadioButton, "Week");
+    assert_eq!(thumb(&harness).x_range(), week.x_range());
+
+    harness.state_mut().0 = 450.0;
+    harness.step();
+    let wider = harness.rect_of(Role::RadioButton, "Week");
+    assert!(wider.width() > week.width() + 40.0, "{week:?} -> {wider:?}");
+    assert_eq!(thumb(&harness).x_range(), wider.x_range());
+}
+
 // RC-BANNER-1.5, RC-MOTION-1.5: a banner that appears fades in, then draws at full strength.
 #[test]
 fn banner_fades_in_as_it_appears() {
