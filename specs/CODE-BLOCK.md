@@ -27,7 +27,10 @@ caller attributes and hook classes.
   `tokenize_code(language, code)` reads the presets of ui-components' code editor, by name or short
   name ignoring case: `json`, `javascript` (`js`…), `typescript` (`ts`…), `html`, `css`, `sql`,
   `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml` and `shell` (`sh`, `bash`…); any other
-  name leaves the code plain. `CodeSyntax::new([(type, pattern)])` makes custom ordered rules. Lines
+  name leaves the code plain. The presets match ui-components' patterns by hand, with Unicode's
+  word characters, decimal digits and white space. `CodeSyntax::new([(type, pattern)])` makes custom
+  ordered rules in regex-lite's syntax (ASCII `\w`, `\d`, `\s` and `\b`, no Unicode classes such
+  as `\p{L}`), each matched only where it starts, with the character before it in view. Lines
   over 5,000 bytes stay plain, and a custom rule's match is at most 10,000 bytes long. Highlighting
   takes time in proportion to the code's length, and code that grows at its end is read again from
   the line above its end only (from 10,000 bytes before it for `html` and custom rules).

@@ -626,3 +626,59 @@ fn a_line_number_stops_at_the_largest() {
     let shown = super::drawing::painted_texts(&harness);
     assert_eq!(shown.iter().filter(|text| text.text == largest).count(), 2);
 }
+
+/// A typed token as its start, end and type.
+type Typed = (usize, usize, String);
+
+/// The recorded readings: each a preset, its code and its typed tokens.
+fn recorded_readings() -> Vec<(String, String, Vec<Typed>)> {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/code_tokens.jsonl");
+    let text = std::fs::read_to_string(path).expect("the recorded readings");
+    text.lines()
+        .map(|line| {
+            let reading: serde_json::Value = serde_json::from_str(line).expect("a JSON line");
+            let tokens = reading["tokens"]
+                .as_array()
+                .expect("tokens")
+                .iter()
+                .map(|token| {
+                    (
+                        usize::try_from(token[0].as_u64().expect("start")).expect("an offset"),
+                        usize::try_from(token[1].as_u64().expect("end")).expect("an offset"),
+                        token[2].as_str().expect("type").to_owned(),
+                    )
+                })
+                .collect();
+            (
+                reading["language"].as_str().expect("language").to_owned(),
+                reading["code"].as_str().expect("code").to_owned(),
+                tokens,
+            )
+        })
+        .collect()
+}
+
+// RC-CODE-BLOCK-1.4: each preset reads the labs' code, and code made of its trickiest pieces
+// (escapes, numbers with exponents and suffixes, Unicode letters, digits and spaces, `ſ` and the
+// Kelvin sign under ignored case, unclosed forms), into exactly the tokens ui-components' regular
+// expressions give: `tests/fixtures/code_tokens.jsonl` recorded them with a regular expression
+// engine (regex-automata, Unicode classes) before the presets were matched by hand.
+#[test]
+fn presets_read_as_their_regular_expressions_did() {
+    let readings = recorded_readings();
+    assert_eq!(readings.len(), 13 * 41);
+    for (language, code, expected) in readings {
+        let tokens = rusty_components::tokenize_code(&language, &code).expect("a preset");
+        let joined: String = tokens
+            .iter()
+            .map(|token| &code[token.range.clone()])
+            .collect();
+        assert_eq!(joined, code, "{language}: the tokens cover the code");
+        let typed: Vec<Typed> = tokens
+            .into_iter()
+            .filter_map(|token| Some((token.range.start, token.range.end, token.kind?)))
+            .collect();
+        assert_eq!(typed, expected, "{language}: {code:?}");
+    }
+}

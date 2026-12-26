@@ -259,7 +259,8 @@ field menu.
   string, number, integer, boolean, null), `enum`, `const`, `properties`, `required`,
   `additionalProperties` (`false`, or a schema for the other keys), `items` (one schema for every
   item), `minimum`, `maximum`, `minLength`, `maxLength` (in characters), `pattern` (matched
-  anywhere in the string with Rust's regex syntax; a pattern that does not compile is ignored),
+  anywhere in the string in regex-lite's syntax: ASCII `\w`, `\d`, `\s` and `\b`, no Unicode
+  classes such as `\p{L}`; a pattern that does not compile is ignored),
   `minItems` and `maxItems`. The text is checked again only when it or the schema changes, and the
   first 1,000 problems are reported. Both `enum` and `const` apply when both are given. Numbers
   compare by their decimal digits and exponent, never rounded to a float nor expanded by the

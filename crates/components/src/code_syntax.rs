@@ -6,8 +6,11 @@ use crate::common::part::{slice_part, str_part};
 use std::{ops::Range, sync::OnceLock};
 
 use egui::{Color32, FontId, Stroke, text::TextFormat};
-use regex_automata::{Anchored, Input, meta::Regex};
+use regex_lite::Regex;
 use rusty_theme::Theme;
+
+mod scan;
+use scan::Scan;
 
 /// A piece of code: its byte range and, for highlighted text, its type (`keyword`, `string`,
 /// `key`, `number`, `literal`, `comment`, `punctuation`, `link` or a custom rule's).
@@ -112,11 +115,11 @@ enum After {
 #[derive(Debug)]
 enum Pattern {
     /// A pattern that ends on its line, or on the next one after a backslash.
-    Line(Regex),
+    Line(Scan),
     /// A pattern that may take in the line after its own.
-    TwoLines(Regex),
+    TwoLines(Scan),
     /// A caller's pattern, which may match over lines.
-    Custom(Regex),
+    Custom(Box<Custom>),
     /// Everything from one mark up to the next `close`, or to the end of the code.
     Block {
         open: &'static str,
@@ -127,7 +130,7 @@ enum Pattern {
     Quoted { quote: char, escapes: bool },
     /// An HTML tag with its attributes: its start as a pattern, then everything up to `>`, the
     /// next `<` or the end of the code.
-    Tag(Regex),
+    Tag(Scan),
     /// `<!DOCTYPE …>`.
     Doctype,
 }
@@ -164,14 +167,10 @@ impl Pattern {
     /// The end of the match that starts at `offset`.
     fn match_end(&self, source: &str, offset: usize) -> Option<usize> {
         let rest = str_part(source, offset..);
-        let find = |regex: &Regex| {
-            let input = Input::new(source)
-                .range(offset..self.reach(source, offset))
-                .anchored(Anchored::Yes);
-            regex.find(input).map(|found| found.end())
-        };
+        let scan = |scan: &Scan| scan.end(source, offset, self.reach(source, offset));
         match self {
-            Self::Line(regex) | Self::TwoLines(regex) | Self::Custom(regex) => find(regex),
+            Self::Line(pattern) | Self::TwoLines(pattern) => scan(pattern),
+            Self::Custom(custom) => custom.end(source, offset, self.reach(source, offset)),
             Self::Block { open, close } => {
                 let inside = rest.strip_prefix(open)?;
                 Some(
@@ -192,11 +191,11 @@ impl Pattern {
                 });
                 Some(end.map_or(source.len(), |end| offset + quote.len_utf8() + end))
             }
-            Self::Tag(regex) => {
+            Self::Tag(start) => {
                 if !rest.starts_with('<') {
                     return None;
                 }
-                let mut end = find(regex)?;
+                let mut end = scan(start)?;
                 let rest = str_part(source, end..);
                 if rest.starts_with(char::is_whitespace) {
                     end += rest.find(['<', '>']).unwrap_or(rest.len());
@@ -217,6 +216,51 @@ impl Pattern {
                 within.find('>').map(|at| offset + at + 1)
             }
         }
+    }
+}
+
+/// A caller's pattern, compiled to match only where it starts, with the character before it in
+/// view for `\b` and `(?m)^`: `regex_lite` has no anchored search at an offset, but a search
+/// that begins with `^` stops as soon as nothing can match at its start.
+#[derive(Debug)]
+struct Custom {
+    /// `^(?:pattern)`, at the start of the code.
+    at_start: Regex,
+    /// `^(?s:.)(?:pattern)`, from the character before the offset.
+    after: Regex,
+}
+
+impl Custom {
+    fn new(pattern: &str) -> Result<Self, String> {
+        let refused = |error: regex_lite::Error| format!("{pattern}: {error}");
+        Regex::new(pattern).map_err(refused)?;
+        // In verbose mode (`(?x)`) a comment may run to the pattern's end: a line break ends it.
+        let anchored = |prefix: &str| {
+            Regex::new(&format!("{prefix}(?:{pattern})"))
+                .or_else(|_| Regex::new(&format!("{prefix}(?:{pattern}\n)")))
+                .map_err(refused)
+        };
+        Ok(Self {
+            at_start: anchored("^")?,
+            after: anchored("^(?s:.)")?,
+        })
+    }
+
+    /// The end of the match that starts at `offset`, reading no further than `reach`.
+    fn end(&self, source: &str, offset: usize, reach: usize) -> Option<usize> {
+        let before = str_part(source, ..offset)
+            .chars()
+            .next_back()
+            .map_or(0, char::len_utf8);
+        let regex = if offset == 0 {
+            &self.at_start
+        } else {
+            &self.after
+        };
+        let from = offset - before;
+        regex
+            .find(str_part(source, from..reach))
+            .map(|found| from + found.end())
     }
 }
 
@@ -241,8 +285,9 @@ pub struct CodeSyntax {
 }
 
 impl CodeSyntax {
-    /// Custom rules, each a type and a pattern in the `regex` crate's syntax, tried in order. A
-    /// match may be at most 10,000 bytes long.
+    /// Custom rules, each a type and a pattern in the `regex_lite` crate's syntax (ASCII `\w`,
+    /// `\d`, `\s` and `\b`, no Unicode classes), tried in order. A match may be at most 10,000
+    /// bytes long.
     ///
     /// # Errors
     ///
@@ -253,9 +298,7 @@ impl CodeSyntax {
             .map(|(kind, pattern)| {
                 Ok(Rule {
                     kind: kind.to_owned(),
-                    pattern: Pattern::Custom(
-                        Regex::new(pattern).map_err(|error| format!("{pattern}: {error}"))?,
-                    ),
+                    pattern: Pattern::Custom(Box::new(Custom::new(pattern)?)),
                     before: Before::Any,
                     after: After::Any,
                 })
@@ -496,26 +539,9 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// A string in `quote` marks that ends at its line's end when it is not closed.
-fn line_string(quote: char) -> String {
-    format!(r"{quote}(?:\\[\s\S]?|[^{quote}\\\n])*(?:{quote}|(?m:$))")
-}
-
-fn line_quoted() -> String {
-    format!("{}|{}", line_string('"'), line_string('\''))
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "the preset patterns are constants; a pattern that does not compile fails every code syntax test"
-)]
-fn regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("preset patterns compile")
-}
-
 /// A rule whose match ends on its line.
-fn rule(kind: &str, pattern: &str) -> Rule {
-    typed(kind, Pattern::Line(regex(pattern)))
+fn rule(kind: &str, scan: Scan) -> Rule {
+    typed(kind, Pattern::Line(scan))
 }
 
 /// A rule from `open` to the next `close`, over lines.
@@ -537,15 +563,22 @@ fn typed(kind: &str, pattern: Pattern) -> Rule {
     }
 }
 
+/// `\b(?:list)\b`, `list` separated by `|`.
+fn words(list: &'static str) -> Rule {
+    rule("keyword", Scan::Words { list, fold: false })
+}
+
+/// `(?i)\b(?:list)\b`.
+fn folded_words(list: &'static str) -> Rule {
+    rule("keyword", Scan::Words { list, fold: true })
+}
+
 fn quoted() -> [Rule; 2] {
-    [rule("string", &line_quoted()), long_string('`', true)]
+    [rule("string", Scan::LineQuoted), long_string('`', true)]
 }
 
 fn numeric() -> Rule {
-    rule(
-        "number",
-        r"(?i)\b(?:0[xob][\da-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b",
-    )
+    rule("number", Scan::Number)
 }
 
 /// `/* … */`.
@@ -554,7 +587,7 @@ fn block_comment() -> Rule {
 }
 
 fn comment() -> [Rule; 2] {
-    [block_comment(), rule("comment", r"//[^\n]*")]
+    [block_comment(), rule("comment", Scan::ToLineEnd("//"))]
 }
 
 /// The rules of several groups in order.
@@ -562,27 +595,30 @@ fn rules<const N: usize>(groups: [Vec<Rule>; N]) -> Vec<Rule> {
     groups.into_iter().flatten().collect()
 }
 
-fn js() -> Vec<Rule> {
-    let keyword = rule(
-        "keyword",
-        r"\b(?:async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|false|finally|for|from|function|if|import|in|instanceof|let|new|null|of|return|static|super|switch|this|throw|true|try|typeof|undefined|var|void|while|yield)\b",
-    );
-    rules([comment().into(), quoted().into(), vec![numeric(), keyword]])
-}
-
+const JS_KEYWORDS: &str = "async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|false|finally|for|from|function|if|import|in|instanceof|let|new|null|of|return|static|super|switch|this|throw|true|try|typeof|undefined|var|void|while|yield";
+const TS_KEYWORDS: &str = "abstract|any|as|boolean|declare|enum|implements|interface|keyof|never|number|private|protected|public|readonly|satisfies|string|type|unknown";
 const C_KEYWORDS: &str = "auto|break|case|char|const|continue|default|do|double|else|enum|extern|float|for|goto|if|inline|int|long|register|restrict|return|short|signed|sizeof|static|struct|switch|typedef|union|unsigned|void|volatile|while|NULL|true|false|bool";
 const CPP_KEYWORDS: &str = "alignas|alignof|catch|class|constexpr|consteval|decltype|delete|explicit|friend|mutable|namespace|new|noexcept|nullptr|operator|override|private|protected|public|template|this|throw|try|typename|using|virtual";
 const JAVA_KEYWORDS: &str = "abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|false|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|record|return|sealed|short|static|strictfp|super|switch|synchronized|this|throw|throws|transient|true|try|var|void|volatile|while|yield";
+const SQL_KEYWORDS: &str = "select|from|where|join|left|right|inner|outer|on|as|and|or|not|null|is|in|order|by|group|having|limit|offset|insert|into|values|update|set|delete|create|table|drop|alter|distinct|asc|desc|true|false|count|sum|avg";
+const PYTHON_KEYWORDS: &str = "and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield";
+const YAML_LITERALS: &str = "true|false|null|yes|no|on|off";
+const SHELL_KEYWORDS: &str = "if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|return|exit|export|local|readonly|set|unset|echo|cd|source";
+
+fn js() -> Vec<Rule> {
+    rules([
+        comment().into(),
+        quoted().into(),
+        vec![numeric(), words(JS_KEYWORDS)],
+    ])
+}
 
 fn c() -> Vec<Rule> {
     rules([
         comment().into(),
-        vec![rule("keyword", r"(?m)^[ \t]*#[ \t]*\w+")],
+        vec![rule("keyword", Scan::Directive)],
         quoted().into(),
-        vec![
-            numeric(),
-            rule("keyword", &format!(r"\b(?:{C_KEYWORDS})\b")),
-        ],
+        vec![numeric(), words(C_KEYWORDS)],
     ])
 }
 
@@ -590,15 +626,15 @@ fn xml() -> Vec<Rule> {
     vec![
         block("comment", "<!--", "-->"),
         block("string", "<![CDATA[", "]]>"),
-        rule("keyword", r"<[?!/]?[\w:.-]*|\??/?>"),
+        rule("keyword", Scan::XmlMark),
         // Quotes after a word character are apostrophes in text (`it's`), not attribute values.
         Rule {
             before: Before::NotWord,
-            ..rule("string", r#""[^"\n]*(?:"|(?m:$))|'[^'\n]*(?:'|(?m:$))"#)
+            ..rule("string", Scan::PlainQuoted)
         },
         Rule {
             after: After::SpacesThen('='),
-            ..rule("key", r"[\w:.-]+")
+            ..rule("key", Scan::Run(":.-"))
         },
     ]
 }
@@ -607,123 +643,103 @@ fn preset(language: &str) -> Option<Vec<Rule>> {
     Some(match language {
         "javascript" => js(),
         "typescript" => {
-            let mut rules = vec![rule(
-                "keyword",
-                r"\b(?:abstract|any|as|boolean|declare|enum|implements|interface|keyof|never|number|private|protected|public|readonly|satisfies|string|type|unknown)\b",
-            )];
+            let mut rules = vec![words(TS_KEYWORDS)];
             rules.extend(js());
             rules
         }
         "html" => vec![
             block("comment", "<!--", "-->"),
             // A tag, its quoted attribute values included, is one token.
-            typed("keyword", Pattern::Tag(regex(r"</?[A-Za-z][\w:-]*"))),
+            typed("keyword", Pattern::Tag(Scan::TagStart)),
             typed("keyword", Pattern::Doctype),
         ],
         "css" => rules([
             vec![block_comment()],
             quoted().into(),
             vec![
-                rule(
-                    "number",
-                    r"(?i)#[\da-f]{3,8}\b|\b\d+(?:\.\d+)?(?:px|em|rem|vh|vw|s|ms|%)?",
-                ),
-                rule("keyword", r"--?[\w-]+"),
+                rule("number", Scan::CssNumber),
+                rule("keyword", Scan::CustomProperty),
                 Rule {
                     after: After::SpacesThen(':'),
-                    ..rule("keyword", r"[\w-]+")
+                    ..rule("keyword", Scan::Run("-"))
                 },
             ],
         ]),
         "sql" => rules([
-            vec![rule("comment", r"--[^\n]*"), block_comment()],
+            vec![rule("comment", Scan::ToLineEnd("--")), block_comment()],
             quoted().into(),
-            vec![
-                numeric(),
-                rule(
-                    "keyword",
-                    r"(?i)\b(?:select|from|where|join|left|right|inner|outer|on|as|and|or|not|null|is|in|order|by|group|having|limit|offset|insert|into|values|update|set|delete|create|table|drop|alter|distinct|asc|desc|true|false|count|sum|avg)\b",
-                ),
-            ],
+            vec![numeric(), folded_words(SQL_KEYWORDS)],
         ]),
         "python" => rules([
             vec![
-                rule("comment", r"#[^\n]*"),
+                rule("comment", Scan::ToLineEnd("#")),
                 block("string", "\"\"\"", "\"\"\""),
                 block("string", "'''", "'''"),
             ],
             quoted().into(),
-            vec![
-                numeric(),
-                rule(
-                    "keyword",
-                    r"\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)\b",
-                ),
-            ],
+            vec![numeric(), words(PYTHON_KEYWORDS)],
         ]),
         "java" => rules([
             comment().into(),
             vec![
                 block("string", "\"\"\"", "\"\"\""),
-                rule("string", &line_quoted()),
-                rule("keyword", r"@\w+"),
-                rule(
-                    "number",
-                    r"(?i)\b(?:0[xb][\da-f_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)[dfl]?\b",
-                ),
-                rule("keyword", &format!(r"\b(?:{JAVA_KEYWORDS})\b")),
+                rule("string", Scan::LineQuoted),
+                rule("keyword", Scan::Annotation),
+                rule("number", Scan::JavaNumber),
+                words(JAVA_KEYWORDS),
             ],
         ]),
         "c" => c(),
         "cpp" => {
-            let mut rules = vec![rule("keyword", &format!(r"\b(?:{CPP_KEYWORDS})\b"))];
+            let mut rules = vec![words(CPP_KEYWORDS)];
             rules.extend(c());
             rules
         }
         "yaml" => vec![
             Rule {
                 before: Before::StartOrSpace,
-                ..rule("comment", r"#[^\n]*")
+                ..rule("comment", Scan::ToLineEnd("#"))
             },
             Rule {
                 after: After::LineEnd,
-                ..rule("keyword", r"(?m)^(?:---|\.\.\.)")
+                ..rule("keyword", Scan::DocumentMarker)
             },
             Rule {
                 after: After::ColonSpace,
-                ..rule("key", r#"[^\s#:'"\[\]{},-][^\n#:]*"#)
+                ..rule("key", Scan::YamlKey)
             },
             // A quote after a word character is an apostrophe in a plain value (`it's`).
             Rule {
                 before: Before::NotWord,
-                ..rule("string", &line_quoted())
+                ..rule("string", Scan::LineQuoted)
             },
             numeric(),
-            rule("keyword", r"(?i)\b(?:true|false|null|yes|no|on|off)\b|~"),
+            folded_words(YAML_LITERALS),
+            rule("keyword", Scan::Marks(&["~"])),
         ],
         "xml" => xml(),
         "shell" => vec![
             Rule {
                 before: Before::StartOrSpace,
-                ..rule("comment", r"#[^\n]*")
+                ..rule("comment", Scan::ToLineEnd("#"))
             },
             long_string('"', true),
             long_string('\'', false),
-            rule("literal", r"\$(?:\{[^}\n]*\}|\w+|[?#$!@*-])"),
+            rule("literal", Scan::ShellVariable),
             numeric(),
+            words(SHELL_KEYWORDS),
             rule(
-                "keyword",
-                r"\b(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|return|exit|export|local|readonly|set|unset|echo|cd|source)\b",
+                "punctuation",
+                Scan::Marks(&["&&", "||", "|", "&", ";", "<", ">"]),
             ),
-            rule("punctuation", r"&&|\|\||[|&;<>]"),
         ],
         "markdown" => vec![
             block("string", "```", "```"),
-            rule("string", r"`[^`\n]*`"),
+            rule("string", Scan::InlineCode),
             // The space after the marks may be a line break.
-            typed("keyword", Pattern::TwoLines(regex(r"(?m)^#{1,6}\s[^\n]*"))),
-            rule("keyword", r"\*\*[^*\n]+\*\*|__[^_\n]+__"),
-            rule("link", r"\[[^\[\]\n]+\]\([^)\n]+\)"),
+            typed("keyword", Pattern::TwoLines(Scan::Heading)),
+            rule("keyword", Scan::Strong),
+            rule("link", Scan::Link),
         ],
         _ => return None,
     })
@@ -1035,6 +1051,35 @@ mod tests {
         let tokens = tokenize_code("python", code).expect("python");
         assert_eq!(kinds(code, &tokens)[0].0, "\"open");
         CodeSyntax::new([("bad", "(")]).expect_err("an unclosed group is refused");
+    }
+
+    // RC-CODE-BLOCK-1.4: a custom rule matches only where it starts, seeing the character before
+    // it, in regex-lite's syntax: ASCII classes, no Unicode classes, a verbose comment may end it.
+    #[test]
+    fn custom_rules_read_regex_lite_syntax() {
+        let syntax = CodeSyntax::new([
+            ("keyword", r"\bplot\b"),
+            ("line", r"(?m)^#\w+"),
+            ("start", r"^go"),
+        ])
+        .expect("compiles");
+        let code = "go aplot plot\n#a #b go";
+        assert_eq!(
+            kinds(code, &syntax.tokenize(code)),
+            [("go", "start"), ("plot", "keyword"), ("#a", "line")]
+                .map(|(text, kind)| (text.to_owned(), kind.to_owned()))
+        );
+        let ascii = CodeSyntax::new([("word", r"\w+")]).expect("compiles");
+        assert_eq!(
+            kinds("éa1", &ascii.tokenize("éa1")),
+            [("a1".to_owned(), "word".to_owned())]
+        );
+        CodeSyntax::new([("letter", r"\p{L}")]).expect_err("no Unicode classes");
+        let verbose = CodeSyntax::new([("x", "(?x) a b # a comment (")]).expect("compiles");
+        assert_eq!(
+            kinds("ab", &verbose.tokenize("ab")),
+            [("ab".to_owned(), "x".to_owned())]
+        );
     }
 
     // RC-CODE-BLOCK-1.4: the tokens of a line look for its end once.
