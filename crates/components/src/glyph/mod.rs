@@ -17,7 +17,7 @@ use draw::ViewBox;
 const STROKE: f32 = 1.5;
 
 /// One stroke of a glyph drawn from several (RC-GLYPH-1.4): its path data on the 24 by 24 view
-/// box, its own width, dash pattern and fixed colors, as ui-components' `GlyphStroke`.
+/// box, its own width, dash pattern, fixed colors and opacity, as ui-components' `GlyphStroke`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlyphStroke {
     /// The path data on the 24 by 24 view box.
@@ -32,6 +32,9 @@ pub struct GlyphStroke {
     pub color: Option<Color32>,
     /// A fixed fill color (the full-color file glyphs); no fill when `None`.
     pub fill: Option<Color32>,
+    /// How opaque the stroke is, from 0 to 1: below 1 it is faded, as the wireframe sphere's
+    /// hidden rear edges are. Its fill keeps its own color.
+    pub opacity: f32,
 }
 
 impl Glyph {
@@ -101,6 +104,7 @@ impl Glyph {
                 dash_offset: 0.0,
                 color: None,
                 fill: None,
+                opacity: 1.0,
             })
         } else {
             None
@@ -134,7 +138,7 @@ impl Glyph {
         let view = ViewBox::new(rect).turned(turns);
         let caps = !self.has_butt_caps();
         for stroke in self.drawing_strokes() {
-            let stroke_color = stroke.color.unwrap_or(color);
+            let stroke_color = stroke.color.unwrap_or(color).gamma_multiply(stroke.opacity);
             let stroke_width = stroke.width.unwrap_or(width);
             for subpath in path::flattened(stroke.d).iter() {
                 let points = view.points(&subpath.points);
@@ -285,7 +289,7 @@ mod tests {
     // RC-GLYPH-2.1: every provider name has a glyph, once.
     #[test]
     fn provider_names_find_their_glyphs() {
-        assert_eq!(Glyph::NAMED.len(), 199);
+        assert_eq!(Glyph::NAMED.len(), 201);
         for (index, (name, _)) in Glyph::NAMED.iter().enumerate() {
             assert!(
                 !Glyph::NAMED[..index].iter().any(|(other, _)| other == name),
@@ -297,6 +301,11 @@ mod tests {
         assert_eq!(Glyph::named("unit"), Some(Glyph::Ruler));
         assert_eq!(Glyph::named("zoom-fit"), Some(Glyph::ZoomFit));
         assert_eq!(Glyph::named("cutaway"), Some(Glyph::Cutaway));
+        assert_eq!(Glyph::named("sphere-faceted"), Some(Glyph::SphereFaceted));
+        assert_eq!(
+            Glyph::named("sphere-wireframe"),
+            Some(Glyph::SphereWireframe)
+        );
         assert_eq!(
             Glyph::named("cube-perspective"),
             Some(Glyph::CubePerspective)
@@ -403,6 +412,48 @@ mod tests {
         assert!(Glyph::CircuitBoard.is_full_color() && !Glyph::DocumentPdf.is_full_color());
         // Other glyphs take the drawing color.
         assert!(colors(&painted(Glyph::Check, Color32::RED)).contains(&Color32::RED));
+    }
+
+    // RC-GLYPH-1.4: the spheres draw thin lines; the faceted one fades its facet edges and the
+    // wireframe its rear edges.
+    #[test]
+    fn spheres_fade_their_minor_edges() {
+        let look = |glyph: Glyph| -> Vec<(&str, Option<f32>, f32)> {
+            glyph
+                .strokes()
+                .iter()
+                .map(|stroke| (stroke.d, stroke.width, stroke.opacity))
+                .collect()
+        };
+        let faceted = look(Glyph::SphereFaceted);
+        let wireframe = look(Glyph::SphereWireframe);
+        let widths = |strokes: &[(&str, Option<f32>, f32)]| {
+            strokes.iter().all(|stroke| stroke.1 == Some(0.5))
+        };
+        assert!(widths(&faceted) && widths(&wireframe));
+        let opacities = |strokes: &[(&str, Option<f32>, f32)]| -> Vec<f32> {
+            strokes.iter().map(|stroke| stroke.2).collect()
+        };
+        assert_eq!(opacities(&faceted), [1.0, 0.25]);
+        assert_eq!(opacities(&wireframe), [1.0, 1.0, 0.35]);
+        let paths = |strokes: &[(&str, Option<f32>, f32)]| -> Vec<String> {
+            strokes.iter().map(|stroke| stroke.0.to_owned()).collect()
+        };
+        assert_eq!(
+            paths(&faceted),
+            paths(wireframe.get(..2).unwrap_or_default())
+        );
+        let faded = colors(&painted(Glyph::SphereFaceted, Color32::WHITE));
+        assert!(faded.contains(&Color32::WHITE), "the solid outline");
+        assert!(
+            faded.contains(&Color32::WHITE.gamma_multiply(0.25)),
+            "the faded facets"
+        );
+        let rear = colors(&painted(Glyph::SphereWireframe, Color32::WHITE));
+        assert!(
+            rear.contains(&Color32::WHITE.gamma_multiply(0.35)),
+            "the faded rear edges"
+        );
     }
 
     // RC-GLYPH-1.4: a dashed stroke draws many short dashes, a solid one a single line.
