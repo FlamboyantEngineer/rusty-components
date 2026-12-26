@@ -611,7 +611,9 @@ fn file_nodes() -> Vec<TreeNode> {
                 TreeNode::new("docs/guide", "Getting started")
                     .icon(Glyph::BookOpen)
                     .meta("installation-and-configuration-guide.md"),
-                TreeNode::new("docs/cafe", "Café notes.md").icon(Glyph::BookOpen),
+                TreeNode::new("docs/cafe", "Café notes.md")
+                    .icon(Glyph::BookOpen)
+                    .dimmed(true),
             ]),
         TreeNode::new("readme", "README.md")
             .icon(Glyph::Document)

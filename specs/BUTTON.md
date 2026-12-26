@@ -40,6 +40,9 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
   the gap 4 px at xs, sm and in a toggle, and corners at xs and sm 0.8 of the radius. A link is
   medium weight in a box of its size's height and padding, except among the words of a message. A
   press moves the button 1 px down, unless it opens a menu.
+- **1.13** `disclosure` is for a button that opens and closes what is under it. A chevron at its start
+  points at the label and turns a quarter turn down while open, over `--ref-duration-fast`.
+  Assistive technology is told whether it is expanded.
 
 ## RC-BUTTON-2 Toggle button
 
