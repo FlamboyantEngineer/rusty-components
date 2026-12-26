@@ -6,7 +6,7 @@
 // `src/core/view-glyphs.tsx`,
 // `src/core/table-glyphs.tsx`,
 // `src/core/file-glyphs.tsx` of
-// FlamboyantEngineer/ui-components@dffcb5232e884e94c6aee24be854e20c2adaa5b7. Do not edit.
+// FlamboyantEngineer/ui-components@d3af582237451f27ecf23599e85fcbe851a8ddb0. Do not edit.
 //
 // The glyphs of controls, states and everyday objects. Each glyph follows the path it draws, and each
 // path is its own export, so a bundle keeps only the glyphs it uses. `Glyph::paint` draws a path with
@@ -584,7 +584,7 @@ impl Glyph {
         ("chat-bubble-check", Self::ChatBubbleCheck),
         ("chat-bubble-plus", Self::ChatBubblePlus),
         ("chat-bubble-x-mark", Self::ChatBubbleXMark),
-        ("cube", Self::CubePerspective),
+        ("cube-perspective", Self::CubePerspective),
         ("layout-add-below", Self::LayoutAddBelow),
         ("layout-halves", Self::LayoutHalves),
         ("layout-single", Self::LayoutSingle),
