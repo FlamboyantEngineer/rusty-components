@@ -9,7 +9,7 @@
   `view-glyphs.tsx` (views, such as the perspective cube, zoom to fit and vertical centers
   alignment), `table-glyphs.tsx` (tables and measures, such as the diagonal ruler) and
   `file-glyphs.tsx` (the file badges and the documents that carry an emblem, built from another
-  path), and the glyphs drawn from several strokes, `glyph-strokes.ts` (table borders, orbit, the hatched cutaway) and
+  path), and the glyphs drawn from several strokes, `glyph-strokes.ts` (table borders, orbit, the hatched cutaway, the faceted and wireframe spheres) and
   `file-glyph-strokes.ts` (the full-color circuit board, schematic, symbol library and footprint
   library). `Glyph::name` is the source export's name without its `Path` or `Strokes` suffix.
 - **1.2** Glyphs are drawn from their SVG path data on a 24 by 24 view box (M, L, H, V, C, S, Q,
@@ -19,7 +19,8 @@
 - **1.4** A glyph of several strokes (`Glyph::strokes`, `GlyphStroke`) draws each with its own
   width, dash pattern (dashes with round caps, so the table borders' dotted grid reads as dots)
   and, for the full-color file glyphs, its own stroke and fill colors, the same in every theme;
-  its other strokes take the drawing color. `Glyph::is_full_color` names those glyphs.
+  its other strokes take the drawing color. `Glyph::is_full_color` names those glyphs. A stroke
+  with an opacity below 1 is drawn faded, as the wireframe sphere's hidden rear edges are.
 
 - **1.5** `Glyph::outline(name, path)` accepts a static SVG path in the same view box as
   built-ins. It follows the widget's stroke and color. `Glyph::ALL` lists only built-ins.
