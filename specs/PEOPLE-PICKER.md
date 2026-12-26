@@ -25,10 +25,11 @@ search), result pages, restore, undo and the field menu, form values and an owne
 ## RC-PEOPLE-PICKER-2 People
 
 - **2.1** Each option shows the person's avatar (`xs`, `sm` or `md` for a `sm`, `md` or `lg`
-  picker), their name and description, and is named by them.
+  picker), their name and description, and is named by them. A person without a description, or
+  with a blank one, is one line tall.
 - **2.2** A group is drawn with the group glyph and its name in italics, on the row and the chip.
 - **2.3** A disabled person is a disabled option the keys pass over and a press does not pick;
-  their reason, when given, replaces the description.
+  their reason, when given and not blank, replaces the description.
 
 ## RC-PEOPLE-PICKER-3 Search and shortcuts
 

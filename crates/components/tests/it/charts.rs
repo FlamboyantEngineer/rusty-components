@@ -1624,3 +1624,55 @@ fn reference_labels_stand_at_the_end_and_the_top() {
         "{start:?} {beside:?}"
     );
 }
+
+// RC-CHART-4.1, RC-CHART-7.1: a donut's slice carries the color of its legend entry, by place and
+// by tone, in every look.
+#[test]
+fn donut_slices_match_their_legend_in_every_look() {
+    for (flavor, mode) in [
+        (rusty_components::Flavor::Reference, egui::Theme::Light),
+        (rusty_components::Flavor::Reference, egui::Theme::Dark),
+        (rusty_components::Flavor::Shadcn, egui::Theme::Light),
+        (rusty_components::Flavor::Shadcn, egui::Theme::Dark),
+    ] {
+        let mut harness = Harness::new_ui(|ui| {
+            let mut chart = DonutChart::new("shares", "Shares");
+            for place in 0..8 {
+                let name = format!("Part {place}");
+                chart = chart.segment(DonutSegment::new(name.clone(), name, 1.0));
+            }
+            for tone in rusty_components::Tone::ALL {
+                chart = chart.segment(DonutSegment::new(tone.name(), tone.name(), 1.0).tone(tone));
+            }
+            let _ = chart.show(ui);
+        });
+        rusty_components::theme::install(&harness.ctx, flavor);
+        harness.ctx.set_theme(mode);
+        harness.run();
+        let shapes = &harness.output().shapes;
+        let slices: Vec<egui::Color32> = shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Mesh(mesh) = &clipped.shape {
+                    mesh.vertices.first().map(|vertex| vertex.color)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let swatches: Vec<egui::Color32> = shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape
+                    && rect.rect.size() == egui::vec2(8.0, 8.0)
+                {
+                    Some(rect.fill)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(slices.len(), 13, "one slice per segment");
+        assert_eq!(slices, swatches, "{flavor:?} {mode:?}");
+    }
+}

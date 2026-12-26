@@ -87,7 +87,7 @@ fn usual_heights(ui: &egui::Ui, theme: &Theme, rows: &[Row<'_>], size: Size) -> 
     let heading = line(theme.font(tokens.font_size_xs, Weight::Strong)) + HEADER_PADDING;
     let guess = |row: &Row<'_>| match row {
         Row::Header(_) => heading,
-        Row::Option(option) if option.description.is_some() => {
+        Row::Option(option) if option.described().is_some() => {
             control.max(label + description + ROW_PADDING)
         }
         Row::Option(_) | Row::Create(_) | Row::Message(_) => control,

@@ -736,7 +736,7 @@ pub fn loading_overlay(ui: &mut Ui, state: &mut OverlayState) {
     section(
         ui,
         "Loading region over busy content",
-        "More than 200 shapes lie under the overlay, so each is blurred with fewer copies.",
+        "Up to 50 covered shapes are each blurred with 64 faint copies; more of them share 3,200, and each keeps at least 16, as the 240 texts here do.",
         |ui| {
             let _ = LoadingRegion::new("stock")
                 .loading(state.loading)
@@ -748,7 +748,8 @@ pub fn loading_overlay(ui: &mut Ui, state: &mut OverlayState) {
     crate::option_labs::loading_region(ui);
 }
 
-/// A dense list of captions: 240 painted texts, above the 200 shapes where the blur thins out.
+/// A dense list of captions: 240 painted texts, enough that each is blurred with the
+/// fewest copies (RC-LOADING-2.4).
 fn stock_list(ui: &mut Ui) {
     const NAMES: [&str; 6] = ["Basil", "Fennel", "Lavender", "Rosemary", "Sorrel", "Thyme"];
     const BEDS: [&str; 5] = [

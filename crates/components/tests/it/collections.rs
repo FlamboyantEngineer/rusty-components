@@ -1630,3 +1630,44 @@ fn prose_table_headers_are_strong() {
         assert_eq!(&drawn, expected, "{text}");
     }
 }
+
+// RC-SEGMENTED-BAR-1.3: a slice, a ring's arc and a track's segment carry the color of their
+// legend's swatch, in every tone and look.
+#[test]
+fn segments_match_their_legend_in_every_look() {
+    for (flavor, mode) in [
+        (rusty_components::Flavor::Reference, egui::Theme::Light),
+        (rusty_components::Flavor::Reference, egui::Theme::Dark),
+        (rusty_components::Flavor::Shadcn, egui::Theme::Light),
+        (rusty_components::Flavor::Shadcn, egui::Theme::Dark),
+    ] {
+        for shape in [SegmentShape::Donut, SegmentShape::Pie] {
+            let mut harness = Harness::new_ui(move |ui| {
+                ui.add(
+                    SegmentedBar::new(
+                        Tone::ALL.map(|tone| Segment::new(tone.name(), 1.0).tone(tone)),
+                    )
+                    .label("Checks")
+                    .size(BarSize::Lg)
+                    .shape(shape)
+                    .show_legend(true),
+                );
+            });
+            rusty_components::theme::install(&harness.ctx, flavor);
+            harness.ctx.set_theme(mode);
+            harness.run();
+            let arcs: Vec<egui::Color32> = painted_lines(&harness)
+                .iter()
+                .skip(1)
+                .map(|(_, stroke)| stroke.color)
+                .collect();
+            let swatches: Vec<egui::Color32> = painted_rects(&harness)
+                .iter()
+                .filter(|(rect, _, _)| rect.size() == egui::vec2(8.0, 8.0))
+                .map(|(_, fill, _)| *fill)
+                .collect();
+            assert_eq!(arcs.len(), Tone::ALL.len(), "{shape:?}: one arc per share");
+            assert_eq!(arcs, swatches, "{shape:?} in {flavor:?} {mode:?}");
+        }
+    }
+}

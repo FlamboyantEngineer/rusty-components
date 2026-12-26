@@ -37,8 +37,10 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **1.3** Each header reads its label in strong weight, muted until hovered or sorted, cut with an
   ellipsis and shown whole in a tooltip while hovered. The actions column is read as `Actions`
   and draws no label.
-- **1.5** `row_mark` marks rows: a `tint` tone tints the whole row, `muted` mutes its text,
-  `struck` strikes it through, and `last_cell` tints the last data cell.
+- **1.5** `row_mark` marks rows: a `tint` tone tints the whole row (`--ref-tint-subtle`), `muted`
+  mutes its text, `struck` strikes it through, and `last_cell` tints the last data cell
+  (`--ref-tint`). A tint is the tone's fill (`--ref-tone-fill`: gold for a warning) made
+  see-through, so the row's hover and selection show with it.
 - **1.6** `wrap` (table-wide) and a column's `wrap` set how text cells wrap: one line cut with an
   ellipsis (the default), between words, or anywhere. egui breaks a wrapping cell between words,
   and inside a word only where the word fits on no line of its own, so the two wrapping modes draw

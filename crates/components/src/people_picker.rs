@@ -83,6 +83,7 @@ impl PickerPerson {
         let description = if self.disabled {
             self.disabled_reason
                 .clone()
+                .filter(|reason| !reason.trim().is_empty())
                 .or_else(|| self.description.clone())
         } else {
             self.description.clone()

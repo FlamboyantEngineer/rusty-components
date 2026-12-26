@@ -1079,3 +1079,32 @@ fn deleting_the_text_clears_the_choice() {
     assert_eq!(harness.state().text, "");
     assert_eq!(harness.state().changes, [ComboboxChangeReason::Clear]);
 }
+
+// RC-COMBOBOX-2.1: an option without a description is one line tall, also when the caller passes
+// a blank one, and its name holds no stray space.
+#[test]
+fn a_blank_description_takes_no_line() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = Combobox::single("trees", &mut picks.value)
+                .label("Tree")
+                .default_items([
+                    PickerOption::new("fig", "Fig").description("Two crops a year"),
+                    PickerOption::new("plum", "Plum"),
+                    PickerOption::new("medlar", "Medlar").description(""),
+                    PickerOption::new("quince", "Quince").description("  "),
+                ])
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    );
+    harness.run();
+    harness.click(Role::Button, "Show suggestions").run();
+    harness.run();
+    let height = |name: &str| harness.rect_of(Role::ListBoxOption, name).height();
+    let line = height("Plum");
+    assert_eq!(height("Medlar"), line);
+    assert_eq!(height("Quince"), line);
+    assert!(height("Fig Two crops a year") > line);
+}
