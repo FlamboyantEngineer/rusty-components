@@ -4,11 +4,11 @@
 
 mod decimal;
 mod rules;
+mod stepper;
 pub(crate) mod text;
 
 use egui::{
-    CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, Vec2,
-    WidgetInfo,
+    EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Ui, WidgetInfo,
     accesskit::{Action, Role},
     pos2, vec2,
 };
@@ -16,6 +16,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use decimal::{Decimal, DecimalError, Rounding};
 pub use rules::CommitBehavior;
+pub use stepper::Stepper;
 
 use crate::common::text_edit::{BareText, set_caret};
 use crate::common::{
@@ -23,7 +24,6 @@ use crate::common::{
     setters,
 };
 use crate::{
-    Glyph,
     field::{
         Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
         control_frame_shapes,
@@ -31,6 +31,7 @@ use crate::{
     strings,
 };
 use rules::{Breach, Rules};
+use stepper::StepButton;
 use text::Format;
 
 /// The most steps taken for one frame's requests of assistive technology.
@@ -42,6 +43,8 @@ const MOST_STEPS: u64 = 100;
 struct Draft {
     text: String,
     edited: bool,
+    /// The text could not be read when Enter or leaving asked for it, and is still as it was then.
+    refused: bool,
     /// The input had focus as the last frame ended.
     focused: bool,
     /// The value and text the draft last showed; another value replaces the draft.
@@ -76,6 +79,9 @@ pub struct NumberFieldResponse {
     /// The value differs from the committed value.
     pub dirty: bool,
 }
+
+/// Reads text that spells no decimal; see [`NumberField::expression`].
+type Expression<'a> = &'a dyn Fn(&str) -> Result<Decimal, String>;
 
 /// A field for an exact decimal, never a float: `9007199254740993` and `0.1 + 0.2` stay exact
 /// (RC-NUMBER-FIELD-1). It holds `&mut Option<Decimal>`, `None` while empty.
@@ -112,7 +118,11 @@ pub struct NumberField<'a> {
     rules: Rules,
     behavior: CommitBehavior,
     format: Format,
+    expression: Option<Expression<'a>>,
+    increment: Option<Decimal>,
+    fine_increment: Option<Decimal>,
     show_stepper: bool,
+    stepper: Stepper,
     start_adornment: Option<String>,
     end_adornment: Option<String>,
     placeholder: Option<String>,
@@ -139,7 +149,11 @@ impl<'a> NumberField<'a> {
             rules: Rules::default(),
             behavior: CommitBehavior::default(),
             format: Format::default(),
+            expression: None,
+            increment: None,
+            fine_increment: None,
             show_stepper: false,
+            stepper: Stepper::default(),
             start_adornment: None,
             end_adornment: None,
             placeholder: None,
@@ -184,6 +198,21 @@ impl<'a> NumberField<'a> {
         /// Draws the decrement and increment buttons (`showStepper`); the arrow keys step without
         /// them.
         show_stepper(show: bool) = show;
+        /// What the step buttons draw and which side steps up; minus and plus by default
+        /// (RC-NUMBER-FIELD-5.4).
+        stepper(stepper: Stepper) = stepper;
+        /// How far one press of an arrow key or a step button moves the value, apart from the
+        /// grid of [`Self::step`]: the value moves from where it is, and typed values settle as
+        /// they would without it. The step buttons then say how far they go in a tooltip
+        /// (RC-NUMBER-FIELD-5.1).
+        increment(increment: impl Into<Decimal>) = Some(increment.into());
+        /// How far one press moves the value while Shift is held (RC-NUMBER-FIELD-5.2). Without
+        /// one, Shift changes nothing.
+        fine_increment(increment: impl Into<Decimal>) = Some(increment.into());
+        /// Reads typed text that spells no decimal, such as `2in + 3mm`, where the caller works out
+        /// the number or says what is wrong (RC-NUMBER-FIELD-6). The field then shows the number, as
+        /// after typing it.
+        expression(read: &'a dyn Fn(&str) -> Result<Decimal, String>) = Some(read);
         /// Literal text before the number, inside the frame (`startAdornment`).
         start_adornment(text: impl Into<String>) = Some(text.into());
         /// Literal text after the number at the frame's edge, such as a unit (`endAdornment`). The
@@ -263,6 +292,18 @@ impl<'a> NumberField<'a> {
                 (out, report)
             })
             .inner
+    }
+
+    /// The number that `text` spells, by itself or as the caller's expression, and what the caller
+    /// says is wrong with it.
+    fn read(&self, text: &str) -> (Result<Option<Decimal>, DecimalError>, Option<String>) {
+        match (text::read(text), self.expression) {
+            (Err(error), Some(read)) => match read(text) {
+                Ok(value) => (Ok(Some(value)), None),
+                Err(problem) => (Err(error), Some(problem)),
+            },
+            (parsed, _) => (parsed, None),
+        }
     }
 
     fn write(&self, value: Option<Decimal>) -> String {
@@ -364,12 +405,17 @@ impl<'a> NumberField<'a> {
             ui.painter().galley(pos, galley, text_color);
         };
         let (start, end) = (self.start_adornment.take(), self.end_adornment.take());
+        let fine_held = ui.input(|input| input.modifiers.shift);
+        let increment = self.fine_increment.filter(|_| fine_held).or(self.increment);
 
         // A slot for the frame under the input and buttons, filled once this frame's state is
         // known.
         let frame_slot = ui.painter().add(egui::Shape::Noop);
         adornment(ui, &start, true);
-        adornment(ui, &end, false);
+        let own_units = self.is_typing_expression(&draft);
+        if !own_units {
+            adornment(ui, &end, false);
+        }
 
         // `.ui-number-field__input { padding: 0 8px }`, the text centred in the frame.
         let text_rect = Rect::from_center_size(
@@ -397,13 +443,14 @@ impl<'a> NumberField<'a> {
         // In a child of its own: the field's cursor stays under the frame.
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
         let mut response = look.show(&mut child, &mut draft.text).response.response;
-        let parsed = if draft.edited || draft.text != before {
-            text::read(&draft.text)
+        let (parsed, problem) = if draft.edited || draft.text != before {
+            self.read(&draft.text)
         } else {
-            Ok(*self.value)
+            (Ok(*self.value), None)
         };
         if draft.text != before {
             draft.edited = true;
+            draft.refused = false;
         }
         let typed_text = draft.text.clone();
         if press_on_stepper && focused_before {
@@ -441,6 +488,7 @@ impl<'a> NumberField<'a> {
             }
             commit(*self.value, &mut draft, &mut out_committed);
         }
+        draft.refused |= parsed.is_err() && [enter, submit, left].contains(&true);
         if enter {
             crate::form::request_submit(ui);
         }
@@ -466,7 +514,7 @@ impl<'a> NumberField<'a> {
         // Where no step is left the draft and its issue stay (RC-NUMBER-FIELD-3.5).
         let mut step = |up: bool, draft: &mut Draft, value: &mut Option<Decimal>| {
             let from = if draft.edited { shown } else { *value };
-            let next = Some(rules.step_from(from, up)?);
+            let next = Some(rules.move_from(from, up, increment)?);
             if next != *value {
                 *value = next;
                 changed = true;
@@ -487,18 +535,32 @@ impl<'a> NumberField<'a> {
             commit(Some(next), &mut draft, &mut out_committed);
         }
         if self.show_stepper {
-            for (rect, up) in [(decrement_rect, false), (increment_rect, true)] {
-                let name = if up {
-                    strings::number_increase(&self.label)
-                } else {
-                    strings::number_decrease(&self.label)
-                };
-                let active = editable && rules.step_from(shown, up).is_some();
+            let start_up = self.stepper.start_steps_up();
+            for (rect, up, at_start) in [
+                (decrement_rect, start_up, true),
+                (increment_rect, !start_up, false),
+            ] {
+                let name = self.stepper.name(&self.label, up);
+                let active = editable && rules.move_from(shown, up, increment).is_some();
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
                 button.describe(&|| WidgetInfo::labeled(Role::Button, active, &name));
-                paint_stepper(ui, &theme, &button, rect, up, active, self.size);
+                let look = StepButton {
+                    glyph: self.stepper.glyph(up),
+                    at_start,
+                    active,
+                    size: self.size,
+                };
+                look.paint(ui, &theme, &button, rect);
+                let button = match self.increment.filter(|_| active) {
+                    Some(by) => {
+                        let unit = end.as_deref().unwrap_or_default();
+                        let hint = stepper::hint(&name, up, by, self.fine_increment, unit, format);
+                        crate::tooltip::tooltip(button, hint)
+                    }
+                    None => button,
+                };
                 if button.clicked() {
                     if let Some(next) = step(up, &mut draft, self.value) {
                         commit(Some(next), &mut draft, &mut out_committed);
@@ -522,7 +584,8 @@ impl<'a> NumberField<'a> {
         let focused = ui.memory(|memory| memory.has_focus(control_id));
         // The form around the field says when its validation shows (RC-FORM-1.4).
         let shown = crate::field_value::validation_shown(ui, id, None, changed, focused);
-        let (validation, actual) = crate::form::split(shown, self.validate(&draft, parsed));
+        let (validation, actual) =
+            crate::form::split(shown, self.validate(&draft, parsed, problem, focused));
         let frame = control_frame_shapes(
             group,
             &theme,
@@ -535,6 +598,10 @@ impl<'a> NumberField<'a> {
             },
         );
         ui.painter().set(frame_slot, egui::Shape::Vec(frame));
+        // The unit goes or comes back in the next frame.
+        if self.is_typing_expression(&draft) != own_units {
+            ui.ctx().request_repaint();
+        }
         draft.shown = Some((*self.value, self.write(*self.value)));
         draft.focused = focused;
         // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
@@ -578,14 +645,28 @@ impl<'a> NumberField<'a> {
         changed
     }
 
+    /// Whether the text is an expression that says its own units, so that the field's unit makes
+    /// place (RC-NUMBER-FIELD-6.3).
+    fn is_typing_expression(&self, draft: &Draft) -> bool {
+        self.expression.is_some() && draft.edited
+    }
+
     /// The draft's issue, then the value's breach of the rules, then the caller's issues
     /// (RC-NUMBER-FIELD-3.4).
-    fn validate(&self, draft: &Draft, parsed: Result<Option<Decimal>, DecimalError>) -> Validation {
+    fn validate(
+        &self,
+        draft: &Draft,
+        parsed: Result<Option<Decimal>, DecimalError>,
+        problem: Option<String>,
+        focused: bool,
+    ) -> Validation {
         let mut issues = Vec::new();
         let breach = self.rules.check(*self.value);
-        if parsed.is_err() && breach != Some(Breach::NoValues) {
-            issues
-                .push(Issue::error(strings::DECIMAL_UNREADABLE).with_validity(Validity::BadInput));
+        // An unfinished expression is not wrong yet (RC-NUMBER-FIELD-6.2).
+        let unfinished = self.is_typing_expression(draft) && focused && !draft.refused;
+        if parsed.is_err() && !unfinished && breach != Some(Breach::NoValues) {
+            let problem = problem.unwrap_or_else(|| strings::DECIMAL_UNREADABLE.to_owned());
+            issues.push(Issue::error(problem).with_validity(Validity::BadInput));
         } else if let Some(breach) = breach {
             let bound = |value: Decimal| text::write(value, self.format);
             issues.push(match breach {
@@ -670,66 +751,4 @@ fn describe_number(
 /// does when an input's value is set (RC-NUMBER-FIELD-2.6).
 fn caret_to_end(ui: &Ui, control_id: Id, text: &str) {
     set_caret(ui, control_id, text.chars().count());
-}
-
-/// A step button: the surface fill, a border toward the input, hover and press fills, and the
-/// plus or minus glyph at the field's icon size (`labs/reference/number-field.css`).
-fn paint_stepper(
-    ui: &Ui,
-    theme: &Theme,
-    response: &Response,
-    rect: Rect,
-    up: bool,
-    active: bool,
-    size: Size,
-) {
-    let painter = ui.painter();
-    let fill = if response.is_pointer_button_down_on() {
-        theme.pressed()
-    } else if response.hovered() && active {
-        theme.hover()
-    } else {
-        theme.surface()
-    };
-    let corner = rusty_theme::radius(theme.tokens.radius - 1.0);
-    let rounding = if up {
-        egui::CornerRadius {
-            nw: 0,
-            sw: 0,
-            ..corner
-        }
-    } else {
-        egui::CornerRadius {
-            ne: 0,
-            se: 0,
-            ..corner
-        }
-    };
-    painter.rect_filled(rect, rounding, fill);
-    // `border-inline-start/end: 1px solid var(--ref-border)`.
-    let x = if up {
-        rect.min.x - 0.5
-    } else {
-        rect.max.x + 0.5
-    };
-    painter.line_segment(
-        [pos2(x, rect.min.y), pos2(x, rect.max.y)],
-        Stroke::new(1.0, theme.border()),
-    );
-    // `--ref-number-field-icon`: sm for xs and sm fields, md for md, lg for lg.
-    let icon = match size {
-        Size::Xs | Size::Sm => theme.tokens.icon_size_sm,
-        Size::Md => theme.tokens.icon_size_md,
-        Size::Lg => theme.tokens.icon_size_lg,
-    };
-    let color = if active { theme.text() } else { theme.muted() };
-    let glyph = if up { Glyph::Plus } else { Glyph::Minus };
-    glyph.paint(
-        painter,
-        Rect::from_center_size(rect.center(), Vec2::splat(icon)),
-        color,
-    );
-    if active && response.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
 }

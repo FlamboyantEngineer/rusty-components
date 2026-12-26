@@ -6,10 +6,12 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{CommitBehavior, Decimal, NumberField, Rounding, ValidationStatus};
+use rusty_components::{
+    CommitBehavior, Decimal, NumberField, Rounding, Size, Stepper, ValidationStatus,
+};
 
 use super::assistive::{ask, reach};
-use super::drawing::painted_rects;
+use super::drawing::{painted_rects, painted_texts};
 use super::support::Drive as _;
 
 /// One field's value and what the field reported.
@@ -751,6 +753,228 @@ fn rc_number_field_3_1_the_grid_of_the_step() {
     );
     no_grid.press(Key::ArrowDown).run();
     assert_eq!(no_grid.state().value, Some(d("3.25")));
+}
+
+/// Clicks the button `label` with Shift held.
+fn shift_click(harness: &mut Harness<'_, One>, label: &str) {
+    let node = harness.get_by_role_and_label(Role::Button, label);
+    node.click_modifiers(egui::Modifiers::SHIFT);
+    harness.run();
+}
+
+fn length(value: &mut Option<Decimal>) -> NumberField<'_> {
+    NumberField::new("Offset", value)
+        .increment(1)
+        .fine_increment(d("0.1"))
+        .end_adornment("mm")
+        .show_stepper(true)
+}
+
+fn angle(value: &mut Option<Decimal>) -> NumberField<'_> {
+    NumberField::new("Angle", value)
+        .increment(90)
+        .fine_increment(5)
+        .end_adornment("°")
+        .show_stepper(true)
+        .stepper(Stepper::Turn)
+}
+
+// RC-NUMBER-FIELD-5.1, RC-NUMBER-FIELD-5.2, RC-NUMBER-FIELD-5.5: a press moves the value from
+// where it is, less far with Shift, and each press commits once.
+#[test]
+fn increments_move_from_the_value_and_finer_with_shift() {
+    let mut harness = harness(Some(d("12.75")), length);
+    harness.click(Role::Button, "Increase Offset").run();
+    assert_eq!(harness.state().value, Some(d("13.75")));
+    shift_click(&mut harness, "Increase Offset");
+    assert_eq!(harness.state().value, Some(d("13.85")));
+    shift_click(&mut harness, "Decrease Offset");
+    harness.click(Role::Button, "Decrease Offset").run();
+    assert_eq!(harness.state().value, Some(d("12.75")));
+    assert_eq!(harness.state().commits, 4);
+
+    harness.focus(Role::SpinButton, "Offset").run();
+    harness.press(Key::ArrowUp).run();
+    assert_eq!(harness.state().value, Some(d("13.75")));
+    harness
+        .press_with(egui::Modifiers::SHIFT, Key::ArrowDown)
+        .run();
+    assert_eq!(harness.state().value, Some(d("13.65")));
+}
+
+// RC-NUMBER-FIELD-5.1: a typed value is not rounded to the increment, and an end stops a press.
+#[test]
+fn increments_leave_typed_values_and_stop_at_the_ends() {
+    let mut harness = harness(Some(d("5")), |value| length(value).max(6));
+    typed(&mut harness, "Offset", "5.4321");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("5.4321")));
+    harness.click(Role::Button, "Increase Offset").run();
+    assert_eq!(harness.state().value, Some(d("6")));
+    assert!(harness.is_disabled(Role::Button, "Increase Offset"));
+    assert!(!harness.is_disabled(Role::Button, "Decrease Offset"));
+}
+
+// RC-NUMBER-FIELD-5.2: without a finer increment Shift changes nothing.
+#[test]
+fn shift_steps_as_far_without_a_fine_increment() {
+    let mut harness = harness(Some(d("5")), |value| {
+        NumberField::new("Level", value).show_stepper(true)
+    });
+    shift_click(&mut harness, "Increase Level");
+    assert_eq!(harness.state().value, Some(d("6")));
+}
+
+// RC-NUMBER-FIELD-5.4: counterclockwise is at the start and steps up, clockwise at the end and
+// steps down.
+#[test]
+fn the_buttons_of_an_angle_turn_it() {
+    let mut harness = harness(Some(d("0")), angle);
+    let (left, right) = ("Turn Angle counterclockwise", "Turn Angle clockwise");
+    let at = |harness: &Harness<'_, One>, label| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .rect()
+            .min
+            .x
+    };
+    assert!(at(&harness, left) < at(&harness, right));
+    harness.click(Role::Button, left).run();
+    assert_eq!(harness.state().value, Some(d("90")));
+    shift_click(&mut harness, left);
+    assert_eq!(harness.state().value, Some(d("95")));
+    harness.click(Role::Button, right).run();
+    shift_click(&mut harness, right);
+    assert_eq!(harness.state().value, Some(d("0")));
+}
+
+// RC-NUMBER-FIELD-5.3: the tooltip of a button says how far it goes and which way.
+#[test]
+fn a_step_button_says_how_far_it_goes() {
+    assert_says(
+        harness(Some(d("0")), length),
+        "Decrease Offset",
+        "Decrease Offset: \u{2212}1 mm, with Shift \u{2212}0.1 mm",
+    );
+    assert_says(
+        harness(Some(d("0")), angle),
+        "Turn Angle counterclockwise",
+        "Turn Angle counterclockwise: +90°, with Shift +5°",
+    );
+}
+
+/// Reads a sum in millimetres of terms such as `2in`.
+fn millimetres(text: &str) -> Result<Decimal, String> {
+    let mut sum = 0_i128;
+    for term in text.split('+') {
+        let (number, tenths) = match (term.strip_suffix("in"), term.strip_suffix("mm")) {
+            (Some(number), _) => (number, 254),
+            (None, Some(number)) => (number, 10),
+            (None, None) => (term, 10),
+        };
+        let number: i128 = number.trim().parse().ok().ok_or("Not a length")?;
+        sum += number * tenths;
+    }
+    Ok(Decimal::from_scaled(sum, 1))
+}
+
+// RC-NUMBER-FIELD-6.1: text that spells no decimal is the caller's to read, and its number takes
+// the text's place; a plain decimal never reaches the caller.
+#[test]
+fn an_expression_commits_its_number() {
+    let mut harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value)
+            .max(100)
+            .expression(&millimetres)
+    });
+    typed(&mut harness, "Offset", "2in+3mm");
+    assert_eq!(harness.state().value, Some(d("1")), "not before Enter");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("53.8")));
+    assert_eq!(shown(&harness, "Offset"), "53.8");
+    assert_eq!(harness.state().commits, 1);
+    // The rules hold for it too.
+    typed(&mut harness, "Offset", "9in");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("100")));
+    // The caller knows no fractions, and is not asked.
+    typed(&mut harness, "Offset", "0.25");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("0.25")));
+}
+
+// RC-NUMBER-FIELD-6.2: what the caller refuses stays in the input with the caller's message.
+#[test]
+fn a_refused_expression_says_why() {
+    let mut harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value).expression(&millimetres)
+    });
+    typed(&mut harness, "Offset", "2 miles");
+    assert_eq!(harness.state().message, None, "not while it is typed");
+    harness.press(Key::Enter).run();
+    let one = harness.state();
+    assert_eq!((one.value, one.commits), (Some(d("1")), 0));
+    assert_eq!(one.message.as_deref(), Some("Not a length"));
+    assert_eq!(shown(&harness, "Offset"), "2 miles");
+    // The next edit takes the error away, and leaving the field brings it back.
+    typed(&mut harness, "Offset", "2in+");
+    assert_eq!(harness.state().message, None);
+    harness.press(Key::Tab).run();
+    assert_eq!(harness.state().message.as_deref(), Some("Not a length"));
+    harness.focus(Role::SpinButton, "Offset").run();
+    let message = harness.state().message.as_deref();
+    assert_eq!(message, Some("Not a length"), "until it is edited");
+    assert_eq!(harness.state().value, Some(d("1")));
+}
+
+// RC-NUMBER-FIELD-6.3: the unit of the field makes place for those of the expression.
+#[test]
+fn the_unit_is_hidden_while_an_expression_is_typed() {
+    let mut harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value)
+            .end_adornment("mm")
+            .expression(&millimetres)
+    });
+    harness.run();
+    let has_unit =
+        |harness: &Harness<'_, One>| painted_texts(harness).iter().any(|text| text.text == "mm");
+    assert!(has_unit(&harness));
+    typed(&mut harness, "Offset", "2in");
+    assert!(!has_unit(&harness));
+    harness.press(Key::Enter).run();
+    assert!(has_unit(&harness), "beside the result");
+    assert_eq!(shown(&harness, "Offset"), "50.8");
+    typed(&mut harness, "Offset", "3in");
+    harness.press(Key::Escape).run();
+    assert!(has_unit(&harness), "after Escape");
+}
+
+/// Rests the pointer on the button `label` and looks for its tooltip.
+#[track_caller]
+fn assert_says(mut harness: Harness<'_, One>, label: &str, hint: &str) {
+    harness.get_by_role_and_label(Role::Button, label).hover();
+    harness.run_steps(60);
+    assert!(harness.query_by_label(hint).is_some(), "{hint}");
+}
+
+// RC-NUMBER-FIELD-4.5: the text input stays inside the frame of a small field, so a dense row
+// takes no more height than the field shows.
+#[test]
+fn a_small_field_is_no_taller_than_its_control() {
+    let harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value)
+            .size(Size::Sm)
+            .show_stepper(true)
+    });
+    let input = harness.get_by_role_and_label(Role::SpinButton, "Offset");
+    let button = harness.get_by_role_and_label(Role::Button, "Increase Offset");
+    // The button is inside the frame's line of one point.
+    assert!(
+        input.rect().max.y <= button.rect().max.y + 1.0,
+        "{:?} reaches out of {:?}",
+        input.rect(),
+        button.rect()
+    );
 }
 
 // RC-NUMBER-FIELD-2.7: assistive technology reads the number and its bounds, steps it and sets it.
