@@ -250,7 +250,10 @@ mod tests {
         assert_eq!(Glyph::named("map-pin"), Some(Glyph::MapPin));
         assert_eq!(Glyph::named("unit"), Some(Glyph::Ruler));
         assert_eq!(Glyph::named("zoom-fit"), Some(Glyph::ZoomFit));
-        assert_eq!(Glyph::named("cube"), Some(Glyph::CubePerspective));
+        assert_eq!(
+            Glyph::named("cube-perspective"),
+            Some(Glyph::CubePerspective)
+        );
         assert_eq!(
             Glyph::named("align-vertical-centers"),
             Some(Glyph::AlignVerticalCenters)
