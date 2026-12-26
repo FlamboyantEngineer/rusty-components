@@ -863,6 +863,60 @@ fn a_step_button_says_how_far_it_goes() {
     );
 }
 
+/// Reads a sum in millimetres of terms such as `2in`.
+fn millimetres(text: &str) -> Result<Decimal, String> {
+    let mut sum = 0_i128;
+    for term in text.split('+') {
+        let (number, tenths) = match (term.strip_suffix("in"), term.strip_suffix("mm")) {
+            (Some(number), _) => (number, 254),
+            (None, Some(number)) => (number, 10),
+            (None, None) => (term, 10),
+        };
+        let number: i128 = number.trim().parse().ok().ok_or("Not a length")?;
+        sum += number * tenths;
+    }
+    Ok(Decimal::from_scaled(sum, 1))
+}
+
+// RC-NUMBER-FIELD-6.1: text that spells no decimal is the caller's to read, and its number takes
+// the text's place; a plain decimal never reaches the caller.
+#[test]
+fn an_expression_commits_its_number() {
+    let mut harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value)
+            .max(100)
+            .expression(&millimetres)
+    });
+    typed(&mut harness, "Offset", "2in+3mm");
+    assert_eq!(harness.state().value, Some(d("1")), "not before Enter");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("53.8")));
+    assert_eq!(shown(&harness, "Offset"), "53.8");
+    assert_eq!(harness.state().commits, 1);
+    // The rules hold for it too.
+    typed(&mut harness, "Offset", "9in");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("100")));
+    // The caller knows no fractions, and is not asked.
+    typed(&mut harness, "Offset", "0.25");
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().value, Some(d("0.25")));
+}
+
+// RC-NUMBER-FIELD-6.2: what the caller refuses stays in the input with the caller's message.
+#[test]
+fn a_refused_expression_says_why() {
+    let mut harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value).expression(&millimetres)
+    });
+    typed(&mut harness, "Offset", "2 miles");
+    harness.press(Key::Enter).run();
+    let one = harness.state();
+    assert_eq!((one.value, one.commits), (Some(d("1")), 0));
+    assert_eq!(one.message.as_deref(), Some("Not a length"));
+    assert_eq!(shown(&harness, "Offset"), "2 miles");
+}
+
 /// Rests the pointer on the button `label` and looks for its tooltip.
 #[track_caller]
 fn assert_says(mut harness: Harness<'_, One>, label: &str, hint: &str) {

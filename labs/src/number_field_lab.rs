@@ -163,6 +163,21 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
     );
 }
 
+/// The mock host's reader: a sum in millimetres of terms in mm or in.
+fn millimetres(text: &str) -> Result<Decimal, String> {
+    let mut sum = 0_i128;
+    for term in text.split('+').map(str::trim) {
+        let (number, tenths) = term.strip_suffix("in").map_or_else(
+            || (term.strip_suffix("mm").unwrap_or(term), 10),
+            |number| (number, 254),
+        );
+        let number = number.trim().parse::<i32>().ok();
+        let number = number.ok_or("Enter a sum such as 2in + 3mm")?;
+        sum += i128::from(number) * tenths;
+    }
+    Ok(Decimal::from_scaled(sum, 1))
+}
+
 /// Steps apart from the grid, finer with Shift, for a length and for an angle.
 fn increments(ui: &mut Ui, state: &mut NumberFieldState) {
     section(
@@ -177,7 +192,8 @@ fn increments(ui: &mut Ui, state: &mut NumberFieldState) {
                     .fine_increment(Decimal::from_scaled(1, 1))
                     .end_adornment("mm")
                     .show_stepper(true)
-                    .description("1 mm, or 0.1 mm with Shift")
+                    .expression(&millimetres)
+                    .description("1 mm, or 0.1 mm with Shift. Takes a sum such as 2in + 3mm")
                     .show(ui);
                 if edit.committed {
                     let value = text(*offset);

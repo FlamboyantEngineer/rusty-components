@@ -129,3 +129,15 @@ An addition of this port: ui-components' field steps by its grid alone.
   `Stepper::Amount`, the default, has minus at the start and plus at the end.
 - **5.5** Each press is one commit, so a caller that records commits undoes one press at a time.
   Holding a button down does not repeat.
+
+## RC-NUMBER-FIELD-6 Expressions
+
+An addition of this port, for hosts whose numbers can be typed as a sum or with a unit.
+
+- **6.1** `expression` reads typed text that spells no decimal. The caller works out its number, such as
+  `53.8` for `2in + 3mm` in a field in millimetres. Enter or leaving the field reads it as a typed
+  number: it settles by the rules, commits, and the field shows the number in place of the text.
+  Text that spells a decimal is read as before, without the caller.
+- **6.2** Where the caller refuses the text, its message is the field's error (validity `BadInput`),
+  and the text stays with the value as it was. Arrow Up and Down step the number that the text
+  spells.

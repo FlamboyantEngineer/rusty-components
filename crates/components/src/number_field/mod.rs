@@ -78,6 +78,9 @@ pub struct NumberFieldResponse {
     pub dirty: bool,
 }
 
+/// Reads text that spells no decimal; see [`NumberField::expression`].
+type Expression<'a> = &'a dyn Fn(&str) -> Result<Decimal, String>;
+
 /// A field for an exact decimal, never a float: `9007199254740993` and `0.1 + 0.2` stay exact
 /// (RC-NUMBER-FIELD-1). It holds `&mut Option<Decimal>`, `None` while empty.
 ///
@@ -113,6 +116,7 @@ pub struct NumberField<'a> {
     rules: Rules,
     behavior: CommitBehavior,
     format: Format,
+    expression: Option<Expression<'a>>,
     increment: Option<Decimal>,
     fine_increment: Option<Decimal>,
     show_stepper: bool,
@@ -143,6 +147,7 @@ impl<'a> NumberField<'a> {
             rules: Rules::default(),
             behavior: CommitBehavior::default(),
             format: Format::default(),
+            expression: None,
             increment: None,
             fine_increment: None,
             show_stepper: false,
@@ -202,6 +207,10 @@ impl<'a> NumberField<'a> {
         /// How far one press moves the value while Shift is held (RC-NUMBER-FIELD-5.2). Without
         /// one, Shift changes nothing.
         fine_increment(increment: impl Into<Decimal>) = Some(increment.into());
+        /// Reads typed text that spells no decimal, such as `2in + 3mm`, where the caller works out
+        /// the number or says what is wrong (RC-NUMBER-FIELD-6). The field then shows the number, as
+        /// after typing it.
+        expression(read: &'a dyn Fn(&str) -> Result<Decimal, String>) = Some(read);
         /// Literal text before the number, inside the frame (`startAdornment`).
         start_adornment(text: impl Into<String>) = Some(text.into());
         /// Literal text after the number at the frame's edge, such as a unit (`endAdornment`). The
@@ -281,6 +290,18 @@ impl<'a> NumberField<'a> {
                 (out, report)
             })
             .inner
+    }
+
+    /// The number that `text` spells, by itself or as the caller's expression, and what the caller
+    /// says is wrong with it.
+    fn read(&self, text: &str) -> (Result<Option<Decimal>, DecimalError>, Option<String>) {
+        match (text::read(text), self.expression) {
+            (Err(error), Some(read)) => match read(text) {
+                Ok(value) => (Ok(Some(value)), None),
+                Err(problem) => (Err(error), Some(problem)),
+            },
+            (parsed, _) => (parsed, None),
+        }
     }
 
     fn write(&self, value: Option<Decimal>) -> String {
@@ -417,10 +438,10 @@ impl<'a> NumberField<'a> {
         // In a child of its own: the field's cursor stays under the frame.
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
         let mut response = look.show(&mut child, &mut draft.text).response.response;
-        let parsed = if draft.edited || draft.text != before {
-            text::read(&draft.text)
+        let (parsed, problem) = if draft.edited || draft.text != before {
+            self.read(&draft.text)
         } else {
-            Ok(*self.value)
+            (Ok(*self.value), None)
         };
         if draft.text != before {
             draft.edited = true;
@@ -556,7 +577,8 @@ impl<'a> NumberField<'a> {
         let focused = ui.memory(|memory| memory.has_focus(control_id));
         // The form around the field says when its validation shows (RC-FORM-1.4).
         let shown = crate::field_value::validation_shown(ui, id, None, changed, focused);
-        let (validation, actual) = crate::form::split(shown, self.validate(&draft, parsed));
+        let (validation, actual) =
+            crate::form::split(shown, self.validate(&draft, parsed, problem));
         let frame = control_frame_shapes(
             group,
             &theme,
@@ -614,12 +636,17 @@ impl<'a> NumberField<'a> {
 
     /// The draft's issue, then the value's breach of the rules, then the caller's issues
     /// (RC-NUMBER-FIELD-3.4).
-    fn validate(&self, draft: &Draft, parsed: Result<Option<Decimal>, DecimalError>) -> Validation {
+    fn validate(
+        &self,
+        draft: &Draft,
+        parsed: Result<Option<Decimal>, DecimalError>,
+        problem: Option<String>,
+    ) -> Validation {
         let mut issues = Vec::new();
         let breach = self.rules.check(*self.value);
         if parsed.is_err() && breach != Some(Breach::NoValues) {
-            issues
-                .push(Issue::error(strings::DECIMAL_UNREADABLE).with_validity(Validity::BadInput));
+            let problem = problem.unwrap_or_else(|| strings::DECIMAL_UNREADABLE.to_owned());
+            issues.push(Issue::error(problem).with_validity(Validity::BadInput));
         } else if let Some(breach) = breach {
             let bound = |value: Decimal| text::write(value, self.format);
             issues.push(match breach {
