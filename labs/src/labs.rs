@@ -204,6 +204,17 @@ pub fn button(ui: &mut Ui, state: &mut BasicState) {
                 );
             });
             row(ui, |ui| {
+                let key = ui.scope_id().with("disclosure");
+                let open = ui.data(|data| data.get_temp::<bool>(key)).unwrap_or(false);
+                let details = Button::new("Details").disclosure(open);
+                if ui.add(details.variant(Variant::Ghost)).clicked() {
+                    ui.data_mut(|data| data.insert_temp(key, !open));
+                }
+                if open {
+                    let _ = ui.label("The chevron turns down while this is shown.");
+                }
+            });
+            row(ui, |ui| {
                 for size in Size::ALL {
                     let _ =
                         ui.add(Button::icon(Glyph::AdjustmentsHorizontal, "Settings").size(size));
