@@ -260,7 +260,6 @@ impl Button {
 
     /// Says that the button opens and closes what is under it: a chevron at its start points at the
     /// label and turns down while `open`, over `--ref-duration-fast` (RC-BUTTON-1.13).
-    #[must_use]
     pub fn disclosure(mut self, open: bool) -> Self {
         self.start_glyph = Some(Glyph::ChevronRight);
         self.turned = Some(open);
