@@ -57,6 +57,9 @@ acts on, reorders, searches by typing or scrolls through at length.
   never inside it, mirroring the trailing ones: 4 px apart, 8 px from the row's start and 8 px from
   the primary control. They come before the primary control in reading and tab order, as a switch
   in front of a name does. A row's `variant` frame or fill goes under both sets of controls.
+- **2.14** `dimmed` draws the title in the disabled text color while the row and its controls work as
+  before: for what is in the list but out of sight, such as the other parts while one is shown
+  alone.
 
 ## RC-LIST-ROW-3 List view
 

@@ -113,6 +113,7 @@ pub struct Button {
     min_width: f32,
     name: Option<String>,
     turned: Option<bool>,
+    discloses: bool,
     round: bool,
     height: Option<f32>,
     toggle: bool,
@@ -134,6 +135,7 @@ impl Button {
             full_width: false,
             enabled: true,
             turned: None,
+            discloses: false,
             round: false,
             focusable_when_disabled: false,
             tab_stop: true,
@@ -253,6 +255,15 @@ impl Button {
     /// caret while its menu is open, a card's chevron while expanded; RC-BUTTON-1.11).
     pub(crate) fn turned(mut self, turned: bool) -> Self {
         self.turned = Some(turned);
+        self
+    }
+
+    /// Says that the button opens and closes what is under it: a chevron at its start points at the
+    /// label and turns down while `open`, over `--ref-duration-fast` (RC-BUTTON-1.13).
+    pub fn disclosure(mut self, open: bool) -> Self {
+        self.start_glyph = Some(Glyph::ChevronRight);
+        self.turned = Some(open);
+        self.discloses = true;
         self
     }
 
@@ -549,6 +560,11 @@ impl Button {
             }
             info
         });
+        if let Some(open) = self.turned.filter(|_| self.discloses) {
+            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_expanded(open);
+            });
+        }
         if self.pending {
             // `aria-disabled` and a busy spinner (RC-BUTTON-1.5).
             crate::common::access::accesskit_node(
@@ -750,7 +766,7 @@ impl Widget for Button {
                     turned,
                     fast,
                     Ease::Smooth,
-                ) / 2.0
+                ) * if this.discloses { 0.25 } else { 0.5 }
             });
             let glyph_at = |glyph: Glyph, x: &mut f32, turns: f32| {
                 let glyph_rect = egui::Rect::from_min_size(
@@ -765,7 +781,11 @@ impl Widget for Button {
                 *x += icon + gap;
             };
             if let Some(glyph) = this.start_glyph {
-                let turns = if this.end_glyph.is_none() { turns } else { 0.0 };
+                let turns = if this.end_glyph.is_none() || this.discloses {
+                    turns
+                } else {
+                    0.0
+                };
                 glyph_at(glyph, &mut x, turns);
             }
             if let Some(galley) = &label {
@@ -781,6 +801,7 @@ impl Widget for Button {
                 x += galley.size().x + gap;
             }
             if let Some(glyph) = this.end_glyph {
+                let turns = if this.discloses { 0.0 } else { turns };
                 glyph_at(glyph, &mut x, turns);
             }
             if this.pending {

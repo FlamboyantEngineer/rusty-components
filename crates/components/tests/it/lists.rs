@@ -1057,6 +1057,33 @@ fn a_muted_row_draws_its_fill_under_its_controls() {
     }
 }
 
+// RC-LIST-ROW-2.14: a dimmed row has a grey title and is pressed as any other.
+#[test]
+fn a_dimmed_row_is_greyed_and_still_works() {
+    let mut harness = Harness::new_ui_state(
+        |ui, pressed: &mut Option<String>| {
+            let listed = List::new("parts").show(ui, |list| {
+                list.row(ListRow::new("lid", "Lid").action().dimmed(true));
+                list.row(ListRow::new("base", "Base").action());
+            });
+            if listed.pressed.is_some() {
+                *pressed = listed.pressed;
+            }
+        },
+        None,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let color = |harness: &Harness<'_, Option<String>>, text: &str| {
+        super::drawing::painted_text(harness, text).color
+    };
+    assert_eq!(color(&harness, "Lid"), theme.disabled(theme.text()));
+    assert_eq!(color(&harness, "Base"), theme.text());
+    harness.get_by_role_and_label(Role::Button, "Lid").click();
+    harness.run();
+    assert_eq!(harness.state().as_deref(), Some("lid"));
+}
+
 // RC-LIST-ROW-2.7: a danger row draws its meta line in the danger color.
 #[test]
 fn a_danger_row_draws_its_meta_in_danger() {

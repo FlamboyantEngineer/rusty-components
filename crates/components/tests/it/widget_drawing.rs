@@ -180,6 +180,35 @@ fn an_open_dropdown_turns_its_caret() {
     assert_draws_turned_glyph(&caret, (Glyph::ChevronDown, 0.5), icon, color, "open");
 }
 
+// RC-BUTTON-1.13: a disclosure's chevron points at the label, turns a quarter down while open, and
+// the button says whether it is expanded.
+#[test]
+fn a_disclosure_turns_its_chevron_down_and_says_it_is_expanded() {
+    let mut open = false;
+    let mut harness = Harness::new_ui(move |ui| {
+        if ui.add(Button::new("Layers").disclosure(open)).clicked() {
+            open = !open;
+        }
+    });
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let icon = Size::Md.icon_size(theme.tokens);
+    let color = theme.text();
+    let chevron = |harness: &Harness<'_>| outline(&harness.output().shapes, color);
+    assert_eq!(harness.is_expanded(Role::Button, "Layers"), Some(false));
+    assert_draws_glyph(
+        &chevron(&harness),
+        Glyph::ChevronRight,
+        icon,
+        color,
+        "closed",
+    );
+    harness.click(Role::Button, "Layers").run();
+    assert_eq!(harness.is_expanded(Role::Button, "Layers"), Some(true));
+    let turned = (Glyph::ChevronRight, 0.25);
+    assert_draws_turned_glyph(&chevron(&harness), turned, icon, color, "open");
+}
+
 /// The fill, stroke and text color of the badge named `name`.
 fn badge_look(
     badge: impl Fn() -> Badge + 'static,
