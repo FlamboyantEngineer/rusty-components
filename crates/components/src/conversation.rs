@@ -209,10 +209,11 @@ impl Bubble {
             let width = response.response.rect.width();
             let before: Option<f32> = memory::load(ui.ctx(), id);
             if before.is_none_or(|before| (before - width).abs() > 0.5) {
-                if before.is_none() {
-                    // A new bubble shows only in its place.
-                    ui.ctx().request_discard("a new end bubble takes its place");
-                }
+                // A new bubble, or one whose text wrapped anew as its room changed (a side
+                // panel resized), shows only in its place: the pass is laid out again by this
+                // width, so its start edge never trails the row's end (RC-BUBBLE-1.3).
+                ui.ctx()
+                    .request_discard("an end bubble takes its place by its new width");
                 memory::store(ui.ctx(), id, width);
                 ui.ctx().request_repaint();
             }
@@ -285,9 +286,9 @@ impl Bubble {
             ),
         );
         if (pill.width() - last).abs() > 0.5 {
-            if last <= 0.0 && align == MessageAlign::End {
+            if align == MessageAlign::End {
                 ui.ctx()
-                    .request_discard("a new reactions pill takes its place");
+                    .request_discard("an end reactions pill takes its place by its new width");
             }
             memory::store(ui.ctx(), id, pill.width());
             ui.ctx().request_repaint();
