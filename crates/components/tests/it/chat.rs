@@ -2713,3 +2713,107 @@ fn rc_bubble_1_3_messages_hold_still_while_the_chat_narrows() {
         }
     }
 }
+
+const GUIDE: &str = "# Garden club guide
+
+Welcome to the club. Read the **first steps** before your first visit, and keep this page
+bookmarked: it changes with the *seasons*. Old rules are ~~struck out~~.
+
+## First steps
+
+1. Pick up a key from the club desk.
+2. Sign the rota.
+3. Choose a bed:
+   - north beds get the morning sun
+   - south beds stay warm late
+
+> A garden is a friend you can visit any time.
+> Keep the gate closed behind you.
+
+| Bed | Days | Litres |
+| :--- | :---: | ---: |
+| North | Mon, Thu | 12 |
+| South | daily | 20 |
+
+Set the timer with `rota water --at 7:00`:
+
+```toml
+[timer]
+start = \"07:00\"
+minutes = 15
+```
+
+---
+
+![The seed tray](https://example.com/tray.png)
+";
+
+/// `count` photos of the garden, shaped by their sizes before they load.
+fn garden_photos(count: usize, tag: &str) -> ChatPart {
+    let attachments = (0..count)
+        .map(|at| {
+            let name = format!("garden-{tag}-{at}.jpg");
+            let mut photo = AttachmentData::new(&name, &name, "image/jpeg");
+            photo.url = Some(format!("https://example.com/{name}"));
+            photo.dimensions = Some(egui::vec2(1600.0, 900.0 + 100.0 * at as f32));
+            photo
+        })
+        .collect();
+    ChatPart::Files(rusty_components::ChatFilesPart {
+        id: None,
+        attachments,
+    })
+}
+
+// RC-CHAT-TRANSCRIPT-1.9: an assistant chat of full Markdown and photos, narrowed and then
+// widened by a side panel's drag, shows every frame where it settles: no frame past the end of a
+// conversation that got shorter, none waiting on a third layout pass.
+#[test]
+fn rc_chat_transcript_1_9_markdown_and_photos_hold_still_while_resized() {
+    let mut messages = Vec::new();
+    for turn in 0..3 {
+        messages.push(ChatMessageData::new(
+            format!("ask-{turn}"),
+            Some("me"),
+            "2026-03-02T09:40:00Z",
+            vec![
+                text("Can you write the garden guide with the photos and a table, please?"),
+                garden_photos(2, &format!("ask-{turn}")),
+            ],
+        ));
+        messages.push(ChatMessageData::new(
+            format!("guide-{turn}"),
+            Some("bot"),
+            "2026-03-02T09:41:00Z",
+            vec![text(GUIDE), garden_photos(1, &format!("guide-{turn}"))],
+        ));
+    }
+    let drawn = |harness: &Harness<'_, Host>| -> Vec<(String, egui::Rect)> {
+        crate::drawing::painted_texts(harness)
+            .into_iter()
+            .map(|painted| (painted.text, painted.rect))
+            .chain(
+                crate::drawing::painted_rects(&harness.output().shapes)
+                    .into_iter()
+                    .map(|shape| (String::new(), shape.rect)),
+            )
+            .collect()
+    };
+    for step in [9.0, 15.0, 23.0] {
+        let mut harness = harness(host(messages.clone(), ChatPreset::Assistant));
+        harness.run_steps(8);
+        let mut width = 720.0;
+        for frame in 0..40 {
+            width += if frame < 20 { -step } else { step };
+            harness.set_size(egui::vec2(width, 640.0));
+            harness.step();
+            let first = drawn(&harness);
+            harness.run_steps(4);
+            assert_eq!(
+                first,
+                drawn(&harness),
+                "{step} px a frame, at {width} px wide"
+            );
+        }
+    }
+}

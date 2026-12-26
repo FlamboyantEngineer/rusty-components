@@ -247,3 +247,37 @@ fn a_focused_viewport_draws_a_ring() {
     assert!(harness.has_focus(Role::Region, "Conversation"));
     assert!(rings(&harness) > before);
 }
+
+// RC-MESSAGE-SCROLLER-2.1: rows that get shorter as the scroller widens (text wrapping into fewer
+// lines) never show a frame past the conversation's new end: each frame is where it settles.
+#[test]
+fn widening_never_shows_a_frame_past_the_end() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(320.0, 400.0))
+        .build_ui(|ui| {
+            let items: Vec<ScrollerItem> = (0..12)
+                .map(|n| ScrollerItem::message(format!("m{n}")))
+                .collect();
+            let _ = MessageScroller::new("scroller", &items)
+                .scroll_mode(ScrollerMode::Follow)
+                .height(VIEWPORT)
+                .show(ui, |ui, index| {
+                    // A paragraph whose lines are 20 px tall and 300 px of text wide in all.
+                    let width = ui.available_width();
+                    let lines = (3000.0 / width).ceil();
+                    ui.add_sized(
+                        vec2(width, 20.0 * lines),
+                        egui::Label::new(format!("Row m{index}")),
+                    );
+                });
+        });
+    harness.run_steps(6);
+    let last = |harness: &Harness<'_>| harness.rect_of_label("Row m11");
+    for frame in 1..=20_u8 {
+        harness.set_size(vec2(320.0 + 15.0 * f32::from(frame), 400.0));
+        harness.step();
+        let drawn = last(&harness);
+        harness.run_steps(4);
+        assert_eq!(drawn, last(&harness), "frame {frame}");
+    }
+}

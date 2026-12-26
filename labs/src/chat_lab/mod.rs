@@ -3,6 +3,7 @@
 
 pub(crate) mod agent;
 mod display;
+mod guide;
 mod host;
 mod hosting;
 mod live;

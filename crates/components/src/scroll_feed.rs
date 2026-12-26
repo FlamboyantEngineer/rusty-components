@@ -83,6 +83,10 @@ pub(crate) struct Scrolled {
     pub(crate) by_reader: bool,
     /// The view stands where the feed put it.
     pub(crate) still: bool,
+    /// The content ended above the offset it was drawn at (it got shorter, as text that wraps
+    /// into fewer lines when the feed widens), so the scroll area pulled the view back to the
+    /// end: this frame was drawn past it.
+    pub(crate) clamped: bool,
 }
 
 impl Feed {
@@ -142,6 +146,7 @@ impl Feed {
             at_end: at >= limit - tolerance,
             by_reader: !still && !clamped,
             still,
+            clamped,
         }
     }
 
@@ -164,6 +169,32 @@ impl Feed {
 pub(crate) fn settle(target: Option<f32>, at: f32, limit: f32) -> Option<f32> {
     let target = target?.clamp(0.0, limit);
     ((target - at).abs() > 0.5).then_some(target)
+}
+
+/// The layout passes a feed may need in one frame: when its room changes, the first pass places
+/// bubbles by their new widths, the second settles the scroll position against the rows it
+/// measured, and the third draws them there. egui allows two by default, which shows the second
+/// pass's unsettled picture for a frame (a bounce while a side panel is resized); a feed raises
+/// the context's limit to this, never lowering a host's higher one.
+pub(crate) const SETTLING_PASSES: usize = 3;
+
+/// Lets a frame run [`SETTLING_PASSES`] layout passes.
+pub(crate) fn allow_settling_passes(ctx: &egui::Context) {
+    if ctx.options(|options| options.max_passes.get()) < SETTLING_PASSES {
+        ctx.options_mut(|options| {
+            options.max_passes = std::num::NonZeroUsize::MIN.saturating_add(SETTLING_PASSES - 1);
+        });
+    }
+}
+
+/// Lays the pass out again when it was drawn at an offset the scroll area then `clamped` to the
+/// content's new end, so a feed that got shorter (a widened feed whose text wraps into fewer
+/// lines) is never shown past its end for a frame and then jumps back.
+pub(crate) fn redraw_clamped(ctx: &egui::Context, scrolled: Scrolled, reason: &'static str) {
+    if scrolled.clamped {
+        ctx.request_discard(reason);
+        ctx.request_repaint();
+    }
 }
 
 /// Shows `button` over the feed at `log`, centred 12 px inside its top or bottom edge; tells
