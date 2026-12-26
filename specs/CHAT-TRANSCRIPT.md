@@ -45,8 +45,9 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   ever comes closer to the top.
   The reader's own scroll, or a press on the log, stops it where it is, and no jump button shows while it runs. A reply that fills
   the space below the message is followed to the end from then on. A message sent while
-  `replying` that stopped the running reply (its last reply `Cancelled`), a steer, keeps the
-  view, and the message held at the top, where they are; one sent once the reply ended, such as a queued message sent
+  `replying` that steers keeps the view: one that stopped the running reply (its last reply
+  `Cancelled`), or one the reply took and runs on after (`TranscriptMessage::steer`, the
+  message's `steer` in a chat, RC-CHAT-CONTROLLER-1.9), keeps the view, and the message held at the top, where they are; one sent once the reply ended, such as a queued message sent
   automatically, glides. Scrolling away lets go: the space below then shrinks to what the view
   still shows and never grows back, so scrolling back down stops at the end of the
   conversation. Reaching the bottom follows; removing the anchored message releases its space.

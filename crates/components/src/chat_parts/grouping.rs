@@ -154,6 +154,11 @@ pub(crate) fn describe_tool_group(steps: &[(usize, &ChatPart)], running: bool) -
     }
 }
 
+/// A tool call that runs.
+pub(crate) fn is_call_running(step: &ChatPart) -> bool {
+    matches!(step, ChatPart::ToolCall(call) if call.call.status == ToolCallStatus::Running)
+}
+
 /// A step still at work: reasoning that streams, or a call that waits to run or runs.
 pub(crate) fn is_step_active(step: &ChatPart) -> bool {
     match step {

@@ -1527,7 +1527,8 @@ impl<'a> Chat<'a> {
                     // Its text is read by `texts` below, only once it is announced.
                     let mut message = TranscriptMessage::new(self.origin_of(m), "")
                         .status(m.status)
-                        .error(m.error.as_deref());
+                        .error(m.error.as_deref())
+                        .steer(m.steer);
                     if let Some(author) = m.author_id.as_deref() {
                         message = message.author(
                             self.participant(author)

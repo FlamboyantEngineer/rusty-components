@@ -5,6 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::Ui;
 use rusty_components::{
@@ -90,12 +91,38 @@ pub(crate) fn last_words(messages: &[ChatMessageData]) -> String {
         .unwrap_or_default()
 }
 
+/// The text parts of `message`, joined.
+fn message_text(message: &ChatMessageData) -> String {
+    message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            ChatPart::Text(text) => Some(text.text.trim()),
+            ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The reader's steers a reply took while it ran, by text, as the host's agent reads them.
+type Steers = Arc<Mutex<Vec<String>>>;
+
 /// A reply the service streams.
 struct Reply {
     context: ChatSendContext,
     script: VecDeque<Step>,
     next: f64,
     waiter: Option<(ChatWaiter, Vec<Step>, Vec<Step>)>,
+    /// The steers it took and has not answered yet.
+    steers: Steers,
 }
 
 /// A file the service uploads.
@@ -121,6 +148,9 @@ pub(crate) struct ScriptedAgent {
     clock: Rc<Cell<f64>>,
     /// Holds every reply where it is.
     pub(crate) hold: bool,
+    /// Each new reply takes the reader's steers while it runs (`on_steer`); off, a steer waits
+    /// first in the queue.
+    pub(crate) takes_steers: Rc<Cell<bool>>,
     /// Wall-clock seconds the lab's time starts from.
     start: f64,
 }
@@ -146,9 +176,19 @@ impl ScriptedAgent {
         let sends = Rc::clone(&service);
         let uploads = Rc::clone(&service);
         let time = Rc::clone(&clock);
+        let takes_steers = Rc::new(Cell::new(true));
+        let takes = Rc::clone(&takes_steers);
         let mut turn = 0;
         let controller = ChatController::new(reader, assistant, move |messages, context| {
             turn += 1;
+            let steers = Steers::default();
+            if takes.get() {
+                let inbox = Arc::clone(&steers);
+                context.on_steer(move |message| {
+                    let mut inbox = inbox.lock().unwrap_or_else(PoisonError::into_inner);
+                    inbox.push(message_text(message));
+                });
+            }
             let mut service = sends.borrow_mut();
             let next = service.now + 0.4;
             service.replies.push(Reply {
@@ -156,6 +196,7 @@ impl ScriptedAgent {
                 script: script(messages, turn),
                 next,
                 waiter: None,
+                steers,
             });
         })
         .upload(move |file, context| {
@@ -178,6 +219,7 @@ impl ScriptedAgent {
             service,
             clock,
             hold: false,
+            takes_steers,
             start,
         }
     }
@@ -239,9 +281,29 @@ impl ScriptedAgent {
     }
 }
 
+/// Answers the steers `reply` took before its next step: it notes each one, then goes on with
+/// its script where it was.
+fn take_steers(reply: &mut Reply) {
+    let steers = std::mem::take(&mut *reply.steers.lock().unwrap_or_else(PoisonError::into_inner));
+    if steers.is_empty() {
+        return;
+    }
+    let mut notes = VecDeque::new();
+    for text in &steers {
+        let text = text.trim_end_matches('.');
+        let note = format!("Steered: **{text}**. I'll take that into account as I go on.\n\n");
+        notes.extend(words(&note));
+    }
+    notes.append(&mut reply.script);
+    reply.script = notes;
+}
+
 /// Plays `reply`'s steps due by `now`.
 fn play(reply: &mut Reply, now: f64) {
     while now >= reply.next {
+        if reply.waiter.is_none() {
+            take_steers(reply);
+        }
         if let Some((waiter, approved, denied)) = &mut reply.waiter {
             let next = match waiter.try_take() {
                 None => break,

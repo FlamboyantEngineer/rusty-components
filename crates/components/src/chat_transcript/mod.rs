@@ -58,6 +58,9 @@ pub struct TranscriptMessage<'a> {
     pub text: Cow<'a, str>,
     /// An error, announced in place of the message.
     pub error: Option<Cow<'a, str>>,
+    /// The reader sent it into a reply that runs on after it (a steer): the view stays where it
+    /// is instead of gliding it to the top.
+    pub steer: bool,
 }
 
 impl<'a> TranscriptMessage<'a> {
@@ -69,6 +72,7 @@ impl<'a> TranscriptMessage<'a> {
             status: ChatStatus::Complete,
             text: text.into(),
             error: None,
+            steer: false,
         }
     }
 
@@ -79,6 +83,8 @@ impl<'a> TranscriptMessage<'a> {
         status(status: ChatStatus) = status;
         /// Its error.
         error(error: Option<impl Into<Cow<'a, str>>>) = error.map(Into::into);
+        /// It steers a reply that runs on after it.
+        steer(steer: bool) = steer;
     }
 }
 
@@ -1019,16 +1025,22 @@ impl<'a> ChatTranscript<'a> {
         at
     }
 
-    /// Whether the reader's message at `index` stopped the reply that was running: a steer
-    /// (`isAfterStoppedReply`).
+    /// Whether the reader's message at `index` steers the reply that was running: it went into
+    /// that reply, which runs on after it, or the reply stopped for it (`isSteer`).
     fn steers(&self, memory: &Memory, index: usize) -> bool {
+        let inserted = self
+            .entries
+            .get(index)
+            .and_then(TranscriptEntry::message_ref)
+            .is_some_and(|message| message.steer);
         memory.was_replying
-            && slice_part(self.entries, ..index)
-                .iter()
-                .rev()
-                .filter_map(TranscriptEntry::message_ref)
-                .find(|message| message.origin != ChatOrigin::Sent)
-                .is_some_and(|message| message.status == ChatStatus::Cancelled)
+            && (inserted
+                || slice_part(self.entries, ..index)
+                    .iter()
+                    .rev()
+                    .filter_map(TranscriptEntry::message_ref)
+                    .find(|message| message.origin != ChatOrigin::Sent)
+                    .is_some_and(|message| message.status == ChatStatus::Cancelled))
     }
 
     /// `newMessageAnnouncement` for the message at `index`.

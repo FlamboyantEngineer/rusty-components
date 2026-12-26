@@ -105,7 +105,8 @@ stands), DOM ids, hook classes and caller attributes.
   reasoning alone stays ungrouped; a standalone call or any other part ends the run.
 - **5.2** Running and summary: a group runs (open, "Working…") while the message streams and the
   group ends the message or a step in it is still at work (reasoning streaming, a call pending or
-  running); otherwise it collapses, summed up by how many calls of each kind succeeded and how
+  running), and in a message that no longer streams while a call in it runs (a reply the reader
+  steered, [RC-CHAT-CONTROLLER-1.9](CHAT-CONTROLLER.md)); otherwise it collapses, summed up by how many calls of each kind succeeded and how
   many calls did not: refused, failed, cancelled or left waiting. While its
   latest step is reasoning that streams, it is labelled by that reasoning's title. While a call
   in it runs, its busy indicator is the latest running call's animated glyph
