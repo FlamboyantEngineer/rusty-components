@@ -84,6 +84,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   a filter shows its matches) and report `expanded_changed`, never `menu_action`; their keys
   `ui-tree-expand-all` and `ui-tree-collapse-all` are reserved. `expansion_menu(false)` leaves
   the menu to the owner's entries.
+- **3.11** A `dimmed` row draws its icon and label in the disabled text color and works as before: for
+  a node that is there but out of sight.
 
 ## RC-TREE-4 States and options
 

@@ -43,6 +43,8 @@ const MOST_STEPS: u64 = 100;
 struct Draft {
     text: String,
     edited: bool,
+    /// The text could not be read when Enter or leaving asked for it, and is still as it was then.
+    refused: bool,
     /// The input had focus as the last frame ended.
     focused: bool,
     /// The value and text the draft last showed; another value replaces the draft.
@@ -410,7 +412,10 @@ impl<'a> NumberField<'a> {
         // known.
         let frame_slot = ui.painter().add(egui::Shape::Noop);
         adornment(ui, &start, true);
-        adornment(ui, &end, false);
+        let own_units = self.is_typing_expression(&draft);
+        if !own_units {
+            adornment(ui, &end, false);
+        }
 
         // `.ui-number-field__input { padding: 0 8px }`, the text centred in the frame.
         let text_rect = Rect::from_center_size(
@@ -445,6 +450,7 @@ impl<'a> NumberField<'a> {
         };
         if draft.text != before {
             draft.edited = true;
+            draft.refused = false;
         }
         let typed_text = draft.text.clone();
         if press_on_stepper && focused_before {
@@ -482,6 +488,7 @@ impl<'a> NumberField<'a> {
             }
             commit(*self.value, &mut draft, &mut out_committed);
         }
+        draft.refused |= parsed.is_err() && [enter, submit, left].contains(&true);
         if enter {
             crate::form::request_submit(ui);
         }
@@ -578,7 +585,7 @@ impl<'a> NumberField<'a> {
         // The form around the field says when its validation shows (RC-FORM-1.4).
         let shown = crate::field_value::validation_shown(ui, id, None, changed, focused);
         let (validation, actual) =
-            crate::form::split(shown, self.validate(&draft, parsed, problem));
+            crate::form::split(shown, self.validate(&draft, parsed, problem, focused));
         let frame = control_frame_shapes(
             group,
             &theme,
@@ -591,6 +598,10 @@ impl<'a> NumberField<'a> {
             },
         );
         ui.painter().set(frame_slot, egui::Shape::Vec(frame));
+        // The unit goes or comes back in the next frame.
+        if self.is_typing_expression(&draft) != own_units {
+            ui.ctx().request_repaint();
+        }
         draft.shown = Some((*self.value, self.write(*self.value)));
         draft.focused = focused;
         // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
@@ -634,6 +645,12 @@ impl<'a> NumberField<'a> {
         changed
     }
 
+    /// Whether the text is an expression that says its own units, so that the field's unit makes
+    /// place (RC-NUMBER-FIELD-6.3).
+    fn is_typing_expression(&self, draft: &Draft) -> bool {
+        self.expression.is_some() && draft.edited
+    }
+
     /// The draft's issue, then the value's breach of the rules, then the caller's issues
     /// (RC-NUMBER-FIELD-3.4).
     fn validate(
@@ -641,10 +658,13 @@ impl<'a> NumberField<'a> {
         draft: &Draft,
         parsed: Result<Option<Decimal>, DecimalError>,
         problem: Option<String>,
+        focused: bool,
     ) -> Validation {
         let mut issues = Vec::new();
         let breach = self.rules.check(*self.value);
-        if parsed.is_err() && breach != Some(Breach::NoValues) {
+        // An unfinished expression is not wrong yet (RC-NUMBER-FIELD-6.2).
+        let unfinished = self.is_typing_expression(draft) && focused && !draft.refused;
+        if parsed.is_err() && !unfinished && breach != Some(Breach::NoValues) {
             let problem = problem.unwrap_or_else(|| strings::DECIMAL_UNREADABLE.to_owned());
             issues.push(Issue::error(problem).with_validity(Validity::BadInput));
         } else if let Some(breach) = breach {

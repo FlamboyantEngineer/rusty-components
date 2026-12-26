@@ -139,5 +139,8 @@ An addition of this port, for hosts whose numbers can be typed as a sum or with 
   number: it settles by the rules, commits, and the field shows the number in place of the text.
   Text that spells a decimal is read as before, without the caller.
 - **6.2** Where the caller refuses the text, its message is the field's error (validity `BadInput`),
-  and the text stays with the value as it was. Arrow Up and Down step the number that the text
+  and the text stays with the value as it was. The error shows after Enter or after leaving the
+  field, and goes with the next edit: an unfinished expression is not wrong while it is typed. Arrow Up and Down step the number that the text
   spells.
+- **6.3** The end adornment is not drawn from the first edit until the field shows its number again,
+  so that a unit never stands behind one that is typed.

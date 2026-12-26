@@ -11,7 +11,7 @@ use rusty_components::{
 };
 
 use super::assistive::{ask, reach};
-use super::drawing::painted_rects;
+use super::drawing::{painted_rects, painted_texts};
 use super::support::Drive as _;
 
 /// One field's value and what the field reported.
@@ -910,11 +910,43 @@ fn a_refused_expression_says_why() {
         NumberField::new("Offset", value).expression(&millimetres)
     });
     typed(&mut harness, "Offset", "2 miles");
+    assert_eq!(harness.state().message, None, "not while it is typed");
     harness.press(Key::Enter).run();
     let one = harness.state();
     assert_eq!((one.value, one.commits), (Some(d("1")), 0));
     assert_eq!(one.message.as_deref(), Some("Not a length"));
     assert_eq!(shown(&harness, "Offset"), "2 miles");
+    // The next edit takes the error away, and leaving the field brings it back.
+    typed(&mut harness, "Offset", "2in+");
+    assert_eq!(harness.state().message, None);
+    harness.press(Key::Tab).run();
+    assert_eq!(harness.state().message.as_deref(), Some("Not a length"));
+    harness.focus(Role::SpinButton, "Offset").run();
+    let message = harness.state().message.as_deref();
+    assert_eq!(message, Some("Not a length"), "until it is edited");
+    assert_eq!(harness.state().value, Some(d("1")));
+}
+
+// RC-NUMBER-FIELD-6.3: the unit of the field makes place for those of the expression.
+#[test]
+fn the_unit_is_hidden_while_an_expression_is_typed() {
+    let mut harness = harness(Some(d("1")), |value| {
+        NumberField::new("Offset", value)
+            .end_adornment("mm")
+            .expression(&millimetres)
+    });
+    harness.run();
+    let has_unit =
+        |harness: &Harness<'_, One>| painted_texts(harness).iter().any(|text| text.text == "mm");
+    assert!(has_unit(&harness));
+    typed(&mut harness, "Offset", "2in");
+    assert!(!has_unit(&harness));
+    harness.press(Key::Enter).run();
+    assert!(has_unit(&harness), "beside the result");
+    assert_eq!(shown(&harness, "Offset"), "50.8");
+    typed(&mut harness, "Offset", "3in");
+    harness.press(Key::Escape).run();
+    assert!(has_unit(&harness), "after Escape");
 }
 
 /// Rests the pointer on the button `label` and looks for its tooltip.
