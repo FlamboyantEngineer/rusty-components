@@ -345,6 +345,7 @@ impl<'a> ChatTranscript<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let ctx = ui.ctx().clone();
+        crate::scroll_feed::allow_settling_passes(&ctx);
         let now = ui.input(|i| i.time);
         self.id = ui.make_persistent_id(self.id_salt);
         let memory_id = self.id.with("memory");
@@ -641,6 +642,7 @@ impl<'a> ChatTranscript<'a> {
             (viewport, limit),
             now,
         );
+        crate::scroll_feed::redraw_clamped(&ctx, scrolled, "chat transcript ends above its view");
         if let Some(to) = settle(target, scrolled_to, limit) {
             next = to;
             // A glide to the end moves on over the next frames; one that brings a message to the

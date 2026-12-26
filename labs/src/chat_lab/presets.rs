@@ -45,7 +45,7 @@ struct History {
 }
 
 impl History {
-    fn load(&mut self, prefix: &str) {
+    fn load(&mut self, ctx: &egui::Context, prefix: &str, guide_first: bool) {
         let mut add = |title: &str, messages: Vec<ChatMessageData>| {
             let id = format!("{prefix}-{}", self.rows.len());
             self.rows.push(ChatConversation::new(id, title));
@@ -53,6 +53,10 @@ impl History {
                 .push(PeopleHost::new(messages, Some((PLANNER, &PLANNER_REPLIES))));
         };
         add("Add a dark mode toggle", super::look::look_reply().into());
+        add(super::guide::TITLE, super::guide::messages(ctx));
+        if guide_first {
+            self.open = 1;
+        }
         for (title, time, reply) in [
             (
                 "Plan a weekend in Lisbon",
@@ -116,9 +120,16 @@ impl History {
     }
 
     /// The open conversation's chat, or `None` while no conversation is open.
-    fn show(&mut self, ui: &mut Ui, picker: &'static str, height: f32) -> Option<ChatResponse> {
+    /// The docked assistant opens the guide (`guide_first`), to resize Markdown and pictures.
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        picker: &'static str,
+        height: f32,
+        guide_first: bool,
+    ) -> Option<ChatResponse> {
         if self.rows.is_empty() {
-            self.load(picker);
+            self.load(ui.ctx(), picker, guide_first);
         }
         for (row, host) in self.rows.iter_mut().zip(&mut self.hosts) {
             host.tick(ui);
@@ -294,7 +305,7 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Presets",
-        "Standard shows a group conversation. Assistant includes a model picker, commands and sending options. Open Chat history next to New chat and start typing to filter recent titles. Try “Sunday” to find a long title by its ending. Use the arrow keys and Enter to switch chats. Each keeps its draft. The magnifying glass in the header searches the open conversation. Try the same menu in the docked assistant below.",
+        "Standard shows a group conversation. Assistant includes a model picker, commands and sending options. Open Chat history next to New chat and start typing to filter recent titles. Try “Sunday” to find a long title by its ending. Use the arrow keys and Enter to switch chats. Each keeps its draft. The magnifying glass in the header searches the open conversation. Try the same menu in the docked assistant below, which opens a guide in full Markdown with photos: drag the dock's edge and the messages rewrap without jumping.",
         |ui| {
             let [assistant, docked] = &mut state.assistants;
             let column = ((ui.available_width() - 16.0) / 2.0).max(320.0);
@@ -328,7 +339,8 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
                                 .show(ui);
                         standard.apply(&out, ui);
                     } else {
-                        if let Some(out) = assistant.show(ui, "lab-preset-assistant-picker", 560.0)
+                        if let Some(out) =
+                            assistant.show(ui, "lab-preset-assistant-picker", 560.0, false)
                         {
                             record_header(&mut logs[0], &out);
                         }
@@ -345,7 +357,9 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
                     .show(ui, |pane| {
                         pane.content(|ui| {
                             let height = ui.available_height();
-                            if let Some(out) = docked.show(ui, "lab-preset-docked-picker", height) {
+                            if let Some(out) =
+                                docked.show(ui, "lab-preset-docked-picker", height, true)
+                            {
                                 record_header(&mut logs[1], &out);
                             }
                         });

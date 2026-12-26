@@ -366,6 +366,7 @@ impl<'a> MessageScroller<'a> {
     ) -> ScrollerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let ctx = ui.ctx().clone();
+        crate::scroll_feed::allow_settling_passes(&ctx);
         let memory_id = id.with("memory");
         let mut memory: Memory = ctx
             .data_mut(|d| d.remove_temp(memory_id))
@@ -518,6 +519,7 @@ impl<'a> MessageScroller<'a> {
         };
         let target = memory.target(anchor_top, limit, scrolled.still, &measured_top);
         let mut next = at;
+        crate::scroll_feed::redraw_clamped(&ctx, scrolled, "message scroller ends above its view");
         if let Some(to) = settle(target, at, limit) {
             next = to;
             ctx.request_discard("message scroller settles its scroll position");

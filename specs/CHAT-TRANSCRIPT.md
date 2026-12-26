@@ -67,6 +67,13 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   `Framed` draws the canvas in a 1 px border with the radius.
 - **1.8** `overlay` draws over the log. `inert` makes the log unavailable (drawn disabled, no
   scrolling, no jump controls), pauses read reports and holds announcements until it ends.
+- **1.9** Resizing: while the transcript's width changes (a side panel dragged, a window
+  resized), every frame shows the messages where they settle, whatever they hold (Markdown,
+  tables, code, pictures). A frame drawn at an offset past the content's new end (text that
+  wraps into fewer lines as the transcript widens) is laid out again at that end, and the
+  transcript raises egui's `max_passes` to at least 3, never lowering a host's own: one pass
+  places end bubbles by their new widths (RC-BUBBLE-1.3), one settles the scroll position against
+  the rows it measured and one draws them there.
 
 ## RC-CHAT-TRANSCRIPT-2 Message
 

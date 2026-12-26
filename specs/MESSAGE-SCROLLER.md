@@ -37,6 +37,9 @@ caller attributes.
   up the reserve or the reader returns to the end. A reader scrolling away keeps their place as
   the reply grows; an offset past the previous frame's end that egui clamps before the content
   grows is not the reader's scroll.
+  A frame drawn past the content's new end (the rows got shorter as the scroller widened) is
+  laid out again at that end, and the scroller raises egui's `max_passes` to at least 3, as the
+  chat transcript does (RC-CHAT-TRANSCRIPT-1.9), so a resize never shows a frame off its place.
 - **2.2** Opening, history and jump buttons: `default_position` is `ScrollerOpening::End` (the
   default), `Start`, or `LastAnchor` (the latest marked row at the top of the view, as far as the
   scroll range allows). The opening position is held against the rows' measured heights until it
