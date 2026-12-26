@@ -788,7 +788,8 @@ fn marked_in(harness: &Harness<'_>, part: &str) -> Vec<Vec<String>> {
 }
 
 // RC-CHAT-5.3, RC-MARKDOWN-2.21, RC-TEXT-MATCH-2.5: the search marks the words themselves wherever
-// a message shows them: prose, links, inline code, table cells, reference chips and code parts.
+// a message shows them: prose, links, inline and fenced code, table cells, reference chips and code
+// parts.
 #[test]
 fn rc_chat_5_3_search_marks_the_words_where_they_show() {
     let mut harness = Harness::builder()
@@ -800,7 +801,8 @@ fn rc_chat_5_3_search_marks_the_words_where_they_show() {
                 Some("ana"),
                 "2026-03-02T09:40:00Z",
                 "See [the harbour map](https://example.com/map) at the `harbour-pass` gate.\n\n\
-                 | Stop | Note |\n| --- | --- |\n| Harbour | Ferry |",
+                 | Stop | Note |\n| --- | --- |\n| Harbour | Ferry |\n\n\
+                 ```\nberth = harbour\n```",
             );
             let question = "Is TRIP-4 near the harbour?";
             let mut token = MessageToken::new(TokenKind::Reference, "trip-4", "TRIP-4");
@@ -848,6 +850,11 @@ fn rc_chat_5_3_search_marks_the_words_where_they_show() {
     assert!(
         marked_in(&harness, "Harbour").contains(&vec!["Harbour".to_owned()]),
         "the table cell"
+    );
+    assert_eq!(
+        marked_in(&harness, "berth ="),
+        [vec!["harbour".to_owned()]],
+        "the fenced code"
     );
     assert_eq!(
         marked_in(&harness, "Harbour walk"),
