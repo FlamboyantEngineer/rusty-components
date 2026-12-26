@@ -137,6 +137,32 @@ fn rows_select_and_activate() {
     assert_eq!(harness.state().actions, ["roots"]);
 }
 
+// RC-TREE-3.11: a dimmed row has a grey label and is activated as any other.
+#[test]
+fn a_dimmed_row_is_greyed_and_still_works() {
+    let mut harness = Harness::new_ui_state(
+        |ui, actions: &mut Vec<String>| {
+            let nodes = [
+                TreeNode::new("lid", "Lid").dimmed(true).link(true),
+                TreeNode::new("base", "Base").link(true),
+            ];
+            let mut state = TreeState::default();
+            let shown = Tree::new("parts", "Parts").show(ui, &nodes, &mut state, |_, _| ());
+            actions.extend(shown.action);
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let color = |harness: &Harness<'_, Vec<String>>, text: &str| {
+        super::drawing::painted_text(harness, text).color
+    };
+    assert_eq!(color(&harness, "Lid"), theme.disabled(theme.text()));
+    assert_eq!(color(&harness, "Base"), theme.text());
+    harness.click(Role::TreeItem, "Lid").run();
+    assert_eq!(harness.state().as_slice(), ["lid"]);
+}
+
 // RC-TREE-5.1, RC-TREE-5.2: checkboxes select a branch and its enabled children, and a branch
 // with some selected shows mixed.
 #[test]

@@ -302,6 +302,7 @@ pub struct ListRow<'a> {
     action: bool,
     current: bool,
     enabled: bool,
+    dimmed: bool,
     variant: RowVariant,
     header: String,
     footer: String,
@@ -325,6 +326,7 @@ impl<'a> ListRow<'a> {
             action: false,
             current: false,
             enabled: true,
+            dimmed: false,
             variant: RowVariant::Default,
             header: String::new(),
             footer: String::new(),
@@ -372,6 +374,9 @@ impl<'a> ListRow<'a> {
         current(current: bool) = current;
         /// Disables the row (RC-LIST-ROW-2.6).
         enabled(enabled: bool) = enabled;
+        /// Greys the title of a row that still works, for what is there but out of sight
+        /// (RC-LIST-ROW-2.14).
+        dimmed(dimmed: bool) = dimmed;
     }
 
     /// `Danger` for semantic emphasis, such as an overdue item (RC-LIST-ROW-2.7).
@@ -626,7 +631,11 @@ impl ListUi<'_> {
             0.0
         };
         let primary_width = (right - primary_left - trail_room).max(0.0);
-        let color = if enabled { theme.text() } else { theme.muted() };
+        let color = match (enabled, row.dimmed) {
+            (true, false) => theme.text(),
+            (true, true) => theme.disabled(theme.text()),
+            (false, _) => theme.muted(),
+        };
         let layout = row
             .content
             .layout(self.ui, primary_width - 2.0 * pad_x, color);

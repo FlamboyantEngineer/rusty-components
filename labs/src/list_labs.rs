@@ -154,7 +154,7 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
         ui,
         "Leading controls",
         "A show switch before each name, in a plain, a bordered and a muted row. Tab goes from the \
-         switch to its row; the rows keep one tab stop between them.",
+         switch to its row; the rows keep one tab stop between them. A hidden crop is dimmed.",
         |ui| {
             List::new("leading")
                 .label("Crops on the map")
@@ -171,6 +171,7 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
                             .meta(meta)
                             .variant(variant)
                             .size(Size::Sm)
+                            .dimmed(!shown)
                             .action();
                         let (switched, row, ()) = list.row_between(
                             row,

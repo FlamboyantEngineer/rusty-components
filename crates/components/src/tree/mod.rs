@@ -63,6 +63,8 @@ pub struct TreeNode {
     pub has_children: bool,
     /// The row cannot be selected, activated or expanded (RC-TREE-3.2).
     pub disabled: bool,
+    /// The label and icon are greyed, and the row still works (RC-TREE-3.11).
+    pub dimmed: bool,
     /// The row is marked new (RC-TREE-3.7).
     pub new: bool,
     /// The row is a link: activating it navigates (RC-TREE-3.4).
@@ -97,6 +99,9 @@ impl TreeNode {
         /// Cannot be selected, activated or expanded.
         #[must_use]
         disabled(disabled: bool) = disabled;
+        /// Greyed, though the row still works.
+        #[must_use]
+        dimmed(dimmed: bool) = dimmed;
         /// Marked new.
         #[must_use]
         new_mark(new: bool) => new = new;
@@ -1048,7 +1053,7 @@ impl<'a> Tree<'a> {
             );
         });
         let center = rect.center().y;
-        let text_color = if node.disabled && !self.picker {
+        let text_color = if node.dimmed || (node.disabled && !self.picker) {
             theme.disabled(theme.text())
         } else {
             Theme::mix(Color32::TRANSPARENT, theme.text(), opacity)

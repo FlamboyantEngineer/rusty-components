@@ -105,3 +105,42 @@ and glyphs of the caller's own on the step buttons (3.6).
 - **4.4** `enabled(false)` dims the field and refuses typing, steps and focus but keeps the
   draft; `read_only` keeps the text selectable and copyable, refuses edits and steps and dashes
   the frame. Neither is ever dirty.
+- **4.5** The input stays inside the frame at every size, so a small field in a dense row takes
+  no more height than it shows.
+
+## RC-NUMBER-FIELD-5 Increments
+
+An addition of this port: ui-components' field steps by its grid alone.
+
+- **5.1** `increment` is how far one press of an arrow key or a step button moves the value, apart
+  from the grid of `step`. The value moves from where it is (`12.7` by 1 gives `13.7`), and the
+  result settles as a typed value does. Typed values are not rounded to it. A field without one
+  steps as RC-NUMBER-FIELD-3.5 says. An empty field starts as there.
+- **5.2** `fine_increment` is how far a press goes while Shift is held, for the buttons and for
+  Shift+Arrow Up and Down. A field without one ignores Shift, as before. The components have no
+  single meaning for Shift: it makes a step coarser in the color field, the diagram canvas, the dock
+  panel's edge and the chart's range, and finer at the PDF viewer's panel edge. Here it is finer, and
+  only where a field asks for it.
+- **5.3** With an `increment` each step button that can step has a tooltip with its name and the
+  signed distances: `Increase Offset X: +1 mm, with Shift +0.1 mm`. The unit is the end adornment.
+- **5.4** `stepper(Stepper::Turn)` is for an angle that grows counterclockwise. The button at the
+  start has a counterclockwise arrow, is named `Turn <label> counterclockwise` and steps up. The
+  one at the end has a clockwise arrow, is named `Turn <label> clockwise` and steps down.
+  `Stepper::Amount`, the default, has minus at the start and plus at the end.
+- **5.5** Each press is one commit, so a caller that records commits undoes one press at a time.
+  Holding a button down does not repeat.
+
+## RC-NUMBER-FIELD-6 Expressions
+
+An addition of this port, for hosts whose numbers can be typed as a sum or with a unit.
+
+- **6.1** `expression` reads typed text that spells no decimal. The caller works out its number, such as
+  `53.8` for `2in + 3mm` in a field in millimetres. Enter or leaving the field reads it as a typed
+  number: it settles by the rules, commits, and the field shows the number in place of the text.
+  Text that spells a decimal is read as before, without the caller.
+- **6.2** Where the caller refuses the text, its message is the field's error (validity `BadInput`),
+  and the text stays with the value as it was. The error shows after Enter or after leaving the
+  field, and goes with the next edit: an unfinished expression is not wrong while it is typed. Arrow Up and Down step the number that the text
+  spells.
+- **6.3** The end adornment is not drawn from the first edit until the field shows its number again,
+  so that a unit never stands behind one that is typed.
