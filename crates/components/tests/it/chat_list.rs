@@ -672,3 +672,151 @@ fn rc_chat_list_1_7_the_focused_row_stays_out_of_view() {
     harness.press(Key::ArrowDown).run_steps(3);
     assert_eq!(focused_row(&harness).as_deref(), Some("Note 001"));
 }
+
+// RC-FOCUS-2.5: a conversation says which of how many it is.
+#[test]
+fn conversations_tell_their_place() {
+    let mut harness = harness(host());
+    harness.run();
+    let count = harness.state().conversations.len();
+    let places: Vec<_> = harness
+        .query_all_by_role(Role::Row)
+        .map(|row| row.accesskit_node().data().position_in_set())
+        .collect();
+    assert_eq!(places, (0..count).map(Some).collect::<Vec<_>>());
+    let list = harness.get_by_role(Role::Grid);
+    assert_eq!(list.accesskit_node().data().size_of_set(), Some(count));
+}
+
+// RC-CHAT-LIST-6.2: the words of a search are found in any order, across the title and the last
+// message together and without accents.
+#[test]
+fn a_search_finds_words_of_the_title_and_the_message() {
+    let mut searching = host();
+    searching.search = true;
+    let last = searching.conversations.pop().expect("Sam's conversation");
+    searching.conversations = vec![last.last_message("See you at the café")];
+    let mut harness = harness(searching);
+    harness.run_steps(2);
+    let search = "Search conversations";
+    harness.click(Role::SearchInput, search).run_steps(2);
+    harness
+        .type_in(Role::SearchInput, search, "cafe rivera")
+        .run_steps(2);
+    assert_eq!(row_labels(&harness).len(), 1);
+    harness
+        .type_in(Role::SearchInput, search, " tea")
+        .run_steps(2);
+    assert_eq!(row_labels(&harness), Vec::<String>::new());
+}
+
+/// The filled boxes of a loading list `tall` points tall and at least `wide` wide, in order.
+fn placeholders(rows: rusty_components::ChatListLoadingRows, size: egui::Vec2) -> Vec<egui::Rect> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(360.0, 520.0))
+        .build_ui(move |ui| {
+            let _ = ChatList::new("chats", &[])
+                .loading(Some(ListLoading::Loading))
+                .loading_rows(rows)
+                .now(NOW)
+                .show(ui);
+        });
+    harness.run_steps(2);
+    super::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .filter(|rect| rect.stroke.width <= 0.0 && rect.fill.a() > 0)
+        .map(|rect| rect.rect)
+        .filter(|rect| (rect.height() - size.y).abs() < 0.1 && rect.width() >= size.x - 0.1)
+        .filter(|rect| rect.width() < 330.0)
+        .collect()
+}
+
+// RC-CHAT-LIST-8.1: the placeholder rows stand where the rows they stand for will: as far apart,
+// each text bar in the middle of its row.
+#[test]
+fn rc_chat_list_placeholders_stand_like_rows() {
+    use rusty_components::ChatListLoadingRows;
+    let titled = |id: &str| ChatConversation::new(id, id).glyph(Glyph::ChatBubbleLeft);
+    let mut real = harness(Host {
+        conversations: vec![titled("maps"), titled("tents")],
+        ..Host::default()
+    });
+    real.run_steps(2);
+    let tops: Vec<f32> = real
+        .query_all_by_role(Role::Row)
+        .map(|row| row.rect().top())
+        .collect();
+    let apart = tops[1] - tops[0];
+
+    let middle = |rect: &egui::Rect| rect.center().y;
+    let icons = placeholders(ChatListLoadingRows::Icons, egui::vec2(18.0, 18.0));
+    // `height: 0.8em` of 14 or 13 px type.
+    let line = 0.8 * rusty_theme::Theme::of_ctx(&real.ctx).tokens.font_size;
+    let bars = placeholders(ChatListLoadingRows::Icons, egui::vec2(60.0, line));
+    assert!(icons.len() > 1, "{icons:?}");
+    assert_eq!(icons.len(), bars.len(), "{icons:?} {bars:?}");
+    for (icon, bar) in icons.iter().zip(&bars) {
+        assert!((middle(icon) - middle(bar)).abs() < 1.0, "{icon:?} {bar:?}");
+    }
+    for pair in icons.windows(2) {
+        let step = middle(&pair[1]) - middle(&pair[0]);
+        assert!((step - apart).abs() < 0.5, "{step}, rows {apart}");
+    }
+    // Two lines beside an avatar stand above and below its middle.
+    let avatars = placeholders(ChatListLoadingRows::Avatars, egui::vec2(32.0, 32.0));
+    let first_lines = placeholders(ChatListLoadingRows::Avatars, egui::vec2(60.0, line));
+    let previews = placeholders(ChatListLoadingRows::Avatars, egui::vec2(60.0, line * 0.8));
+    assert!(avatars.len() > 1, "{avatars:?}");
+    for ((avatar, title), preview) in avatars.iter().zip(&first_lines).zip(&previews) {
+        assert!(
+            (title.bottom() + 1.0 - middle(avatar)).abs() < 0.5,
+            "{avatar:?} {title:?}"
+        );
+        assert!(
+            (preview.top() - 3.0 - middle(avatar)).abs() < 0.5,
+            "{avatar:?} {preview:?}"
+        );
+    }
+    for pair in avatars.windows(2) {
+        let step = middle(&pair[1]) - middle(&pair[0]);
+        assert!((step - 37.0).abs() < 0.5, "36 px and the 1 px gap: {step}");
+    }
+}
+
+// RC-CHAT-LIST-2.3: a row held by the pointer, or with its menu open, keeps the hover fill where
+// the pointer is elsewhere.
+#[test]
+fn a_held_row_and_one_with_its_menu_keep_the_fill() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    let hover = rusty_theme::Theme::of_ctx(&harness.ctx).hover();
+    let ana = row_rect(&harness, "Ana Lopez");
+    let away = egui::pos2(ana.center().x, 500.0);
+    // Held at its edge, then 3 px outside: still the row's press.
+    let edge = ana.center_top() + egui::vec2(0.0, 1.0);
+    let outside = edge - egui::vec2(0.0, 4.0);
+    harness.hover_at(edge);
+    harness.drag_at(edge);
+    harness.run_steps(2);
+    harness.hover_at(outside);
+    harness.run_steps(2);
+    assert_eq!(fill_over(&harness, ana), Some(hover), "held");
+    harness.drop_at(outside);
+    harness.run_steps(2);
+    assert_eq!(fill_over(&harness, ana), None, "let go");
+
+    harness.hover_at(ana.center());
+    harness.run_steps(2);
+    for pressed in [true, false] {
+        harness.event(super::support::button_event(
+            ana.center(),
+            egui::PointerButton::Secondary,
+            pressed,
+        ));
+        harness.run_steps(2);
+    }
+    harness.get_by_role_and_label(Role::MenuItem, "Rename");
+    harness.hover_at(away);
+    harness.run_steps(2);
+    assert_eq!(fill_over(&harness, ana), Some(hover), "its menu is open");
+}

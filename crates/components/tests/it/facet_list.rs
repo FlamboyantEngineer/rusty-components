@@ -193,3 +193,25 @@ fn a_held_space_ticks_a_value_once() {
     }
     assert_eq!(*harness.state(), ["done"]);
 }
+
+// RC-FACET-LIST-1.3: the search finds every word, in any order, without accents; one without words
+// narrows nothing.
+#[test]
+fn search_finds_every_word_without_accents() {
+    let options: Vec<FacetOption> = ["Café", "New York", "Saint-Étienne"]
+        .map(|label| FacetOption::new(label, label))
+        .to_vec();
+    let found = |query: &str| -> Vec<String> {
+        let page = list_facet_options(&options, query, None, 5, 0);
+        page.shown
+            .iter()
+            .map(|option| option.label.clone())
+            .collect()
+    };
+    assert_eq!(found("cafe"), ["Café"]);
+    assert_eq!(found("york new"), ["New York"]);
+    assert_eq!(found("new  york"), ["New York"]);
+    assert_eq!(found("saint etienne"), ["Saint-Étienne"]);
+    assert_eq!(found("york paris"), [""; 0]);
+    assert_eq!(found(" - ").len(), 3);
+}

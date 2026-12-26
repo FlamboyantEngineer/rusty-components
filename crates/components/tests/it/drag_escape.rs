@@ -1,7 +1,8 @@
-//! Escape abandons a pointer drag in every widget that reorders or moves things by pointer: the
-//! same drag, let go, moves the item, so each test proves both.
+//! Escape abandons a pointer drag in every widget that reorders or moves things by pointer, and so
+//! does disabling the widget meanwhile: the same drag, let go, moves the item, so each test proves
+//! all three.
 
-use std::collections::BTreeSet;
+use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 
 use egui::{Event, Key, Modifiers, Pos2, Rect, Ui, vec2};
 use egui_kittest::{
@@ -9,29 +10,53 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    DashboardGrid, DashboardItem, Date, DragTrigger, EditorStep, FileUpload, FileUploadItem,
-    ListView, ListViewEntry, ListViewItem, Orientation, SplitTabs, SplitTabsNode, StepColumn,
-    StepListEditor, Table, TableColumn, TableState, Tabs, Timeline, TimelineItem, TimelineRow,
-    TimelineScale,
+    Board, BoardColumn, DashboardGrid, DashboardItem, Date, Dialog, DialogSize, DragTrigger,
+    EditorStep, FileUpload, FileUploadItem, ListView, ListViewEntry, ListViewItem, Orientation,
+    SplitTabs, SplitTabsNode, StepColumn, StepListEditor, Table, TableColumn, TableState, Tabs,
+    Timeline, TimelineItem, TimelineRow, TimelineScale,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, focused_label, primary};
+
+/// What happens to a drag before the button is let go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Meanwhile {
+    Nothing,
+    Escape,
+    Disabled,
+}
 
 /// How often `show` reports a move (it returns whether it did) when what `ends` finds first is
-/// dragged onto what it finds second, pressing Escape before letting go when `escape` is set.
+/// dragged onto what it finds second, with `meanwhile` before letting go.
 fn moves(
-    escape: bool,
+    meanwhile: Meanwhile,
     mut show: impl FnMut(&mut Ui) -> bool,
     ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
 ) -> usize {
+    let enabled = Rc::new(Cell::new(true));
+    let shown = Rc::clone(&enabled);
     let mut harness = Harness::builder()
         .with_size(vec2(800.0, 500.0))
         .build_ui_state(
-            move |ui, count: &mut usize| *count += usize::from(show(ui)),
+            move |ui, count: &mut usize| {
+                let moved = ui.add_enabled_ui(shown.get(), &mut show).inner;
+                *count += usize::from(moved);
+            },
             0,
         );
-    harness.run_steps(2);
-    let (from, to) = ends(&harness);
+    drag(&mut harness, meanwhile, &enabled, ends);
+    *harness.state()
+}
+
+/// The drag of [`moves`], which clears `enabled` to disable the widget.
+fn drag(
+    harness: &mut Harness<'_, usize>,
+    meanwhile: Meanwhile,
+    enabled: &Cell<bool>,
+    ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
+) {
+    harness.run_steps(6);
+    let (from, to) = ends(harness);
     harness.event(Event::PointerMoved(from));
     harness.run_steps(2);
     harness.event(primary(from, true));
@@ -40,25 +65,60 @@ fn moves(
         harness.event(Event::PointerMoved(from.lerp(to, f32::from(step) / 5.0)));
         harness.run_steps(2);
     }
-    if escape {
+    enabled.set(meanwhile != Meanwhile::Disabled);
+    harness.run_steps(2);
+    if meanwhile == Meanwhile::Escape {
         harness.press(Key::Escape).run_steps(2);
         // The button is still down: the drag does not come back.
         harness.event(Event::PointerMoved(to + vec2(1.0, 1.0)));
         harness.run_steps(2);
     }
     harness.event(primary(to, false));
-    harness.run_steps(2);
-    harness.run_steps(2);
-    *harness.state()
+    harness.run_steps(4);
 }
 
-/// Asserts that the drag moves something once, and nothing when Escape ends it.
+/// Asserts that the drag moves something once, and nothing when Escape ends it or the widget is
+/// disabled under it (RC-FOCUS-3.4); in a dialog that Escape is the drag's alone, and the next one
+/// closes the dialog (RC-OVERLAY-2.1).
 fn assert_escape_abandons(
     show: impl FnMut(&mut Ui) -> bool + Clone,
     ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
 ) {
-    assert_eq!(moves(false, show.clone(), &ends), 1, "the drag moves");
-    assert_eq!(moves(true, show, &ends), 0, "Escape abandons it");
+    let count = |meanwhile| moves(meanwhile, show.clone(), &ends);
+    assert_eq!(count(Meanwhile::Nothing), 1, "the drag moves");
+    assert_eq!(count(Meanwhile::Escape), 0, "Escape abandons it");
+    assert_eq!(count(Meanwhile::Disabled), 0, "disabling abandons it");
+    let (mut in_dialog, open) = in_dialog(show);
+    drag(&mut in_dialog, Meanwhile::Escape, &Cell::new(true), &ends);
+    assert_eq!(*in_dialog.state(), 0, "Escape abandons it in a dialog");
+    assert!(open.get(), "the dialog stays open");
+    in_dialog.press(Key::Escape).run_steps(3);
+    assert!(!open.get(), "the next Escape is the dialog's");
+}
+
+/// `show` in a dialog, counting its moves, and whether the dialog is open.
+fn in_dialog<'a>(
+    mut show: impl FnMut(&mut Ui) -> bool + 'a,
+) -> (Harness<'a, usize>, Rc<Cell<bool>>) {
+    let open = Rc::new(Cell::new(true));
+    let shared = Rc::clone(&open);
+    let harness = Harness::builder()
+        .with_size(vec2(1000.0, 800.0))
+        .build_ui_state(
+            move |ui, count: &mut usize| {
+                let mut open = shared.get();
+                let _ = Dialog::new("host").title("Host").size(DialogSize::Xl).show(
+                    ui.ctx(),
+                    &mut open,
+                    |ui, _| {
+                        *count += usize::from(show(ui));
+                    },
+                );
+                shared.set(open);
+            },
+            0,
+        );
+    (harness, open)
 }
 
 /// The far corner of `rect`, inside it.
@@ -366,6 +426,16 @@ mod diagram {
         });
     }
 
+    // RC-DIAGRAM-CANVAS-5.1, RC-OVERLAY-2.1: the port keeps the keyboard.
+    #[test]
+    fn escape_gives_up_a_connection_begun_by_keyboard_and_no_dialog() {
+        assert_keys_keep_the_dialog(
+            canvas(|shown| shown.connected.is_some()),
+            ("Inlet, Port", "Inlet, Port"),
+            &[Key::Enter, Key::Escape],
+        );
+    }
+
     // RC-DIAGRAM-CANVAS-5.3, RC-FOCUS-3.2
     #[test]
     fn escape_abandons_a_palette_drag() {
@@ -435,4 +505,203 @@ fn escape_abandons_a_swipe() {
             (from, from - vec2(200.0, 0.0))
         },
     );
+}
+
+/// A board of two columns whose card "Pears" stands in the first; `gone` takes it away and
+/// `locked` turns the moves off once a drag is under way.
+fn board(gone: bool, locked: bool) -> impl FnMut(&mut Ui) -> bool + Clone {
+    let mut frames = 0;
+    move |ui| {
+        frames += 1;
+        // The drag of [`moves`] is under way by then.
+        let late = frames > 14;
+        let columns = [
+            BoardColumn::new("todo", "To do"),
+            BoardColumn::new("done", "Done"),
+        ];
+        let cards: &[&str] = if gone && late {
+            &["Plums"]
+        } else {
+            &["Pears", "Plums"]
+        };
+        Board::new(
+            "Fruit",
+            &columns,
+            cards,
+            |card: &&str| (*card).to_owned(),
+            |_: &&str| "todo".to_owned(),
+        )
+        .reorder(!(locked && late))
+        .show(ui, |ui, card, _| {
+            ui.label(*card);
+        })
+        .moved
+        .is_some()
+    }
+}
+
+/// From the card to the empty column.
+fn to_done(harness: &Harness<'_, usize>) -> (Pos2, Pos2) {
+    // The column's title; its list of cards has the same name.
+    let titles = harness.query_all_by_label("Done").next();
+    let done = titles.map_or(Pos2::ZERO, |title| title.rect().center());
+    let pears = harness.get_by_role_and_label(egui::Role::Row, "Pears");
+    (pears.rect().center(), done + vec2(0.0, 60.0))
+}
+
+// RC-BOARD-2.2, RC-FOCUS-3.4
+#[test]
+fn escape_abandons_a_card_drag() {
+    assert_escape_abandons(board(false, false), to_done);
+}
+
+// RC-FOCUS-3.4
+#[test]
+fn a_card_that_left_or_was_locked_is_not_moved() {
+    for (gone, locked) in [(true, false), (false, true)] {
+        assert_eq!(moves(Meanwhile::Nothing, board(gone, locked), to_done), 0);
+    }
+}
+
+/// Presses `keys` one after another on what `show` draws in a dialog, from the widget called
+/// `start` (a table's row is pressed first), then asserts that the last, an Escape, was taken by
+/// what was under way: focus is on `end`, the dialog stays open and the next Escape closes it.
+fn assert_keys_keep_the_dialog(
+    show: impl FnMut(&mut Ui) -> bool,
+    (start, end): (&str, &str),
+    keys: &[Key],
+) {
+    let (mut harness, open) = in_dialog(show);
+    harness.run_steps(6);
+    if let Some(row) = harness.query_by_role_and_label(egui::Role::RowHeader, start) {
+        row.click();
+    } else if let Some(row) = harness.query_by_role_and_label(egui::Role::Row, start) {
+        row.focus();
+    } else {
+        harness.focus_label(start);
+    }
+    harness.run_steps(2);
+    for key in keys {
+        harness.press(*key).run_steps(3);
+    }
+    assert_eq!(*harness.state(), 0, "{start}: nothing moved");
+    assert!(open.get(), "{start}: the dialog stays open");
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some(end),
+        "{start}: the focus"
+    );
+    harness.press(Key::Escape).run_steps(3);
+    assert!(!open.get(), "{start}: the next Escape is the dialog's");
+}
+
+// RC-OVERLAY-2.1, RC-TABLE-4.3, RC-TABLE-5.1, RC-TABLE-11.3, RC-LIST-ROW-3.5: the Escape that ends
+// a keyboard move, a column resize or a cell edit leaves the dialog around it open.
+#[test]
+fn escape_ends_a_keyboard_edit_and_no_dialog() {
+    let mut state = TableState::default();
+    let table = move |ui: &mut Ui| {
+        let rows = ["a", "b", "c"].map(str::to_owned);
+        let columns: Vec<_> = columns()
+            .into_iter()
+            .map(|column| column.editable(true).resizable(true))
+            .collect();
+        Table::new("table", &rows, &columns, String::clone)
+            .reorder(Some(DragTrigger::Handle))
+            .show(ui, &mut state)
+            .row_move
+            .is_some()
+    };
+    let moving = [Key::Enter, Key::ArrowDown, Key::Escape];
+    let editing = [Key::ArrowRight, Key::ArrowRight, Key::F2, Key::Escape];
+    let from_row = [&[Key::ArrowRight], &moving[..]].concat();
+    assert_keys_keep_the_dialog(table.clone(), ("a Name", "Drag a Name"), &from_row);
+    assert_keys_keep_the_dialog(table.clone(), ("a Name", "a Name"), &editing);
+    let resizing = [
+        Key::ArrowUp,
+        Key::ArrowRight,
+        Key::Enter,
+        Key::ArrowRight,
+        Key::Escape,
+    ];
+    assert_keys_keep_the_dialog(table, ("a Name", "Resize Name"), &resizing);
+    let list = |ui: &mut Ui| {
+        let rows = ["Apples", "Pears"].map(|name| ListViewItem::new(name, name).into());
+        ListView::new("list")
+            .reorder(Some(DragTrigger::Handle))
+            .show(ui, &rows, &mut BTreeSet::new(), |_, _| ())
+            .moved
+            .is_some()
+    };
+    assert_keys_keep_the_dialog(list, ("Apples", "Drag Apples"), &from_row);
+}
+
+/// Holds what `from` finds over what `to` finds and lets every frame the page asks for pass:
+/// [`Harness::run`] fails when a page never comes to rest. Gives the frames of the last hold.
+fn frames_while_held(show: impl FnMut(&mut Ui) + 'static, from: &str, to: Option<&str>) -> u64 {
+    let mut show = show;
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 500.0))
+        .build_ui(move |ui| show(ui));
+    harness.run();
+    let start = harness.rect_of_label(from).center();
+    let end = to.map_or(start + vec2(0.0, 40.0), |to| {
+        harness.rect_of_label(to).center()
+    });
+    harness.event(Event::PointerMoved(start));
+    harness.run();
+    harness.event(primary(start, true));
+    harness.run();
+    for step in 1..=5_u8 {
+        harness.event(Event::PointerMoved(start.lerp(end, f32::from(step) / 5.0)));
+        harness.run_steps(2);
+    }
+    harness.run_steps(2);
+    harness.run()
+}
+
+// RC-STEP-LIST-EDITOR-2.4, RC-FILE-UPLOAD-3.10, RC-SCROLL-REGION-2.9: a step, a file or a scroll
+// thumb held still asks for no more frames.
+#[test]
+fn a_held_step_file_or_thumb_lets_the_page_rest() {
+    let mut steps: Vec<EditorStep> = ["a", "b", "c"].into_iter().map(EditorStep::new).collect();
+    let step = frames_while_held(
+        move |ui| {
+            let columns = [StepColumn::new("action", "Action")];
+            StepListEditor::new("steps", &columns).show(ui, &mut steps);
+        },
+        "Move step 1",
+        Some("Move step 3"),
+    );
+    let files: Vec<FileUploadItem> = ["one.pdf", "two.pdf", "three.pdf"]
+        .iter()
+        .map(|name| FileUploadItem::new(*name, *name).size(10))
+        .collect();
+    let file = frames_while_held(
+        move |ui| {
+            let _ = FileUpload::new("Upload files")
+                .files(&files)
+                .reorderable(true)
+                .show(ui);
+        },
+        "Move one.pdf",
+        Some("Move three.pdf"),
+    );
+    let thumb = frames_while_held(
+        |ui| {
+            let _ = rusty_components::ScrollRegion::new("log")
+                .scrollbar(rusty_components::ScrollbarMode::Overlay)
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for line in 0..60 {
+                        ui.label(format!("line {line}"));
+                    }
+                });
+        },
+        "Scroll vertically",
+        None,
+    );
+    for (what, frames) in [("step", step), ("file", file), ("thumb", thumb)] {
+        assert!(frames <= 2, "a held {what}: {frames} frames");
+    }
 }

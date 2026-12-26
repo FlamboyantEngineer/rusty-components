@@ -336,22 +336,13 @@ fn shown<'a, S: Series>(series: &'a [S], memory: &frame::Memory) -> Vec<(usize, 
 /// Adds the shared frame options to a chart builder.
 macro_rules! frame_options {
     () => {
-        /// Describes the chart with `summary` instead of the generated one (RC-CHART-1.2).
-        pub fn summary(mut self, summary: impl Into<String>) -> Self {
-            self.options.summary = Some(summary.into());
-            self
-        }
-
-        /// Shows the summary under the title; by default only assistive technology reads it.
-        pub fn show_summary(mut self, show: bool) -> Self {
-            self.options.show_summary = show;
-            self
-        }
-
-        /// Draws the legend, or not, whatever the series (RC-CHART-2.1).
-        pub fn show_legend(mut self, show: bool) -> Self {
-            self.options.show_legend = Some(show);
-            self
+        $crate::common::setters! {
+            /// Describes the chart with `summary` instead of the generated one (RC-CHART-1.2).
+            summary(summary: impl Into<String>) => options.summary = Some(summary.into());
+            /// Shows the summary under the title; by default only assistive technology reads it.
+            show_summary(show: bool) => options.show_summary = show;
+            /// Draws the legend, or not, whatever the series (RC-CHART-2.1).
+            show_legend(show: bool) => options.show_legend = Some(show);
         }
 
         /// The series hidden when the chart first shows, by id.
@@ -360,10 +351,9 @@ macro_rules! frame_options {
             self
         }
 
-        /// Starts in the table view (RC-CHART-1.3).
-        pub fn default_table_view(mut self, table: bool) -> Self {
-            self.options.default_table = table;
-            self
+        $crate::common::setters! {
+            /// Starts in the table view (RC-CHART-1.3).
+            default_table_view(table: bool) => options.default_table = table;
         }
     };
 }

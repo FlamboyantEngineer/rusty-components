@@ -152,6 +152,7 @@ pub(crate) fn show(
     });
     let before = (memory.hidden.clone(), memory.table);
     let mut active = None;
+    let members = access::Members::of(ui);
     let inner = ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         header(ui, id, label, &mut memory, &theme);
@@ -182,6 +183,7 @@ pub(crate) fn show(
     });
     let figure = ui.interact(inner.response.rect, id, Sense::hover());
     access::widget_info(&figure, &|| WidgetInfo::labeled(Role::Figure, true, label));
+    members.join(&figure);
     access::accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_description(summary.clone());
     });
@@ -341,6 +343,7 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
     access::widget_info(&group, &|| {
         WidgetInfo::labeled(Role::Toolbar, true, "Legend")
     });
+    let members = access::Members::of(ui);
     let count = items.len();
     memory.highlight = None;
     memory.legend_focus = memory.legend_focus.min(count.saturating_sub(1));
@@ -416,6 +419,7 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
             },
         );
     }
+    members.join(&group);
 }
 
 /// The dash and gap of a 2px dashed border as Chromium draws it on an 18px edge.

@@ -335,7 +335,13 @@ fn paint_mark(painter: &Painter, at: Pos2, shape: SampleShape, fill: Color32, ri
     match shape {
         SampleShape::Circle => {
             painter.circle_filled(at, R, fill);
-            painter.circle_stroke(at, R, ring_stroke);
+            crate::common::paint_ring(
+                painter,
+                at,
+                R + ring_stroke.width / 2.0,
+                Color32::TRANSPARENT,
+                ring_stroke,
+            );
         }
         SampleShape::Square => polygon(vec![
             at + vec2(-R, -R),

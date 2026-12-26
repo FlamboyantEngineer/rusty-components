@@ -16,7 +16,9 @@
   the table's edge (a Markdown table's scroll area) shows all four.
 - **1.6** The column widths and row heights are worked out once and kept while the cells, the
   fonts and the width stay the same. A table of more than 1,000 cells draws, and hands to
-  assistive technology, only the rows and columns in view.
+  assistive technology, only the rows and columns in view, the cell that holds focus and the
+  nearest cells with links before and after it and the view, so Tab goes on from link to link. In
+  a table of fewer cells every link is there.
 
 ## RC-PROSE-TABLE-2 Parts
 
@@ -41,7 +43,7 @@
 - **1.4** The legend lists a swatch, the label, the count (strong) and the share as a percentage
   with at most one decimal (muted). `show_legend` draws it; otherwise only assistive technology
   reads it.
-- **1.5** The total reads "N total"; `show_total(false)` hides it; `format` formats counts and
+- **1.5** The total reads "N total" and describes the group; `show_total(false)` hides it; `format` formats counts and
   the total.
 - **1.6** `BarSize` `Sm` to `Xxxl` draws 4 to 24 px tracks and 16 to 96 px rings; `Xl` and up
   draw the label, total and legend larger, `Xxxl`'s label larger still.

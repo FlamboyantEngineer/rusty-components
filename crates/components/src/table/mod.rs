@@ -85,6 +85,11 @@ type ExportText<'a, T> = Box<dyn Fn(&T) -> String + 'a>;
 type FooterOf<'a, T> = Box<dyn Fn(&[&T]) -> String + 'a>;
 type Validate<'a, T> = Box<dyn Fn(&CellValue, &T) -> Option<String> + 'a>;
 
+/// `width` if a column can be this wide: a bound that is no length leaves the column without one.
+fn length(width: f32) -> Option<f32> {
+    (0.0..f32::INFINITY).contains(&width).then_some(width)
+}
+
 impl<'a, T> TableColumn<'a, T> {
     /// A column `id` headed `header`, whose cells read `value` from their row.
     pub fn new(
@@ -127,9 +132,9 @@ impl<'a, T> TableColumn<'a, T> {
         /// How wide the column is (`width`, RC-TABLE-4.1); a share of 1 by default.
         width(width: ColumnWidth) = width;
         /// The narrowest the column gets (`minWidth`).
-        min_width(width: f32) = Some(width);
+        min_width(width: f32) = length(width);
         /// The widest the column gets (`maxWidth`).
-        max_width(width: f32) = Some(width);
+        max_width(width: f32) = length(width);
         /// Lets a press on the header sort by the column (`allowsSorting`, RC-TABLE-2.1).
         sortable(sortable: bool) = sortable;
         /// Draws a resizer at the header's end (`allowsResizing`, RC-TABLE-4.2).
@@ -454,13 +459,9 @@ impl<'a, T> Table<'a, T> {
         }
     }
 
-    /// The row height: 40 points at `Md` (the default), 32 at `Sm` (`size`, RC-TABLE-7.1).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = if size == Size::Sm { Size::Sm } else { Size::Md };
-        self
-    }
-
     setters! {
+        /// The row height: 40 points at `Md` (the default), 32 at `Sm` (`size`, RC-TABLE-7.1).
+        size(size: Size) = if size == Size::Sm { Size::Sm } else { Size::Md };
         /// How every column's cells wrap unless the column says otherwise (`cellWrap`).
         wrap(wrap: CellWrap) = wrap;
         /// How many rows the reader may select (`selectionMode`, RC-TABLE-3.1); multiple selection
@@ -563,7 +564,7 @@ impl<'a, T> Table<'a, T> {
         /// Keeps the header in view while the rows scroll (`stickyHeader`, RC-TABLE-7.2).
         sticky_header(sticky: bool) = sticky;
         /// Bounds the scroll area's height; the table grows to its rows without it.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
         /// The owner's revision of the rows: a number that changes whenever the rows, or what the
         /// columns' closures return for them, change. While it holds, the table keeps the rows'
         /// filtered and sorted order between passes instead of working it out on every frame;
@@ -578,21 +579,13 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// The clock, in seconds since 1970 on the local wall clock, for date filters: their
-    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
-    }
-
-    /// Shows the rows `size` at a time under a pagination (`pagination.pageSize`,
-    /// RC-TABLE-10.1).
-    pub fn page_size(mut self, size: usize) -> Self {
-        self.page_size = (size > 0).then_some(size);
-        self
-    }
-
     setters! {
+        /// The clock, in seconds since 1970 on the local wall clock, for date filters: their
+        /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+        now(now: f64) = Some(now);
+        /// Shows the rows `size` at a time under a pagination (`pagination.pageSize`,
+        /// RC-TABLE-10.1).
+        page_size(size: usize) = (size > 0).then_some(size);
         /// `rows` is the current page of `count` rows in all (`pagination.rowCount`,
         /// RC-TABLE-10.2).
         row_count(count: usize) = Some(count);
@@ -640,6 +633,6 @@ impl<'a, T> Table<'a, T> {
 
 impl<T> Table<'_, T> {
     fn id(&self, ui: &Ui) -> Id {
-        ui.make_persistent_id(("table", &self.label))
+        crate::common::memory::own_id(ui, ("table", &self.label))
     }
 }

@@ -68,7 +68,7 @@ pub struct TextDiff<'a> {
     new_text: &'a str,
     layout: TextDiffLayout,
     context: usize,
-    id_salt: IdSalt,
+    id_salt: Option<IdSalt>,
     label: Option<String>,
     max_height: f32,
     line_widget: Option<LineWidget<'a>>,
@@ -120,7 +120,7 @@ impl<'a> TextDiff<'a> {
             new_text,
             layout: TextDiffLayout::Unified,
             context: 3,
-            id_salt: IdSalt::new("rusty-text-diff"),
+            id_salt: None,
             label: None,
             max_height: 360.0,
             line_widget: None,
@@ -132,21 +132,18 @@ impl<'a> TextDiff<'a> {
         layout(layout: TextDiffLayout) = layout;
         /// Unchanged lines kept beside each change; 3 by default (RC-TEXT-DIFF-1.6).
         context(context: usize) = context;
-    }
-
-    /// Tells diffs of the same texts apart.
-    pub fn id_salt(mut self, id_salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
-
-    setters! {
+        /// Tells diffs of the same texts apart.
+        id_salt(id_salt: impl Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
         /// Names the diff's group (`aria-label`).
         label(label: impl Into<String>) = Some(label.into());
-        /// The panes' greatest height before they scroll; 360 by default (`max-height: 360px`).
-        max_height(height: f32) = height;
         /// Draws widgets under lines (RC-TEXT-DIFF-1.7).
         line_widget(widget: LineWidget<'a>) = Some(widget);
+    }
+
+    /// The panes' greatest height before they scroll; 360 by default (`max-height: 360px`).
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = crate::layout::bound(height).unwrap_or(self.max_height);
+        self
     }
 
     /// Draws the diff.
@@ -158,11 +155,15 @@ impl<'a> TextDiff<'a> {
     fn show_upright(mut self, ui: &mut Ui) -> TextDiffResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let id = ui.make_persistent_id(("rusty-text-diff", &self.id_salt));
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, "rusty-text-diff"));
+        let id = ui.make_persistent_id(("rusty-text-diff", &salt));
         let mut state = self.load(ui, id);
         let diffed = self.diffed(ui, id, state.key);
         let counts = count_changes(&diffed.blocks);
         let mut target = Self::navigation_keys(ui, &state, counts.changes);
+        let members = crate::common::access::Members::of(ui);
         let root = egui::Frame::new()
             .fill(theme.canvas())
             .stroke(Stroke::new(1.0, theme.border()))
@@ -190,6 +191,7 @@ impl<'a> TextDiff<'a> {
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
         let label = self.label.clone().unwrap_or_default();
         group.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&group);
         state.rect = Some(response.rect);
         let current = state.current;
         memory::store(ui.ctx(), id, state);

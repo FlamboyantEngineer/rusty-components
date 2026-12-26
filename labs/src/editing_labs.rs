@@ -8,20 +8,13 @@ use rusty_components::{
     TagGroupSize, TagsInput, Tone, strings,
 };
 
-use crate::section::{caption, column, log, row_top as row, section};
-
-/// A save the lab runs later, as a host saving over the network would.
-#[derive(Debug, Default)]
-struct SlowSave {
-    value: Option<String>,
-    frames: u32,
-}
+use crate::section::{Later, caption, column, log, row_top as row, section};
 
 /// What the editing samples keep between frames.
 #[derive(Debug)]
 pub struct EditingState {
     titles: [String; 5],
-    pending: [SlowSave; 2],
+    pending: [Later<String>; 2],
     errors: [Option<String>; 2],
     tags: Vec<Tag>,
     toned: Vec<Tag>,
@@ -41,7 +34,7 @@ impl Default for EditingState {
                 "Fails to save".to_owned(),
                 "Locked title".to_owned(),
             ],
-            pending: [SlowSave::default(), SlowSave::default()],
+            pending: [Later::default(), Later::default()],
             errors: [None, None],
             tags: vec![
                 tag("design", "Design"),
@@ -73,19 +66,11 @@ impl Default for EditingState {
 /// The inline edit lab.
 pub fn inline_edit(ui: &mut Ui, state: &mut EditingState) {
     // The slow saves land after half a second; the failing one fails.
-    for (index, slow) in state.pending.iter_mut().enumerate() {
-        if let Some(value) = &slow.value {
-            slow.frames += 1;
-            if slow.frames > 30 {
-                if index == 0 {
-                    state.titles[2].clone_from(value);
-                } else {
-                    state.errors[1] = Some(strings::SAVE_FAILED.to_owned());
-                }
-                slow.value = None;
-            }
-            ui.ctx().request_repaint();
-        }
+    if let Some(value) = state.pending[0].take(ui) {
+        state.titles[2] = value;
+    }
+    if state.pending[1].take(ui).is_some() {
+        state.errors[1] = Some(strings::SAVE_FAILED.to_owned());
     }
     let mut edits = Vec::new();
     section(
@@ -120,29 +105,23 @@ pub fn inline_edit(ui: &mut Ui, state: &mut EditingState) {
                     caption(ui, "Saves after a moment");
                     let edit = InlineEdit::new("Slow title", &state.titles[2])
                         .show_actions(true)
-                        .pending(state.pending[0].value.is_some())
+                        .pending(state.pending[0].is_waiting())
                         .show(ui);
                     if let Some(value) = &edit.save {
-                        state.pending[0] = SlowSave {
-                            value: Some(value.clone()),
-                            frames: 0,
-                        };
+                        state.pending[0] = Later::due_in(ui, 0.5, value.clone());
                     }
                     edits.push(("Slow title", edit));
                 });
                 column(ui, 300.0, |ui| {
                     caption(ui, "Fails to save");
                     let edit = InlineEdit::new("Failing title", &state.titles[3])
-                        .pending(state.pending[1].value.is_some())
+                        .pending(state.pending[1].is_waiting())
                         .error(state.errors[1].as_deref())
                         .default_editing(true)
                         .show(ui);
                     if let Some(value) = &edit.save {
                         state.errors[1] = None;
-                        state.pending[1] = SlowSave {
-                            value: Some(value.clone()),
-                            frames: 0,
-                        };
+                        state.pending[1] = Later::due_in(ui, 0.5, value.clone());
                     }
                     if edit.closed {
                         state.errors[1] = None;
@@ -229,6 +208,18 @@ pub fn tag_group(ui: &mut Ui, state: &mut EditingState) {
                             );
                     });
                 }
+                column(ui, 200.0, |ui| {
+                    caption(ui, "Read-only");
+                    let _ = TagGroup::new("Read-only tags")
+                        .removable(true)
+                        .selection_mode(SelectionMode::Single)
+                        .read_only(true)
+                        .show(
+                            ui,
+                            state.toned.get(..3).unwrap_or_default(),
+                            &mut state.single,
+                        );
+                });
                 column(ui, 200.0, |ui| {
                     caption(ui, "Empty");
                     let _ = TagGroup::new("No tags").empty_state("No tags yet").show(

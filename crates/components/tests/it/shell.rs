@@ -16,7 +16,7 @@ use rusty_components::{
     LoadMore, NavigationRail, Orientation, PageItem, Pane, PropertyRow, RailItem, RatingField,
     Ratio, RelativeTime, ResizeHandle, ScrollRegion, ScrollbarMode, Skeleton, SnippetContext,
     Spinner, SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor,
-    Steps, TabMove, Tabs, Textarea, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion,
+    Steps, TabMove, Tabs, Textarea, ToastContent, ToastOptions, ToastQueue, ToastRegion,
     ToolbarRow, ZoomControl, build_search_snippet, describe_relative_time, fixed_split,
     move_grid_size, overview_segments, pagination_items,
 };
@@ -1414,19 +1414,6 @@ fn resting_widgets_ask_for_no_frames() {
         });
         let next = next_frame(&mut harness);
         assert!(least <= next && next <= most, "toast {timeout}: {next}");
-        let queue = ToastQueue::new();
-        queue.add(
-            ToastContent::new("Saved"),
-            ToastOptions::default().timeout(timeout),
-        );
-        let mut harness = app(500.0, 300.0, queue, |ui, queue| {
-            let _ = ToastList::new(queue).show(ui);
-        });
-        let next = next_frame(&mut harness);
-        assert!(
-            least <= next && next <= most,
-            "listed toast {timeout}: {next}"
-        );
     }
 }
 
@@ -1987,4 +1974,80 @@ fn a_jump_in_the_first_frame_holds_in_a_region_that_sticks() {
     harness.state_mut().lines = 220;
     harness.run_steps(4);
     assert!((harness.state().offset - harness.state().range).abs() < 1.0);
+}
+
+// RC-LAYOUT-1.6: the rest of the controls with a width keep their own when given one that is no
+// length.
+#[cfg(feature = "conversation")]
+#[test]
+fn controls_keep_their_width_without_a_length() {
+    use rusty_components::{
+        CommentComposer, CommentThread, MessageComposer, Segment, SegmentedBar, Select,
+    };
+
+    /// Draws one control as wide as asked, or as it is by itself.
+    type Draw = fn(&mut Ui, Option<f32>);
+    macro_rules! sized {
+        ($given:ident, $control:expr) => {
+            match $given {
+                Some(width) => $control.width(width),
+                None => $control,
+            }
+        };
+    }
+    let controls: [(&str, Draw); 6] = [
+        ("Select", |ui, given| {
+            let mut one = 1;
+            ui.add(sized!(given, Select::new(&mut one, [(1, "One")])));
+        }),
+        ("FileUpload", |ui, given| {
+            let _ = sized!(given, FileUpload::new("Files")).show(ui);
+        }),
+        ("MessageComposer", |ui, given| {
+            let _ = sized!(given, MessageComposer::new("message")).show(ui);
+        }),
+        ("CommentComposer", |ui, given| {
+            let _ = sized!(given, CommentComposer::new("comment")).show(ui);
+        }),
+        ("CommentThread", |ui, given| {
+            let _ = sized!(given, CommentThread::new("thread", &[])).show(ui);
+        }),
+        ("SegmentedBar", |ui, given| {
+            let bar = SegmentedBar::new([Segment::new("Passed", 3.0)]);
+            ui.add(sized!(given, bar));
+        }),
+    ];
+    for (name, draw) in controls {
+        let rect = |given: Option<f32>| {
+            let harness = app(500.0, 600.0, Rect::NOTHING, move |ui, rect: &mut Rect| {
+                *rect = ui.scope(|ui| draw(ui, given)).response.rect;
+            });
+            *harness.state()
+        };
+        for bad in [f32::NAN, -50.0] {
+            assert_eq!(rect(Some(bad)), rect(None), "{name}: {bad}");
+        }
+    }
+}
+
+// RC-SPLIT-2.2, RC-SPLIT-2.4: Enter and a command leave the last open percent pane open, and the
+// shut one opens again.
+#[test]
+fn the_last_open_pane_does_not_collapse() {
+    let pane = |id: &str| Pane::percent(id).collapsible(true);
+    let mut harness = split(600.0, vec![pane("a"), pane("b")]);
+    harness.get_by_role(Role::Splitter).focus();
+    harness.run_steps(2);
+    harness.press(Key::End).run_steps(2);
+    assert_eq!(harness.state().state.collapsed, [false, true]);
+    harness.press(Key::Enter).run_steps(2);
+    expect_sizes(&harness, "Enter", &[100.0, 0.0]);
+    assert_eq!(harness.state().state.collapsed, [false, true]);
+    let id = SplitView::new("split").id();
+    SplitView::collapse(&harness.ctx, id, "a");
+    harness.run_steps(2);
+    assert_eq!(harness.state().state.collapsed, [false, true]);
+    SplitView::expand(&harness.ctx, id, "b");
+    harness.run_steps(2);
+    expect_sizes(&harness, "expand", &[50.0, 50.0]);
 }

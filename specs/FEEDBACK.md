@@ -2,9 +2,12 @@
 
 Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
 
+Not ported: a banner leaving with an animation (UIC-BANNER-3.2); it goes at once when the caller
+stops drawing it.
+
 ## RC-INLINE-ERROR-1 Inline error
 
-- **1.1** The message follows a 20 px glyph (`--ref-icon-size-lg`, 6 px before the text) and is the
+- **1.1** The message follows a 16 px glyph (`--ref-icon-size-lg`, 6 px before the text) and is the
   only live region: an assertive alert for danger, named by its text. Retry and suggested actions
   flow after the last word as links and wrap with the text.
 - **1.2** The glyph is the tone's: `ExclamationCircle` for danger, `WarningTriangle` for warning,
@@ -15,6 +18,8 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
 - **1.6** `action` adds links after Retry, in order, each reported by its id in
   `FeedbackResponse::action`.
 - **1.7** Its lines are `line-height: 1.5` of the body size (RC-THEME-3.2).
+- **1.8** It is announced once, when it appears or its words change, whatever comes and goes around
+  it. Errors of the same words in one place are told apart by their order, or by `id_salt`.
 
 ## RC-INLINE-ERROR-2 Tones and pending checks
 
@@ -37,11 +42,17 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied" and the save phases.
   (`ref-banner-enter`, [MOTION](MOTION.md)).
 - **1.6** Its title and description lines are `line-height: 1.4` of the md size (`.ui-banner`);
   an inline banner's are the document's 1.5.
+- **1.7** The shadcn flavor draws `labs/shadcn/banner.css`: one raised card with the border for every
+  tone, 8/10 px padding and 20 px lines, its glyph in the text color beside the first line, a medium
+  title and a muted description; only danger colors its glyph, title and description. The title of
+  an inline banner is medium there too; the rest of it is as in the reference look.
 
 ## RC-BANNER-2 Announcements
 
 - **2.1** The title and description are the live region, named by both: an assertive alert for a
   danger banner, a polite status otherwise. Actions and dismiss sit outside it.
+- **2.2** It is announced once, whole, when it appears or its words change, whatever comes and goes
+  around it. So are a save status and a loading empty state.
 
 ## RC-BANNER-3 States
 

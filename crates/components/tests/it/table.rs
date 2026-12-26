@@ -255,10 +255,26 @@ fn checkboxes_select_rows_and_the_header_selects_every_enabled_row() {
         ..desk()
     });
     harness.run();
-    let checkboxes = harness
-        .query_all_by_role_and_label(Role::CheckBox, "Select")
-        .count();
-    assert_eq!(checkboxes, 5);
+    // RC-TABLE-3.5: each box is named by its row, and the headings come before the rows.
+    let read: Vec<String> = harness
+        .query_all_by(|node| [Role::CheckBox, Role::ColumnHeader].contains(&node.role()))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert_eq!(
+        read,
+        [
+            "Select All",
+            "Name",
+            "Color",
+            "Weight",
+            "Actions",
+            "Select Apple",
+            "Select Banana",
+            "Select Cherry",
+            "Select Date",
+            "Select Éclair",
+        ]
+    );
     harness.click(Role::CheckBox, "Select All").run();
     let selected: Vec<&str> = harness
         .state()
@@ -932,6 +948,8 @@ fn detail_rows_draw_the_owner_content_and_are_never_selected() {
         .map(|node| node.rect().min.y)
         .fold(f32::INFINITY, f32::min);
     assert!(detail.rect().min.y > wheel);
+    let named = harness.query_all_by_role_and_label(Role::Row, "Wheel");
+    assert_eq!(named.count(), 2, "the row and its details");
     detail.click();
     harness.run();
     assert_eq!(harness.state().state.selected, BTreeSet::new());
@@ -2043,7 +2061,8 @@ fn a_table_pages_through_the_largest_row_count() {
         );
     harness.run();
     assert_eq!(harness.state().page, usize::MAX);
-    harness.get_by_label(&format!("Page {}", usize::MAX));
+    let last = rusty_components::format::integer(usize::MAX as u64);
+    harness.get_by_label(&format!("Page {last}"));
 }
 
 type BuildTable = for<'a> fn(Table<'a, Fruit>) -> Table<'a, Fruit>;
@@ -2672,4 +2691,370 @@ fn an_infinite_number_reads_the_same_everywhere() {
     let infinite = CellValue::Number(f64::INFINITY);
     let filter = ColumnFilterValue::Set(vec!["Infinity".to_owned()]);
     assert!(column_filter_matches(&infinite, &filter));
+}
+
+// RC-TABLE-3.3, 11.3: a control in a cell works in every row though it has the same name in each,
+// wherever its column aligns it and in the row's details.
+#[test]
+fn controls_of_one_name_work_in_every_row() {
+    for align in [ColumnAlign::Start, ColumnAlign::Center, ColumnAlign::End] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 300.0))
+            .build_ui_state(
+                move |ui, notes: &mut [String; 2]| {
+                    let columns = [
+                        TableColumn::new("name", "Name", |row: &usize| row.to_string().into())
+                            .width(ColumnWidth::Points(80.0)),
+                        TableColumn::new("note", "Notes", |_: &usize| CellValue::Empty)
+                            .custom(true)
+                            .align(align),
+                    ];
+                    let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
+                        .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+                            if let TableSlot::Cell(_) = slot
+                                && let Some(note) = notes.get_mut(*row)
+                            {
+                                ui.add(rusty_components::Input::new(note).label("Note"));
+                            }
+                        });
+                },
+                ["a", "b"].map(str::to_owned),
+            );
+        harness.run();
+        for row in 0..2 {
+            let at = harness
+                .query_all_by_role_and_label(Role::TextInput, "Note")
+                .map(|node| node.rect().center())
+                .nth(row)
+                .expect("a field in the row");
+            harness.event(primary(at, true));
+            harness.run();
+            harness.event(primary(at, false));
+            harness.run();
+            harness.press(Key::End).run();
+            harness.event(Event::Text("X".to_owned()));
+            harness.run();
+        }
+        assert_eq!(*harness.state(), ["aX", "bX"], "{align:?}");
+    }
+}
+
+// RC-TABLE-3.3: the same for the row's own controls and for two open rows' details.
+#[test]
+fn row_controls_and_details_of_one_name_work_in_every_row() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, (state, notes): &mut (TableState, [String; 4])| {
+                let columns = [TableColumn::new("name", "Name", |row: &usize| {
+                    row.to_string().into()
+                })];
+                let _ = Table::new("Orders", &[0_usize, 1], &columns, ToString::to_string)
+                    .row_controls(200.0)
+                    .row_details(|_| true)
+                    .show_with(ui, state, |ui, row, slot| {
+                        let (label, at) = match slot {
+                            TableSlot::Actions => ("Note", *row),
+                            TableSlot::Detail => ("Detail", row + 2),
+                            TableSlot::Cell(_) | TableSlot::Editor(_) => return,
+                        };
+                        if let Some(note) = notes.get_mut(at) {
+                            ui.add(rusty_components::Input::new(note).label(label));
+                        }
+                    });
+            },
+            (
+                TableState {
+                    expanded: ["0", "1"].map(str::to_owned).into(),
+                    ..TableState::default()
+                },
+                Default::default(),
+            ),
+        );
+    harness.run();
+    for label in ["Note", "Detail"] {
+        for row in 0..2 {
+            let at = harness
+                .query_all_by_role_and_label(Role::TextInput, label)
+                .map(|node| node.rect().center())
+                .nth(row)
+                .expect("a field in the row");
+            harness.event(primary(at, true));
+            harness.run();
+            harness.event(primary(at, false));
+            harness.run();
+            harness.event(Event::Text(format!("{row}")));
+            harness.run();
+        }
+    }
+    assert_eq!(harness.state().1, ["0", "1", "0", "1"]);
+}
+
+// RC-TABLE-1.2: content that fills a centred cell has the whole cell from its second frame on, also
+// after a row whose content was narrow.
+#[test]
+fn a_bar_that_fills_a_centred_cell_does_not_grow_into_place() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(500.0, 200.0))
+        .build_ui_state(
+            |ui, widths: &mut Vec<f32>| {
+                let columns = [
+                    TableColumn::new("done", "Done", |_: &usize| CellValue::Empty)
+                        .custom(true)
+                        .align(ColumnAlign::Center),
+                ];
+                let rows = [0_usize, 1];
+                let _ = Table::new("Work", &rows, &columns, ToString::to_string).show_with(
+                    ui,
+                    &mut TableState::default(),
+                    |ui, row, slot| {
+                        if !matches!(slot, TableSlot::Cell(_)) {
+                            return;
+                        }
+                        if *row == 0 {
+                            let _ = ui.label("x");
+                        } else {
+                            let bar = ui.add(rusty_components::ProgressBar::new(0.5));
+                            widths.push(bar.rect.width());
+                        }
+                    },
+                );
+            },
+            Vec::new(),
+        );
+    harness.run_steps(2);
+    let early = harness.state().last().copied().expect("a bar");
+    harness.run_steps(12);
+    let late = harness.state().last().copied().expect("a bar");
+    assert!((early - late).abs() < 0.5, "{early}, then {late}");
+    assert!(late > 400.0, "{late}");
+}
+
+// RC-TABLE-4.1: columns that share the width end at the frame, and a table that fits does not
+// scroll sideways.
+#[test]
+fn sharing_columns_reach_the_frame_and_do_not_scroll() {
+    for width in [700.0_f32, 701.0, 703.0, 705.5, 708.0] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(width, 200.0))
+            .build_ui(|ui| {
+                egui::Frame::NONE.show(ui, |ui| {
+                    let columns = ["A", "B", "C", "D", "E", "F", "G"].map(|name| {
+                        TableColumn::new(name, name, |row: &usize| row.to_string().into())
+                    });
+                    let _ = Table::new("Sums", &[1_usize, 2], &columns, ToString::to_string)
+                        .show(ui, &mut TableState::default());
+                });
+            });
+        harness.run();
+        let edge = |harness: &Harness<'_>, name| {
+            harness
+                .get_by_role_and_label(Role::ColumnHeader, name)
+                .rect()
+        };
+        // The harness keeps 8 points free, the frame draws in the first and last one.
+        let gap = width - 8.0 - edge(&harness, "G").right();
+        assert!((0.0..=2.0).contains(&gap), "{gap} left at {width}");
+        let before = edge(&harness, "A").left();
+        harness.event(Event::PointerMoved(edge(&harness, "C").center()));
+        harness.event(super::support::wheel_event(vec2(-40.0, 0.0)));
+        harness.run();
+        assert_eq!(edge(&harness, "A").left(), before, "at {width}");
+    }
+}
+
+// RC-TABLE-10.3: a sort the owner applies returns to the first page as well.
+#[test]
+fn a_sort_of_the_owners_returns_to_the_first_page() {
+    let rows: Vec<usize> = (0..6).collect();
+    let state = TableState {
+        page: 3,
+        ..TableState::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, (state, turned): &mut (TableState, usize)| {
+                let columns =
+                    [
+                        TableColumn::new("n", "Number", |row: &usize| row.to_string().into())
+                            .sortable(true),
+                    ];
+                let response = Table::new("Orders", &rows, &columns, ToString::to_string)
+                    .sorted_by_owner(true)
+                    .page_size(2)
+                    .show(ui, state);
+                *turned += usize::from(response.page_changed);
+            },
+            (state, 0),
+        );
+    harness.run();
+    harness.click(Role::ColumnHeader, "Number").run();
+    assert_eq!(harness.state().0.page, 1);
+    assert_eq!(harness.state().1, 1, "the owner is told");
+}
+
+// RC-TABLE-3.4: assistive technology can focus any row, header or resizer, not only the tab
+// stop: it becomes the tab stop, and the arrow keys go on from it.
+#[test]
+fn assistive_technology_focuses_any_row() {
+    let mut harness = table(desk());
+    harness.run();
+    harness.focus(Role::Row, "Apple").run();
+    assert!(harness.has_focus(Role::Row, "Apple"));
+    harness.focus(Role::Row, "Banana").run();
+    assert!(harness.has_focus(Role::Row, "Banana"));
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.has_focus(Role::Row, "Cherry"));
+    for (role, name) in [
+        (Role::ColumnHeader, "Color"),
+        (Role::Slider, "Resize Name"),
+        (Role::Cell, "Yellow"),
+        (Role::Row, "Apple"),
+    ] {
+        let node = harness.get_by_role_and_label(role, name);
+        let offered = node
+            .accesskit_node()
+            .data()
+            .supports_action(egui::accesskit::Action::Focus);
+        assert!(offered, "{name} offers the focus");
+        node.focus();
+        harness.run();
+        assert!(harness.has_focus(role, name), "{name}");
+    }
+}
+
+// RC-TABLE-17.3: an edit made while an earlier one still waits for the owner reaches the undo
+// history too.
+#[test]
+fn undo_reverts_every_edit_the_owner_still_holds() {
+    let mut harness = editing_table(fruit());
+    harness.run();
+    harness.state_mut().saves_first = true;
+    rename(&mut harness, "Apple", "Pear");
+    rename(&mut harness, "Banana", "Plantain");
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(
+        reported_names(&harness),
+        ["Pear", "Plantain", "Banana", "Apple"]
+    );
+}
+
+// RC-TABLE-4.2, RC-TABLE-4.3: leaving the resizer during a keyboard resize keeps the width, by
+// Tab as by a press elsewhere, and reports it once.
+#[test]
+fn leaving_the_resizer_keeps_the_width() {
+    for by_press in [false, true] {
+        let mut harness = table(desk());
+        harness.run();
+        harness.press(Key::Tab).run();
+        for key in [Key::ArrowUp, Key::ArrowRight, Key::Enter, Key::ArrowRight] {
+            harness.press(key).run();
+            harness.run();
+        }
+        assert!(focused(&harness, Role::Slider, "Resize Name"));
+        if by_press {
+            harness.click(Role::RowHeader, "Banana").run();
+        } else {
+            harness.press(Key::Tab).run();
+        }
+        harness.run();
+        assert_eq!(
+            harness.state().state.widths.get("name"),
+            Some(&170.0),
+            "{by_press}"
+        );
+        assert_eq!(harness.state().widths_changed, 1, "{by_press}");
+    }
+}
+
+// RC-TABLE-17.3: `clear` forgets the edits, so that nothing is left to undo.
+#[test]
+fn a_cleared_history_undoes_nothing() {
+    let mut harness = editing_table(fruit());
+    harness.run();
+    rename(&mut harness, "Apple", "Pear");
+    assert!(harness.state().history.can_undo());
+    harness.state_mut().history.clear();
+    assert!(!harness.state().history.can_undo());
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    assert_eq!(reported_names(&harness), ["Pear"]);
+    assert_eq!(harness.state().rows[0].name, "Pear");
+}
+
+// RC-TABLE-1.6: a column's own `wrap` takes the place of the table's.
+#[test]
+fn a_column_wraps_on_its_own() {
+    let height = |own: Option<rusty_components::CellWrap>| {
+        let mut rows = fruit();
+        rows.truncate(1);
+        rows[0].name = "An apple with a name far longer than its column".to_owned();
+        let mut harness = Harness::new_ui_state(
+            move |ui, state: &mut TableState| {
+                let mut name =
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .width(ColumnWidth::Points(120.0));
+                if let Some(own) = own {
+                    name = name.wrap(own);
+                }
+                let _ = Table::new("Fruit", &rows, &[name], |row| row.id.clone()).show(ui, state);
+            },
+            TableState::default(),
+        );
+        harness.run();
+        let rows = harness.query_all_by_role(Role::Row);
+        rows.map(|row| row.rect().height()).fold(0.0, f32::max)
+    };
+    let one_line = height(None);
+    let wrapped = height(Some(rusty_components::CellWrap::Wrap));
+    assert!(wrapped > one_line + 8.0, "{one_line} {wrapped}");
+}
+
+// RC-TABLE-2.8: a set filter of more than ten values folds them, the ticked ones first, and
+// searches them all; it opens folded and without the last search.
+#[test]
+fn a_set_filter_of_many_values_folds_and_searches_them() {
+    let rows: Vec<u32> = (0..3000).collect();
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 700.0))
+        .build_ui_state(
+            move |ui, state: &mut TableState| {
+                let name = |row: &u32| format!("Shelf {row:04}").into();
+                let columns =
+                    [TableColumn::new("shelf", "Shelf", name)
+                        .filter(ColumnFilter::Set(Vec::new()))];
+                let _ = Table::new("Shelves", &rows, &columns, ToString::to_string)
+                    .max_height(300.0)
+                    .revision(1)
+                    .show(ui, state);
+            },
+            TableState::default(),
+        );
+    harness.run();
+    harness.click(Role::Button, "Filter Shelf").run_steps(20);
+    let options = |harness: &Harness<'_, TableState>| names_of(harness, Role::CheckBox);
+    let first: Vec<String> = (0..10).map(|n| format!("Shelf {n:04}")).collect();
+    assert_eq!(options(&harness), first);
+    assert!(harness.shows(Role::Button, "Show 100 more"));
+    let search = Role::SearchInput;
+    harness.focus(search, "Filter Shelf").run();
+    harness.type_in(search, "Filter Shelf", "2987").run();
+    assert_eq!(options(&harness), ["Shelf 2987"]);
+    harness.click(Role::CheckBox, "Shelf 2987").run();
+    assert_eq!(
+        harness.state().filters.get("shelf"),
+        Some(&ColumnFilterValue::Set(vec!["Shelf 2987".to_owned()]))
+    );
+    harness.press(Key::Escape).run_steps(20);
+    assert!(harness.query_by_role(Role::Dialog).is_none());
+    harness.click(Role::Button, "Filter Shelf").run_steps(20);
+    let mut ticked_first = vec!["Shelf 2987".to_owned()];
+    ticked_first.extend(first.into_iter().take(9));
+    assert_eq!(options(&harness), ticked_first);
+    let field = harness.rect_of(search, "Filter Shelf");
+    assert!(
+        field.width() <= 216.5,
+        "as wide as the other filters: {field:?}"
+    );
 }

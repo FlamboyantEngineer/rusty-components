@@ -74,12 +74,16 @@ fn opens(url: &str, schemes: &[&str], in_page: bool) -> bool {
 
 /// The address a PDF's link hands to the platform, without the white space at its ends: one of
 /// `schemes`, never a relative one, which in a web page would lead into the page that shows the
-/// document (RC-PDF-VIEWER-2.4). As [`opens`] outside a page, but a space in the scheme makes no
+/// document (RC-PDF-VIEWER-2.4). A web address without `//` is one too: a page served over the
+/// same scheme reads `https:page` as its own `page`. As [`opens`] outside a page, but a space in the scheme makes no
 /// link, and U+0080 to U+009F, which letters of a PDF string read as Latin-1 become, are allowed.
 #[cfg(feature = "pdf")]
 pub(crate) fn document_address<'a>(url: &'a str, schemes: &[&str]) -> Option<&'a str> {
     let url = url.trim();
-    let listed = scheme(url).is_some_and(|scheme| lists(schemes, scheme));
+    let listed = scheme(url).is_some_and(|scheme| {
+        let rest = str_part(url, scheme.len() + 1..url.len());
+        lists(schemes, scheme) && (!lists(&["http", "https"], scheme) || rest.starts_with("//"))
+    });
     (listed && !url.chars().any(|c| c.is_ascii_control())).then_some(url)
 }
 
@@ -153,9 +157,6 @@ mod tests {
             "HTTPS://EXAMPLE.COM/",
             "mailto:someone@example.com",
             "mailto:",
-            "http:page",
-            "https:/one-slash",
-            r"https:\\example.com",
             "https://example.com/\u{202e}fdp.exe",
             "https://example.com/\u{200b}",
             // "É" of a UTF-8 address, read as Latin-1.
@@ -186,6 +187,11 @@ mod tests {
             "ht tp://example.com",
             "https ://example.com",
             "://example.com",
+            "https:",
+            "http:page",
+            "HTTPS:page",
+            "https:/one-slash",
+            r"https:\\example.com",
             "tel:+15550100",
             "ftp://example.com",
             "file:///etc/hosts",

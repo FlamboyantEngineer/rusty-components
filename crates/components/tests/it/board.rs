@@ -3,7 +3,10 @@
 //! owner does.
 
 use egui::{Event, Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
     apply_board_move, apply_column_move,
@@ -820,4 +823,128 @@ fn only_the_cards_in_view_draw_their_frames() {
         harness.output().shapes.len()
     };
     assert_eq!(drawn(60), drawn(240));
+}
+
+// RC-BOARD-1.2: a column's count reads its number of cards, its limit, and that it is over it.
+#[test]
+fn a_columns_count_reads_its_limit() {
+    let mut state = desk();
+    if let Some(done) = state.columns.last_mut() {
+        *done = BoardColumn::new("done", "Done").limit(5);
+    }
+    let mut harness = board(state);
+    harness.run();
+    for text in [
+        "3 cards",
+        "2 cards, over the limit of 1",
+        "0 cards, limit 5",
+    ] {
+        assert!(
+            harness.query_all_by_label_contains(text).next().is_some(),
+            "{text}"
+        );
+    }
+}
+
+// RC-BOARD-1.4, RC-FOCUS-1.5: a column's toggle keeps the focus as the column collapses and
+// opens, by either key.
+#[test]
+fn a_column_toggle_keeps_the_focus() {
+    for key in [Key::Enter, Key::Space] {
+        let mut harness = board(desk());
+        harness.run();
+        harness.focus(Role::Button, "Collapse To do").run();
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, "Expand To do"), "{key:?}");
+        harness.press(key).run();
+        assert!(harness.has_focus(Role::Button, "Collapse To do"), "{key:?}");
+        assert_eq!(harness.state().collapses, 2);
+    }
+}
+
+// RC-BOARD-3.2, 1.4: a collapsed column moves by key again and again, and tells its title and
+// count.
+#[test]
+fn a_collapsed_column_moves_by_key_and_tells_its_count() {
+    let mut harness = board(desk());
+    harness.run();
+    harness.click(Role::Button, "Collapse Doing").run();
+    let toggle = harness.get_by_role_and_label(Role::Button, "Expand Doing");
+    let told = toggle.accesskit_node().description().unwrap_or_default();
+    assert!(
+        told.starts_with("Doing, 2 ") && told.contains('1'),
+        "{told}"
+    );
+    harness.focus(Role::Button, "Expand Doing").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
+    assert!(harness.has_focus(Role::Button, "Expand Doing"));
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
+    assert!(harness.has_focus(Role::Button, "Expand Doing"));
+    assert_eq!(harness.state().column_moves.len(), 3);
+}
+
+// RC-BOARD-1.3: a lane's count stands at the end of its header, whatever its title.
+#[test]
+fn lane_counts_stand_at_the_end_of_the_line() {
+    let mut desk = desk();
+    desk.lanes = true;
+    desk.cards.push(card("dates", "done", "work"));
+    let mut harness = board(desk);
+    harness.run();
+    let counts: Vec<egui::Rect> = harness
+        .query_all_by_role_and_label(Role::Label, "3 cards")
+        .map(|node| node.rect())
+        .collect();
+    let toggle = harness.rect_of(Role::Button, "Collapse Home");
+    assert_eq!(counts.len(), 3, "a column and the two lanes: {counts:?}");
+    let ends = counts
+        .iter()
+        .filter(|rect| (rect.right() - toggle.left() - 400.0).abs() < 4.0);
+    assert_eq!(ends.count(), 2, "{counts:?} {toggle:?}");
+}
+
+// RC-BOARD-3.1: a column dragged toward the start shows its bar on the start side of the target,
+// and its own header fades while it is dragged.
+#[test]
+fn a_column_dragged_back_fades_and_shows_its_bar_before() {
+    let mut harness = board(desk());
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let title_alpha = |harness: &Harness<'_, _>| {
+        let texts = super::drawing::painted_texts(harness);
+        let mut title = texts.iter().filter(|text| text.text == "Done");
+        title.next().map(|title| title.color.a())
+    };
+    assert_eq!(title_alpha(&harness), Some(255));
+    let from = harness.rect_of(Role::Button, "Move column Done").center();
+    let to = harness.rect_of(Role::Button, "Move column Doing").center() + egui::vec2(20.0, 0.0);
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(primary(from, true));
+    harness.run();
+    for step in 1..=4 {
+        let at = from + (to - from) * (step as f32 / 4.0);
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    let mut bars = super::drawing::fills_in(&harness, theme.accent());
+    bars.retain(|bar| (bar.width() - 3.0).abs() < 0.01);
+    let doing = harness.rect_of(Role::Grid, "Doing");
+    assert!(
+        matches!(bars[..], [bar] if (bar.left() - doing.left()).abs() < 2.0),
+        "one bar on Doing's start side {doing:?}: {bars:?}"
+    );
+    let faded = title_alpha(&harness).map(f32::from);
+    let expected = 255.0 * theme.tokens.dragging_opacity;
+    assert!(
+        faded.is_some_and(|alpha| (alpha - expected).abs() < 2.0),
+        "{faded:?} for {expected}"
+    );
+    let frame = theme
+        .surface()
+        .gamma_multiply(theme.tokens.dragging_opacity);
+    assert_ne!(super::drawing::fills_in(&harness, frame), []);
+    harness.event(primary(to, false));
+    harness.run();
 }

@@ -137,20 +137,17 @@ impl<'a> MathField<'a> {
         /// Takes focus the first time it shows (`autoFocus`); otherwise it never takes it itself.
         auto_focus(auto_focus: bool) = auto_focus;
         /// The field's width; the space available by default.
-        width(width: f32) = Some(width);
-    }
-
-    /// Names the field's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        width(width: f32) = crate::layout::bound(width);
+        /// Names the field's kept state; its label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Shows the field.
-    pub fn show(self, ui: &mut Ui) -> MathFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> MathFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("math-field", salt)),
-            None => ui.make_persistent_id(("math-field", &self.label)),
+            None => memory::own_id(ui, ("math-field", &self.label)),
         };
         let kept_id = id.with("kept");
         let mut kept: Kept = memory::load(ui.ctx(), kept_id).unwrap_or_default();
@@ -188,7 +185,8 @@ impl<'a> MathField<'a> {
         let max_length = self.max_length;
         let mut field = TextField::new(self.label.clone(), &mut *self.value)
             .multiline(!(self.submits && self.display == MathDisplay::Inline))
-            .rows(2, Some(8))
+            // `.ui-math-field__editor { height: 120px }`: eight lines of code.
+            .rows(8, Some(8))
             .size(Size::Sm)
             .read_only(self.read_only)
             .enabled(self.enabled)
@@ -262,6 +260,7 @@ fn preview(
     // var(--ref-border); border-radius: var(--ref-radius); min-height: 2.5em }`.
     ui.add_space(6.0);
     let min_height = tokens.font_size_md * 2.5 - 16.0 - 2.0;
+    let members = crate::common::access::Members::of(ui);
     let inner = Frame::new()
         .inner_margin(Margin::symmetric(10, 8))
         .stroke(Stroke::new(1.0, theme.border()))
@@ -280,6 +279,7 @@ fn preview(
         });
     let group = ui.interact(inner.response.rect, id.with("group"), Sense::hover());
     group.describe(&|| WidgetInfo::labeled(Role::Group, true, strings::MATH_PREVIEW));
+    members.join(&group);
     let shown = inner.inner;
     let problem = (shown.status == MathStatus::Invalid).then(|| {
         if super::is_math_too_long(source, max_length) {

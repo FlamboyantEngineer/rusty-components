@@ -92,25 +92,13 @@ impl<'a> Drawer<'a> {
         show_close_button(show: bool) => close_button = show;
         /// The footer, after the body (RC-DRAWER-4.2).
         footer(footer: impl FnOnce(&mut Ui, &mut Close) + 'a) = Some(Box::new(footer));
-    }
-
-    /// Refuses Escape, outside presses and swiping, and disables the close button; the content
-    /// can still close it (RC-DRAWER-2.4).
-    pub fn dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.dismiss = !disabled;
-        self
-    }
-
-    /// Ignores Escape.
-    pub fn escape_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.escape_dismiss = !disabled;
-        self
-    }
-
-    /// Ignores presses outside the panel.
-    pub fn outside_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.outside_dismiss = !disabled;
-        self
+        /// Refuses Escape, outside presses and swiping, and disables the close button; the content
+        /// can still close it (RC-DRAWER-2.4).
+        dismiss_disabled(disabled: bool) => dismiss = !disabled;
+        /// Ignores Escape.
+        escape_dismiss_disabled(disabled: bool) => escape_dismiss = !disabled;
+        /// Ignores presses outside the panel.
+        outside_dismiss_disabled(disabled: bool) => outside_dismiss = !disabled;
     }
 
     /// Shows the drawer while `open` (sliding in), and while it slides out after closing.
@@ -220,8 +208,9 @@ impl<'a> Drawer<'a> {
                         memory::store(ui.ctx(), drag_id, (drag + delta).max(0.0));
                     }
                     if swipe.drag_stopped() {
-                        // Released past a third of itself toward its edge: it leaves (RC-DRAWER-2.3).
-                        swiped = drag > travel / 3.0;
+                        // Released past a third of itself toward its edge: it leaves
+                        // (RC-DRAWER-2.3). Escape gives the swipe up (RC-FOCUS-3.2).
+                        swiped = crate::common::drag_dropped(&swipe) && drag > travel / 3.0;
                         if !swiped {
                             memory::store(ui.ctx(), drag_id, 0.0_f32);
                         }
@@ -376,7 +365,8 @@ impl<'a> Drawer<'a> {
                     });
                 });
             let height = ui.min_rect().bottom() - top;
-            memory::store(ui.ctx(), footer_id, height);
+            let reason = "a drawer's footer";
+            crate::common::keep_size(ui, footer_id, footer_height, height, reason);
         }
     }
 }

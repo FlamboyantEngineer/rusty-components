@@ -22,9 +22,8 @@ fields of a state: `disabled`, `status` with its `Tone`, `count`, `notification_
 Not ported: numeric keys (ids are strings, so `1` and `"1"` cannot differ), the surface-colored
 edge labels of a vertical graph, custom transition label content (`renderTransitionLabel`), hints
 opened by keyboard focus and their placement (`stateTooltipPlacement`; hints show on hover and
-are always read in the description), the Context Menu key (Shift+F10 and the secondary click
-only), the hook classes and data attributes, and the library-composed menu: the owner opens its
-own at `SequenceContextMenu::anchor`.
+are always read in the description), the hook classes and data attributes, and the
+library-composed menu: the owner opens its own at `SequenceContextMenu::anchor`.
 
 ## RC-STATE-MACHINE-VIEW-1 Diagram
 

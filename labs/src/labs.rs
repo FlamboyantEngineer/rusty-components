@@ -38,7 +38,7 @@ use crate::picker_labs::PickerState;
 use crate::registry::Lab;
 use crate::rich_text_labs::RichTextState;
 use crate::scroll_labs::ScrollState;
-use crate::section::{caption, log, open_event_log, row, section, show_events};
+use crate::section::{Later, caption, log, open_event_log, row, section, show_events};
 use crate::settings_labs;
 use crate::simple_field_labs::SimpleFieldState;
 use crate::text_labs::TextState;
@@ -94,7 +94,7 @@ pub struct State {
 /// What this file's samples keep between frames.
 #[derive(Debug)]
 pub struct BasicState {
-    pending_until: f64,
+    pending: Later<()>,
     toggles: [bool; 4],
     checks: [bool; 6],
     radio: u8,
@@ -119,7 +119,7 @@ pub struct BasicState {
 impl Default for BasicState {
     fn default() -> Self {
         Self {
-            pending_until: 0.0,
+            pending: Later::default(),
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
             radio: 1,
@@ -223,21 +223,17 @@ pub fn button(ui: &mut Ui, state: &mut BasicState) {
         "Pending and disabled",
         "Pending keeps the button's size and focus and ignores clicks; click Save to see it.",
         |ui| {
-            let now = ui.input(|input| input.time);
-            let pending = now < state.pending_until;
-            if pending {
-                ui.ctx().request_repaint();
-            }
+            state.pending.take(ui);
             row(ui, |ui| {
                 if ui
                     .add(
                         Button::new("Save")
                             .variant(Variant::Primary)
-                            .pending(pending),
+                            .pending(state.pending.is_waiting()),
                     )
                     .clicked()
                 {
-                    state.pending_until = now + 1.5;
+                    state.pending = Later::due_in(ui, 1.5, ());
                     log(ui, "Saving for 1.5 s");
                 }
                 let _ = ui.add(Button::new("Pending").pending(true));
@@ -508,6 +504,7 @@ pub fn segmented(ui: &mut Ui, state: &mut BasicState) {
             SegmentedChoice::new(&mut state.density, [(0, "Compact"), (1, "Comfortable")]),
         );
     });
+    crate::option_labs::segmented(ui);
 }
 
 /// The tabs of the reorder and close sample.
@@ -621,6 +618,7 @@ pub fn tabs(ui: &mut Ui, state: &mut BasicState) {
             ui.add_space(4.0);
         }
     });
+    crate::option_labs::tabs(ui);
 }
 
 pub fn tooltips(ui: &mut Ui) {

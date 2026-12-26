@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::reply::{self, is_awaiting_reader, to_dismissal};
-use super::uploads::to_uploaded;
+use super::uploads::{pasted_pictures, to_uploaded};
 use super::{ChatController, ChatControllerReaction, ChatReaderResponse, ChatSendOptions};
 use crate::{
     ApprovalDecision, AttachmentStatus, ChatMessageData, ChatOutgoingMessage, ChatPart,
@@ -174,6 +174,11 @@ impl ChatController {
         }
     }
 
+    fn release_queued_pictures(&mut self, queue: &[ChatQueuedMessage]) {
+        let files = queue.iter().flat_map(|message| &message.attachments);
+        self.released.extend(pasted_pictures(files));
+    }
+
     /// Replaces the queue, as the reader edits, reorders or removes queued messages
     /// (`onQueueChange`); a saved edit takes the completed uploads it names.
     pub fn set_queue(
@@ -185,7 +190,8 @@ impl ChatController {
             let ids: HashSet<String> = attachments.iter().map(|file| file.id.clone()).collect();
             self.take_uploaded_files(Some(&ids));
         }
-        self.queue = queue;
+        let before = std::mem::replace(&mut self.queue, queue);
+        self.release_queued_pictures(&before);
         if self.held_for_edit && self.run.is_none() {
             self.send_next_queued();
         }
@@ -300,7 +306,9 @@ impl ChatController {
         self.own_allowed.clear();
         self.pending = false;
         self.reply_id = None;
-        self.queue.clear();
+        let queue = std::mem::take(&mut self.queue);
+        self.release_queued_pictures(&queue);
+        self.released.extend(pasted_pictures(&self.attachments));
         self.attachments.clear();
         self.refresh_history();
     }

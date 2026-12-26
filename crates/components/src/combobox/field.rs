@@ -6,6 +6,7 @@ use rusty_theme::Size;
 
 use super::{Combobox, ComboboxResponse};
 use crate::common::{memory, setters};
+use crate::field_value::PickBaseline;
 use crate::{Field, FieldReport, Issue, LabelLayout, Validation, ValidationMode};
 
 /// What a combobox field reports.
@@ -20,7 +21,7 @@ pub struct ComboboxFieldResponse {
 /// What a combobox field keeps between passes.
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    committed: Option<Vec<String>>,
+    baseline: PickBaseline,
     shown: bool,
 }
 
@@ -78,26 +79,15 @@ impl<'a> ComboboxField<'a> {
         /// The size of the field and its combobox.
         size(size: Size) = size;
         /// The field's width; 280 pixels by default.
-        width(width: f32) = Some(width);
-    }
-
-    /// An error from outside, such as a form's.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// The committed value, which marks the field dirty while the value differs; the value it
-    /// first showed by default.
-    pub fn committed(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.committed = Some(ids.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// When the field shows its validation.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
+        width(width: f32) = crate::layout::bound(width);
+        /// An error from outside, such as a form's.
+        error(message: Option<&str>) = message.map(str::to_owned);
+        /// The committed value, which marks the field dirty while the value differs. Without
+        /// it, a value set while the field has no focus is the committed one.
+        committed(ids: impl IntoIterator<Item = impl Into<String>>) =
+            Some(ids.into_iter().map(Into::into).collect());
+        /// When the field shows its validation.
+        validation_mode(mode: ValidationMode) = Some(mode);
     }
 
     /// Draws the field.
@@ -119,20 +109,14 @@ impl<'a> ComboboxField<'a> {
         let memory_id = ui.make_persistent_id(salt).with("field");
         let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let ids = self.combobox.value.ids();
-        let committed = self
-            .committed
-            .clone()
-            .or_else(|| memory.committed.clone())
-            .unwrap_or_else(|| ids.clone());
-        memory.committed.get_or_insert_with(|| ids.clone());
-        let dirty = ids != committed;
+        let dirty = ids != memory.baseline.begin(&ids, self.committed.as_ref());
         let label = self.label.clone();
         let required = self.required;
         let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
         let mode = crate::form::field_mode(ui, self.validation_mode);
         let was_shown = crate::form::shows(ui, mode, memory.shown);
         let size = self.size;
-        let read_only = self.combobox.read_only;
+        let read_only = self.combobox.read_only || crate::form::read_only(ui);
         let combobox = self.combobox;
         let response = field.show(ui, (salt, "field"), |ui, context| {
             let width = ui.available_width();
@@ -150,6 +134,8 @@ impl<'a> ComboboxField<'a> {
                 .show(ui);
             let left = response.open_changed.is_some_and(|(open, _)| !open)
                 || response.response.lost_focus();
+            let focused = response.open || ui.memory(|m| m.has_focus(context.control_id));
+            memory.baseline.end(&response.value, focused);
             if crate::form::starts_showing(mode, response.changed.is_some(), left) {
                 memory.shown = true;
             }

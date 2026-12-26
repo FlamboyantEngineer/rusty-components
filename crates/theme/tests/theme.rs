@@ -325,3 +325,16 @@ fn fallback_fonts_follow_their_feature() {
         );
     }
 }
+
+// RC-THEME-2.2: no style washes out the edges of a scrolling part, whatever the flavor and theme.
+#[test]
+fn scrolling_parts_keep_their_edges() {
+    for flavor in [Flavor::Reference, Flavor::Shadcn] {
+        let ctx = egui::Context::default();
+        install(&ctx, flavor);
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            let fade = ctx.style_of(theme).spacing.scroll.fade.strength;
+            assert!(fade <= 0.0, "{flavor:?} {theme:?}: {fade}");
+        }
+    }
+}

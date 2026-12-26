@@ -26,7 +26,7 @@ use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
     date::{PLANNING_DAYS, SpanPart as Edge, drag_span},
-    fit::hold_arrows,
+    fit::{Seat, hold_arrows},
     focus_visible, strings,
 };
 
@@ -241,6 +241,8 @@ struct Memory {
     collapsed: BTreeSet<String>,
     drag: Option<Drag>,
     offset: Vec2,
+    /// Where the focus stood, to hand it on (RC-FOCUS-1.5).
+    seat: Seat,
 }
 
 /// One visible row: its depth from 1, whether it is a group, and its place.
@@ -338,16 +340,11 @@ impl<'a> Timeline<'a> {
         self
     }
 
-    /// The first day of the week, 0 for Sunday (the default) to 6.
-    pub fn first_day_of_week(mut self, day: u32) -> Self {
-        self.first_day_of_week = day % 7;
-        self
-    }
-
-    /// Today, marked when it falls in the range (RC-TIMELINE-1.8).
-    pub fn today(mut self, today: Date) -> Self {
-        self.today = Some(today);
-        self
+    setters! {
+        /// The first day of the week, 0 for Sunday (the default) to 6.
+        first_day_of_week(day: u32) = day % 7;
+        /// Today, marked when it falls in the range (RC-TIMELINE-1.8).
+        today(today: Date) = Some(today);
     }
 
     /// Each row's height; 36 by default.
@@ -426,7 +423,7 @@ impl<'a> Timeline<'a> {
     pub fn show(mut self, ui: &mut Ui) -> TimelineResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let id = ui.make_persistent_id(("timeline", &self.label));
+        let id = crate::common::memory::own_id(ui, ("timeline", &self.label));
         if self.view == TimelineView::Table {
             // The table view builds none of the chart's range, rows or placements
             // (RC-TIMELINE-3.2).
@@ -461,7 +458,7 @@ impl<'a> Timeline<'a> {
         let pixels = self.scale.pixels_per_day();
         // A drag belongs to the days, scale and range it started with, and ends with the button,
         // also when that was let go while no chart drew (RC-TIMELINE-2.1).
-        let held = !crate::common::drag::over(ui.ctx());
+        let held = !crate::common::drag::over(ui);
         if let Some(drag) = &memory.drag {
             let current = self.items.iter().find(|item| item.id == drag.item);
             let keep = held
@@ -506,6 +503,7 @@ impl<'a> Timeline<'a> {
         let border = theme.border();
         let soft = Theme::mix(Color32::TRANSPARENT, border, tokens.tint_border);
 
+        let members = crate::common::access::Members::of(ui);
         // The row names, pinned to the start (RC-TIMELINE-1.1, 1.4).
         ui.painter()
             .rect_filled(names, CornerRadius::ZERO, theme.surface());
@@ -633,16 +631,11 @@ impl<'a> Timeline<'a> {
                     [Tier::Major, Tier::Minor].map(|tier| cells_in(tier, from, view.width()));
                 let major_starts: BTreeSet<i64> =
                     major_cells.iter().map(|cell| cell.start.days()).collect();
-                for cell in &minor_cells {
-                    let x = origin.x + cell.x + 0.5;
+                let grid = minor_cells.iter().map(|cell| {
                     let strong = major_starts.contains(&cell.start.days()) || cell.start < first;
-                    let color = if strong { border } else { soft };
-                    painter.vline(x, canvas.y_range(), Stroke::new(1.0, color));
-                }
-                for index in 0..shown.len() {
-                    let bottom = origin.y + (index + 1) as f32 * row_height - 0.5;
-                    painter.hline(canvas.x_range(), bottom, Stroke::new(1.0, soft));
-                }
+                    (origin.x + cell.x + 0.5, if strong { border } else { soft })
+                });
+                paint_grid(&painter, canvas, grid, (shown.len(), row_height), soft);
                 // Where each drawn item sits, with drafts applied.
                 let mut placed: HashMap<&str, (Rect, (Date, Date))> = HashMap::new();
                 for item in self.items {
@@ -661,6 +654,15 @@ impl<'a> Timeline<'a> {
                     let rect = item_rect(item, days, first, self.scale, origin.x, top, row_height);
                     placed.insert(item.id.as_str(), (rect, days));
                 }
+                let drawn = |index| {
+                    let item: Option<&TimelineItem> = self.items.get(index);
+                    item.is_some_and(|item| placed.contains_key(item.id.as_str()))
+                };
+                let heir = memory.seat.heir(ui, self.items, |item| &item.id, drawn);
+                let heir = heir
+                    .and_then(|index| self.items.get(index))
+                    .map(|item| item.id.as_str());
+                let mut held: Option<(&str, egui::Id)> = None;
                 // Connectors behind the items (RC-TIMELINE-1.7).
                 let conflicts = paint_connectors(
                     &painter,
@@ -688,6 +690,13 @@ impl<'a> Timeline<'a> {
                     let response = crate::common::drag::primary(crate::common::press::once(
                         ui.interact(rect, item_id, sense),
                     ));
+                    if heir == Some(item.id.as_str()) {
+                        response.request_focus();
+                        ui.ctx().request_repaint();
+                    }
+                    if response.has_focus() {
+                        held = Some((&item.id, item_id));
+                    }
                     let selected = self
                         .selection
                         .as_ref()
@@ -827,6 +836,7 @@ impl<'a> Timeline<'a> {
                         let _ = response.on_hover_cursor(cursor);
                     }
                 }
+                memory.seat.note(self.items, |item| &item.id, held);
                 // Today, over the rows (RC-TIMELINE-1.8).
                 if let Some(today) = self.today
                     && today >= first
@@ -856,6 +866,7 @@ impl<'a> Timeline<'a> {
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let label = self.label.clone();
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&response);
         crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
             response,
@@ -1143,7 +1154,12 @@ fn paint_item(
                 Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()))
             });
             if let Some(done) = done {
-                painter.rect_filled(done, radius, done_fill);
+                // The bar's corners, and a straight edge where the rest of the bar goes on.
+                let mut corner = radius;
+                if done.max.x < rect.max.x {
+                    (corner.ne, corner.se) = (0, 0);
+                }
+                painter.rect_filled(done, corner, done_fill);
             }
             let border = if conflict {
                 tokens.danger.color()
@@ -1204,6 +1220,23 @@ fn paint_item(
                 theme.text(),
             );
         }
+    }
+}
+
+/// The chart's gridlines: a vertical one at each place in its color, and one under each row.
+fn paint_grid(
+    painter: &egui::Painter,
+    canvas: Rect,
+    columns: impl Iterator<Item = (f32, Color32)>,
+    (rows, row_height): (usize, f32),
+    color: Color32,
+) {
+    for (x, color) in columns {
+        painter.vline(x, canvas.y_range(), Stroke::new(1.0, color));
+    }
+    for row in 1..=rows {
+        let bottom = canvas.top() + row as f32 * row_height - 0.5;
+        painter.hline(canvas.x_range(), bottom, Stroke::new(1.0, color));
     }
 }
 

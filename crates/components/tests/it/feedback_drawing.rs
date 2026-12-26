@@ -102,7 +102,7 @@ fn banner_tones_wash_the_chrome_and_draw_their_glyph() {
         assert_draws_glyph(
             &outline(shapes, color),
             glyph,
-            tokens.icon_size_md,
+            tokens.icon_size_lg,
             color,
             &what,
         );
@@ -113,7 +113,7 @@ fn banner_tones_wash_the_chrome_and_draw_their_glyph() {
     assert_draws_glyph(
         &outline(&info.output().shapes, color),
         Glyph::Plus,
-        theme.tokens.icon_size_md,
+        theme.tokens.icon_size_lg,
         color,
         "a given glyph",
     );
@@ -189,7 +189,7 @@ fn inline_banner_runs_as_one_line() {
     let at = *harness.state();
     let start = rect.left() - at.left();
     assert!(
-        (start - (tokens.icon_size_md + 4.0)).abs() < 0.5,
+        (start - (tokens.icon_size_lg + 4.0)).abs() < 0.5,
         "the text starts 4 px after the glyph: {start}"
     );
 }
@@ -300,7 +300,7 @@ fn empty_state_illustration_sits_over_an_italic_title() {
 // start in `Sm`.
 #[test]
 fn empty_state_actions_follow_the_description() {
-    for (size, below) in [(Size::Md, 8.0), (Size::Sm, 4.0)] {
+    for (size, below) in [(Size::Md, 12.0), (Size::Sm, 8.0)] {
         let harness = empty_harness(size, false);
         let at = *harness.state();
         let description = painted_text(&harness, EMPTY_DESCRIPTION).rect;

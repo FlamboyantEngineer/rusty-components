@@ -67,7 +67,7 @@ fn picker(multiple: bool, one: Option<&str>, many: &[&str]) -> Harness<'static, 
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness.focus(Role::ComboBox, "People").run();
+    harness.focus(Role::EditableComboBox, "People").run();
     harness.press(Key::ArrowDown).run();
     harness.run();
 }
@@ -94,8 +94,10 @@ fn lists_you_and_recent_people_before_a_search() {
 #[test]
 fn searches_as_the_reader_types() {
     let mut harness = picker(false, None, &[]);
-    harness.focus(Role::ComboBox, "People").run();
-    harness.type_in(Role::ComboBox, "People", "ch").run();
+    harness.focus(Role::EditableComboBox, "People").run();
+    harness
+        .type_in(Role::EditableComboBox, "People", "ch")
+        .run();
     harness.run();
     assert_eq!(harness.state().asked.last().map(String::as_str), Some("ch"));
     assert_eq!(
@@ -111,9 +113,41 @@ fn searches_as_the_reader_types() {
     harness.run();
     assert_eq!(harness.state().one.as_deref(), Some("u3"));
     assert_eq!(
-        harness.value_of(Role::ComboBox, "People").as_deref(),
+        harness
+            .value_of(Role::EditableComboBox, "People")
+            .as_deref(),
         Some("Chloe Ng")
     );
+}
+
+/// RC-PEOPLE-PICKER-3.1: a person an earlier search returned keeps their name when the caller
+/// chooses them later, up to the last 1,000 people; a chosen one is never forgotten.
+#[test]
+fn people_of_earlier_searches_keep_their_names() {
+    let mut harness = picker(true, None, &[]);
+    let people = |range: std::ops::Range<u32>| -> Vec<PickerPerson> {
+        range
+            .map(|at| PickerPerson::new(format!("p{at}"), format!("Person {at}")))
+            .collect()
+    };
+    let set = |harness: &mut Harness<'_, State>, results: Vec<PickerPerson>, chosen: &str| {
+        harness.state_mut().results = results;
+        harness.state_mut().many = vec![chosen.to_owned()];
+        harness.run_steps(2);
+    };
+    set(&mut harness, people(0..1), "p0");
+    set(&mut harness, people(1..2), "p0");
+    set(&mut harness, people(2..3), "p1");
+    harness.get_by_label("Person 1");
+    set(&mut harness, people(3..1000), "p0");
+    harness.get_by_label("Person 0");
+    // Two more push out the two returned longest ago that are not chosen.
+    set(&mut harness, people(1000..1002), "p0");
+    harness.get_by_label("Person 0");
+    set(&mut harness, Vec::new(), "p3");
+    harness.get_by_label("Person 3");
+    set(&mut harness, Vec::new(), "p1");
+    harness.get_by_label("p1");
 }
 
 /// RC-PEOPLE-PICKER-1.2, RC-PEOPLE-PICKER-3.1: a multiple picker shows chips; a person learned
@@ -124,10 +158,12 @@ fn multiple_people_as_chips() {
     // Ben is known from no source yet: the chip shows the id.
     harness.get_by_label("u2");
     let input = |harness: &mut Harness<'_, State>, text: &str| {
-        harness.type_in(Role::ComboBox, "People", text).run();
+        harness
+            .type_in(Role::EditableComboBox, "People", text)
+            .run();
         harness.run();
     };
-    harness.focus(Role::ComboBox, "People").run();
+    harness.focus(Role::EditableComboBox, "People").run();
     input(&mut harness, "ada");
     harness
         .click(Role::ListBoxOption, "Ada Park (you) ada@example.com")
@@ -252,4 +288,26 @@ fn groups_draw_their_glyph_and_italic_name() {
         "the row's name is italic"
     );
     assert_group_glyph(&harness, row, 24.0 * 0.6, "the row");
+}
+
+// RC-PEOPLE-PICKER-3.6: the copy of a person a search returned names them everywhere.
+#[test]
+fn a_searched_person_shows_the_newest_name() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (chosen, results): &mut (Vec<String>, Vec<PickerPerson>)| {
+            let _ = PeoplePicker::multiple("People", chosen)
+                .known_people([PickerPerson::new("u3", "Old name")])
+                .results(results.clone())
+                .show(ui);
+        },
+        (vec!["u3".to_owned()], Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_all_by_label_contains("Old name").count() > 0);
+    harness.state_mut().1 = vec![PickerPerson::new("u3", "New name")];
+    harness.run();
+    harness.focus(Role::EditableComboBox, "People").run();
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.query_all_by_label_contains("New name").count() > 1);
+    assert_eq!(harness.query_all_by_label_contains("Old name").count(), 0);
 }

@@ -2,6 +2,7 @@
 //! filters that choose what a picker offers (ui-components `emoji-catalog.ts`,
 //! `emoji-filter.ts`; RC-EMOJI-PICKER-2, RC-EMOJI-PICKER-4, RC-EMOJI-PICKER-5).
 
+use crate::common::setters;
 use crate::common::sort::OrderOnce as _;
 
 use std::sync::{Arc, OnceLock};
@@ -169,18 +170,14 @@ impl CustomEmoji {
         }
     }
 
-    /// Its accessible name.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Further words the search matches.
-    #[must_use]
-    pub fn keywords(mut self, keywords: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.keywords = keywords.into_iter().map(Into::into).collect();
-        self
+    setters! {
+        /// Its accessible name.
+        #[must_use]
+        label(label: impl Into<String>) = Some(label.into());
+        /// Further words the search matches.
+        #[must_use]
+        keywords(keywords: impl IntoIterator<Item = impl Into<String>>) =
+            keywords.into_iter().map(Into::into).collect();
     }
 }
 

@@ -7,7 +7,7 @@ use egui::{
     Color32, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense,
     Stroke, StrokeKind, Ui, accesskit, pos2, vec2,
 };
-use rusty_theme::{Theme, Weight};
+use rusty_theme::{Flavor, Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::common::keys::removal_pressed;
@@ -17,8 +17,8 @@ use crate::common::text_edit::{BareText, select_all};
 use crate::common::{access::Describe as _, setters};
 use crate::{
     Glyph, SelectionMode, Tone,
-    common::{focus_visible, paint_focus_halo},
-    fit::{Arrows, Step, one_line, step_pressed},
+    common::focus_visible,
+    fit::{Arrows, Seat, Step, one_line, step_pressed},
     strings,
 };
 
@@ -95,6 +95,7 @@ pub struct TagGroup {
     selection_mode: SelectionMode,
     empty_state: Option<String>,
     enabled: bool,
+    read_only: bool,
     id_salt: Option<IdSalt>,
 }
 
@@ -121,6 +122,7 @@ impl TagGroup {
             selection_mode: SelectionMode::None,
             empty_state: None,
             enabled: true,
+            read_only: false,
             id_salt: None,
         }
     }
@@ -139,12 +141,11 @@ impl TagGroup {
         empty_state(text: impl Into<String>) = Some(text.into());
         /// Disables every tag.
         enabled(enabled: bool) = enabled;
-    }
-
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Shows the tags, and which are selected, without letting the reader remove or select one;
+        /// they still take focus (RC-TAG-GROUP-1.6).
+        read_only(read_only: bool) = read_only;
+        /// Names the kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Shows `tags`, selecting into `selection` by key.
@@ -165,12 +166,13 @@ impl TagGroup {
         selection: &mut BTreeSet<String>,
     ) -> TagGroupResponse {
         let theme = Theme::of(ui);
-        let id = ui.make_persistent_id(
-            self.id_salt
-                .unwrap_or_else(|| IdSalt::new(("tag-group", &self.label))),
-        );
+        let id = ui
+            .make_persistent_id(self.id_salt.unwrap_or_else(|| {
+                crate::common::memory::own_salt(ui, ("tag-group", &self.label))
+            }));
         let look = TagLook::of_size(&theme, self.size);
         let enabled = self.enabled && ui.is_enabled();
+        let read_only = self.read_only || crate::form::read_only(ui);
         let width = ui.available_width();
         let top_left = ui.cursor().min;
         if tags.is_empty() {
@@ -178,10 +180,13 @@ impl TagGroup {
                 Some(text) => {
                     // `.ui-tag-group__empty { color: muted; font-size: sm; font-style: italic }`.
                     ui.label(
-                        egui::RichText::new(text)
-                            .italics()
-                            .color(theme.muted())
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular)),
+                        crate::common::rich(
+                            &theme,
+                            text,
+                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                        )
+                        .italics()
+                        .color(theme.muted()),
                     )
                 }
                 None => ui.allocate_exact_size(vec2(0.0, 0.0), Sense::hover()).1,
@@ -198,7 +203,8 @@ impl TagGroup {
             tags,
             look: &look,
             tone: self.tone,
-            removable: self.removable && enabled,
+            removable: self.removable && enabled && !read_only,
+            read_only,
             selection_mode: self.selection_mode,
             enabled,
             wrap_ends: true,
@@ -206,6 +212,7 @@ impl TagGroup {
             editable: false,
             focus_after_remove: None,
         };
+        let members = crate::common::access::Members::of(ui);
         let widths = layout.widths(ui, width);
         let places = flow(top_left, width, &widths, look.height, GAP);
         let outcome = layout.show(ui, &places, selection);
@@ -216,6 +223,7 @@ impl TagGroup {
         let used = Rect::from_min_max(top_left, pos2(top_left.x + width, bottom));
         ui.allocate_rect(used, Sense::hover());
         let response = ui.interact(used, id, Sense::hover());
+        members.join(&response);
         set_group_node(ui, id, &self.label);
         TagGroupResponse {
             response,
@@ -315,6 +323,8 @@ pub(crate) struct TagsLayout<'t, 'e> {
     pub look: &'t TagLook,
     pub tone: Tone,
     pub removable: bool,
+    /// A press selects nothing.
+    pub read_only: bool,
     pub selection_mode: SelectionMode,
     pub enabled: bool,
     /// The arrows wrap from the last tag to the first; in a tags input the last tag's arrow
@@ -387,6 +397,12 @@ impl TagsLayout<'_, '_> {
         let count = self.tags.len();
         let memory_id = self.id.with("stop");
         let remembered: Option<String> = memory::load(ui.ctx(), memory_id);
+        let seat_id = self.id.with("seat");
+        let mut seat: Seat = memory::load(ui.ctx(), seat_id).unwrap_or_default();
+        if let Some(heir) = seat.heir(ui, self.tags, Tag::key, |index| self.usable(index)) {
+            ui.memory_mut(|memory| memory.request_focus(self.tag_id(heir)));
+            ui.ctx().request_repaint();
+        }
         let focused = (0..count).find(|index| ui.memory(|m| m.has_focus(self.tag_id(*index))));
         let stop = focused
             .or_else(|| {
@@ -409,8 +425,9 @@ impl TagsLayout<'_, '_> {
             } else {
                 Sense::CLICK
             };
+            let members = crate::common::access::Members::of(ui);
             let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
-            let is_selected = selection.contains(&tag.key);
+            let is_selected = self.selection_mode.holds(selection, &tag.key);
             let shows_remove = self.shows_remove(index);
             let text = tag.text.clone();
             let ring = response.has_focus() && focus_visible(&response);
@@ -438,7 +455,8 @@ impl TagsLayout<'_, '_> {
             let editing_this = self.is_edited(index);
             if usable && !editing_this && response.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
-                if selectable && self.selection_mode.toggle(selection, &tag.key) {
+                if selectable && !self.read_only && self.selection_mode.toggle(selection, &tag.key)
+                {
                     out.selection_changed = true;
                 }
             }
@@ -460,13 +478,14 @@ impl TagsLayout<'_, '_> {
                     tone: tag.tone.unwrap_or(self.tone),
                     usable,
                     selected: is_selected,
-                    hovered: selectable && usable && response.hovered(),
+                    hovered: selectable && !self.read_only && usable && response.hovered(),
                     ring,
                 },
             );
 
             if editing_this {
                 self.editor(ui, rect, &theme, &mut out);
+                members.join_id(ui.ctx(), tag_id);
                 continue;
             }
             let end = if shows_remove {
@@ -504,7 +523,12 @@ impl TagsLayout<'_, '_> {
                     remove_at = Some(vec![index]);
                 }
             }
+            members.join_id(ui.ctx(), tag_id);
         }
+        let held =
+            focused.and_then(|index| Some((self.tags.get(index)?.key(), self.tag_id(index))));
+        seat.note(self.tags, Tag::key, held);
+        memory::store(ui.ctx(), seat_id, seat);
         if let Some(indices) = remove_at {
             out.removed = indices
                 .iter()
@@ -585,13 +609,15 @@ impl TagsLayout<'_, '_> {
             let indices = if self
                 .tags
                 .get(index)
-                .is_some_and(|tag| selection.contains(&tag.key))
+                .is_some_and(|tag| self.selection_mode.holds(selection, &tag.key))
             {
                 self.tags
                     .iter()
                     .enumerate()
                     .take(count)
-                    .filter(|(at, tag)| selection.contains(&tag.key) && usable(*at))
+                    .filter(|(at, tag)| {
+                        self.selection_mode.holds(selection, &tag.key) && usable(*at)
+                    })
                     .map(|(at, _)| at)
                     .collect()
             } else {
@@ -688,7 +714,7 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
     // `.ui-tag-group__tag[data-disabled] { opacity: var(--ref-disabled-opacity) }`.
     let mut painter = ui.painter().clone();
     if !look.usable {
-        painter.multiply_opacity(theme.tokens.disabled_opacity);
+        painter.multiply_opacity(theme.disabled_opacity());
     }
     let corner = CornerRadius::same(255);
     let (fill, border) = if look.tone == Tone::Neutral {
@@ -701,7 +727,13 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
         )
     };
     let fill = if look.selected {
-        theme.tint(theme.accent(), theme.tokens.tint)
+        // In the dark shadcn look the accent is a grey, whose tint looks like the surface of the
+        // other tags (RC-TAG-GROUP-1.4).
+        let share = match theme.flavor {
+            Flavor::Shadcn if theme.dark => theme.tokens.tint_strong,
+            Flavor::Reference | Flavor::Shadcn => theme.tokens.tint,
+        };
+        theme.tint(theme.accent(), share)
     } else {
         fill
     };
@@ -714,7 +746,12 @@ pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> 
     painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
     if look.ring {
         // `outline: var(--ref-focus-ring); outline-offset: 1px`.
-        paint_focus_halo(ui.painter(), rect.expand(1.0), corner, theme);
+        ui.painter().rect_stroke(
+            rect.expand(3.0),
+            CornerRadius::same(corner.nw.saturating_add(3)),
+            Stroke::new(2.0, theme.focus()),
+            StrokeKind::Inside,
+        );
     }
     painter
 }

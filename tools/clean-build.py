@@ -25,6 +25,8 @@ OUT = STATE / "target"
 WORK = STATE / "intermediate"
 LEGACY = ROOT / "target"
 TRASH = STATE / "pending"
+# Says the staging tree is this wrapper's, from outside the tree Cargo deletes.
+TRASH_OWNER = STATE / "pending-owner"
 MANIFESTS = {ROOT / p for p in (
     "Cargo.toml", "crates/theme/Cargo.toml", "crates/components/Cargo.toml", "labs/Cargo.toml")}
 COMMANDS = {"build", "check", "clippy", "test", "run", "bench", "doc", "rustc", "rustdoc"}
@@ -32,6 +34,7 @@ COMMANDS = {"build", "check", "clippy", "test", "run", "bench", "doc", "rustc", 
 NO_PANICS = ("expect_used", "indexing_slicing", "panic", "panic_in_result_fn", "string_slice",
              "unwrap_used")
 NATIVE_LOCKS = {".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"}
+RUSTDOC_MARK = ".rustdoc_fingerprint.json"
 TRIPLE = re.compile(r"[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)?(?:-[a-zA-Z0-9_.]+){2,}"
                     r"|wasm(?:32|64)(?:v1)?-(?:wasi(?:p\d+)?|none)")
 TAG = b"Signature: 8a477f597d28d172789f06886806bc55\n# Private Cargo staging area.\n"
@@ -290,6 +293,14 @@ def cargo_profile(path):
     return True
 
 
+def rustdoc_output(path):
+    """Whether rustdoc wrote `path`: its shared files are there, and Cargo's note of it beside it."""
+    mark = path.with_name(RUSTDOC_MARK)
+    return bool(inspect(mark) and mark.is_file()
+                and any(inspect(path / name) and (path / name).is_dir()
+                        for name in ("static.files", "search.index")))
+
+
 def legacy_outputs():
     """What Cargo itself wrote under `target/` at the root, which only `--clean` removes."""
     tag = LEGACY / "CACHEDIR.TAG"
@@ -324,7 +335,14 @@ def legacy_outputs():
                     for child in path.iterdir()):
                 generated.append(path)
                 continue
-        elif path.name == ".rustc_info.json":
+            # Cargo makes `tmp` for every integration test. A test may keep results there.
+            if path.name == "tmp" and not any(path.iterdir()):
+                generated.append(path)
+                continue
+            if path.name == "doc" and rustdoc_output(path):
+                generated.append(path)
+                continue
+        elif path.name in {".rustc_info.json", RUSTDOC_MARK}:
             metadata.append(path)
             continue
         ambiguous = True
@@ -426,14 +444,21 @@ def detach(source, destination, lock_dirs):
         source.rename(destination)
 
 
+def staging_mark(path):
+    info = inspect(path)
+    return bool(info and stat.S_ISREG(info.st_mode) and path.read_bytes() == TAG)
+
+
 def pending_size(held):
     if not inspect(TRASH):
         return 0
     # A crash can leave an empty staging root. A name alone is never
     # sufficient proof that a nonempty tree belongs to this wrapper.
     if any(TRASH.iterdir()):
-        tag = TRASH / "CACHEDIR.TAG"
-        require(inspect(tag) and tag.read_bytes() == TAG, "unrecognized staging tag")
+        # An interrupted cleanup may have deleted the tag inside before the rest.
+        require(any(staging_mark(mark) for mark in (TRASH / "CACHEDIR.TAG", TRASH_OWNER)),
+                f"unrecognized staging tag: nothing shows that this wrapper made {TRASH}. "
+                "Inspect it, then delete it")
     # The extra old-<uuid> directory can take an ordinary Cargo path over
     # MAX_PATH. Use the extended path for the staging scan only, preserving
     # the canonical checkout paths used by Git, Cargo and the build lease.
@@ -466,6 +491,9 @@ def clean(preview=False, legacy=False):
         if not preview and staged:
             # Only mark the private staging root we created. Never add a
             # cache tag to the original directory.
+            if not staging_mark(TRASH_OWNER):
+                TRASH_OWNER.unlink(missing_ok=True)
+                publish(TRASH_OWNER, TAG)
             TRASH.mkdir(exist_ok=True)
             if not inspect(TRASH / "CACHEDIR.TAG"):
                 publish(TRASH / "CACHEDIR.TAG", TAG)
@@ -485,6 +513,7 @@ def clean(preview=False, legacy=False):
                 require(path.is_dir() and not any(path.iterdir()), f"cleanup incomplete: {path}")
                 path.rmdir()
     if not preview:
+        TRASH_OWNER.unlink(missing_ok=True)
         verify_paths(OUT, WORK)
         print(f"Volume free-space change during cleanup: {shutil.disk_usage(ROOT).free - before:+,} bytes",
               flush=True)
@@ -651,6 +680,7 @@ def batch(name):
         return [["clippy", "--locked", "--workspace", "--all-targets", *full, *deny],
                 ["clippy", "--locked", "--workspace", "--lib", *full,
                  "--features", "rusty-components/persistence", *library],
+                [*components, "--tests", "--features", "full,persistence", *deny],
                 [*components, "--lib", *library],
                 [*components, "--no-default-features", "--all-targets", *deny],
                 *[[*components, "--lib", "--no-default-features", "--features", f, *library]
@@ -664,7 +694,10 @@ def batch(name):
         # The first stage links the native labs too; `--web` adds the web ones.
         return [["test", "--locked", "--workspace", *full],
                 ["test", "--locked", "-p", "rusty-components", "-p", "rusty-theme",
-                 "--no-default-features"]]
+                 "--no-default-features"],
+                # The tests of saved state, which `full` leaves out, by the names they carry.
+                ["test", "--locked", "-p", "rusty-components", "--features", "full,persistence",
+                 "--lib", "--test", "it", "--", "saved", "composer_drafts", "restart"]]
     return None
 
 

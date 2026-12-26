@@ -11,7 +11,7 @@ use egui::{
 
 use crate::common::memory;
 use crate::overflow_list::CollapseFrom;
-use crate::text_match::{MatchOptions, fold_base, normalize_match_text};
+use crate::text_match::fold_base;
 
 /// A width is the same as another within this much, as ui-components' half-pixel tolerance.
 pub(crate) const TOLERANCE: f32 = 0.5;
@@ -91,6 +91,8 @@ pub(crate) fn kept_items(
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Widths {
     by_key: HashMap<Id, f32>,
+    /// The room, the gap and the items' widths the row was last solved with.
+    solved: (f32, f32, Vec<f32>),
 }
 
 impl Widths {
@@ -104,6 +106,20 @@ impl Widths {
 
     pub(crate) fn get(&self, key: Id) -> Option<f32> {
         self.by_key.get(&key).copied()
+    }
+
+    /// Notes what the row is solved with, and says whether it was solved with the same before.
+    pub(crate) fn solve(&mut self, available: f32, gap: f32, sizes: &[f32]) -> bool {
+        let near = |a: f32, b: f32| (a - b).abs() <= TOLERANCE;
+        let (room, space, before) = &self.solved;
+        let same = near(*room, available)
+            && near(*space, gap)
+            && before.len() == sizes.len()
+            && before.iter().zip(sizes).all(|(a, b)| near(*a, *b));
+        if !same {
+            self.solved = (available, gap, sizes.to_vec());
+        }
+        same
     }
 
     /// Records a width, and says whether it differs from the one known before.
@@ -294,6 +310,74 @@ pub(crate) fn nearest_remaining_by<K: PartialEq>(
     first()
 }
 
+/// The item of a group that holds the focus, and the order the items stood in, so that the focus
+/// goes on to the nearest one left when the application removes it (RC-FOCUS-1.5).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Seat {
+    order: Vec<String>,
+    held: Option<(String, Id)>,
+}
+
+impl Seat {
+    /// The item of `items` that takes the focus of the one that left them or is no longer
+    /// `usable`; none when the reader moved the focus elsewhere. Ask before the items are drawn.
+    pub(crate) fn heir<T>(
+        &self,
+        ui: &Ui,
+        items: &[T],
+        key: impl Fn(&T) -> &str,
+        usable: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        let (held, id) = self.held.as_ref()?;
+        let place = items.iter().position(|item| key(item) == held);
+        if place.is_some_and(&usable) || !crate::common::focus_is_free(ui, *id) {
+            return None;
+        }
+        self.nearest(held, items, key, usable)
+    }
+
+    /// Whether the item that held the focus left `items` with it, for a group that has a place
+    /// for the focus when it empties; [`Self::next`] is the item to go on to.
+    pub(crate) fn lost<T>(&self, ui: &Ui, items: &[T], key: impl Fn(&T) -> &str) -> bool {
+        self.held.as_ref().is_some_and(|(held, id)| {
+            !items.iter().any(|item| key(item) == held) && crate::common::focus_is_free(ui, *id)
+        })
+    }
+
+    /// The item nearest to where the one that held the focus stood; none once all left.
+    pub(crate) fn next<T>(&self, items: &[T], key: impl Fn(&T) -> &str) -> Option<usize> {
+        let (held, _) = self.held.as_ref()?;
+        self.nearest(held, items, key, |_| true)
+    }
+
+    /// The nearest usable item to where `held` stood.
+    fn nearest<T>(
+        &self,
+        held: &String,
+        items: &[T],
+        key: impl Fn(&T) -> &str,
+        usable: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        let places: HashMap<&str, usize> = items.iter().map(key).zip(0..).collect();
+        let place = |key: &String| places.get(key.as_str()).copied();
+        nearest_remaining_by(&self.order, held, items.len(), place, usable)
+    }
+
+    /// Notes which of the `items` drawn holds the focus, by its key and widget.
+    pub(crate) fn note<T>(
+        &mut self,
+        items: &[T],
+        key: impl Fn(&T) -> &str,
+        held: Option<(&str, Id)>,
+    ) {
+        // The order only matters while an item holds the focus.
+        if held.is_some() && !self.order.iter().eq(items.iter().map(&key)) {
+            self.order = items.iter().map(|item| key(item).to_owned()).collect();
+        }
+        self.held = held.map(|(key, id)| (key.to_owned(), id));
+    }
+}
+
 /// A focus move the keys ask of a group's focused item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
@@ -455,25 +539,6 @@ pub(crate) struct Typeahead {
     typed_at: f64,
 }
 
-/// How typed text and labels are compared.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum TypeaheadFold {
-    /// Case and accents ignored, as React Aria's collator compares.
-    #[default]
-    Lowercase,
-    /// The crate's filter folding (case, accents, separators), as text matches fold.
-    MatchText,
-}
-
-impl TypeaheadFold {
-    fn fold(self, text: &str) -> String {
-        if self == Self::MatchText {
-            return normalize_match_text(text, MatchOptions::default());
-        }
-        fold_base(text)
-    }
-}
-
 impl Typeahead {
     /// Takes the Space key away from the collection's items while a search runs: it is a letter
     /// of the search then, and [`Typeahead::step`] reads its text. Call it before the items read
@@ -513,7 +578,6 @@ impl Typeahead {
         &mut self,
         ui: &Ui,
         pause: f64,
-        fold: TypeaheadFold,
         from: usize,
         count: usize,
         label: impl Fn(usize) -> Option<&'a str>,
@@ -532,20 +596,15 @@ impl Typeahead {
                 .collect()
         });
         let now = ui.input(|input| input.time);
-        self.search(&typed, now, pause, fold, from, count, &label)
+        self.search(&typed, now, pause, from, count, &label)
     }
 
     /// [`Typeahead::step`] for text typed at `now`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
-    )]
     fn search<'a>(
         &mut self,
         typed: &str,
         now: f64,
         pause: f64,
-        fold: TypeaheadFold,
         from: usize,
         count: usize,
         label: &dyn Fn(usize) -> Option<&'a str>,
@@ -564,13 +623,18 @@ impl Typeahead {
                 continue;
             }
             self.typed.push(letter);
-            let needle = fold.fold(&self.typed);
+            let needle = fold_base(&self.typed);
+            // An accent or an emoji's selector alone is no letter: every label starts with none.
+            if needle.is_empty() {
+                self.typed.clear();
+                continue;
+            }
             let from = found.unwrap_or(from);
             let start = from + usize::from(self.typed.chars().count() == 1);
             let next = (0..count)
                 .map(|offset| (start + offset) % count)
                 .find(|&index| {
-                    label(index).is_some_and(|label| fold.fold(label).starts_with(&needle))
+                    label(index).is_some_and(|label| fold_base(label).starts_with(&needle))
                 });
             // A miss ends the search, so the next letter starts a new one.
             if next.is_none() {
@@ -673,33 +737,27 @@ mod tests {
         let labels = ["Apple", "Banana", "Blueberry", "avocado", "Cherry"];
         let label = |index: usize| labels.get(index).copied();
         let mut typeahead = Typeahead::default();
-        let fold = TypeaheadFold::Lowercase;
-        assert_eq!(typeahead.search("b", 0.0, 1.0, fold, 0, 5, &label), Some(1));
-        assert_eq!(typeahead.search("l", 0.5, 1.0, fold, 1, 5, &label), Some(2));
-        assert_eq!(typeahead.search("a", 3.0, 1.0, fold, 0, 5, &label), Some(3));
-        assert_eq!(typeahead.search("a", 5.0, 1.0, fold, 3, 5, &label), Some(0));
+        assert_eq!(typeahead.search("b", 0.0, 1.0, 0, 5, &label), Some(1));
+        assert_eq!(typeahead.search("l", 0.5, 1.0, 1, 5, &label), Some(2));
+        assert_eq!(typeahead.search("a", 3.0, 1.0, 0, 5, &label), Some(3));
+        assert_eq!(typeahead.search("a", 5.0, 1.0, 3, 5, &label), Some(0));
         // A disabled item is skipped.
         let some = |index: usize| (index != 1).then(|| labels[index]);
         let mut fresh = Typeahead::default();
-        assert_eq!(fresh.search("b", 0.0, 1.0, fold, 0, 5, &some), Some(2));
-        assert_eq!(fresh.search("z", 9.0, 1.0, fold, 0, 5, &some), None);
+        assert_eq!(fresh.search("b", 0.0, 1.0, 0, 5, &some), Some(2));
+        assert_eq!(fresh.search("z", 9.0, 1.0, 0, 5, &some), None);
     }
 
+    // RC-LIST-ROW-3.2: an accent or an emoji's selector after a miss is no letter to search for.
     #[test]
-    fn typeahead_folds_as_text_matches_do() {
-        let labels = ["Zebra", "user_name"];
+    fn typeahead_searches_for_no_mark_alone() {
+        let labels = ["Alps", "Évora", "Trip", "Views"];
         let label = |index: usize| labels.get(index).copied();
+        for typed in ["❤\u{fe0f}", "\u{301}"] {
+            let mut typeahead = Typeahead::default();
+            assert_eq!(typeahead.search(typed, 0.0, 1.0, 2, 4, &label), None);
+        }
         let mut typeahead = Typeahead::default();
-        assert_eq!(
-            typeahead.search("User n", 0.0, 0.5, TypeaheadFold::MatchText, 0, 2, &label),
-            Some(1)
-        );
-        // Without that folding the space matches no underscore, and the miss ends the search.
-        let mut lower = Typeahead::default();
-        assert_eq!(
-            lower.search("User ", 0.0, 0.5, TypeaheadFold::Lowercase, 0, 2, &label),
-            Some(1)
-        );
-        assert_eq!(lower.typed, "");
+        assert_eq!(typeahead.search("e", 0.0, 1.0, 2, 4, &label), Some(1));
     }
 }

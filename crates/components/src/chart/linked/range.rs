@@ -57,11 +57,7 @@ fn focus_all(ui: &Ui, control: Id, value: Option<Decimal>) {
 }
 
 fn number(value: Decimal) -> Option<f64> {
-    value
-        .to_string()
-        .parse()
-        .ok()
-        .filter(|value: &f64| value.is_finite())
+    Some(value.to_f64()).filter(|value| value.is_finite())
 }
 
 impl RangeDraft {

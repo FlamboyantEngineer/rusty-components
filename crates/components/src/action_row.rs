@@ -178,7 +178,7 @@ impl ActionRow {
     }
 
     /// Names the buttons in `rect` a toolbar, when the row is one.
-    fn name_toolbar(&self, ui: &Ui, rect: Rect, id: Id) {
+    fn name_toolbar(&self, ui: &Ui, rect: Rect, id: Id, members: crate::common::access::Members) {
         let Some(label) = self.toolbar.as_ref().filter(|_| rect.is_finite()) else {
             return;
         };
@@ -186,6 +186,7 @@ impl ActionRow {
         crate::common::access::widget_info(&toolbar, &|| {
             WidgetInfo::labeled(Role::Toolbar, true, label)
         });
+        members.join(&toolbar);
     }
 
     /// The most room the lead gets: with a menu for the actions that do not fit, up to half the row;
@@ -286,6 +287,7 @@ impl ActionRow {
             crate::common::keep_size(ui, lead_key, laid, natural, "an action row measured");
             actions_rect.min.x = (row_rect.min.x + room + row_gap).min(row_rect.max.x);
         }
+        let members = crate::common::access::Members::of(ui);
         let mut strip = ui.new_child(
             UiBuilder::new()
                 .id_salt(id.with("strip"))
@@ -341,7 +343,7 @@ impl ActionRow {
         if let Some(bar) = bar {
             bar.end(ui);
         }
-        self.name_toolbar(ui, buttons.area, id);
+        self.name_toolbar(ui, buttons.area, id, members);
         ActionRowResponse {
             response,
             pressed,

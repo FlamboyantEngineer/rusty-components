@@ -5,10 +5,11 @@ Reference: ui-components `specs/PDF-VIEWER.md`, `labs/reference/pdf-viewer.css`.
 The engine is hayro (pure Rust, MIT or Apache-2.0) instead of pdf.js: the library depends on it
 behind the default `pdf` feature, so there is no engine to inject, no worker script and no loader
 options. The text layer is not a layer of transparent text but each page's glyphs read by
-hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects.
-Not ported yet: keyboard selection and Select all; printing (egui has no print dialog); Escape
-cancelling a sidebar drag; links to other files and JavaScript actions;
-pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and caller attributes.
+hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects. Not
+ported yet: keyboard selection and Select all; printing (egui has no print dialog); Escape
+cancelling a sidebar drag; links to other files and JavaScript actions; pinch zoom,
+`showAnnotations` (UIC-PDF-VIEWER-2.5: annotations always show), caller toolbar actions, the toolbar
+elsewhere, hook classes and caller attributes.
 
 ## RC-PDF-VIEWER-1 Document
 
@@ -60,7 +61,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   previous bitmap, stretched, until the new one arrives. `drawing` reports pages near the view still
   being drawn.
 - **2.3** The pages scroll in a focusable document named by `.label(…)` ("Document" by default).
-  A new document starts at its first page unless it opens elsewhere (RC-PDF-VIEWER-4.4).
+  A new document starts at its first page unless it opens elsewhere (RC-PDF-VIEWER-4.4). A page
+  that leaves the view with the focused link on it leaves the focus to the document.
 - **2.2** Each page's text is read once from its glyphs, in the order the page draws them, on
   the engine's worker: a glyph's box spans its advance and the font's usual descent and ascent;
   a glyph on another baseline starts a new line, and a gap wider than 0.15 of the text's height
@@ -74,9 +76,10 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   last page) goes to that page, and a web address opens in a new tab through egui's
   `open_url`. An address makes a link by the rule every widget checks addresses by
   (RC-MARKDOWN-2.3), without the white space at its ends, which the link does not carry either:
-  its scheme is `http`, `https` or `mailto`, in any case and with or without slashes after it
-  (`http:page`), and it holds no ASCII control character. A relative address makes no link, in a
-  web page neither: it is relative to the document's own place, which the viewer does not know.
+  its scheme is `http`, `https` or `mailto`, in any case, `//` follows `http` and `https`, and it
+  holds no ASCII control character. A relative address makes no link, in a web page neither: it is
+  relative to the document's own place, which the viewer does not know. `https:page`, without
+  `//`, is such an address: a browser reads it against a page served over the same scheme.
   Hover and keyboard focus show a web address in a tooltip as RC-MARKDOWN-2.18 says.
   `link_followed` reports the target, once. Up to 1,000 links a page and 20,000 a document are
   read, cut to their page; links out of view are left out of the frame but for the ones next to
@@ -95,6 +98,9 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
+- **2.8** For assistive technology each drawn page is a region named "Page {n}" inside the document,
+  which tells the page's text by lines, each where it stands on the page, then holds the page's
+  links and the caller's overlay.
 
 ## RC-PDF-VIEWER-3 Zoom
 
@@ -144,8 +150,9 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 ## RC-PDF-VIEWER-5 Find
 
 - **5.1** The toolbar's find row, a [find bar](FIND-BAR.md) named "Find in document" (not a
-  landmark of its own), finds the query in the text of every page, ignoring case; whitespace in
-  the query matches any run of whitespace, a line break included, so a phrase is found across
+  landmark of its own), finds the query in the text of every page, ignoring case and
+  whatever the composition of either text; a match covers whole letters with their marks, and
+  whitespace in the query matches any run of whitespace, a line break included, so a phrase is found across
   lines. Each page is searched once, as its text arrives. Every match is highlighted over its page with `--ref-highlight`, the current one with
   `--ref-highlight-current`, 1 px beyond the glyphs with the small radius. A blank query finds
   nothing.

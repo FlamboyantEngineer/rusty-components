@@ -282,7 +282,12 @@ mod section;
 mod segmented_bar;
 mod select_field;
 mod settings_dialog;
-#[cfg(any(feature = "code", feature = "compare", feature = "math"))]
+#[cfg(any(
+    feature = "code",
+    feature = "compare",
+    feature = "conversation",
+    feature = "math"
+))]
 mod sideways_scroll;
 #[cfg(feature = "canvas")]
 mod signature_pad;
@@ -443,8 +448,8 @@ pub use chat_reactions::{
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
 #[cfg(feature = "conversation")]
 pub use chat_stream::{
-    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ElapsedFn,
-    ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
+    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ToolCallEvent,
+    cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
 };
 #[cfg(feature = "conversation")]
 pub use chat_tool_call::{
@@ -616,7 +621,7 @@ pub use filter::{
 };
 #[cfg(feature = "data-views")]
 pub use filter_bar::{FilterBar, FilterBarResponse};
-pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
+pub use find_bar::{FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
 pub use floating_toolbar::{FloatingToolbar, FloatingToolbarResponse};
 pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};
@@ -724,10 +729,7 @@ pub use overlay::{
     hover_card::{HOVER_CARD_CLOSE_DELAY, HOVER_CARD_DELAY, HoverCard, HoverCardResponse},
     loading::{LoadingCard, LoadingPresentation, LoadingRegion, loading_overlay},
     popover::{POPOVER_ARROW_OFFSET, POPOVER_OFFSET, Popover, PopoverResponse},
-    toast::{
-        ToastContent, ToastKey, ToastList, ToastOptions, ToastQueue, ToastRegion,
-        ToastRegionResponse,
-    },
+    toast::{ToastContent, ToastKey, ToastOptions, ToastQueue, ToastRegion, ToastRegionResponse},
     tour::{Tour, TourResponse, TourStep, TourTarget},
     unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
 };

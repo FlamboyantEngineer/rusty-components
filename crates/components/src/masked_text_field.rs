@@ -94,9 +94,9 @@ impl<'a> MaskedTextField<'a> {
         clippy::wildcard_enum_match_arm,
         reason = "egui's input events: this reads only the ones it names, and egui adds more"
     )]
-    pub fn show(self, ui: &mut Ui) -> MaskedTextFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> MaskedTextFieldResponse {
         let mask = TextMask::parse(&self.pattern, &self.tokens);
-        let (_, salt) = self.options.field();
+        let (_, salt) = self.options.field(ui);
         let memory_id = ui.make_persistent_id(salt).with("mask");
         let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let mut raw = mask.read_value(self.value);

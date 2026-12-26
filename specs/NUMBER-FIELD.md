@@ -9,6 +9,10 @@ UIC-NUMBER-FIELD-1.3, 3.1, 9, 10 and 11; the steppers and adornments of the ordi
 radixes, typed units, scrubbing, preset steps and locales other than English: one exact mode
 serves every use.
 
+Not ported either: `largeStep` and `smallStep` (UIC-NUMBER-FIELD-3.2), the undo chord putting back
+the value's text while typing (2.4), the restore button (2.3), a place for the end adornment (3.1)
+and glyphs of the caller's own on the step buttons (3.6).
+
 ## RC-NUMBER-FIELD-1 Contract
 
 - **1.1** `Decimal` is exact (`units / 10^scale` in an `i128`, at most 36 digits), never a float:
@@ -37,14 +41,14 @@ serves every use.
   so the submit sees the typed value. A commit reports `committed` only when the
   value differs from the committed value. Text the reader did not edit is never read back as a
   change.
-- **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off)
-  and every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for
-  display. Reading skips spaces, direction marks and `,` grouping by threes, reads `−` and the
-  dashes written for it (`‒`, `–`, `﹣`, `－`) as a minus, and refuses
-  digits grouped as no one writes them (`1,5`, `12,50`, a `,` after the point). Text that spells
-  no decimal, partial text such as `-` included, stays in the input and reports
-  `decimalUnreadable` (validity `BadInput`); Enter and leaving leave the value as it was. Empty
-  text is an empty value.
+- **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off) and
+  every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for display.
+  Reading skips spaces, direction marks, `,` grouping (a last group of three digits, groups of two
+  or three before it: `1,234,567`, `12,34,567`) and `,` around the number, reads `−` and the dashes
+  written for it (`‒`, `–`, `﹣`, `－`) as a minus, and refuses digits grouped as no one writes them
+  (`1,5`, `12,50`, a `,` after the point). Text that spells no decimal, partial text such as `-`
+  included, stays in the input and reports `decimalUnreadable` (validity `BadInput`); Enter and
+  leaving leave the value as it was. Empty text is an empty value.
 - **2.3** Escape puts the value's text back in place of an edited draft and keeps focus (egui
   would otherwise drop focus, which reads the draft). With no edited draft the key goes on, so the
   next Escape closes a dialog around the field.
@@ -56,6 +60,10 @@ serves every use.
   when pressed, and are disabled when no step is left their way.
 - **2.6** Text the field writes itself while it has focus (a read draft, a step, Escape, a value
   from outside) leaves the caret at its end, so typing goes on after the last digit.
+- **2.7** Assistive technology finds a spin button: the exact text, and beside it the number the
+  input shows and the `min`, `max` and `step` that are set. While the field can be edited it offers
+  Increment and Decrement, which step and commit as Arrow Up and Arrow Down do, and takes a number
+  as if it were typed, also without focus.
 
 ## RC-NUMBER-FIELD-3 Rules
 

@@ -1,6 +1,8 @@
 // Drives the editing labs before their screenshots, in a 1100 by 900 viewport: saves one inline
 // edit by leaving it for another, typed into with its buttons, moves keyboard focus between tags, and types a
 // duplicate into a tags input so the shot shows its refusal.
+export const height = 900;
+
 export default async function interact(page, lab) {
   const pause = () => page.waitForTimeout(200);
   if (lab === 'inline-edit') {

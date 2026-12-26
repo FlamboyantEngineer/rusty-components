@@ -1,6 +1,7 @@
 //! The parts around chat messages: quotes, date separators, the unread divider, typing indicators
 //! and read receipts (RC-CHAT-TRANSCRIPT-5).
 
+use crate::common::setters;
 use egui::{
     Align, Color32, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, Widget, pos2, vec2,
 };
@@ -146,7 +147,7 @@ fn day_label(date: &str, now: f64, reader: &Clock) -> Option<String> {
         day
     };
     let now = now.floor() as i64;
-    let today = (now + reader.offset_at(now)).div_euclid(86_400);
+    let today = now.saturating_add(reader.offset_at(now)).div_euclid(86_400);
     Some(match day.days() - today {
         0 => "Today".to_owned(),
         -1 => "Yesterday".to_owned(),
@@ -201,17 +202,12 @@ impl ChatDateSeparator {
         }
     }
 
-    /// The reader's clock offset east of UTC, in minutes; UTC by default.
-    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.clock = Clock::Fixed(i64::from(minutes) * 60);
-        self
-    }
-
-    /// The reader's time zone, in place of a fixed offset: a date and time from the other half
-    /// of the year then stands under its own day.
-    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
-        self.clock = Clock::Zone(time_zone);
-        self
+    setters! {
+        /// The reader's clock offset east of UTC, in minutes; UTC by default.
+        utc_offset_minutes(minutes: i32) => clock = Clock::Fixed(i64::from(minutes) * 60);
+        /// The reader's time zone, in place of a fixed offset: a date and time from the other half
+        /// of the year then stands under its own day.
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
     }
 }
 

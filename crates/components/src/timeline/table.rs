@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use egui::{Id, RichText, Ui};
+use egui::{Id, Ui};
 use rusty_theme::{Theme, Weight};
 
 use super::{Timeline, TimelineItem, TimelineItemKind, TimelineResponse, TimelineRow};
@@ -131,7 +131,7 @@ pub(super) fn show(timeline: Timeline<'_>, ui: &mut Ui, id: Id) -> TimelineRespo
                 | TableSlot::Editor(_) => None,
             };
             if let Some(day) = day {
-                ui.label(RichText::new(day.medium()).font(font.clone()));
+                ui.label(crate::common::rich(&theme, day.medium(), font.clone()));
             }
         });
     if let Some(selection) = selection

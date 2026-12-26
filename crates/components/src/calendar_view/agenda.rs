@@ -46,6 +46,7 @@ pub(super) fn show(
     );
     let name = title.to_owned();
     group.describe(&|| WidgetInfo::labeled(Role::Group, true, &name));
+    let members = crate::common::access::Members::of(ui);
     let previous_spacing = ui.spacing().item_spacing;
     ui.spacing_mut().item_spacing.y = 0.0;
     if listed.iter().all(|(_, events)| events.is_empty()) {
@@ -137,6 +138,7 @@ pub(super) fn show(
     }
     ui.spacing_mut().item_spacing = previous_spacing;
     let frame = Rect::from_min_max(pos2(left, top), pos2(left + width, ui.cursor().min.y));
+    members.join(&ui.interact(frame, group.id, Sense::hover()));
     let radius = rusty_theme::radius(tokens.radius);
     ui.painter().set(
         background,

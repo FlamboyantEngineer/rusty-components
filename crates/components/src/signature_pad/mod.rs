@@ -4,8 +4,7 @@
 mod image;
 mod path;
 
-use std::collections::HashMap;
-
+use crate::common::setters;
 use egui::{
     Align, Id, Key, Layout, Pos2, Rect, Response, Sense, Shape, Stroke, TextFormat, Ui, UiBuilder,
     Vec2, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
@@ -191,27 +190,18 @@ impl<'a> SignaturePad<'a> {
 
     field_option_setters!();
 
-    /// The saved signature, which the pad shows dirty against and restores.
-    pub fn committed(mut self, committed: Option<SignatureValue>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The ways the signer may sign, in the order offered; all three by default, and an empty
-    /// list counts as drawing (RC-SIGNATURE-PAD-3.1).
-    pub fn modes(mut self, modes: &[SignatureMode]) -> Self {
-        self.modes = if modes.is_empty() {
+    setters! {
+        /// The saved signature, which the pad shows dirty against and restores.
+        committed(committed: Option<SignatureValue>) = Some(Saved(committed));
+        /// The ways the signer may sign, in the order offered; all three by default, and an empty
+        /// list counts as drawing (RC-SIGNATURE-PAD-3.1).
+        modes(modes: &[SignatureMode]) = if modes.is_empty() {
             vec![SignatureMode::Draw]
         } else {
             modes.to_vec()
         };
-        self
-    }
-
-    /// The largest image accepted, in bytes; 2 MB by default.
-    pub fn max_image_size(mut self, bytes: u64) -> Self {
-        self.max_image_size = bytes;
-        self
+        /// The largest image accepted, in bytes; 2 MB by default.
+        max_image_size(bytes: u64) = bytes;
     }
 
     /// An image the owner read from a file or the clipboard, with its media type (empty when
@@ -239,7 +229,7 @@ impl<'a> SignaturePad<'a> {
     /// Draws the pad.
     pub fn show(self, ui: &mut Ui) -> SignaturePadResponse {
         let Self {
-            options,
+            mut options,
             value,
             committed,
             modes,
@@ -249,7 +239,7 @@ impl<'a> SignaturePad<'a> {
             validate,
         } = self;
         let committed = committed.map(|saved| saved.0);
-        let (field, salt) = options.field();
+        let (field, salt) = options.field(ui);
         let enabled = options.enabled && ui.is_enabled();
         let locked = !enabled || options.read_only;
         let decide = |value: &Option<SignatureValue>, shown: bool| {
@@ -268,184 +258,179 @@ impl<'a> SignaturePad<'a> {
                 Validation::hidden()
             }
         };
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| {
-                    let id = context.id;
-                    let mut memory: Memory = crate::form::kept(ui, id).unwrap_or_default();
-                    let was_shown = validation_was_shown(ui, id, options.validation_mode);
-                    let status = decide(value, was_shown).status;
-                    let differs = |value: &Option<SignatureValue>| {
-                        committed
-                            .as_ref()
-                            .is_some_and(|committed| committed != value)
-                    };
-                    let dirty_before = differs(value);
-                    let mut outcome = Outcome::default();
-                    let mode = shown_mode(value.as_ref(), &modes, &memory);
-                    let control = ui
-                        .scope_builder(
-                            UiBuilder::new().layout(Layout::top_down(Align::Min)),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.y = 6.0;
-                                let mut chosen = mode;
-                                if modes.len() > 1 {
-                                    let choice = ui.add_enabled(
-                                        !locked,
-                                        SegmentedChoice::new(
-                                            &mut chosen,
-                                            modes.iter().map(|mode| (*mode, mode.label())),
-                                        )
-                                        .label(strings::SIGNATURE_METHOD)
-                                        .size(Size::Sm)
-                                        .icon_only(modes.iter().map(|mode| mode.glyph()).collect()),
-                                    );
-                                    outcome.focus_within |= ui
-                                        .ctx()
-                                        .memory(egui::Memory::focused)
-                                        .is_some_and(|focused| {
-                                            (0..modes.len())
-                                                .any(|index| focused == choice.id.with(index))
-                                        });
-                                    let at = modes.iter().position(|mode| *mode == chosen);
-                                    outcome.stop = Some(choice.id.with(at.unwrap_or(0)));
+        field
+            .show(ui, salt, |ui, context| {
+                let id = context.id;
+                let mut memory: Memory = crate::form::kept(ui, id).unwrap_or_default();
+                let was_shown = validation_was_shown(ui, id, options.validation_mode);
+                let status = decide(value, was_shown).status;
+                let differs = |value: &Option<SignatureValue>| {
+                    committed
+                        .as_ref()
+                        .is_some_and(|committed| committed != value)
+                };
+                let dirty_before = differs(value);
+                let mut outcome = Outcome::default();
+                let mode = shown_mode(value.as_ref(), &modes, &memory);
+                let control = ui
+                    .scope_builder(
+                        UiBuilder::new().layout(Layout::top_down(Align::Min)),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            let mut chosen = mode;
+                            if modes.len() > 1 {
+                                let choice = ui.add_enabled(
+                                    !locked,
+                                    SegmentedChoice::new(
+                                        &mut chosen,
+                                        modes.iter().map(|mode| (*mode, mode.label())),
+                                    )
+                                    .label(strings::SIGNATURE_METHOD)
+                                    .size(Size::Sm)
+                                    .icon_only(modes.iter().map(|mode| mode.glyph()).collect()),
+                                );
+                                outcome.focus_within |= ui
+                                    .ctx()
+                                    .memory(egui::Memory::focused)
+                                    .is_some_and(|focused| {
+                                        (0..modes.len())
+                                            .any(|index| focused == choice.id.with(index))
+                                    });
+                                let at = modes.iter().position(|mode| *mode == chosen);
+                                outcome.stop = Some(choice.id.with(at.unwrap_or(0)));
+                            }
+                            if chosen != mode {
+                                memory.mode = Some(chosen);
+                                memory.stroke = None;
+                                memory.message = None;
+                                // A value of the old mode never stays hidden.
+                                if value.is_some() {
+                                    outcome.set(value, None, true);
                                 }
-                                if chosen != mode {
-                                    memory.mode = Some(chosen);
-                                    memory.stroke = None;
-                                    memory.message = None;
-                                    // A value of the old mode never stays hidden.
-                                    if value.is_some() {
-                                        outcome.set(value, None, true);
-                                    }
+                            }
+                            let look = Look {
+                                label: &options.label,
+                                state: FrameState {
+                                    focused: false,
+                                    dirty: dirty_before,
+                                    status,
+                                    read_only: options.read_only,
+                                    disabled: !enabled,
+                                },
+                                locked,
+                                enabled,
+                            };
+                            if chosen != SignatureMode::Draw {
+                                // The drawing was replaced by a value of another mode.
+                                memory.stroke = None;
+                            }
+                            let control = match chosen {
+                                SignatureMode::Draw => {
+                                    forget_image(ui, &mut memory);
+                                    draw_mode(ui, id, value, &look, &mut memory, &mut outcome)
                                 }
-                                let look = Look {
-                                    label: &options.label,
-                                    state: FrameState {
-                                        focused: false,
-                                        dirty: dirty_before,
-                                        status,
-                                        read_only: options.read_only,
-                                        disabled: !enabled,
-                                    },
-                                    locked,
-                                    enabled,
-                                };
-                                if chosen != SignatureMode::Draw {
-                                    // The drawing was replaced by a value of another mode.
-                                    memory.stroke = None;
+                                SignatureMode::Type => {
+                                    forget_image(ui, &mut memory);
+                                    type_mode(ui, id, value, &look, &mut memory, &mut outcome)
                                 }
-                                let control = match chosen {
-                                    SignatureMode::Draw => {
-                                        forget_image(ui, &mut memory);
-                                        draw_mode(ui, id, value, &look, &mut memory, &mut outcome)
-                                    }
-                                    SignatureMode::Type => {
-                                        forget_image(ui, &mut memory);
-                                        type_mode(ui, id, value, &look, &mut memory, &mut outcome)
-                                    }
-                                    SignatureMode::Image => {
-                                        if !locked {
-                                            if let Some((bytes, mime)) = &offered {
-                                                match image::read_image(bytes, mime, max_image_size)
-                                                {
-                                                    Ok(image) => {
-                                                        memory.message = None;
-                                                        outcome.set(
-                                                            value,
-                                                            Some(SignatureValue::Image(image)),
-                                                            true,
-                                                        );
-                                                    }
-                                                    Err(message) => {
-                                                        memory.message = Some(message);
-                                                    }
+                                SignatureMode::Image => {
+                                    if !locked {
+                                        if let Some((bytes, mime)) = &offered {
+                                            match image::read_image(bytes, mime, max_image_size) {
+                                                Ok(image) => {
+                                                    memory.message = None;
+                                                    outcome.set(
+                                                        value,
+                                                        Some(SignatureValue::Image(image)),
+                                                        true,
+                                                    );
                                                 }
-                                            } else if no_paste {
-                                                memory.message = Some(
-                                                    strings::SIGNATURE_IMAGE_NO_PASTE.to_owned(),
-                                                );
+                                                Err(message) => {
+                                                    memory.message = Some(message);
+                                                }
                                             }
+                                        } else if no_paste {
+                                            memory.message =
+                                                Some(strings::SIGNATURE_IMAGE_NO_PASTE.to_owned());
                                         }
-                                        image_mode(ui, value, &look, &mut memory, &mut outcome)
                                     }
-                                };
-                                if let Some(kind) = value.as_ref().map(SignatureMode::of) {
-                                    memory.mode = Some(kind);
-                                } else if outcome.changed && memory.mode.is_none() {
-                                    memory.mode = Some(chosen);
+                                    image_mode(ui, value, &look, &mut memory, &mut outcome)
                                 }
-                                (control, chosen)
-                            },
-                        )
-                        .inner;
-                    let (control, chosen) = control;
-                    // Unchanged this frame, the value is as dirty as it was before.
-                    let dirty_now = if outcome.changed {
-                        differs(value)
-                    } else {
-                        dirty_before
-                    };
-                    let restore = (options.show_restore_button && dirty_now && !locked)
-                        .then(|| restore_button(ui, id, &options.label, options.size));
-                    crate::focus::recover(ui, id, ui.min_rect(), None);
-                    if let Some(restore) = &restore {
-                        outcome.focus_within |= restore.has_focus();
-                        if restore.clicked()
-                            && let Some(committed) = &committed
-                        {
-                            memory.stroke = None;
-                            outcome.set(value, committed.clone(), false);
-                            outcome.committed = false;
-                        }
-                    }
-                    let shown = validation_shown(
-                        ui,
-                        id,
-                        options.validation_mode,
-                        outcome.changed,
-                        outcome.focus_within,
-                    );
-                    let (validation, actual) = crate::form::split(shown, decide(value, true));
-                    let dirty = if outcome.changed {
-                        differs(value)
-                    } else {
-                        dirty_now
-                    };
-                    let mut response = control;
-                    if outcome.changed {
-                        response.mark_changed();
-                        ui.ctx().request_repaint();
-                    }
-                    memory::store(ui.ctx(), id, memory);
-                    let report = crate::FieldReport {
-                        focus_id: outcome.stop,
-                        ..crate::FieldReport::of(
-                            response.id,
-                            validation.clone(),
-                            options.read_only,
-                            actual,
-                        )
-                    };
-                    (
-                        SignaturePadResponse {
-                            response,
-                            changed: outcome.changed,
-                            // Locking the pad takes its focus, which commits nothing
-                            // (RC-FIELD-6.7).
-                            committed: outcome.committed && !locked,
-                            dirty,
-                            validation,
-                            mode: chosen,
-                            upload_requested: outcome.upload,
-                            paste_requested: outcome.paste,
+                            };
+                            if let Some(kind) = value.as_ref().map(SignatureMode::of) {
+                                memory.mode = Some(kind);
+                            } else if outcome.changed && memory.mode.is_none() {
+                                memory.mode = Some(chosen);
+                            }
+                            (control, chosen)
                         },
-                        report,
                     )
-                })
-                .inner
-        })
-        .inner
+                    .inner;
+                let (control, chosen) = control;
+                // Unchanged this frame, the value is as dirty as it was before.
+                let dirty_now = if outcome.changed {
+                    differs(value)
+                } else {
+                    dirty_before
+                };
+                let restore = (options.show_restore_button && dirty_now && !locked)
+                    .then(|| restore_button(ui, id, &options.label, options.size));
+                crate::focus::recover(ui, id, ui.min_rect(), None);
+                if let Some(restore) = &restore {
+                    outcome.focus_within |= restore.has_focus();
+                    if restore.clicked()
+                        && let Some(committed) = &committed
+                    {
+                        memory.stroke = None;
+                        outcome.set(value, committed.clone(), false);
+                        outcome.committed = false;
+                    }
+                }
+                let shown = validation_shown(
+                    ui,
+                    id,
+                    options.validation_mode,
+                    outcome.changed,
+                    outcome.focus_within,
+                );
+                let (validation, actual) = crate::form::split(shown, decide(value, true));
+                let dirty = if outcome.changed {
+                    differs(value)
+                } else {
+                    dirty_now
+                };
+                let mut response = control;
+                if outcome.changed {
+                    response.mark_changed();
+                    ui.ctx().request_repaint();
+                }
+                memory::store(ui.ctx(), id, memory);
+                let report = crate::FieldReport {
+                    focus_id: outcome.stop,
+                    ..crate::FieldReport::of(
+                        response.id,
+                        validation.clone(),
+                        options.read_only,
+                        actual,
+                    )
+                };
+                (
+                    SignaturePadResponse {
+                        response,
+                        changed: outcome.changed,
+                        // Locking the pad takes its focus, which commits nothing
+                        // (RC-FIELD-6.7).
+                        committed: outcome.committed && !locked,
+                        dirty,
+                        validation,
+                        mode: chosen,
+                        upload_requested: outcome.upload,
+                        paste_requested: outcome.paste,
+                    },
+                    report,
+                )
+            })
+            .inner
     }
 }
 
@@ -764,7 +749,7 @@ fn type_mode(
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     crate::common::typing::settle_composition(ui.ctx(), id.with("name"));
-    crate::common::typing::before_edit(ui, id.with("name"), &text);
+    let before = crate::common::typing::before_edit(ui, id.with("name"), &text);
     // Read-only, the name takes focus to be read and copied, and no edit (RC-SIGNATURE-PAD-1.4).
     let locked_text = look.locked.then(|| text.clone());
     let mut fixed = locked_text.as_deref().unwrap_or_default();
@@ -773,9 +758,12 @@ fn type_mode(
         .id(id.with("name"))
         .frame(egui::Frame::NONE)
         .hint_text(
-            egui::RichText::new(strings::SIGNATURE_TYPE_PLACEHOLDER)
-                .size(tokens.font_size_md)
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                strings::SIGNATURE_TYPE_PLACEHOLDER,
+                theme.font(tokens.font_size_md, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         )
         .desired_width(rect.width() - 20.0)
         .align(egui::Align2::LEFT_CENTER)
@@ -783,9 +771,10 @@ fn type_mode(
         .interactive(look.enabled)
         .layouter(&mut layouter);
     let inner = Rect::from_min_max(rect.min + vec2(10.0, 0.0), rect.max - vec2(10.0, 0.0));
-    let response = ui.put(inner, edit);
+    let mut response = ui.put(inner, edit);
+    before.settle(&mut response, &text);
     crate::common::reveal_focus_at(&response, rect);
-    if response.changed() && !look.locked {
+    if response.changed() {
         memory.typing = true;
         let next = (!text.trim().is_empty()).then(|| SignatureValue::Typed(text.clone()));
         outcome.set(value, next, false);
@@ -885,9 +874,12 @@ fn image_mode(
     });
     if let Some(message) = &memory.message {
         let status = ui.label(
-            egui::RichText::new(message.as_str())
-                .size(tokens.font_size_sm)
-                .color(tokens.danger.color()),
+            crate::common::rich(
+                &theme,
+                message.as_str(),
+                theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(tokens.danger.color()),
         );
         let text = message.clone();
         status.describe(&|| WidgetInfo::labeled(Role::Status, true, &text));
@@ -951,42 +943,18 @@ fn forget_image(ui: &Ui, memory: &mut Memory) {
     }
 }
 
-/// The passes of its window an image may miss before egui's loaders forget it: a form that closed
-/// never asks for its image again. One that comes back is registered anew.
-const HIDDEN_PASSES: u64 = 60;
-
-/// The images registered with egui's loaders, with the window and the pass each was last shown in.
-#[derive(Default)]
-struct ShownImages(HashMap<String, (egui::ViewportId, u64)>);
-
-/// Notes that the image under `uri` is shown in this pass.
+/// Notes that the image under `uri` is shown in this pass. A form that closed never asks for its
+/// image again, so egui's loaders forget one no longer shown; one that comes back is registered
+/// anew.
 fn mark_shown(ctx: &egui::Context, uri: &str) {
-    let shown = (ctx.viewport_id(), ctx.cumulative_pass_nr());
-    let images = ctx.plugin_or_default::<ShownImages>();
-    images.lock().0.insert(uri.to_owned(), shown);
-}
-
-impl egui::Plugin for ShownImages {
-    fn debug_name(&self) -> &'static str {
-        "rusty-components/signature-images"
-    }
-
-    fn on_end_pass(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx();
-        let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
-        self.0.retain(|uri, (window, last)| {
-            let hidden = if *window == viewport {
-                pass.saturating_sub(*last) > HIDDEN_PASSES
-            } else {
-                // Its window closed.
-                ctx.input(|input| !input.raw.viewports.contains_key(window))
-            };
-            if hidden {
-                ctx.forget_image(uri);
-            }
-            !hidden
-        });
-    }
+    let key = Id::unique(("signature-image", uri));
+    ctx.data_mut(|data| data.insert_temp(key, uri.to_owned()));
+    crate::common::hidden::release_when_hidden(ctx, key, |ctx, key| {
+        if let Some(uri) = ctx.data_mut(|data| data.remove_temp::<String>(key)) {
+            ctx.forget_image(&uri);
+        }
+        true
+    });
 }
 
 fn hash_bytes(parts: &[&[u8]]) -> u64 {

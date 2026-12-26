@@ -36,6 +36,7 @@ pub(super) fn show(
     // .ui-chat__queue: a box 12px narrower than the composer on each side, on its top edge,
     // top corners rounded; padding 6px 8px 6px 4px; gap 4px.
     let radius = rusty_theme::radius(tokens.radius_xl);
+    let members = crate::common::access::Members::of(ui);
     let response = Frame::new()
         .fill(theme.surface())
         .stroke(egui::Stroke::new(1.0, theme.border()))
@@ -55,9 +56,12 @@ pub(super) fn show(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.label(
-                egui::RichText::new(&label)
-                    .font(theme.font(tokens.font_size_xs, Weight::Regular))
-                    .color(theme.muted()),
+                crate::common::rich(
+                    &theme,
+                    &label,
+                    theme.font(tokens.font_size_xs, Weight::Regular),
+                )
+                .color(theme.muted()),
             );
             for (index, message) in queue.iter().enumerate() {
                 row(
@@ -85,6 +89,7 @@ pub(super) fn show(
         true,
         &label,
     );
+    members.join(&response.response);
     action
 }
 
@@ -149,37 +154,36 @@ fn row(
                 )
                 .variant(Variant::Ghost)
                 .size(Size::Sm);
-                let (_, chosen) = ui
-                    .add_enabled_ui(enabled, |ui| {
-                        DropdownMenu::from_button(trigger).show(ui, |menu| {
-                            if menu
-                                .add(
-                                    MenuItem::new(strings::chat_edit_queued(position))
-                                        .glyph(Glyph::PencilSquare),
-                                )
-                                .clicked()
-                            {
-                                return Some(Move::Edit);
-                            }
-                            if menu
-                                .add(MenuItem::new(strings::CHAT_MOVE_UP).enabled(index > 0))
-                                .clicked()
-                            {
-                                return Some(Move::Up);
-                            }
-                            if menu
-                                .add(
-                                    MenuItem::new(strings::CHAT_MOVE_DOWN)
-                                        .enabled(index + 1 < queue.len()),
-                                )
-                                .clicked()
-                            {
-                                return Some(Move::Down);
-                            }
-                            None
-                        })
+                let (_, chosen) = crate::common::enabled_ui(ui, enabled, |ui| {
+                    DropdownMenu::from_button(trigger).show(ui, |menu| {
+                        if menu
+                            .add(
+                                MenuItem::new(strings::chat_edit_queued(position))
+                                    .glyph(Glyph::PencilSquare),
+                            )
+                            .clicked()
+                        {
+                            return Some(Move::Edit);
+                        }
+                        if menu
+                            .add(MenuItem::new(strings::CHAT_MOVE_UP).enabled(index > 0))
+                            .clicked()
+                        {
+                            return Some(Move::Up);
+                        }
+                        if menu
+                            .add(
+                                MenuItem::new(strings::CHAT_MOVE_DOWN)
+                                    .enabled(index + 1 < queue.len()),
+                            )
+                            .clicked()
+                        {
+                            return Some(Move::Down);
+                        }
+                        None
                     })
-                    .inner;
+                })
+                .inner;
                 match chosen.flatten() {
                     Some(Move::Edit) => action.edit = Some(message.id.clone()),
                     Some(Move::Up) => action.change = Some(reorder(queue, index, index - 1)),

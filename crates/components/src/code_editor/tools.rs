@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use egui::{
-    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, RichText, Ui,
-    UiBuilder, accesskit, pos2, text::CCursor, vec2,
+    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, Ui, UiBuilder,
+    accesskit, pos2, text::CCursor, vec2,
 };
 use rusty_theme::Theme;
 
@@ -17,6 +17,7 @@ use super::{
 };
 use crate::FindBar;
 use crate::common::access::accesskit_node;
+use crate::common::keys::take_exact;
 use crate::common::part::str_part;
 use crate::common::text_edit::{byte_to_char, char_to_byte};
 
@@ -47,9 +48,9 @@ impl CodeEditor<'_> {
         }
         // RC-CODE-EDITOR-3.5: F8 and Shift+F8 select the next and previous marked range.
         let forward = ui.input_mut(|input| {
-            if input.consume_key(Modifiers::NONE, Key::F8) {
+            if take_exact(input, Modifiers::NONE, Key::F8) {
                 Some(true)
-            } else if input.consume_key(Modifiers::SHIFT, Key::F8) {
+            } else if take_exact(input, Modifiers::SHIFT, Key::F8) {
                 Some(false)
             } else {
                 None
@@ -263,7 +264,15 @@ impl CodeEditor<'_> {
                             ui.spacing_mut().item_spacing.y = 4.0;
                             for (text, color) in content {
                                 ui.label(
-                                    RichText::new(text).size(tokens.font_size_sm).color(color),
+                                    crate::common::rich(
+                                        theme,
+                                        text,
+                                        theme.font(
+                                            tokens.font_size_sm,
+                                            rusty_theme::Weight::Regular,
+                                        ),
+                                    )
+                                    .color(color),
                                 );
                             }
                         });
@@ -356,9 +365,12 @@ impl CodeEditor<'_> {
         });
         for diagnostic in self.diagnostics {
             list.label(
-                RichText::new(diagnostic.text())
-                    .size(theme.tokens.font_size_sm)
-                    .color(severity_color(theme, diagnostic.severity)),
+                crate::common::rich(
+                    theme,
+                    diagnostic.text(),
+                    theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+                )
+                .color(severity_color(theme, diagnostic.severity)),
             );
         }
         list.min_rect().bottom() + 4.0

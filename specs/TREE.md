@@ -13,10 +13,12 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **1.2** Every row has the same anatomy: indent of (level − 1) × `indent`, the 20 px expand button
   (or a spacer), the checkbox with `checkbox_selection`, the state marks when the current or
   selected rows are marked by a glyph, the icon, the label (truncated), the new mark, muted small
-  metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 28, 32 or
-  40 px tall at `Sm`, `Md` and `Lg`, with the radius; hover takes the hover fill, a press the
-  pressed fill. The label has priority over metadata. Metadata truncates to the remaining space
-  and disappears if even an ellipsis would overlap the trailing controls.
+  metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 23, 29 or
+  35 px tall at `Sm`, `Md` and `Lg` (a line of text or the expand button, and 1, 4 or 7 px of
+  padding), or higher, all alike, where the trailing controls need it, with the radius; hover
+  takes the hover fill, a press the pressed fill. The label has priority over metadata. Metadata truncates to the remaining space
+  and disappears if even an ellipsis would overlap the trailing controls; it is part of the row's
+  accessible description either way.
 - **1.3** The expand button draws a chevron to the end (down when expanded) or, with
   `ExpandGlyph::PlusMinus`, plus and minus, in the muted color.
 - **1.4** `.label_painter(&mut paint)` hands each row's rect, level, indent and expansion to the
@@ -91,7 +93,9 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **4.3** `size` (`Sm` default, `Md`, `Lg`) and `picker`.
 - **4.5** Past 100 items (or with `virtualized(Some(true))`), only the rows in view, the tab stop
   and a row being focused are drawn. `max_height`, else the height its box has, bounds the tree,
-  which then scrolls.
+  which then scrolls; on a page that scrolls, what shows of the page does. In a row that grows with
+  its content, such as a sidebar beside a page, the tree takes its full height, at most what shows
+  at once.
 
 ## RC-TREE-5 Checkbox selection
 
@@ -119,7 +123,9 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **7.1** With `renamable`, F2 on an enabled row replaces its label with a field named "Rename"
   holding the text selected, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
   trimmed name when it is not blank and differs; Escape abandons. Enter and Escape return focus to
-  the row. A row that goes while it is renamed abandons it.
+  the row. A row that goes, or is disabled, while it is renamed abandons it, and the nearest row
+  left takes the focus the field held. A field the reader has not typed in follows the name the
+  owner gives the row meanwhile, and leaving it renames nothing.
 
 ## RC-TREE-8 Sections
 
@@ -137,4 +143,6 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## Not ported
 
 Reordering (`TREE-REORDER.md`), wrapping labels, refresh on expand and reload commands, owner key
-hooks, async rename feedback, `canRename` and server rendering.
+hooks, async rename feedback, `canRename` and server rendering. A tree that draws all its rows asks
+for a branch's children as the branch opens, not once its loading row comes into view
+(UIC-TREE-2.4).

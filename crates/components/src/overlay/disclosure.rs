@@ -1,14 +1,13 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
 use crate::common::memory;
+use crate::common::rove::Group;
 use crate::common::{
     access::{accesskit_node, info_labeled},
     setters,
 };
-use egui::{
-    Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role,
-    vec2,
-};
+use crate::fit::Arrows;
+use egui::{Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role, vec2};
 use rusty_theme::{Theme, Weight};
 
 use crate::{
@@ -84,24 +83,23 @@ impl<'a> Disclosure<'a> {
         /// Disables the trigger: it neither toggles nor takes focus; the panel keeps its state
         /// (RC-DISCLOSURE-1.6).
         enabled(enabled: bool) = enabled;
-    }
-
-    /// The heading level, 1 to 6 (3 by default), published to assistive technology.
-    pub fn heading_level(mut self, level: usize) -> Self {
-        self.heading_level = level.clamp(1, 6);
-        self
-    }
-
-    /// Controls beside the trigger (`DisclosureHeader`): they never toggle the disclosure and are
-    /// not part of the trigger's name (RC-DISCLOSURE-2.2).
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+        /// The heading level, 1 to 6 (3 by default), published to assistive technology.
+        heading_level(level: usize) = level.clamp(1, 6);
+        /// Controls beside the trigger (`DisclosureHeader`): they never toggle the disclosure and are
+        /// not part of the trigger's name (RC-DISCLOSURE-2.2).
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the disclosure, its panel holding `content` while expanded or animating.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> DisclosureResponse<R> {
-        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+        crate::common::upright(ui, |ui| {
+            without_gaps(ui, |ui, gap| {
+                self.show_upright(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = gap;
+                    content(ui)
+                })
+            })
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
@@ -158,6 +156,17 @@ impl<'a> Disclosure<'a> {
             inner,
         }
     }
+}
+
+/// Runs `add` with no space of the page's between what it puts below each other; it is given that
+/// space, for the caller's own content.
+fn without_gaps<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, f32) -> R) -> R {
+    let gap = ui.spacing().item_spacing.y;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        add(ui, gap)
+    })
+    .inner
 }
 
 /// The trigger row: indicator, title and the caller's actions (RC-DISCLOSURE-1.1).
@@ -251,7 +260,7 @@ fn trigger(
         info_labeled(&response, Role::Button, enabled, &name);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_expanded(expanded);
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
         });
         if let Some(actions) = actions {
             let start = ui.cursor().min.x;
@@ -358,11 +367,18 @@ impl<'a> Accordion<'a> {
 
     /// Draws the group; `content` adds its disclosures with [`AccordionUi::item`].
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
-        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+        crate::common::upright(ui, |ui| {
+            without_gaps(ui, |ui, gap| self.show_upright(ui, gap, content))
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
+    fn show_upright<R>(
+        self,
+        ui: &mut Ui,
+        gap: f32,
+        content: impl FnOnce(&mut AccordionUi<'_>) -> R,
+    ) -> R {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id);
         let keys_id = id.with("keys");
@@ -379,6 +395,7 @@ impl<'a> Accordion<'a> {
         let width = ui.available_width();
         let mut group = AccordionUi {
             ui,
+            gap,
             id,
             keys,
             multiple: self.multiple,
@@ -416,43 +433,28 @@ impl<'a> Accordion<'a> {
 /// `ArrowDown` and `ArrowUp` move between the group's enabled triggers, wrapping; Home and End go to
 /// the first and last (RC-DISCLOSURE-4.2).
 fn move_between_triggers(ui: &Ui, triggers: &[(Id, bool)]) {
-    let enabled: Vec<Id> = triggers
-        .iter()
-        .filter(|(_, enabled)| *enabled)
-        .map(|(id, _)| *id)
-        .collect();
-    let Some(focused) = ui.memory(egui::Memory::focused) else {
+    let focused = ui.memory(egui::Memory::focused);
+    let at = triggers.iter().position(|(id, _)| Some(*id) == focused);
+    let Some((at, &(id, _))) = at.and_then(|at| Some((at, triggers.get(at)?))) else {
         return;
     };
-    let Some(index) = enabled.iter().position(|id| *id == focused) else {
-        return;
+    let keys = Group {
+        arrows: Arrows::Vertical,
+        wraps: true,
+        ends: true,
     };
-    let count = enabled.len();
-    let target = ui.input_mut(|input| {
-        if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
-            Some((index + 1) % count)
-        } else if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-            Some((index + count - 1) % count)
-        } else if input.consume_key(Modifiers::NONE, Key::Home) {
-            Some(0)
-        } else if input.consume_key(Modifiers::NONE, Key::End) {
-            Some(count - 1)
-        } else {
-            None
-        }
-    });
-    if let Some(&target) = target.and_then(|target| enabled.get(target)) {
-        ui.memory_mut(|memory| {
-            memory.request_focus(target);
-            // egui moves focus by arrow keys on its own too: the key is handled here.
-            memory.move_focus(egui::FocusDirection::None);
-        });
+    let enabled = |at: usize| triggers.get(at).is_some_and(|(_, enabled)| *enabled);
+    let target = keys.target(ui, id, at, triggers.len(), enabled);
+    if let Some((target, _)) = target.and_then(|target| triggers.get(target)) {
+        ui.memory_mut(|memory| memory.request_focus(*target));
     }
 }
 
 /// Adds disclosures to an [`Accordion`].
 pub struct AccordionUi<'u> {
     ui: &'u mut Ui,
+    /// The page's space between items, for the panels' content.
+    gap: f32,
     id: Id,
     keys: Vec<String>,
     multiple: bool,
@@ -490,10 +492,14 @@ impl AccordionUi<'_> {
             Disclosure::new(self.id.with(&key), title).indicator_position(IndicatorPosition::Start),
         );
         let enabled = disclosure.enabled && self.enabled;
+        let gap = self.gap;
         let response = disclosure
             .enabled(enabled)
             .expanded(&mut expanded)
-            .show(self.ui, content);
+            .show(self.ui, |ui| {
+                ui.spacing_mut().item_spacing.y = gap;
+                content(ui)
+            });
         self.triggers.push((response.trigger.id, enabled));
         if response.changed {
             self.keys.retain(|open| *open != key);

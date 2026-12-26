@@ -2,7 +2,7 @@
 
 use crate::common::{flag, set_flag};
 use crate::common::{memory, setters};
-use crate::fit::{Arrows, Typeahead, TypeaheadFold, step_pressed, step_target};
+use crate::fit::{Arrows, Typeahead, step_pressed, step_target};
 use std::collections::HashMap;
 
 use egui::{
@@ -347,7 +347,8 @@ impl<'a> Outline<'a> {
             }
         } else if self.tracking {
             let tracked = self.tracked.clone();
-            if state.hold_tracking && reader_scrolled(ui) {
+            let area = ui.ctx().read_response(id).map(|outline| outline.rect);
+            if state.hold_tracking && reader_scrolled(ui, crate::focus::inside(ui, area)) {
                 state.hold_tracking = false;
             }
             if tracked != state.last_tracked && !state.hold_tracking {
@@ -364,8 +365,10 @@ impl<'a> Outline<'a> {
         };
         let theme = Theme::of(ui);
         let outer = ui.available_rect_before_wrap();
+        let members = crate::common::access::Members::of(ui);
         let drawn = crate::common::column(ui, outer.width(), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
+            // `.ui-outline__list` has no gap; the 2px of `.ui-outline__row` lie along the row.
+            ui.spacing_mut().item_spacing.y = 0.0;
             if headings.is_empty() {
                 EmptyState::show_small(ui, self.loading, self.empty.as_deref());
                 return (None, None);
@@ -384,6 +387,7 @@ impl<'a> Outline<'a> {
         let used = drawn.response.rect;
         let rect = outer.with_min_y(used.min.y).with_max_y(used.max.y);
         let response = ui.interact(rect, id, Sense::hover());
+        members.join(&response);
         let busy = self.loading;
         let label = self.label.clone();
         crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
@@ -483,7 +487,11 @@ impl<'a> Outline<'a> {
         if let Some((place, focused, node)) = focused {
             crate::fit::hold_arrows_of(ui, link_id(node.heading));
             state.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
-            let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+            let pressed = |key| {
+                ui.input_mut(|input| {
+                    crate::common::keys::take_exact(input, egui::Modifiers::NONE, key)
+                })
+            };
             let has_children = node.has_children;
             let mut target = None;
             let onward = step_pressed(ui, Arrows::Vertical, false)
@@ -526,11 +534,10 @@ impl<'a> Outline<'a> {
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         // line-height: 1.4, padding-block: 3px
         let row_height = (theme.tokens.font_size_md * 1.4).round() + 6.0;
-        // The whole row is as high as its toggle, and as any row of controls.
+        // The whole row is as high as its toggle, and no less than its link.
         let toggle_height = if nested { toggle_size } else { 0.0 };
-        let room_height = row_height
-            .max(toggle_height)
-            .max(ui.spacing().interact_size.y);
+        let room_height = row_height.max(toggle_height);
+        ui.spacing_mut().interact_size.y = room_height;
         // Assistive technology reads every row; without it a row out of view that Tab does not
         // stop at only takes its room.
         let heard = ui
@@ -566,6 +573,13 @@ impl<'a> Outline<'a> {
                 let width = ui.available_width().max(toggle_size);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
                 let sense = crate::common::stop_sense(index == stop);
+                if let Some(open) = crate::common::access::asked_open(ui.ctx(), link_id(heading))
+                    && node.has_children
+                    && open != flag(&expanded, index)
+                {
+                    state.toggled.insert(heading.id.clone(), open);
+                    expanded_change = Some(());
+                }
                 let response =
                     crate::common::press::once(ui.interact(rect, link_id(heading), sense));
                 let number = self
@@ -589,7 +603,7 @@ impl<'a> Outline<'a> {
                     if has_children {
                         builder.set_expanded(open);
                     }
-                    builder.set_level(node.depth + 1);
+                    crate::common::access::set_level(builder, node.depth + 1);
                 });
                 if response.clicked() {
                     followed = Some(heading);
@@ -662,29 +676,23 @@ impl<'a> Outline<'a> {
     ) -> Option<usize> {
         state
             .typeahead
-            .step(
-                ui,
-                TYPEAHEAD_SECONDS,
-                TypeaheadFold::MatchText,
-                place,
-                visible.len(),
-                |index| {
-                    let node = nodes.get(*visible.get(index)?)?;
-                    Some(node.heading.label.as_str())
-                },
-            )
+            .step(ui, TYPEAHEAD_SECONDS, place, visible.len(), |index| {
+                let node = nodes.get(*visible.get(index)?)?;
+                Some(node.heading.label.as_str())
+            })
             .and_then(|index| visible.get(index).copied())
     }
 }
 
-/// Whether the reader scrolled this frame: a wheel turn, a touch or a press (RC-OUTLINE-2.2).
-fn reader_scrolled(ui: &Ui) -> bool {
+/// Whether the reader scrolled this frame: a wheel turn, a touch, a press or a key, which is the
+/// outline's own while it has the focus (RC-OUTLINE-2.2).
+fn reader_scrolled(ui: &Ui, focused: bool) -> bool {
     ui.input(|input| {
         input.events.iter().any(|event| {
             matches!(
                 event,
                 egui::Event::MouseWheel { .. } | egui::Event::Touch { .. }
-            )
+            ) || (!focused && matches!(event, egui::Event::Key { pressed: true, .. }))
         }) || input.pointer.any_pressed()
     })
 }

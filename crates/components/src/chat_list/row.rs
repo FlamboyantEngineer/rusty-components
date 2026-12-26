@@ -114,7 +114,7 @@ pub(super) fn row_height(theme: &Theme, conversation: &ChatConversation) -> f32 
     let start = match start_of(conversation) {
         Some(Start::Avatar(side)) => side,
         Some(Start::Group) => avatar_side(Size::Sm),
-        Some(Start::Glyph) => theme.tokens.icon_size_md,
+        Some(Start::Glyph) => theme.tokens.icon_size_lg,
         None => 0.0,
     };
     (lines.max(start) + 2.0 * PAD_Y).max(MIN_HEIGHT)
@@ -181,7 +181,7 @@ pub(super) fn paint_row(ui: &mut Ui, rect: Rect, row: &RowPaint<'_>) {
             left += drawn.rect.width() + START_GAP;
         }
         Some(Start::Glyph) => {
-            let side = tokens.icon_size_md;
+            let side = tokens.icon_size_lg;
             if let Some(glyph) = conversation.glyph {
                 let at = Rect::from_min_size(
                     pos2(left, inner.center().y - side / 2.0),
@@ -224,7 +224,7 @@ pub(super) fn paint_row(ui: &mut Ui, rect: Rect, row: &RowPaint<'_>) {
         right = at.x - MARK_GAP;
         painter.galley(at, galley, muted_text);
     }
-    let icon = tokens.icon_size_md;
+    let icon = tokens.icon_size_lg;
     if conversation.activity.is_some() {
         let width = 3.0 * DOT + 2.0 * DOT_GAP;
         let start = right - width;

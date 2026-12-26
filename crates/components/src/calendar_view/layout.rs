@@ -8,6 +8,7 @@ use crate::common::flag;
 use crate::common::sort::OrderOnce as _;
 pub(crate) use crate::date::{SpanPart as Part, format_time};
 use crate::date::{drag_span, twelve};
+use crate::text_match::fold_base;
 
 use super::{CalendarEvent, CalendarTime, CalendarWhen};
 
@@ -150,12 +151,11 @@ fn title_of<'e>(events: &'e [CalendarEvent], placed: &Placed) -> &'e str {
         .map_or("", |event| event.title.as_str())
 }
 
-/// Titles in reading order, ignoring case, as a collator for English does.
+/// Titles in reading order, ignoring case and accents, as a collator for English does.
 fn compare_titles(first: &str, second: &str) -> std::cmp::Ordering {
-    first
-        .to_lowercase()
-        .cmp(&second.to_lowercase())
-        .then(first.cmp(second))
+    fold_base(first)
+        .cmp(&fold_base(second))
+        .then_with(|| first.cmp(second))
 }
 
 /// A bar of an event in a week: the columns it covers and its lane (`WeekSegment`).
@@ -495,19 +495,6 @@ pub(crate) fn format_when(placed: &Placed) -> String {
     )
 }
 
-/// `Mar 1 – 7, 2026`, `Feb 22 – Mar 7, 2026` or `Dec 28, 2025 – Jan 3, 2026`: a week.
-pub(crate) fn format_week(first: Date, last: Date) -> String {
-    let (first_year, first_month, _) = first.ymd();
-    let (last_year, last_month, last_number) = last.ymd();
-    if first_year != last_year {
-        return format!("{} – {}", first.medium(), last.medium());
-    }
-    if first_month == last_month {
-        return format!("{} – {last_number}, {last_year}", first.month_day());
-    }
-    format!("{} – {}, {last_year}", first.month_day(), last.month_day())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,6 +518,14 @@ mod tests {
         let monday = month_weeks(day("2026-03-11"), 1);
         assert_eq!(monday[0][0], day("2026-02-23"));
         assert_eq!(monday.len(), 6);
+    }
+
+    #[test]
+    fn titles_order_by_their_letters_without_accents() {
+        // RC-CALENDAR-VIEW-2.3
+        let mut titles = ["Zoe", "Émile", "Øyvind", "erik", "Pia"];
+        titles.sort_by(|a, b| compare_titles(a, b));
+        assert_eq!(titles, ["Émile", "erik", "Øyvind", "Pia", "Zoe"]);
     }
 
     #[test]
@@ -640,15 +635,15 @@ mod tests {
     fn texts_read_as_english_writes_them() {
         // RC-CALENDAR-VIEW-1.3, 2.2
         assert_eq!(
-            format_week(day("2026-03-01"), day("2026-03-07")),
+            day("2026-03-01").medium_range(day("2026-03-07")),
             "Mar 1 – 7, 2026"
         );
         assert_eq!(
-            format_week(day("2026-02-22"), day("2026-03-07")),
+            day("2026-02-22").medium_range(day("2026-03-07")),
             "Feb 22 – Mar 7, 2026"
         );
         assert_eq!(
-            format_week(day("2025-12-28"), day("2026-01-03")),
+            day("2025-12-28").medium_range(day("2026-01-03")),
             "Dec 28, 2025 – Jan 3, 2026"
         );
         let events = vec![

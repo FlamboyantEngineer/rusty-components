@@ -170,7 +170,12 @@ impl<'a> ImageHotspots<'a> {
         Self {
             source: source.into(),
             alt: alt.into(),
-            natural,
+            // A size divided by nothing is no size, which draws the empty stage.
+            natural: if natural.is_finite() {
+                natural
+            } else {
+                Vec2::ZERO
+            },
             hotspots,
             label: String::new(),
             zoom: None,
@@ -195,21 +200,13 @@ impl<'a> ImageHotspots<'a> {
         /// The wheel over the viewport, and a pinch, step the zoom instead of scrolling.
         #[must_use]
         zooms_on_wheel(wheel: bool) = wheel;
-    }
-
-    /// The viewport's height (320 by default, and where `height` is no finite length).
-    #[must_use]
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = size_or(height, HEIGHT);
-        self
-    }
-
-    /// Keeps the zoom and scroll position when what comes before the image changes; without a
-    /// salt they go by its place.
-    #[must_use]
-    pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(salt));
-        self
+        /// The viewport's height (320 by default, and where `height` is no finite length).
+        #[must_use]
+        height(height: f32) = size_or(height, HEIGHT);
+        /// Keeps the zoom and scroll position when what comes before the image changes; without a
+        /// salt they go by its place.
+        #[must_use]
+        id_salt(salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(salt));
     }
 
     /// Shows the zoom control and the viewport.

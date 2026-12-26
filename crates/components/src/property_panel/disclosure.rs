@@ -4,8 +4,7 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, Layout, Rect, Response, RichText, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
+    Align, Id, Layout, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -114,7 +113,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
             .layout(Layout::left_to_right(Align::Center)),
     );
     if !header.enabled {
-        child.multiply_opacity(tokens.disabled_opacity);
+        child.multiply_opacity(theme.disabled_opacity());
     }
     // `gap: 6px`.
     child.spacing_mut().item_spacing.x = 6.0;
@@ -134,9 +133,12 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     );
     if let Some(summary) = header.summary {
         child.label(
-            RichText::new(summary)
-                .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                summary,
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         name.push(summary.to_owned());
     }
@@ -152,15 +154,11 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
         name.push(strings::CONTAINS_OVERRIDES.to_owned());
     }
     if let Some((count, variant)) = header.count {
-        child.add(
-            Badge::new(count.to_string())
-                .variant(variant)
-                .size(Size::Sm),
-        );
-        name.push(count.to_string());
+        child.add(Badge::count(count).variant(variant).size(Size::Sm));
+        name.push(strings::grouped(count));
     }
     if let Some(meta) = header.meta {
-        child.label(RichText::new(meta).font(body).color(theme.muted()));
+        child.label(crate::common::rich(&theme, meta, body).color(theme.muted()));
         name.push(meta.to_owned());
     }
     let used = child.min_rect().height();
@@ -175,7 +173,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_expanded(open);
         if let Some(level) = level {
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
         }
     });
     if let Some(actions) = header.actions {
@@ -311,20 +309,12 @@ impl<'a> PropertySection<'a> {
         hidden(hidden: bool) = hidden;
         /// Enables or disables the trigger.
         enabled(enabled: bool) = enabled;
-    }
-
-    /// The trigger's heading level; one below the enclosing section's, or 3 outside any, by
-    /// default.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.heading_level = Some(level.clamp(1, 6));
-        self
-    }
-
-    /// Buttons after the trigger; pressing them does not toggle the section
-    /// (RC-PROPERTY-PANEL-2.3).
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+        /// The trigger's heading level; one below the enclosing section's, or 3 outside any, by
+        /// default.
+        heading_level(level: u8) = Some(level.clamp(1, 6));
+        /// Buttons after the trigger; pressing them does not toggle the section
+        /// (RC-PROPERTY-PANEL-2.3).
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the section; `content` draws its groups, cards and rows.
@@ -345,7 +335,11 @@ impl<'a> PropertySection<'a> {
         let theme = Theme::of(ui);
         let panel = panel_info(ui);
         let key = self.key.clone().unwrap_or_else(|| self.title.clone());
-        let id = ui.make_persistent_id(("property-section", &key));
+        let id = if self.key.is_some() {
+            ui.make_persistent_id(("property-section", &key))
+        } else {
+            memory::own_id(ui, ("property-section", &key))
+        };
         // `.ui-property-section__content { padding: 0 10px 12px }`.
         let level = Level::begin(
             ui,
@@ -418,9 +412,12 @@ impl<'a> PropertySection<'a> {
                 if let Some(description) = &description {
                     // `.ui-property-section__description { margin-bottom: 8px }`.
                     ui.label(
-                        RichText::new(description)
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            &theme,
+                            description,
+                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     );
                     ui.add_space(8.0);
                 }
@@ -529,7 +526,7 @@ impl<'a> PropertyCard<'a> {
     ) -> PropertyDisclosureResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let id = ui.make_persistent_id(("property-card", &self.title));
+        let id = memory::own_id(ui, ("property-card", &self.title));
         // `.ui-property-card__body { padding: 6px 8px 8px }` inside a 1px border.
         let level = Level::begin(
             ui,

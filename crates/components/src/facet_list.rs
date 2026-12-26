@@ -11,7 +11,7 @@ use crate::common::memory;
 use crate::heading::next_level;
 use crate::search_field::SearchField;
 use crate::segmented_bar::format_count;
-use crate::text_match::{MatchOptions, normalize_match_text};
+use crate::text_match::text_filter;
 use crate::{
     button::{Button, Variant},
     common::setters,
@@ -70,8 +70,8 @@ pub struct FacetPage<'a> {
     pub matches: usize,
 }
 
-/// The options a facet list draws: those whose label holds `query` (case and composition
-/// ignored), `first` values before the others, the first `limit` (or a page of matches while
+/// The options a facet list draws: those whose label holds every word of `query` (in any order,
+/// without case, composition or accents), `first` values before the others, the first `limit` (or a page of matches while
 /// searching) plus `pages` pages more (RC-FACET-LIST-1.3 to RC-FACET-LIST-1.5).
 pub fn list_facet_options<'a>(
     options: &'a [FacetOption],
@@ -80,13 +80,10 @@ pub fn list_facet_options<'a>(
     limit: usize,
     pages: usize,
 ) -> FacetPage<'a> {
-    let needle = normalize_match_text(query.trim(), MatchOptions::default());
+    let filter = text_filter(query);
     let matches: Vec<&FacetOption> = options
         .iter()
-        .filter(|option| {
-            needle.is_empty()
-                || normalize_match_text(&option.label, MatchOptions::default()).contains(&needle)
-        })
+        .filter(|option| filter.as_ref().is_none_or(|keeps| keeps(&option.label)))
         .collect();
     let match_count = matches.len();
     let mut ordered = matches;
@@ -97,7 +94,7 @@ pub fn list_facet_options<'a>(
         selected.extend(others);
         ordered = selected;
     }
-    let base = if needle.is_empty() {
+    let base = if filter.is_none() {
         limit
     } else {
         FACET_PAGE_SIZE
@@ -170,6 +167,7 @@ pub struct FacetList<'a> {
     limit: usize,
     filterable: Option<bool>,
     selected_first: bool,
+    starts_over: bool,
 }
 
 impl<'a> FacetList<'a> {
@@ -186,6 +184,7 @@ impl<'a> FacetList<'a> {
             limit: 5,
             filterable: None,
             selected_first: false,
+            starts_over: false,
         }
     }
 
@@ -198,14 +197,23 @@ impl<'a> FacetList<'a> {
         selected_first(selected_first: bool) = selected_first;
     }
 
+    /// Forgets the search and the values revealed, as when the dialog around the list opens.
+    pub(crate) fn starts_over(mut self, starts_over: bool) -> Self {
+        self.starts_over = starts_over;
+        self
+    }
+
     /// Shows the list; `value` holds the ticked values.
     pub fn show(self, ui: &mut Ui, value: &mut Vec<String>) -> FacetListResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: FacetMemory = memory::load(ui.ctx(), id).unwrap_or_default();
+        let kept = memory::load(ui.ctx(), id).filter(|_| !self.starts_over);
+        let mut memory: FacetMemory = kept.unwrap_or_default();
         let theme = Theme::of(ui);
         let filterable = self
             .filterable
             .unwrap_or(self.options.len() > FACET_FILTERABLE_ABOVE);
+        // A locked form around it keeps the ticks (RC-FORM-1.13).
+        let locked = crate::form::read_only(ui);
         let mut focus_inside = false;
         let mut changed = false;
         let inner = ui.scope_builder(
@@ -217,6 +225,7 @@ impl<'a> FacetList<'a> {
                 if filterable {
                     let search =
                         SearchField::new(format!("Filter {}", self.label), &mut memory.query)
+                            .of_view()
                             .size(Size::Sm)
                             .width(width)
                             .id_salt(id.with("search"))
@@ -240,6 +249,7 @@ impl<'a> FacetList<'a> {
                     .map(<[String]>::to_vec);
                 let page =
                     list_facet_options(self.options, &query, first.as_deref(), self.limit, pages);
+                let members = crate::common::access::Members::of(ui);
                 let options = ui.scope_builder(
                     UiBuilder::new().layout(Layout::top_down(Align::Min)),
                     |ui| {
@@ -253,7 +263,7 @@ impl<'a> FacetList<'a> {
                                 // A press focuses the checkbox, as a browser does.
                                 response.request_focus();
                             }
-                            if crate::form::flips(ui, &response) && !option.disabled {
+                            if crate::form::flips(ui, &response) && !option.disabled && !locked {
                                 let mut ticked = value.clone();
                                 if let Some(at) =
                                     ticked.iter().position(|entry| *entry == option.value)
@@ -271,6 +281,7 @@ impl<'a> FacetList<'a> {
                 let group = ui.interact(options.response.rect, id.with("group"), Sense::hover());
                 let label = self.label.clone();
                 widget_info(&group, &|| WidgetInfo::labeled(Role::Group, true, &label));
+                members.join(&group);
                 if page.matches == 0 {
                     let empty = galley(
                         ui,
@@ -316,7 +327,7 @@ impl<'a> FacetList<'a> {
         }
         memory::store(ui.ctx(), id, memory);
         FacetListResponse {
-            response: inner.response,
+            response: crate::common::marked(inner.response, changed),
             changed,
         }
     }
@@ -335,7 +346,7 @@ impl<'a> FacetList<'a> {
             WidgetInfo::labeled(Role::Heading, true, &label)
         });
         accesskit_node(ui.ctx(), response.id, &mut |node| {
-            node.set_level(usize::from(level));
+            crate::common::access::set_level(node, usize::from(level));
         });
         ui.painter().galley(rect.min, text, theme.muted());
     }
@@ -354,6 +365,7 @@ fn facet_option(
     let enabled = ui.is_enabled() && !option.disabled;
     let label = option.label.as_str().into();
     let row = MarkRow {
+        weight: Weight::Regular,
         id: None,
         size: Size::Sm,
         mark: Vec2::splat(Size::Sm.mark_size(theme.tokens)),
@@ -382,6 +394,7 @@ fn facet_option(
             checked,
             hovered: response.hovered(),
             enabled,
+            read_only: crate::form::read_only(ui),
             ..CheckMark::default()
         };
         paint_focused_mark(ui, &response, mark, state, theme);

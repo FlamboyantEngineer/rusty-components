@@ -12,11 +12,9 @@ stand. `ChatStatusLine` is one live line saying what the assistant does now. Rea
 steps are trace steps ([TRACE.md](TRACE.md)): a muted line with a chevron after it and a panel
 ruled at its start.
 
-Not ported: the animated tool glyphs (`runningKind`, `animatesGlyph`: a running group shows the
-spinner), reduced motion and forced colors (egui reports neither; the shimmer and pulse always
-run), wrapping of a long trigger label (it is cut with an ellipsis), Markdown reasoning at the
-small size (it draws at the body size, muted), Markdown's streaming mode, hook classes and caller
-attributes.
+Not ported: forced colors (egui does not report them), wrapping of a long trigger label (it is cut
+with an ellipsis), Markdown reasoning at the small size (it draws at the body size, muted),
+Markdown's streaming mode, hook classes and caller attributes.
 
 ## RC-CHAT-ACTIVITY-1 Reasoning
 

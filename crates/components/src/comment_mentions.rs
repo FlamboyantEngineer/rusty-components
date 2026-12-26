@@ -265,9 +265,39 @@ fn read_mention(text: &str, at: usize) -> Option<CommentTextSegment> {
 
 /// The closing backtick runs of each length, in order, with the start of the paragraph each
 /// stands in, so an unmatched backtick cannot quote past a blank line.
-fn index_code_fences(text: &str) -> HashMap<usize, VecDeque<(usize, usize)>> {
+type CodeFences = HashMap<usize, VecDeque<(usize, usize)>>;
+
+/// Where the code span opening at the backtick `at` ends, or the backticks that open none, and
+/// whether it is a span. `fences` holds what one walk over `text` still has ahead.
+pub(crate) fn code_span_end(
+    text: &str,
+    at: usize,
+    fences: &mut Option<CodeFences>,
+) -> (usize, bool) {
     let bytes = text.as_bytes();
-    let mut fences: HashMap<usize, VecDeque<(usize, usize)>> = HashMap::new();
+    let mut run_end = at + 1;
+    while bytes.get(run_end) == Some(&b'`') {
+        run_end += 1;
+    }
+    let ends = fences
+        .get_or_insert_with(|| index_code_fences(text))
+        .get_mut(&(run_end - at));
+    let close = ends.and_then(|ends| {
+        let mut close = ends.pop_front();
+        while close.is_some_and(|(end, _)| end <= run_end) {
+            close = ends.pop_front();
+        }
+        close
+    });
+    match close {
+        Some((end, paragraph)) if paragraph <= at => (end, true),
+        _ => (run_end, false),
+    }
+}
+
+fn index_code_fences(text: &str) -> CodeFences {
+    let bytes = text.as_bytes();
+    let mut fences = CodeFences::new();
     let mut paragraph = 0;
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
@@ -333,25 +363,8 @@ fn scan_mentions(text: &str) -> Vec<Span> {
                 at += 1 + next;
             }
             b'`' => {
-                let mut run_end = at + 1;
-                while bytes.get(run_end) == Some(&b'`') {
-                    run_end += 1;
-                }
-                let ends = fences
-                    .get_or_insert_with(|| index_code_fences(text))
-                    .get_mut(&(run_end - at));
-                let mut close = ends.as_ref().and_then(|ends| ends.front().copied());
-                if let Some(ends) = ends {
-                    ends.pop_front();
-                    while close.is_some_and(|(end, _)| end <= run_end) {
-                        close = ends.pop_front();
-                    }
-                }
-                let end = match close {
-                    Some((end, paragraph)) if paragraph <= at => end,
-                    _ => run_end,
-                };
-                if end != run_end {
+                let (end, quotes) = code_span_end(text, at, &mut fences);
+                if quotes {
                     spans.push(Span {
                         start: at,
                         end,

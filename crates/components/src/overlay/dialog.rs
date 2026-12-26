@@ -1,18 +1,18 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
-use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, info_labeled},
     setters,
 };
-use crate::common::{live_region, muted_text};
+use crate::common::{keep_size, live_region, muted_text};
+use crate::common::{keys::lines_focused, memory};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
     Sense, Stroke, Ui, UiBuilder, accesskit::Live, accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use super::{CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, settle, stack_touch};
 use crate::{Button, Glyph, Tone, Variant};
@@ -272,47 +272,21 @@ impl<'a> Dialog<'a> {
         primary_action(action: DialogAction) => primary = Some(action);
         /// The secondary action, between Cancel and the primary action.
         secondary_action(action: DialogAction) => secondary = Some(action);
-    }
-
-    /// Cancel: `Some(action)` shows it (alone too), `None` hides it. By default it shows with a
-    /// primary or secondary action, labelled "Cancel".
-    pub fn cancel_action(mut self, action: Option<DialogAction>) -> Self {
-        self.cancel = action.map_or(CancelSlot::Hidden, CancelSlot::Shown);
-        self
-    }
-
-    /// A polite status in the footer (RC-DIALOG-5.5).
-    pub fn status(mut self, status: impl Into<String>) -> Self {
-        self.status = Some(status.into());
-        self
-    }
-
-    /// An error in the footer, announced as an alert: an action that failed (RC-DIALOG-5.3).
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into);
-        self
-    }
-
-    /// Refuses every way of dismissing it: Cancel and the close button are disabled, Escape and
-    /// outside presses ignored; actions and the content can still close it (RC-DIALOG-2.3).
-    pub fn dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.dismiss = !disabled;
-        self
-    }
-
-    /// Ignores Escape (`isEscapeDismissDisabled`).
-    pub fn escape_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.escape_dismiss = !disabled;
-        self
-    }
-
-    /// Ignores presses outside it (`isOutsideDismissDisabled`), for drafts and forms.
-    pub fn outside_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.outside_dismiss = !disabled;
-        self
-    }
-
-    setters! {
+        /// Cancel: `Some(action)` shows it (alone too), `None` hides it. By default it shows with a
+        /// primary or secondary action, labelled "Cancel".
+        cancel_action(action: Option<DialogAction>) => cancel =
+            action.map_or(CancelSlot::Hidden, CancelSlot::Shown);
+        /// A polite status in the footer (RC-DIALOG-5.5).
+        status(status: impl Into<String>) = Some(status.into());
+        /// An error in the footer, announced as an alert: an action that failed (RC-DIALOG-5.3).
+        error(error: Option<impl Into<String>>) = error.map(Into::into);
+        /// Refuses every way of dismissing it: Cancel and the close button are disabled, Escape and
+        /// outside presses ignored; actions and the content can still close it (RC-DIALOG-2.3).
+        dismiss_disabled(disabled: bool) => dismiss = !disabled;
+        /// Ignores Escape (`isEscapeDismissDisabled`).
+        escape_dismiss_disabled(disabled: bool) => escape_dismiss = !disabled;
+        /// Ignores presses outside it (`isOutsideDismissDisabled`), for drafts and forms.
+        outside_dismiss_disabled(disabled: bool) => outside_dismiss = !disabled;
         /// Floats at the end corner over a page it does not block (RC-DIALOG-8.1).
         non_modal(non_modal: bool) = non_modal;
         /// Places it flush against a viewport edge, as a sheet (RC-DIALOG-8.3).
@@ -408,8 +382,10 @@ impl<'a> Dialog<'a> {
             ctx.input_mut(|input| crate::common::press::take(input, Modifiers::COMMAND, Key::Enter))
         };
         // Taken before the content, so the control that has focus, which egui presses on any
-        // Enter, is left alone; a text box reads its keys first (RC-DIALOG-6.1).
-        if on_top && self.primary.is_some() && !ctx.text_edit_focused() {
+        // Enter, is left alone; a text box reads its keys first, and in a text of several lines
+        // the chord is the text's own (RC-DIALOG-6.1).
+        let in_text = || ctx.text_edit_focused() || lines_focused(ctx);
+        if on_top && self.primary.is_some() && !in_text() {
             control.run_primary = take_submit();
         }
         let escape_dismiss = self.dismiss && self.escape_dismiss;
@@ -467,7 +443,7 @@ impl<'a> Dialog<'a> {
             false
         };
         let top = super::stack_touch(ctx, id);
-        if top && primary_ready && take_submit() {
+        if top && primary_ready && !lines_focused(ctx) && take_submit() {
             control.run_primary = true;
         }
         if control.run_primary && primary_ready && parts.action.is_none() {
@@ -568,8 +544,8 @@ impl<'a> Dialog<'a> {
                 node.set_description(description.as_str());
             });
         }
-        let footer_height =
-            memory::load::<f32>(ui.ctx(), self.id.with("footer-height")).unwrap_or(0.0);
+        let footer_id = self.id.with("footer-height");
+        let footer_height = memory::load::<f32>(ui.ctx(), footer_id).unwrap_or(0.0);
         let has_footer = self.has_footer();
         if let Some(fill) = self.fill {
             let bottom = (panel.top() + fill).min(panel.bottom());
@@ -591,7 +567,7 @@ impl<'a> Dialog<'a> {
                     self.footer(ui, &theme, focus_button, parts);
                 });
                 let height = ui.min_rect().bottom() - start;
-                memory::store(ui.ctx(), self.id.with("footer-height"), height);
+                keep_size(ui, footer_id, footer_height, height, "a dialog's footer");
             }
             return;
         }
@@ -627,7 +603,7 @@ impl<'a> Dialog<'a> {
                 self.footer(ui, &theme, focus_button, parts);
             });
             let height = ui.min_rect().bottom() - start;
-            memory::store(ui.ctx(), self.id.with("footer-height"), height);
+            keep_size(ui, footer_id, footer_height, height, "a dialog's footer");
         }
     }
 
@@ -646,6 +622,7 @@ impl<'a> Dialog<'a> {
         let actions = self.header_actions.take();
         // The header is as tall as what it holds, not egui's control height: the body starts
         // 8 + 4 px under the title (RC-DIALOG-1.2).
+        let control = ui.spacing().interact_size.y;
         ui.spacing_mut().interact_size.y = 0.0;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -659,7 +636,7 @@ impl<'a> Dialog<'a> {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             if let Some(icon) = icon {
-                                let size = tokens.icon_size_md;
+                                let size = tokens.icon_size_lg;
                                 let (rect, _) =
                                     ui.allocate_exact_size(egui::Vec2::splat(size), Sense::hover());
                                 let color = if tone == Tone::Neutral {
@@ -680,6 +657,8 @@ impl<'a> Dialog<'a> {
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // The caller's controls stand in rows of a control's height again.
+                ui.spacing_mut().interact_size.y = control;
                 if close_button {
                     parts.close_clicked = super::close_button(ui, dismiss);
                 }
@@ -800,7 +779,13 @@ impl<'a> Dialog<'a> {
                         ui.add_space((ui.available_width() - last).max(0.0));
                         let start = ui.cursor().min.x;
                         if let Some(action) = &cancel {
-                            let variant = action.variant.unwrap_or(Variant::Secondary);
+                            // `.ui-dialog__cancel[data-variant='secondary']` is the outline button in
+                            // labs/shadcn/button.css.
+                            let plain = match theme.flavor {
+                                Flavor::Reference => Variant::Secondary,
+                                Flavor::Shadcn => Variant::Outline,
+                            };
+                            let variant = action.variant.unwrap_or(plain);
                             let action = action.clone().enabled(action.enabled && dismiss);
                             let response = action_button(ui, &action, variant, false);
                             if focus_button && focus == DialogFocus::Cancel {
@@ -832,10 +817,7 @@ impl<'a> Dialog<'a> {
                             }
                         }
                         let width = ui.min_rect().right() - start;
-                        if (width - last).abs() > 0.5 {
-                            memory::store(ui.ctx(), width_id, width);
-                            ui.ctx().request_repaint();
-                        }
+                        keep_size(ui, width_id, last, width, "a dialog's actions");
                     });
                 });
             });
@@ -931,11 +913,9 @@ fn panel_rect(
         height.unwrap_or(240.0).min(max_height)
     };
     let rect = Rect::from_center_size(room.center(), vec2(width, h));
-    // Keep the panel's full height limit available to the body.
-    Rect::from_min_max(
-        pos2(rect.left(), rect.top()),
-        pos2(rect.right(), rect.top() + max_height.max(h)).min(room.max),
-    )
+    // The body has the panel's whole height limit wherever the panel stood last, also past the
+    // screen: a tall one then takes its height at once, not half of the rest each frame.
+    Rect::from_min_size(rect.min, vec2(width, max_height.max(h)))
 }
 
 /// The part of `panel` that the dialog `id` filled in the last pass.
@@ -1017,35 +997,22 @@ impl<'a> ConfirmDialog<'a> {
         tone(tone: Tone) = tone;
         /// The confirm action's label ("Confirm" by default).
         confirm_label(label: impl Into<String>) = label.into();
-    }
-
-    /// Cancel's label; `None` leaves Cancel out, for a dialog that only needs acknowledging
-    /// (RC-DIALOG-21.8).
-    pub fn cancel_label(mut self, label: Option<impl Into<String>>) -> Self {
-        self.cancel_label = label.map(Into::into);
-        self
-    }
-
-    setters! {
+        /// Cancel's label; `None` leaves Cancel out, for a dialog that only needs acknowledging
+        /// (RC-DIALOG-21.8).
+        cancel_label(label: Option<impl Into<String>>) = label.map(Into::into);
         /// Adds a third action between Cancel and confirm (RC-DIALOG-21.6).
         secondary_action_label(label: impl Into<String>) => secondary_label = Some(label.into());
         /// Holds the confirm action pending while its work runs.
         pending(pending: bool) = pending;
         /// Holds the third action pending while its work runs.
         secondary_pending(pending: bool) = pending;
-    }
-
-    /// The error of a confirm action that failed, in the footer.
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into);
-        self
-    }
-
-    setters! {
+        /// The error of a confirm action that failed, in the footer.
+        error(error: Option<impl Into<String>>) = error.map(Into::into);
         /// Focuses the confirm action on open instead of Cancel (RC-DIALOG-21.3).
         auto_focus_confirm(confirm: bool) = confirm;
-        /// Lets an outside press cancel it (off by default).
-        outside_dismiss(dismiss: bool) = dismiss;
+        /// Refuses a press outside, which cancels otherwise (on by default, unlike
+        /// [`Dialog::outside_dismiss_disabled`]).
+        outside_dismiss_disabled(disabled: bool) => outside_dismiss = !disabled;
     }
 
     /// Replaces the tone's glyph before the title; `None` leaves it out.
@@ -1094,6 +1061,9 @@ impl<'a> ConfirmDialog<'a> {
             if let Some(message) = &message {
                 let theme = Theme::of(ui);
                 muted_text(ui, message, theme.tokens.font_size);
+                accesskit_node(ui.ctx(), ui.layer_id().id, &mut |node| {
+                    node.set_description(message.as_str());
+                });
             }
             if let Some(extra) = extra {
                 extra(ui);

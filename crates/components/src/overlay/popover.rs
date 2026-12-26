@@ -1,15 +1,15 @@
 //! Popover (`specs/POPOVER.md`).
 
 use crate::common::memory;
-use crate::common::press::{pressed_at, pressed_on};
+use crate::common::press::pressed_on;
 use crate::common::{access::accesskit_node, setters};
 use crate::heading::with_section_level;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
 use super::{
-    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, over,
-    panel_frame, settle, stack_touch, title_row, within,
+    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, panel_frame,
+    pressed_beyond, settle, stack_touch, title_row, within,
 };
 
 /// `POPOVER_OFFSET`: the gap between the trigger and the panel.
@@ -82,21 +82,10 @@ impl Popover {
         show_close_button(show: bool) => close_button = show;
         /// The side and alignment against the trigger (RC-POPOVER-1.3).
         placement(placement: Placement) = placement;
-    }
-
-    /// The distance from the trigger.
-    pub fn offset(mut self, offset: f32) -> Self {
-        self.offset = Some(offset).filter(|offset| offset.is_finite());
-        self
-    }
-
-    /// The shift along the side.
-    pub fn cross_offset(mut self, offset: f32) -> Self {
-        self.cross_offset = if offset.is_finite() { offset } else { 0.0 };
-        self
-    }
-
-    setters! {
+        /// The distance from the trigger.
+        offset(offset: f32) = Some(offset).filter(|offset| offset.is_finite());
+        /// The shift along the side.
+        cross_offset(offset: f32) = if offset.is_finite() { offset } else { 0.0 };
         /// Whether it flips to the opposite side when it does not fit (on by default).
         should_flip(flip: bool) => flip = flip;
         /// Draws an arrow pointing at the trigger (RC-POPOVER-1.4).
@@ -104,15 +93,8 @@ impl Popover {
         /// Leaves the page usable: no focus trap, outside presses go through, and it closes when focus
         /// leaves both it and its trigger (RC-POPOVER-2.3).
         non_modal(non_modal: bool) = non_modal;
-    }
-
-    /// Ignores Escape (`isEscapeDismissDisabled`).
-    pub fn escape_dismiss_disabled(mut self, disabled: bool) -> Self {
-        self.escape_dismiss = !disabled;
-        self
-    }
-
-    setters! {
+        /// Ignores Escape (`isEscapeDismissDisabled`).
+        escape_dismiss_disabled(disabled: bool) => escape_dismiss = !disabled;
         /// Makes the panel as wide as its trigger (RC-POPOVER-1.6).
         match_trigger_width(matched: bool) = matched;
         /// Lays the content against the panel's border, without the body's padding, for content
@@ -375,16 +357,10 @@ fn closed<R>(reason: Option<CloseReason>) -> PopoverResponse<R> {
 /// nor its trigger. The page keeps the press: in the browser it moves focus out, which closes the
 /// popover, while in egui a press focuses little but text fields (RC-POPOVER-2.3).
 fn pressed_outside(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
-    let Some(pos) = pressed_at(ctx) else {
-        return false;
-    };
-    if trigger.is_some_and(|trigger| {
+    let on_trigger = trigger.is_some_and(|trigger| {
         pressed_on(ctx, trigger.layer_id, &[trigger.interact_rect]) == Some(true)
-    }) {
-        return false;
-    }
-    ctx.layer_id_at(pos)
-        .is_none_or(|at| at != layer && !over(ctx, at, layer))
+    });
+    !on_trigger && pressed_beyond(ctx, layer)
 }
 
 /// Whether keyboard focus is on a widget outside the popover's layer and its trigger.

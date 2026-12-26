@@ -66,6 +66,7 @@ impl<T> Run<'_, '_, T> {
         };
         let is_current = self.current == Some(spot);
         let row_id = self.row_id(&key);
+        self.follow_asked_open(ui, at, row_id);
         let response = ui.interact(
             rect,
             row_id,
@@ -75,13 +76,12 @@ impl<T> Run<'_, '_, T> {
                 Sense::CLICK
             },
         );
-        let count_words = strings::item_count(u32::try_from(count).unwrap_or(u32::MAX));
+        let count_words = strings::item_count(count);
         let name = format!("{heading} {count_words}");
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         accesskit_node(ui.ctx(), row_id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
             node.set_expanded(expanded);
         });
 
@@ -148,6 +148,8 @@ impl<T> Run<'_, '_, T> {
         }
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() && !is_current {
             self.next = Some(spot);
@@ -159,9 +161,9 @@ impl<T> Run<'_, '_, T> {
         let theme = self.theme;
         let tokens = theme.tokens;
         let font = theme.font(tokens.font_size_sm, Weight::Medium);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(count.to_string(), font, theme.text());
+        let galley =
+            ui.painter()
+                .layout_no_wrap(crate::strings::grouped(count), font, theme.text());
         let width = (galley.size().x + 2.0 * COUNT_PADDING).max(COUNT_MIN_WIDTH);
         let pill = Rect::from_min_size(
             pos2(left_center.x, left_center.y - COUNT_HEIGHT / 2.0),

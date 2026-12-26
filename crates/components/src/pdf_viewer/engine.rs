@@ -12,6 +12,8 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_arch = "wasm32"))]
+use egui::ViewportId;
 use egui::{ColorImage, Context, Vec2, vec2};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::page::A4;
@@ -419,39 +421,62 @@ struct Status {
     left: bool,
 }
 
+/// A job, and the window to wake for it.
+#[cfg(not(target_arch = "wasm32"))]
+struct Asked {
+    job: Job,
+    ctx: Context,
+    /// Apart from the UI thread egui knows no window but the first.
+    window: ViewportId,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Asked {
+    /// `job`, asked for by the window `ctx` draws.
+    fn of(ctx: &Context, job: Job) -> Self {
+        Self {
+            job,
+            ctx: ctx.clone(),
+            window: ctx.viewport_id(),
+        }
+    }
+}
+
 /// The worker thread: where its jobs go in and its results come out. Dropping it ends the thread
 /// and frees the document, at once or when the thread is through with what it is on.
 #[cfg(not(target_arch = "wasm32"))]
 struct Thread {
-    jobs: Sender<Job>,
+    /// Each job brings the context to wake for it. The context holds the viewer, which holds this
+    /// sender: a worker that kept the context between jobs would keep all three alive for ever.
+    jobs: Sender<Asked>,
     done: Receiver<Done>,
     status: Arc<Mutex<Status>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Thread {
-    /// Starts a worker that wakes `ctx` whenever it takes or finishes a job.
-    fn spawn(ctx: &Context, wanted: &Arc<Mutex<Wanted>>) -> std::io::Result<Self> {
+    /// Starts a worker that wakes the window a job was asked from whenever it takes or finishes
+    /// the job.
+    fn spawn(wanted: &Arc<Mutex<Wanted>>) -> std::io::Result<Self> {
         if LEFT_BEHIND.load(Ordering::Relaxed) >= MAX_LEFT_BEHIND {
             return Err(std::io::Error::other(
                 "too many documents before it are still being read",
             ));
         }
         let (finished, done) = channel();
-        let (jobs, incoming) = channel::<Job>();
+        let (jobs, incoming) = channel::<Asked>();
         let status = Arc::new(Mutex::new(Status::default()));
-        let ctx = ctx.clone();
         let wanted = Arc::clone(wanted);
         let own = Arc::clone(&status);
         std::thread::Builder::new()
             .name("pdf-viewer".into())
             .spawn(move || {
                 let mut worker = Worker::default();
-                while let Ok(job) = incoming.recv() {
+                while let Ok(Asked { job, ctx, window }) = incoming.recv() {
                     lock(&own).current = Some((Instant::now(), Work::of(&job)));
                     // The time limit runs from here: the next poll sees it, and wakes again
                     // when it is over (RC-PDF-VIEWER-1.9).
-                    ctx.request_repaint();
+                    ctx.request_repaint_of(window);
                     let result = worker.run(job, &wanted);
                     let mut status = lock(&own);
                     status.current = None;
@@ -464,7 +489,7 @@ impl Thread {
                         if finished.send(result).is_err() {
                             break;
                         }
-                        ctx.request_repaint();
+                        ctx.request_repaint_of(window);
                     }
                 }
             })?;
@@ -521,15 +546,15 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    /// Asks for work on the open document; without one there is nothing to do.
+    /// Asks for work on the open document, waking `ctx` when it is done; without one there is nothing to do.
     #[cfg(not(target_arch = "wasm32"))]
-    fn submit(&mut self, work: Work) {
+    fn submit(&mut self, ctx: &Context, work: Work) {
         let Some(open) = &self.open else {
             return;
         };
         match &self.thread {
             // A worker that hung up answers nothing: the work fails at once.
-            Some(thread) if thread.jobs.send(work.job(open)).is_err() => {
+            Some(thread) if thread.jobs.send(Asked::of(ctx, work.job(open))).is_err() => {
                 self.given_up.push(work.failed(open.lifetime));
             }
             Some(_) => self.waiting.push(work),
@@ -586,12 +611,17 @@ impl Engine {
         let Some(open) = &self.open else {
             return Ok(());
         };
-        let sent = |thread: &Thread| thread.jobs.send(Work::Open.job(open)).is_ok();
+        let sent = |thread: &Thread| {
+            thread
+                .jobs
+                .send(Asked::of(ctx, Work::Open.job(open)))
+                .is_ok()
+        };
         if self.thread.as_ref().is_some_and(sent) {
             return Ok(());
         }
         self.thread = None;
-        let thread = Thread::spawn(ctx, &self.wanted)?;
+        let thread = Thread::spawn(&self.wanted)?;
         sent(&thread);
         self.thread = Some(thread);
         Ok(())
@@ -631,7 +661,7 @@ impl Engine {
                 );
             }
             for other in waiting.into_iter().filter(|other| *other != work) {
-                self.submit(other);
+                self.submit(ctx, other);
             }
         }
         ctx.request_repaint();
@@ -656,24 +686,26 @@ impl Engine {
         self.thread.is_some()
     }
 
-    /// Asks for a drawing of a page.
-    pub(crate) fn render(&mut self, key: RenderKey) {
+    /// Asks for a drawing of a page, waking `ctx` when it is there.
+    pub(crate) fn render(&mut self, ctx: &Context, key: RenderKey) {
         lock(&self.wanted).keys.insert(key);
         #[cfg(not(target_arch = "wasm32"))]
-        self.submit(Work::Render(key));
+        self.submit(ctx, Work::Render(key));
         #[cfg(target_arch = "wasm32")]
         {
+            let _ = ctx;
             let lifetime = lock(&self.wanted).lifetime;
             self.queue.push_back(Job::Render { lifetime, key });
         }
     }
 
-    /// Asks for a page's text.
-    pub(crate) fn read_text(&mut self, page: usize) {
+    /// Asks for a page's text, waking `ctx` when it is there.
+    pub(crate) fn read_text(&mut self, ctx: &Context, page: usize) {
         #[cfg(not(target_arch = "wasm32"))]
-        self.submit(Work::Text(page));
+        self.submit(ctx, Work::Text(page));
         #[cfg(target_arch = "wasm32")]
         {
+            let _ = ctx;
             let lifetime = lock(&self.wanted).lifetime;
             self.queue.push_back(Job::Text { lifetime, page });
         }
@@ -852,8 +884,8 @@ mod tests {
         };
         engine.open(&ctx, 1, form_bomb(8), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
-        engine.render(key(0));
-        engine.render(key(1));
+        engine.render(&ctx, key(0));
+        engine.render(&ctx, key(1));
         let drawn = |engine: &mut Engine| {
             answered(engine, &ctx, |done| match done {
                 Done::Rendered { key, result, .. } => Some((key.page, result.is_ok())),
@@ -873,7 +905,7 @@ mod tests {
         engine.open(&ctx, 1, form_bomb(8), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
         let wakes = Wakes::of(&ctx);
-        engine.render(key(0));
+        engine.render(&ctx, key(0));
         let on_the_page = |engine: &Engine| {
             engine.thread.as_ref().is_some_and(|thread| {
                 matches!(lock(&thread.status).current, Some((_, Work::Render(_))))

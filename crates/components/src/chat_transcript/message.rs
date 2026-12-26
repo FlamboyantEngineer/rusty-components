@@ -11,8 +11,8 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::{
-    Avatar, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus, RelativeTime,
-    Variant,
+    Avatar, AvatarShape, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus,
+    RelativeTime, Variant,
     common::{
         galley,
         memory::{keep_drawn, recall_drawn},
@@ -161,6 +161,8 @@ pub struct ChatAuthor {
     pub initials: Option<String>,
     /// The key the avatar's color is picked by, the name by default.
     pub color_key: Option<String>,
+    /// The avatar's outline: a circle by default, a rounded square for an assistant in a chat.
+    pub shape: AvatarShape,
     /// A presence shown on the avatar, and named with it.
     pub status: Option<PresenceStatus>,
 }
@@ -179,6 +181,8 @@ impl ChatAuthor {
         initials(initials: impl Into<String>) = Some(initials.into());
         /// The key the avatar's color is picked by.
         color_key(key: impl Into<String>) = Some(key.into());
+        /// The avatar's outline.
+        shape(shape: AvatarShape) = shape;
         /// A presence on the avatar (RC-CHAT-TRANSCRIPT-2.5).
         status(status: PresenceStatus) = Some(status);
     }
@@ -198,6 +202,7 @@ impl ChatAuthor {
             self.initials.as_ref(),
             self.color_key.as_ref(),
         )
+        .shape(self.shape)
         .size(Size::Sm);
         match self.status {
             Some(status) => avatar.status(status),
@@ -367,17 +372,10 @@ impl<'a> ChatMessage<'a> {
         delivery(delivery: ChatDelivery) = Some(delivery);
         /// How a sending message shows it (RC-CHAT-TRANSCRIPT-2.8).
         delivery_presentation(presentation: DeliveryPresentation) = presentation;
-    }
-
-    /// An error after the content (RC-CHAT-TRANSCRIPT-2.9).
-    pub fn error(mut self, error: Option<impl Into<Cow<'a, str>>>) -> Self {
-        self.error = error
+        /// An error after the content (RC-CHAT-TRANSCRIPT-2.9).
+        error(error: Option<impl Into<Cow<'a, str>>>) = error
             .map(Into::into)
             .filter(|e: &Cow<'a, str>| !e.is_empty());
-        self
-    }
-
-    setters! {
         /// Offers Retry on a failed message or with an error (`onRetry`).
         retry(retry: bool) = retry;
         /// Marks it edited (RC-CHAT-TRANSCRIPT-2.10).
@@ -524,8 +522,8 @@ impl<'a> ChatMessage<'a> {
             .flatten()
             .any(|rect| crate::common::layer::pointer_over(ui, rect));
         let focus_within = focused == Some(id)
-            || crate::common::focus_within(ui.ctx(), memory.rect)
-            || crate::common::focus_within(ui.ctx(), memory.actions);
+            || crate::focus::inside(ui, memory.rect)
+            || crate::focus::inside(ui, memory.actions);
         let open = hovered || focus_within;
 
         let sent = self.origin == ChatOrigin::Sent;
@@ -618,13 +616,9 @@ impl<'a> ChatMessage<'a> {
                     &mut egui::accesskit::Node::set_busy,
                 );
             }
-            if let Some(row) = row {
-                let (position, size) = row.position;
+            if let Some(place) = row.and_then(|row| row.place) {
                 accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_position_in_set(position);
-                    if let Some(size) = size {
-                        node.set_size_of_set(size);
-                    }
+                    node.set_position_in_set(place);
                 });
             }
             // The highlight tint, behind everything.
@@ -667,7 +661,7 @@ impl<'a> ChatMessage<'a> {
                     let draw = |ui: &mut Ui| {
                         if self.deleted {
                             ui.label(
-                                egui::RichText::new(strings::CHAT_MESSAGE_DELETED)
+                                crate::common::rich_body(ui, strings::CHAT_MESSAGE_DELETED)
                                     .italics()
                                     .color(theme.muted()),
                             );
@@ -727,22 +721,19 @@ impl<'a> ChatMessage<'a> {
             if !self.deleted
                 && let Some(reactions) = self.reactions.take()
             {
-                // `justify-content: flex-end`; a pixel of slack keeps the chips on one line.
-                // Measured at full width first.
-                let room = body_ui.available_rect_before_wrap().width();
-                let shift = (memory.reactions_width + 1.0).min(room);
-                let shift = (memory.reactions_width > 0.0).then_some(shift);
+                // `justify-content: flex-end` in a body as wide as its bubble.
+                let end = if sent { body_right } else { bubble_rect.max.x };
                 let place = EndRow {
-                    shift,
-                    reason: Some("new reactions take their place"),
+                    end: Some(end),
+                    reason: "new reactions take their place",
                 };
                 place.show(&mut body_ui, &mut memory.reactions_width, reactions);
             }
             if let Some(readers) = self.readers.take() {
                 // At the end of a sent message, else at its start.
                 let place = EndRow {
-                    shift: sent.then_some(memory.readers_width),
-                    reason: sent.then_some("new readers take their place"),
+                    end: sent.then_some(body_right),
+                    reason: "new readers take their place",
                 };
                 place.show(&mut body_ui, &mut memory.readers_width, readers);
             }
@@ -821,7 +812,7 @@ impl<'a> ChatMessage<'a> {
         if crate::focus_visible(&response) {
             crate::common::paint_focus_halo(
                 ui.painter(),
-                rect.expand(2.0),
+                rect,
                 rusty_theme::radius(tokens.radius_lg),
                 &theme,
             );
@@ -868,9 +859,12 @@ impl<'a> ChatMessage<'a> {
                 let name = name.to_owned();
                 parts.push(Box::new(move |ui: &mut Ui| {
                     ui.label(
-                        egui::RichText::new(name)
-                            .font(theme.font(tokens.font_size_sm, Weight::Strong))
-                            .color(theme.text()),
+                        crate::common::rich(
+                            theme,
+                            name,
+                            theme.font(tokens.font_size_sm, Weight::Strong),
+                        )
+                        .color(theme.text()),
                     );
                 }));
             }
@@ -952,6 +946,8 @@ impl<'a> ChatMessage<'a> {
                             ui.add(
                                 RelativeTime::new(time, now)
                                     .utc_offset_minutes(offset)
+                                    // `showTooltip={false}`: it shows on hover itself.
+                                    .show_tooltip(false)
                                     .font_size(tokens.font_size_xs),
                             );
                         });
@@ -968,7 +964,7 @@ impl<'a> ChatMessage<'a> {
                 if on {
                     let font = font.clone();
                     parts.push(Box::new(move |ui: &mut Ui| {
-                        ui.label(egui::RichText::new(words).font(font).italics());
+                        ui.label(crate::common::rich(theme, words, font).italics());
                         false
                     }));
                 }
@@ -1167,30 +1163,29 @@ fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
         .is_none_or(|clicked| !clicked.sense.is_focusable())
 }
 
-/// A row under a message placed by last frame's width and drawn left to right, so its parts and
-/// their focus keep their order.
+/// A row under a message that ends at `end`, placed by last frame's width and drawn left to right,
+/// so its parts and their focus keep their order.
 struct EndRow {
-    /// How far before the end the row starts; none at the start of the room.
-    shift: Option<f32>,
-    /// Why the first measure asks for another pass; none when the place does not depend on it.
-    reason: Option<&'static str>,
+    /// Where the row ends, unless it is wider than the room before; none at the start of the room.
+    end: Option<f32>,
+    /// Why a new width asks for another pass.
+    reason: &'static str,
 }
 
 impl EndRow {
-    /// Draws the row and keeps its `width`.
+    /// Draws the row and keeps its `width`. It has the message's whole room wherever it starts, so
+    /// it wraps only where the room ends, also when it grows.
     fn show(self, ui: &mut Ui, width: &mut f32, draw: Slot<'_>) {
         let full = ui.available_rect_before_wrap();
-        let x = self.shift.map_or(full.min.x, |shift| full.max.x - shift);
-        let rect = Rect::from_min_size(pos2(x, full.min.y), vec2(full.max.x - x, 20.0));
+        let x = self.end.map_or(full.min.x, |end| end - *width);
+        let place = pos2(x.max(full.min.x), full.min.y);
         let builder = UiBuilder::new()
-            .max_rect(rect)
+            .max_rect(Rect::from_min_size(place, vec2(full.width(), 20.0)))
             .layout(Layout::left_to_right(Align::Center));
         let drawn = ui.scope_builder(builder, draw).response.rect;
         if (drawn.width() - *width).abs() > 0.5 {
-            if let Some(reason) = self.reason
-                && *width <= 0.0
-            {
-                ui.ctx().request_discard(reason);
+            if self.end.is_some() {
+                ui.ctx().request_discard(self.reason);
             }
             *width = drawn.width();
             ui.ctx().request_repaint();

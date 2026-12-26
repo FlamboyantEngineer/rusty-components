@@ -12,7 +12,7 @@ use rusty_components::{
 };
 
 use super::fingers::{swipe, tap};
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, calendar_button, primary};
 
 #[derive(Clone)]
 struct Item {
@@ -475,7 +475,8 @@ fn a_date_filters_calendar_opens_on_today() {
         ..sheet(colors(), |table| table.now(1_781_524_800.0))
     });
     harness.click(Role::Button, "Filter Name").run();
-    harness.click(Role::Button, "Calendar").run();
+    calendar_button(&harness).click();
+    harness.run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
 
@@ -913,4 +914,98 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
     assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
     harness.event(primary(edge, false));
     harness.run();
+}
+
+#[test]
+fn select_all_takes_nothing_while_no_row_shows() {
+    // RC-TABLE-3.1: rows behind a loading notice, no rows and rows that are all disabled.
+    let multiple: Configure = |table| table.selection_mode(SelectionMode::Multiple);
+    let mut loading = sheet(colors(), multiple);
+    loading.loading = true;
+    let disabled: Configure = |table| {
+        table
+            .selection_mode(SelectionMode::Multiple)
+            .disabled_keys(&["a", "b", "c", "d", "e"])
+    };
+    for (what, sheet) in [
+        ("loading", loading),
+        ("empty", sheet(Vec::new(), multiple)),
+        ("disabled", sheet(colors(), disabled)),
+    ] {
+        let mut harness = show(sheet);
+        assert!(
+            harness.is_disabled(Role::CheckBox, "Select All"),
+            "{what}: the box is unavailable"
+        );
+        harness.click(Role::CheckBox, "Select All").run();
+        assert_eq!(selected(&harness), Vec::<&str>::new(), "{what}: a press");
+        harness.focus(Role::ColumnHeader, "Name").run();
+        key(&mut harness, Modifiers::COMMAND, Key::A);
+        assert_eq!(selected(&harness), Vec::<&str>::new(), "{what}: Ctrl+A");
+    }
+    let mut ready = show(sheet(colors(), multiple));
+    assert!(!ready.is_disabled(Role::CheckBox, "Select All"));
+    ready.click(Role::CheckBox, "Select All").run();
+    assert_eq!(selected(&ready).len(), 5);
+    ready.click(Role::CheckBox, "Select All").run();
+    assert_eq!(selected(&ready), Vec::<&str>::new());
+}
+
+// RC-LIST-ROW-3.3: a table in single selection shows one row of a set that holds more.
+#[test]
+fn a_single_selection_shows_one_row_of_a_table() {
+    let rows = [1_usize, 2, 3];
+    let mut harness = Harness::new_ui(move |ui| {
+        let columns = [TableColumn::new("n", "Number", |row: &usize| {
+            row.to_string().into()
+        })];
+        let mut state = TableState {
+            selected: rows.iter().map(ToString::to_string).collect(),
+            ..TableState::default()
+        };
+        let _ = Table::new("Orders", &rows, &columns, ToString::to_string)
+            .selection_mode(SelectionMode::Single)
+            .show(ui, &mut state);
+    });
+    harness.run();
+    let selected = harness
+        .query_all_by_role(Role::Row)
+        .filter(|node| node.accesskit_node().is_selected() == Some(true))
+        .count();
+    assert_eq!(selected, 1);
+}
+
+// RC-TABLE-2.5: a change of the search is reported once, in `query_changed`.
+#[test]
+fn typing_in_the_search_is_reported() {
+    let rows = vec![item("apple", "Red"), item("fig", "Green")];
+    let mut harness = show(sheet(rows, |table| table.filterable(true)));
+    let changes = |harness: &Harness<'_, Sheet>| {
+        let seen = harness.state().seen.iter();
+        seen.filter(|response| response.query_changed).count()
+    };
+    assert_eq!(changes(&harness), 0);
+    harness.focus_label("Filter rows").run();
+    harness.event(Event::Text("e".to_owned()));
+    harness.run();
+    assert_eq!(changes(&harness), 1);
+    assert_eq!(harness.state().state.query, "e");
+}
+
+// RC-TABLE-3.1, RC-TABLE-3.2: where a press replaces the selection, the arrows with Command held
+// move without selecting, and Enter then selects the row in place of the others.
+#[test]
+fn enter_replaces_the_selection() {
+    let rows = vec![item("a", "Red"), item("b", "Green"), item("c", "Blue")];
+    let mut harness = show(sheet(rows, |table| {
+        table
+            .selection_mode(SelectionMode::Multiple)
+            .selection_behavior(SelectionBehavior::Replace)
+    }));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    assert_eq!(selected(&harness), ["a"]);
+    key(&mut harness, Modifiers::COMMAND, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["a"]);
+    key(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(selected(&harness), ["b"]);
 }

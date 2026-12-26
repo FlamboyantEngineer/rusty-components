@@ -112,12 +112,21 @@ fn hue_name(lightness: f64, chroma: f64, hue: f64) -> (String, f64) {
 }
 
 /// A JavaScript `Number()` of a trimmed part: finite decimal text, never empty.
-fn number(part: &str) -> Option<f64> {
+pub(crate) fn number(part: &str) -> Option<f64> {
     let part = part.trim();
     if part.is_empty() {
         return None;
     }
     part.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
+/// A hue brought into one turn; 360 stays, as the end of the hue slider.
+pub(crate) fn turn(hue: f64) -> f64 {
+    if (hue - 360.0).abs() < f64::EPSILON {
+        hue
+    } else {
+        hue.rem_euclid(360.0)
+    }
 }
 
 fn parse_rgb(text: &str) -> Option<Rgba> {
@@ -158,13 +167,8 @@ fn parse_cylinder(text: &str, name: &str) -> Option<[f64; 4]> {
     let hue = number(hue)?;
     let first = number(first.strip_suffix('%')?)?;
     let second = number(second.strip_suffix('%')?)?;
-    let hue = if (hue - 360.0).abs() < f64::EPSILON {
-        hue
-    } else {
-        hue.rem_euclid(360.0)
-    };
     Some([
-        hue,
+        turn(hue),
         first.clamp(0.0, 100.0),
         second.clamp(0.0, 100.0),
         alpha.clamp(0.0, 1.0),

@@ -7,12 +7,13 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, Crumb, DEFAULT_ZOOM_LEVELS,
-    DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu, OverflowList, Reaction,
-    ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl, ZoomPreset,
+    ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, Button, CollapseFrom, Crumb,
+    DEFAULT_ZOOM_LEVELS, DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu,
+    NavigationRail, OverflowList, Reaction, ReactionBar, ReactionPresentation, RowAction, Size,
+    Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
-use super::support::{Drive as _, focused_label, wheel_event};
+use super::support::{Drive as _, focused_label, press_at, primary, wheel_event};
 
 fn trail() -> Vec<Crumb> {
     vec![
@@ -455,6 +456,8 @@ fn reaction_chips_toggle() {
 fn add_button_opens_the_emoji_picker() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(700.0, 700.0))
+        // The picker's pictures come in over a few frames.
+        .with_max_steps(16)
         .build_ui_state(
             |ui, toggled: &mut Vec<(String, bool)>| {
                 let list = reactions();
@@ -555,14 +558,13 @@ fn trace_steps_keep_their_own_state() {
     assert!(!harness.shows_label("at noon"));
 }
 
-// RC-REACTION-BAR-1.9: a chip is known by its emoji: when the focused one leaves, focus goes to
-// the add button, not to the chip that takes its place.
+// RC-REACTION-BAR-1.9: when the focused chip leaves, focus goes to the next one, else the
+// previous one, else the add button.
 #[test]
-fn a_leaving_reaction_hands_focus_to_the_add_button() {
-    let list = vec![
-        Reaction::new("👍").people(["Ana Lima"]).reacted(true),
-        Reaction::new("🎉").people(["Ben Ode", "Cleo Diaz"]),
-    ];
+fn a_leaving_reaction_hands_focus_to_the_next_one() {
+    let list = ["👍", "🎉", "🚀"]
+        .map(|emoji| Reaction::new(emoji).people(["Ana Lima"]).reacted(true))
+        .to_vec();
     let mut harness = Harness::new_ui_state(
         |ui, list: &mut Vec<Reaction>| {
             if let Some((emoji, false)) = ReactionBar::new(list).show(ui).toggled {
@@ -572,11 +574,14 @@ fn a_leaving_reaction_hands_focus_to_the_add_button() {
         list,
     );
     harness.run_steps(2);
-    harness.get_by_label_contains("👍 1").focus();
+    harness.get_by_label_contains("🎉 1").focus();
     harness.run_steps(2);
-    harness.press(egui::Key::Enter).run_steps(3);
-    assert_eq!(harness.state().len(), 1);
-    assert_eq!(focused_label(&harness).as_deref(), Some("Add reaction"));
+    for next in ["🚀 1", "👍 1", "Add reaction"] {
+        harness.press(egui::Key::Enter).run_steps(3);
+        let focused = focused_label(&harness).unwrap_or_default();
+        assert!(focused.contains(next), "{focused:?} has focus, not {next}");
+    }
+    assert_eq!(harness.state().len(), 0);
 }
 
 /// A menu of a home link, two items and a disabled one, its open item held by the caller.
@@ -1752,4 +1757,565 @@ fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
     *harness.state_mut() = 100.0;
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
+}
+
+/// The middles of the texts painted, in order, each with its words.
+fn middles<S>(harness: &Harness<'_, S>) -> Vec<(String, f32)> {
+    super::drawing::painted_texts(harness)
+        .into_iter()
+        .map(|text| (text.text, text.rect.center().y))
+        .collect()
+}
+
+// RC-BREADCRUMB-1.8, RC-TRACE-1.1: the words of one line stand at one height, beside a menu button
+// taller than they are and in every size and flavor.
+#[test]
+fn the_words_of_a_line_stand_level() {
+    for flavor in [rusty_theme::Flavor::Reference, rusty_theme::Flavor::Shadcn] {
+        for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let places = vec![MenuEntry::item("shed", "Shed").into()];
+                let crumbs = vec![
+                    Crumb::new("Home"),
+                    Crumb::new("Hall").places(places),
+                    Crumb::new("Here"),
+                ];
+                let _ = Breadcrumb::new(crumbs).size(size).show(ui);
+            });
+            rusty_theme::install(&harness.ctx, flavor);
+            harness.run_steps(3);
+            let words = middles(&harness);
+            assert_eq!(words.len(), 3, "{words:?}");
+            assert!(
+                words.iter().all(|(_, y)| (y - words[0].1).abs() <= 0.5),
+                "{flavor:?} {size:?}: {words:?}"
+            );
+        }
+        let mut harness = Harness::new_ui(|ui| {
+            Trace::new().show(ui, |trace| {
+                trace.line(TraceLine::new("Read the plan").description("12 lines"));
+            });
+        });
+        rusty_theme::install(&harness.ctx, flavor);
+        harness.run_steps(3);
+        let words = middles(&harness);
+        assert_eq!(words.len(), 2, "{words:?}");
+        assert!(
+            (words[0].1 - words[1].1).abs() <= 0.5,
+            "{flavor:?}: {words:?}"
+        );
+    }
+}
+
+// RC-REACTION-BAR-1.9: two bars in one place are two bars, each with its own chips.
+#[test]
+fn two_reaction_bars_answer_their_own_presses() {
+    let mut harness = Harness::new_ui_state(
+        |ui, toggled: &mut Vec<usize>| {
+            for bar in 0..2 {
+                let list = [Reaction::new("👍").count(2)];
+                if ReactionBar::new(&list).show(ui).toggled.is_some() {
+                    toggled.push(bar);
+                }
+            }
+        },
+        Vec::new(),
+    );
+    harness.run_steps(2);
+    for bar in 0..2 {
+        let chips: Vec<_> = harness.get_all_by_label_contains("👍").collect();
+        assert_eq!(chips.len(), 2, "a chip in each bar");
+        chips[bar].click();
+        drop(chips);
+        harness.run_steps(2);
+    }
+    assert_eq!(*harness.state(), [0, 1]);
+}
+
+// RC-NAVIGATION-RAIL-2.3: the count of a collapsed rail hangs off the icon's corner, over the next
+// entry's fill, and leaves the icon readable.
+#[test]
+fn a_collapsed_count_leaves_the_icon_readable() {
+    use rusty_components::{NavigationRail, RailItem};
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 400.0))
+        .build_ui(|ui| {
+            let _ = NavigationRail::new("rail", "Main", &mut true).show(ui, |rail| {
+                let mail = RailItem::new("Mail").icon(rusty_components::Glyph::Bell);
+                let _ = rail.item(RailItem::new("Home").icon(rusty_components::Glyph::Bell));
+                let _ = rail.item(mail.count(120));
+                let _ = rail.item(RailItem::new("Plans").icon(rusty_components::Glyph::Bell));
+            });
+        });
+    harness.run();
+    let entry = harness.rect_of(Role::Link, "Mail 99+");
+    let icon = egui::Rect::from_center_size(entry.center(), egui::vec2(18.0, 18.0));
+    let text = crate::drawing::painted_text(&harness, "99+");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert_eq!(text.color, theme.muted(), "a count badge");
+    let badge = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .rfind(|shape| shape.rect.contains_rect(text.rect))
+        .expect("the badge's ground")
+        .rect;
+    let covered = badge.intersect(icon);
+    let covered = covered.width().max(0.0) * covered.height().max(0.0);
+    assert!(covered < icon.area() / 4.0, "{badge:?} over {icon:?}");
+}
+
+// RC-REACTION-BAR-1.1, RC-REACTION-BAR-1.4: a chip lies on the surface color and the add button is
+// muted.
+#[test]
+fn reactions_lie_on_the_surface() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ReactionBar::new(&reactions()).show(ui);
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let chip = harness.rect_of_label("🎉 1, reacted by Ana Lima");
+    let frame = crate::drawing::frame_over(&harness.output().shapes, chip);
+    assert_eq!(frame.map(|(fill, _)| fill), Some(theme.surface()));
+    let add = harness.rect_of_label("Add reaction");
+    let muted = crate::drawing::points_in(&harness.output().shapes, theme.muted());
+    assert!(muted.iter().any(|at| add.contains(*at)));
+}
+
+// RC-REACTION-BAR-1.7: each emoji of the summary lies on a disc that overlaps the one before.
+#[test]
+fn the_summarys_last_emoji_is_whole() {
+    let mut harness = Harness::new_ui(|ui| {
+        let list = [
+            Reaction::new("👍").count(2),
+            Reaction::new("🎉").count(2),
+            Reaction::new("👀").count(2),
+        ];
+        let _ = ReactionBar::new(&list)
+            .presentation(ReactionPresentation::Summary)
+            .show(ui);
+    });
+    harness.run();
+    let discs: Vec<f32> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(disc) = &clipped.shape {
+                Some(disc.center.x)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(discs.len(), 3);
+    assert!(discs.is_sorted(), "the last is painted on top: {discs:?}");
+}
+
+// RC-ACTION-ROW-1.5, RC-ACTION-ROW-1.6: a pending action refuses presses, and a pending or
+// disabled one with a menu does not open it.
+#[test]
+fn a_pending_action_refuses_its_press_and_its_menu() {
+    let mut harness = Harness::new_ui_state(
+        |ui, pressed: &mut Pressed| {
+            let items = || vec![MenuEntry::item("up", "Move up").into()];
+            let actions = [
+                RowAction::new("save", "Save").pending(true),
+                RowAction::new("move", "Move").items(items()).pending(true),
+                RowAction::new("sort", "Sort").items(items()).enabled(false),
+            ];
+            let response = ActionRow::new("row").show(ui, &actions);
+            pressed.pressed.extend(response.pressed);
+        },
+        Pressed::default(),
+    );
+    harness.run_steps(3);
+    for name in ["Save", "Move", "Sort"] {
+        harness.click_label(name).run_steps(4);
+        assert!(!harness.shows_label("Move up"), "{name}");
+    }
+    assert_eq!(harness.state().pressed, Vec::<String>::new());
+}
+
+// RC-BREADCRUMB-1.7: the menu of hidden crumbs reports the one chosen.
+#[test]
+fn a_hidden_crumb_is_reported_from_the_menu() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 80.0))
+        .build_ui_state(
+            |ui, chosen: &mut Vec<String>| {
+                let trail = Breadcrumb::new(trail()).overflow(BreadcrumbOverflow::Menu);
+                chosen.extend(trail.show(ui).action);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    harness.get_by_label_contains("more item").click();
+    harness.run();
+    harness.click_label("Garden").run();
+    assert_eq!(*harness.state(), ["garden"]);
+}
+
+// RC-OVERFLOW-LIST-1.3: an indicator that is wider for one hidden item than for two rests on the
+// row that fits both, instead of changing with every pass.
+#[test]
+fn an_indicator_that_changes_width_with_the_count_settles() {
+    let items = ["Kidney beans", "Peas", "Leek", "Pumpkin"];
+    for width in (225_u16..=300).step_by(3) {
+        let mut harness = Harness::builder()
+            .with_size(vec2(f32::from(width), 60.0))
+            .build_ui_state(
+                move |ui, seen: &mut Vec<usize>| {
+                    let response = OverflowList::new("vegetables").show(
+                        ui,
+                        &items,
+                        |item| *item,
+                        |ui, item, _| {
+                            ui.add(Badge::new(*item));
+                        },
+                        |ui, hidden| {
+                            ui.add(Badge::new(if hidden.len() == 1 {
+                                "Pumpkin only".to_owned()
+                            } else {
+                                format!("+{}", hidden.len())
+                            }));
+                        },
+                    );
+                    seen.push(response.hidden.len());
+                },
+                Vec::new(),
+            );
+        harness.run_steps(4);
+        harness.state_mut().clear();
+        harness.run_steps(6);
+        let seen = harness.state();
+        assert!(
+            seen.windows(2).all(|pair| pair[0] == pair[1]),
+            "{width} wide: {seen:?}"
+        );
+    }
+}
+
+// RC-OVERFLOW-LIST-1.3: an item that fills the room it gets is measured in a wide but finite one.
+#[cfg(feature = "code")]
+#[test]
+fn an_item_that_fills_its_room_can_be_measured() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 200.0))
+        .build_ui_state(
+            |ui, hidden: &mut Vec<usize>| {
+                let response = OverflowList::new("wide").show(
+                    ui,
+                    &["fig", "code"],
+                    |item| *item,
+                    |ui, item, _| {
+                        if *item == "code" {
+                            let _ = rusty_components::CodeBlock::new("x = 1").show(ui);
+                        } else {
+                            ui.add(Badge::new(*item));
+                        }
+                    },
+                    |ui, hidden| {
+                        ui.add(Badge::new(format!("+{}", hidden.len())));
+                    },
+                );
+                *hidden = response.hidden;
+            },
+            Vec::new(),
+        );
+    harness.run();
+    assert_eq!(*harness.state(), [1], "the endless item is left out");
+}
+
+// RC-NAVIGATION-MENU-2.4: a menu opened from the panel is inside it also where it reaches past the
+// panel's edge: resting on a row there keeps the panel and a press picks the row.
+#[test]
+fn a_menu_opened_from_the_panel_is_inside_it() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 500.0))
+        .build_ui_state(
+            |ui, picked: &mut Vec<&'static str>| {
+                NavigationMenu::new("Main").show(ui, |nav| {
+                    nav.item("guides", "Guides", |panel| {
+                        panel.link(NavigationLink::new("Planting"));
+                        let _ = rusty_components::DropdownMenu::new("Choose").show(
+                            panel.ui(),
+                            |menu| {
+                                for name in ["One", "Two", "Three", "Four", "Five", "Six"] {
+                                    if menu.item(name).clicked() {
+                                        picked.push(name);
+                                    }
+                                }
+                            },
+                        );
+                    });
+                });
+            },
+            Vec::new(),
+        );
+    harness.run();
+    let trigger = harness.rect_of_label("Guides").center();
+    harness.hover_at(trigger);
+    harness.run_steps(20);
+    let choose = harness.rect_of_label("Choose");
+    press_at(&mut harness, choose.center(), true);
+    press_at(&mut harness, choose.center(), false);
+    harness.run_steps(6);
+    let row = harness.rect_of(Role::MenuItem, "Five").center();
+    assert!(row.y > choose.bottom() + 24.0, "the row is past the panel");
+    harness.hover_at(row);
+    harness.run_steps(120);
+    assert!(harness.shows_label("Planting"));
+    press_at(&mut harness, row, true);
+    press_at(&mut harness, row, false);
+    harness.run_steps(6);
+    assert_eq!(harness.state(), &["Five"]);
+    assert!(harness.shows_label("Planting"));
+}
+
+// RC-NAVIGATION-MENU-2.1: a press on a later item shows its panel alone from the first frame.
+#[test]
+fn a_later_navigation_panel_never_shows_beside_the_first() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = NavigationMenu::new("Main").show(ui, |nav| {
+            for (label, link) in [("Plan", "Calendar"), ("Build", "Tools")] {
+                nav.item(label, label, |panel| {
+                    panel.link(NavigationLink::new(link));
+                });
+            }
+        });
+    });
+    harness.click(Role::Button, "Plan").run();
+    assert!(harness.shows(Role::Link, "Calendar"));
+    harness.click(Role::Button, "Build");
+    for _ in 0..3 {
+        harness.step();
+        let shown = ["Calendar", "Tools"].map(|link| harness.shows(Role::Link, link));
+        assert_ne!(shown, [true, true], "both panels are open");
+    }
+    assert!(harness.shows(Role::Link, "Tools"));
+}
+
+// RC-NAVIGATION-RAIL-1.1: the footer stands inside the rail, however much it holds.
+#[test]
+fn a_rails_footer_is_as_high_as_what_it_holds() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 400.0))
+        .build_ui_state(
+            |ui, lines: &mut usize| {
+                let _ = NavigationRail::new("rail", "Main", &mut false)
+                    .footer(|ui, _| {
+                        ui.vertical(|ui| {
+                            for line in 0..*lines {
+                                ui.label(format!("Line {line}"));
+                            }
+                        });
+                    })
+                    .show(ui, |_| {});
+            },
+            4,
+        );
+    harness.run();
+    let bottom = harness.rect_of_label("Line 3").bottom();
+    assert!((370.0..=392.5).contains(&bottom), "{bottom}");
+    *harness.state_mut() = 1;
+    harness.run();
+    let top = harness.rect_of_label("Line 0").top();
+    assert!(top > 340.0, "the footer shrinks again: {top}");
+}
+
+// RC-OVERFLOW-LIST-1.8: an item that leaves a narrower row hands its focus on.
+#[test]
+fn an_item_that_leaves_the_row_hands_its_focus_on() {
+    let row = |from: CollapseFrom| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, width: &mut f32| {
+                ui.set_max_width(*width);
+                OverflowList::new("fruit").collapse_from(from).show(
+                    ui,
+                    &["Apple", "Banana", "Cherry", "Damson", "Elder", "Fig"],
+                    |fruit| *fruit,
+                    |ui, fruit, _| {
+                        ui.add(Button::new(*fruit));
+                    },
+                    |ui, _| {
+                        ui.add(Button::new("More"));
+                    },
+                );
+            },
+            700.0,
+        );
+        harness.run();
+        harness
+    };
+    let mut harness = row(CollapseFrom::End);
+    harness.focus(Role::Button, "Elder").run();
+    *harness.state_mut() = 250.0;
+    harness.run();
+    assert!(!harness.shows_label("Elder"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("More"));
+    *harness.state_mut() = 700.0;
+    harness.run();
+    let heir = focused_label(&harness);
+    assert!(heir.is_some_and(|label| label != "More"), "a fruit has it");
+
+    let mut harness = row(CollapseFrom::Start);
+    harness.focus(Role::Button, "Apple").run();
+    *harness.state_mut() = 250.0;
+    harness.run();
+    let heir = focused_label(&harness);
+    let first = ["Banana", "Cherry", "Damson", "Elder", "Fig"];
+    let first = first.into_iter().find(|fruit| harness.shows_label(fruit));
+    assert_eq!(heir.as_deref(), first);
+}
+
+// RC-ZOOM-CONTROL-1.4: the slider's groove ends flush with the thumb at the smallest and the
+// largest zoom.
+#[test]
+fn the_zoom_grooves_ends_are_the_thumbs() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ZoomControl::new(&mut 100.0).show(ui);
+    });
+    harness.run();
+    let slider = harness.rect_of(Role::Slider, "Zoom level");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let grooves = super::drawing::fills_in(&harness, theme.border_strong());
+    let groove = grooves.iter().find(|fill| slider.contains_rect(**fill));
+    let width = groove.map(egui::Rect::width);
+    assert_eq!(width, Some(slider.width()), "{grooves:?} in {slider:?}");
+}
+
+// RC-BREADCRUMB-1.2, RC-BREADCRUMB-1.7: a crumb hidden in the menu opens its address too.
+#[test]
+fn a_hidden_crumb_opens_its_address() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 200.0))
+        .build_ui(|ui| {
+            let mut crumbs = trail();
+            crumbs[1] = Crumb::new("Garden").id("garden").url("#garden");
+            let _ = Breadcrumb::new(crumbs)
+                .overflow(BreadcrumbOverflow::Menu)
+                .show(ui);
+        });
+    harness.run();
+    harness.get_by_label_contains("more item").click();
+    harness.run();
+    let entry = harness.rect_of_label("Garden").center();
+    harness.event(egui::Event::PointerMoved(entry));
+    let mut opened = Vec::new();
+    for pressed in [true, false] {
+        harness.event(super::support::primary(entry, pressed));
+        for _ in 0..3 {
+            harness.step();
+            let commands = &harness.output().platform_output.commands;
+            opened.extend(commands.iter().filter_map(|command| {
+                if let egui::OutputCommand::OpenUrl(open) = command {
+                    Some(open.url.clone())
+                } else {
+                    None
+                }
+            }));
+        }
+    }
+    assert_eq!(opened, ["#garden"]);
+}
+
+// RC-NAVIGATION-MENU-2.3: the panel a resting mouse opened stays while the pointer is over it,
+// another item takes its place at once, and a press pins it: it stays after the pointer left.
+#[test]
+fn a_hovered_navigation_panel_stays_switches_and_pins() {
+    let far = egui::pos2(690.0, 390.0);
+    let mut harness = site_menu(true);
+    harness.run_steps(2);
+    let guides = harness.rect_of(Role::Button, "Guides").center();
+    let tools = harness.rect_of(Role::Button, "Tools").center();
+    harness.event(egui::Event::PointerMoved(guides));
+    harness.run_steps(8);
+    let link = harness.rect_of(Role::Link, "Planting").center();
+    harness.event(egui::Event::PointerMoved(link));
+    harness.run_steps(20);
+    assert_eq!(harness.state().0.as_deref(), Some("guides"), "over it");
+
+    harness.event(egui::Event::PointerMoved(tools));
+    harness.run_steps(2);
+    assert_eq!(harness.state().0.as_deref(), Some("tools"), "at once");
+
+    for pressed in [true, false] {
+        harness.event(primary(tools, pressed));
+        harness.run_steps(2);
+    }
+    assert_eq!(harness.state().0.as_deref(), Some("tools"), "pinned");
+    harness.event(egui::Event::PointerMoved(far));
+    harness.run_steps(20);
+    assert_eq!(harness.state().0.as_deref(), Some("tools"), "still pinned");
+}
+
+// RC-NAVIGATION-MENU-2.3: a finger never opens an item by resting on it.
+#[test]
+fn a_finger_does_not_hover_a_navigation_item_open() {
+    let mut harness = site_menu(true);
+    harness.run_steps(2);
+    let guides = harness.rect_of(Role::Button, "Guides").center();
+    harness.event(egui::Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase: egui::TouchPhase::Start,
+        pos: guides,
+        force: None,
+    });
+    harness.event(egui::Event::PointerMoved(guides));
+    harness.run_steps(10);
+    assert_eq!(harness.state().0, None);
+}
+
+// RC-NAVIGATION-MENU-1.2: the panel is at most 560 px wide, however wide its content and its room.
+#[test]
+fn a_navigation_panel_is_at_most_560_wide() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(1200.0, 500.0))
+        .build_ui_state(
+            |ui, (open, room): &mut (Option<String>, f32)| {
+                let _ = NavigationMenu::new("Main").show_with(ui, open, |nav| {
+                    nav.item("guides", "Guides", |panel| {
+                        *room = panel.ui().available_width();
+                        panel.link(NavigationLink::new("Planting"));
+                    });
+                });
+            },
+            (Some("guides".to_owned()), 0.0),
+        );
+    harness.run();
+    // `padding: 16px` on both sides, and the 1 px border.
+    let room = harness.state().1;
+    assert!(room > 500.0 && room <= 560.0 - 32.0, "{room}");
+}
+
+// RC-OVERFLOW-LIST-1.3: a hidden item keeps the size it had: it is not measured again each frame.
+#[test]
+fn overflow_list_measures_a_hidden_item_once() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(200.0, 60.0))
+        .build_ui_state(
+            |ui, drawn: &mut Vec<&'static str>| {
+                let fruit = ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"];
+                let _ = OverflowList::new("measured").show(
+                    ui,
+                    &fruit,
+                    |fruit| (*fruit).to_owned(),
+                    |ui, fruit, _| {
+                        drawn.push(fruit);
+                        ui.add(Badge::new(*fruit));
+                    },
+                    |ui, rest| {
+                        ui.add(Badge::new(format!("+{}", rest.len())));
+                    },
+                );
+            },
+            Vec::new(),
+        );
+    harness.run();
+    assert!(!harness.shows_label("Fig"), "it is hidden");
+    assert!(harness.state().contains(&"Fig"), "measured at first");
+    harness.state_mut().clear();
+    harness.run_steps(3);
+    let again = harness.state().iter().filter(|name| **name == "Fig");
+    assert_eq!(again.count(), 0, "and not again");
 }

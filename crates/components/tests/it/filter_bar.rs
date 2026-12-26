@@ -13,7 +13,7 @@ use rusty_components::{
     matches_filter_condition,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, calendar_button, names_of};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -336,7 +336,8 @@ fn the_date_editors_calendar_opens_on_today() {
             .unwrap()
             .click();
         harness.run();
-        harness.click(Role::Button, "Calendar").run();
+        calendar_button(&harness).click();
+        harness.run();
         assert!(harness.query_all_by_label("June 2026").next().is_some());
     }
 }
@@ -479,4 +480,275 @@ fn removing_a_filter_closes_its_editor() {
     assert_eq!(harness.state().conditions, [named("two")]);
     assert!(harness.query_by_role(Role::Dialog).is_none());
     assert!(harness.has_focus(Role::Button, "Add filter"));
+}
+
+// RC-FILTER-BAR-2.1: the remove button is a whole small button inside its chip, on its middle.
+#[test]
+fn the_remove_button_lies_inside_its_chip() {
+    let mut harness = bar(vec![condition(
+        "flag",
+        FilterOperator::Equals,
+        FilterValue::Boolean(false),
+    )]);
+    harness.run();
+    let remove = harness.rect_of(Role::Button, "Remove filter Flagged is False");
+    let chip = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .map(|shape| shape.rect)
+        .find(|rect| rect.contains(remove.center()))
+        .expect("the chip's pill");
+    assert_eq!(remove.size(), egui::vec2(24.0, 24.0));
+    assert!(
+        chip.shrink(1.0).contains_rect(remove),
+        "{remove:?} in {chip:?}"
+    );
+    assert!((remove.center().y - chip.center().y).abs() < 0.01);
+}
+
+// RC-FILTER-BAR-2.3: Add filter is in the accent ink with the menu's chevron, Clear all muted.
+#[test]
+fn the_bars_buttons_are_told_apart_by_color() {
+    let mut harness = bar(vec![condition(
+        "flag",
+        FilterOperator::Equals,
+        FilterValue::Boolean(false),
+    )]);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let add = crate::drawing::painted_text(&harness, "Add filter");
+    assert_eq!(add.color, theme.accent_ink());
+    let clear = crate::drawing::painted_text(&harness, "Clear all");
+    assert_eq!(clear.color, theme.muted());
+    let marks = crate::drawing::points_in(&harness.output().shapes, theme.accent_ink());
+    assert!(marks.iter().any(|at| at.x < add.rect.left()), "a plus");
+    assert!(marks.iter().any(|at| at.x > add.rect.right()), "a chevron");
+}
+
+// RC-FILTER-BAR-2.2: a people field finds every typed word of a name, in any order and without
+// accents.
+#[test]
+fn a_people_field_finds_every_word_of_a_name() {
+    let mut harness = bar(vec![condition(
+        "owner",
+        FilterOperator::AnyOf,
+        FilterValue::List(Vec::new()),
+    )]);
+    harness.state_mut().fields = vec![
+        FilterField::new("owner", "Owner", FilterFieldType::Person).options([
+            FilterOption::new("ana", "Ana López"),
+            FilterOption::new("ben", "Ben Okafor"),
+        ]),
+    ];
+    harness.run();
+    harness.click(Role::Button, "Owner is any of").run();
+    harness.focus(Role::EditableComboBox, "Value").run();
+    harness
+        .type_in(Role::EditableComboBox, "Value", "lopez ana")
+        .run();
+    harness.run();
+    assert_eq!(names_of(&harness, Role::ListBoxOption), ["Ana López"]);
+}
+
+/// Which of `values` pass `operator` against `value` on the field named `field`.
+fn passing(
+    field: &str,
+    operator: FilterOperator,
+    value: &FilterValue,
+    values: &[FilterRecordValue],
+) -> Vec<usize> {
+    let fields = fields();
+    let condition = condition(field, operator, value.clone());
+    let field = fields.iter().find(|known| known.id == field);
+    let passes = |value: &FilterRecordValue| {
+        field.is_some_and(|field| matches_filter_condition(value, &condition, field))
+    };
+    let all = values.iter().enumerate();
+    all.filter(|(_, value)| passes(value))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+// RC-FILTER-BAR-3.1: each number operator and each date operator passes its own side of the value.
+#[test]
+fn every_comparison_passes_its_own_side() {
+    use FilterOperator as Operator;
+    let three = FilterValue::Number(Decimal::from(3));
+    let numbers = [2.0, 3.0, 4.0].map(FilterRecordValue::Number);
+    let table: [(Operator, &[usize]); 6] = [
+        (Operator::Equals, &[1]),
+        (Operator::NotEquals, &[0, 2]),
+        (Operator::LessThan, &[0]),
+        (Operator::AtMost, &[0, 1]),
+        (Operator::GreaterThan, &[2]),
+        (Operator::AtLeast, &[1, 2]),
+    ];
+    for (operator, expected) in table {
+        let passed = passing("count", operator, &three, &numbers);
+        assert_eq!(passed, expected, "{operator:?}");
+    }
+    let third = FilterValue::Date("2024-03-03".to_owned());
+    let days = ["2024-03-02", "2024-03-03", "2024-03-04"].map(text);
+    let table = [
+        (Operator::Before, 0),
+        (Operator::Equals, 1),
+        (Operator::After, 2),
+    ];
+    for (operator, expected) in table {
+        assert_eq!(
+            passing("due", operator, &third, &days),
+            [expected],
+            "{operator:?}"
+        );
+    }
+}
+
+// RC-FILTER-BAR-3.1: a text equals the whole value and starts with its beginning.
+#[test]
+fn text_equals_the_whole_and_starts_with_the_beginning() {
+    let tea = FilterValue::Text("tea".to_owned());
+    let texts = ["Tea", "Teapot", "Green tea"].map(text);
+    let table: [(FilterOperator, &[usize]); 4] = [
+        (FilterOperator::Equals, &[0]),
+        (FilterOperator::NotEquals, &[1, 2]),
+        (FilterOperator::StartsWith, &[0, 1]),
+        (FilterOperator::Contains, &[0, 1, 2]),
+    ];
+    for (operator, expected) in table {
+        assert_eq!(
+            passing("name", operator, &tea, &texts),
+            expected,
+            "{operator:?}"
+        );
+    }
+}
+
+// RC-FILTER-BAR-2.2: the editor of a filter shows the value it is given: both ends of a number
+// range, a date and a yes or no.
+#[test]
+fn editors_show_the_value_they_are_given() {
+    let mut harness = bar(vec![
+        condition(
+            "count",
+            FilterOperator::Between,
+            FilterValue::NumberRange(NumberBounds {
+                min: Some(Decimal::from(2)),
+                max: Some(Decimal::from(5)),
+            }),
+        ),
+        condition(
+            "due",
+            FilterOperator::Before,
+            FilterValue::Date("2024-03-09".to_owned()),
+        ),
+        condition("flag", FilterOperator::Equals, FilterValue::Boolean(false)),
+    ]);
+    harness.run();
+    let mut open = |at: usize| {
+        let chips = harness.get_all_by_role(Role::Button);
+        let chips: Vec<_> = chips
+            .filter(|chip| {
+                let name = chip.accesskit_node().label().unwrap_or_default();
+                ["Count", "Due", "Flagged"]
+                    .iter()
+                    .any(|field| name.starts_with(field))
+            })
+            .collect();
+        chips[at].click();
+        harness.run();
+        harness.run();
+        let values: Vec<String> = harness
+            .query_all_by(|node| {
+                [Role::SpinButton, Role::NumberInput, Role::TextInput].contains(&node.role())
+            })
+            .filter_map(|node| node.value())
+            .collect();
+        let chosen: Vec<String> = harness
+            .query_all_by_role(Role::RadioButton)
+            .filter(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+            .filter_map(|node| node.accesskit_node().label())
+            .collect();
+        harness.press(egui::Key::Escape).run();
+        harness.run();
+        (values, chosen)
+    };
+    assert_eq!(open(0).0, ["2", "5"]);
+    assert_eq!(open(1).0, ["3", "9", "2024"]);
+    assert_eq!(open(2).1, ["False"]);
+}
+
+// RC-FILTER-BAR-2.6: the chips of a read-only bar are reached and read, and nothing changes them.
+#[test]
+fn a_read_only_bar_is_read_and_not_changed() {
+    let conditions = vec![
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text("plan".to_owned()),
+        ),
+        condition("gone", FilterOperator::Equals, FilterValue::Null),
+    ];
+    let fields = fields();
+    let mut harness = Harness::new_ui_state(
+        move |ui, (read_only, conditions): &mut (bool, Vec<FilterCondition>)| {
+            let _ = FilterBar::new("filters", &fields, conditions)
+                .read_only(*read_only)
+                .show(ui);
+        },
+        (false, conditions.clone()),
+    );
+    harness.run();
+    harness.click(Role::Button, "Name contains plan").run();
+    assert!(harness.shows(Role::Dialog, "Name"));
+    harness.state_mut().0 = true;
+    harness.run();
+    assert!(!harness.shows(Role::Dialog, "Name"));
+    assert!(harness.shows_label("gone is no longer available"));
+    assert_eq!(
+        names_of(&harness, Role::Button),
+        ["Name contains plan", "Add filter", "Clear all"]
+    );
+    for name in ["Name contains plan", "Add filter", "Clear all"] {
+        assert!(harness.is_disabled(Role::Button, name), "{name}");
+        harness.click(Role::Button, name).run();
+    }
+    harness.press(egui::Key::Tab).run();
+    assert!(harness.has_focus(Role::Button, "Name contains plan"));
+    harness.press(egui::Key::Enter).run();
+    assert!(!harness.shows(Role::Dialog, "Name"));
+    assert_eq!(harness.state().1, conditions);
+    harness.state_mut().0 = false;
+    harness.run();
+    assert!(!harness.shows(Role::Dialog, "Name"));
+    assert!(harness.shows(Role::Button, "Remove filter Name contains plan"));
+}
+
+// RC-FILTER-BAR-2.1: the pill of an incomplete condition is edged in even dashes that follow its
+// round ends, 3 px long and 3 px apart.
+#[test]
+fn an_incomplete_chip_is_edged_in_even_dashes() {
+    let mut harness = bar(vec![condition(
+        "count",
+        FilterOperator::AtLeast,
+        FilterValue::Null,
+    )]);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let dashes = crate::widgets::lines_in(&harness, theme.border());
+    let points: Vec<egui::Pos2> = dashes.iter().flatten().copied().collect();
+    let pill = egui::Rect::from_points(&points);
+    let around = 2.0 * (pill.width() - pill.height()) + std::f32::consts::PI * pill.height();
+    let expected = (around / 6.0).round();
+    assert!(
+        (dashes.len() as f32 - expected).abs() <= 1.0,
+        "{} dashes on {around} px",
+        dashes.len()
+    );
+    let lengths: Vec<f32> = dashes
+        .iter()
+        .map(|dash| dash.array_windows().map(|[a, b]| a.distance(*b)).sum())
+        .collect();
+    assert!(
+        lengths.iter().all(|length| (length - 3.0).abs() < 0.3),
+        "{lengths:?}"
+    );
 }

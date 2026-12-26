@@ -7,6 +7,7 @@
 //! writer chose; the host resolves it to something egui can load. Offsets are byte offsets; every
 //! character the format looks at is ASCII.
 
+use crate::comment_mentions::code_span_end;
 use crate::common::part::str_part;
 
 /// How wide an image alone on its line, or in a row of images, shows. An image inside a sentence
@@ -268,36 +269,8 @@ pub fn read_comment_image(text: &str, at: usize) -> Option<(CommentImageData, us
     Some((CommentImageData { source, alt, size }, end))
 }
 
-/// Past the code span opening at `at`, or past its backticks when no run closes it on the line.
-fn skip_code_span(text: &str, at: usize) -> usize {
-    let bytes = text.as_bytes();
-    let mut run_end = at + 1;
-    while bytes.get(run_end) == Some(&b'`') {
-        run_end += 1;
-    }
-    let run = run_end - at;
-    let line_end = str_part(text, run_end..)
-        .find('\n')
-        .map_or(text.len(), |i| run_end + i);
-    let mut i = run_end;
-    while i < line_end {
-        if bytes.get(i) == Some(&b'`') {
-            let start = i;
-            while i < line_end && bytes.get(i) == Some(&b'`') {
-                i += 1;
-            }
-            if i - start == run {
-                return i;
-            }
-        } else {
-            i += 1;
-        }
-    }
-    run_end
-}
-
 /// Splits text into plain runs and images. An image inside a code span (between equal runs of
-/// backticks on one line) or after a backslash stays text; the runs always join back into the
+/// backticks in one paragraph) or after a backslash stays text; the runs always join back into the
 /// text (RC-COMMENT-COMPOSER-3.1).
 pub fn parse_comment_images(text: &str) -> Vec<CommentImageSegment> {
     if !text.contains("![") {
@@ -311,6 +284,7 @@ pub fn parse_comment_images(text: &str) -> Vec<CommentImageSegment> {
     let bytes = text.as_bytes();
     let mut plain = 0;
     let mut at = 0;
+    let mut fences = None;
     while let Some(&byte) = bytes.get(at) {
         match byte {
             b'\\' => {
@@ -320,7 +294,7 @@ pub fn parse_comment_images(text: &str) -> Vec<CommentImageSegment> {
                     .next()
                     .map_or(0, char::len_utf8);
             }
-            b'`' => at = skip_code_span(text, at),
+            b'`' => (at, _) = code_span_end(text, at, &mut fences),
             b'!' => {
                 if let Some((image, end)) = read_comment_image(text, at) {
                     if at > plain {
@@ -406,6 +380,21 @@ pub fn settle_pending_images(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-COMMENT-COMPOSER-3.1: a token in a code span stays text, also where the span crosses a
+    // line break; a blank line ends the span.
+    #[test]
+    fn a_code_span_over_two_lines_quotes_its_tokens() {
+        let pictures = |text: &str| {
+            let segments = parse_comment_images(text);
+            let image = |segment: &&_| matches!(segment, CommentImageSegment::Image { .. });
+            segments.iter().filter(image).count()
+        };
+        assert_eq!(pictures("`a\n![x](asset:1)`"), 0);
+        assert_eq!(pictures("`a ![x](asset:1)`"), 0);
+        assert_eq!(pictures("`a\n\n![x](asset:1)`"), 1);
+        assert_eq!(pictures("``a ` b`` ![x](asset:1)"), 1);
+    }
 
     // RC-COMMENT-COMPOSER-3.1: what is written reads back, size word and quoting included.
     #[test]

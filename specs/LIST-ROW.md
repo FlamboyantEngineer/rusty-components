@@ -42,7 +42,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   precedence over `leading` media, which is decorative. A row is named by its title and meta
   (`Title, meta`); `spoken_meta` replaces the meta in the name, as a count drawn as digits is
   read as words.
-- **2.5** `current` fills the row with the selected color and reports it selected.
+- **2.5** `current` fills the row with the selected color and reports it current.
 - **2.6** A disabled row draws muted, opens no link, ignores presses and leaves the tab
   sequence and arrow navigation.
 - **2.7** Tone `Danger` draws the meta line in the danger color.
@@ -50,7 +50,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   with rounded corners; `size` `Md` (40 px rows, 4 × 8 px padding), `Sm` (32 px, 2 × 8 px, sm
   text) or `Xs` (24 px, 0 × 6 px, xs text).
 - **2.11** `header` draws a muted line before the primary control and `footer` one after the
-  trailing controls, across the row.
+  trailing controls, across the row. Assistive technology reads each as a text of its own.
 - **2.12** `leading_variant` `Icon` frames a glyph in a bordered 32 px square; `Image` crops a
   picture to a square of 40, 32 or 24 px by row size.
 - **2.13** Leading controls (ui-components `leadingControls`) draw before the primary control,
@@ -77,7 +77,9 @@ acts on, reorders, searches by typing or scrolls through at length.
   and presses nothing; a character that matches no row ends the search.
 - **3.3** `selection_mode` `Single` or `Multiple` selects rows into the caller's set, reporting
   `selection_changed`; selected rows fill with the selected color and report themselves
-  selected (`aria-selected`, not a pressed toggle). With `Toggle` (the default) each row draws a checkbox named `Select <title>` before
+  selected (`aria-selected`, not a pressed toggle). With `Single` at most one row shows as
+  selected: of a set that holds more, as one kept from `Multiple` does, its first key, and the next
+  pick is the whole selection. With `Toggle` (the default) each row draws a checkbox named `Select <title>` before
   its text, a press or Space toggles the row, and with `actions(true)` a press acts while the
   checkbox selects. With `Replace` a press selects only that row, Ctrl adds or removes a row,
   the arrow keys and typing move the selection with
@@ -108,7 +110,9 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
   default; a height not above 0 means 48, one below 4 means 4), headers included. Where its
   container offers no bounded height and `max_height` is unset, such a list takes at most the
-  visible height and scrolls inside; unset, the list virtualizes itself
+  visible height and scrolls inside. On a page that scrolls, every list takes its full height up to
+  what shows of the page, wherever it starts, and in a row that grows with its content at most what
+  shows at once. Unset, the list virtualizes itself
   past 100 rows unless headers stick, and `Some(false)` draws every row. A focus move to a row
   out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows,
   or an empty list, is in view while nothing loads: once for each number of rows, and again after

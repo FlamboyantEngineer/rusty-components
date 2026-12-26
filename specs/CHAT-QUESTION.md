@@ -21,7 +21,9 @@ and caller attributes.
   on the surface with a border, an extra-large radius and 16px 18px padding, at most 640 px wide,
   its parts 12 px apart. A pending card announces its name once, politely, when it first shows.
 - **1.2** Question: the shown question's title (extra-large, strong) and the Markdown blocks after
-  it, then its answer, 8 px apart. A `Single` question's options form a radio group named by the
+  it, then its answer, 8 px apart. A question that opens with another block (a list, a table, a
+  quote or code) is all title: it is drawn as Markdown, and its words without their formatting name
+  the card, its choices and its field. A `Single` question's options form a radio group named by the
   title with one Tab stop (the chosen radio, else the first); the arrow keys move to the next or
   previous radio, wrapping, and choose it; a press or Space chooses the focused radio.
 - **1.3** Multiple choice: a `Multiple` question's options are checkboxes, each a Tab stop, in a

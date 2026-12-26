@@ -56,21 +56,13 @@ impl LoadingCard {
         }
     }
 
-    /// What is loading (the provider's `loading` string by default).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Measured progress from 0 to 1: the bar fills and the header shows the whole percentage
-    /// (RC-LOADING-1.2). Without it, or with a value that is no number (0 of 0), the bar is
-    /// indeterminate.
-    pub fn progress(mut self, value: f32) -> Self {
-        self.progress = value.is_finite().then_some(value.clamp(0.0, 1.0));
-        self
-    }
-
     setters! {
+        /// What is loading (the provider's `loading` string by default).
+        label(label: impl Into<String>) = label.into();
+        /// Measured progress from 0 to 1: the bar fills and the header shows the whole percentage
+        /// (RC-LOADING-1.2). Without it, or with a value that is no number (0 of 0), the bar is
+        /// indeterminate.
+        progress(value: f32) = value.is_finite().then_some(value.clamp(0.0, 1.0));
         /// Names the bar (`progress['aria-label']`); the card's label by default.
         progress_label(label: impl Into<String>) = Some(label.into());
         /// A description under the bar.
@@ -114,18 +106,26 @@ impl egui::Widget for LoadingCard {
                 // width.
                 ui.set_width((width - 34.0).max(0.0));
                 ui.spacing_mut().item_spacing.y = 8.0;
+                // The rows are as tall as their text, not as a control.
+                ui.spacing_mut().interact_size.y = 0.0;
                 ui.horizontal(|ui| {
                     ui.label(
-                        egui::RichText::new(&self.label)
-                            .font(theme.font(tokens.font_size, Weight::Strong))
-                            .color(theme.text()),
+                        crate::common::rich(
+                            &theme,
+                            &self.label,
+                            theme.font(tokens.font_size, Weight::Strong),
+                        )
+                        .color(theme.text()),
                     );
                     if let Some(value) = self.progress {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
-                                egui::RichText::new(format!("{}%", (value * 100.0).round()))
-                                    .font(small.clone())
-                                    .color(theme.muted()),
+                                crate::common::rich(
+                                    &theme,
+                                    format!("{}%", (value * 100.0).round()),
+                                    small.clone(),
+                                )
+                                .color(theme.muted()),
                             );
                         });
                     }
@@ -150,7 +150,8 @@ impl egui::Widget for LoadingCard {
                         if let Some(hint) = &self.hint {
                             let reserve = if step.is_some() { 64.0 } else { 0.0 };
                             let room = (ui.available_width() - reserve).max(0.0);
-                            ui.allocate_ui(vec2(room, 0.0), |ui| {
+                            let line = ui.fonts_mut(|fonts| fonts.row_height(&small));
+                            ui.allocate_ui(vec2(room, line), |ui| {
                                 crate::common::text_cut(ui, hint, small.clone(), theme.muted());
                             });
                         }
@@ -159,8 +160,7 @@ impl egui::Widget for LoadingCard {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     ui.label(
-                                        egui::RichText::new(step)
-                                            .font(small.clone())
+                                        crate::common::rich(&theme, step, small.clone())
                                             .color(theme.muted()),
                                     );
                                 },

@@ -300,7 +300,7 @@ fn select_picks_an_option() {
     let _ = harness.get_by_role_and_label(Role::ComboBox, "Apple");
     harness.get_by_role(Role::ComboBox).click();
     harness.run();
-    harness.click(Role::MenuItemCheckBox, "Pear").run();
+    harness.click(Role::ListBoxOption, "Pear").run();
     assert_eq!(*harness.state(), "pear");
 }
 
@@ -319,14 +319,14 @@ fn long_select_scrolls_to_its_last_option() {
         );
     harness.get_by_role(Role::ComboBox).click();
     harness.run();
-    let last = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Option 39");
+    let last = harness.get_by_role_and_label(Role::ListBoxOption, "Option 39");
     assert!(
         last.rect().bottom() > 300.0,
         "the last option starts out of view"
     );
     last.scroll_to_me();
     harness.run();
-    let last = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Option 39");
+    let last = harness.get_by_role_and_label(Role::ListBoxOption, "Option 39");
     assert!(
         last.rect().bottom() <= 300.0,
         "scrolling brings it into view"
@@ -889,7 +889,8 @@ fn tabs_descriptions_and_counts() {
     );
 }
 
-// RC-SEGMENTED-1.5: icon-only segments are squares named by their label, shown in a tooltip.
+// RC-SEGMENTED-1.5: icon-only segments keep their size's padding and are named by their label, shown in
+// a tooltip.
 #[test]
 fn icon_only_segments() {
     let mut harness = Harness::new_ui_state(
@@ -905,7 +906,7 @@ fn icon_only_segments() {
     );
     harness.run();
     let board = harness.rect_of(Role::RadioButton, "Board");
-    assert!((board.width() - board.height()).abs() < 0.5, "{board:?}");
+    assert!((board.width() - 36.0).abs() < 0.5, "{board:?}");
     harness
         .get_by_role_and_label(Role::RadioButton, "Board")
         .hover();
@@ -1199,7 +1200,7 @@ fn a_radio_alone_thickens_its_ring() {
         inner.extend(dots.into_iter().map(|(_, radius)| radius));
     }
     assert_eq!(*harness.state(), 1);
-    let rest = side * 0.2;
+    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner.iter().any(|radius| *radius > rest + 0.5)
             && inner
@@ -1230,7 +1231,7 @@ fn a_picked_ring_thickens() {
         );
     }
     assert_eq!(*harness.state(), Some(0));
-    let rest = side / 2.0 - side * 0.3;
+    let rest = side / 2.0 - (side * 0.3).floor();
     assert!(
         inner
             .last()
@@ -1322,7 +1323,7 @@ fn a_disabled_switch_has_no_darker_edge() {
 }
 
 /// The lines painted in `color`: the points of each.
-fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
+pub(crate) fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
     harness
         .output()
         .shapes
@@ -1448,7 +1449,7 @@ fn a_read_only_checkbox_shows_its_dashes() {
     }
 }
 
-// RC-CHOICE-1.3, RC-CHOICE-GROUP-2.3: a read-only radio is edged in dashes as wide as the mark,
+// RC-CHOICE-1.3, RC-CHOICE-GROUP-1.5, RC-CHOICE-GROUP-2.3: a read-only radio is edged in dashes as wide as the mark,
 // picked or not, with a gap between them and the ring of the picked one, in light and dark.
 #[test]
 fn a_read_only_radio_shows_its_dashes() {
@@ -1471,21 +1472,25 @@ fn a_read_only_radio_shows_its_dashes() {
                 let discs = circles_in(&harness, theme.accent());
                 assert_eq!(discs.len(), 1, "{what}: {discs:?}");
                 let (center, disc) = discs[0];
-                let dot = side / 2.0 - side * 0.3;
+                let dot = side / 2.0 - (side * 0.3).floor();
                 if !read_only {
-                    assert_eq!(dash_ends_in(&harness, theme.accent()), [], "{what}");
-                    assert_eq!(dash_ends_in(&harness, theme.border_strong()), [], "{what}");
+                    for edge in [theme.accent(), theme.border_strong()] {
+                        assert_eq!(lines_in(&harness, edge).len(), 0, "{what}");
+                    }
                     assert_eq!(disc, side / 2.0, "{what}");
                     assert!(has_dot(&harness, center, dot), "{what}");
                     continue;
                 }
                 for edge in [theme.accent(), theme.border_strong()] {
-                    let ends = dash_ends_in(&harness, edge);
-                    assert!(ends.len() >= 16, "{what}: {} ends", ends.len());
-                    let edge = egui::Rect::from_points(&ends).expand(0.5);
+                    // Dashes 3 px long and 3 px apart, a whole number of them.
+                    let dashes = lines_in(&harness, edge);
+                    let around = std::f32::consts::PI * (side - 1.0);
+                    assert_eq!(dashes.len(), (around / 6.0).round() as usize, "{what}");
+                    let points: Vec<egui::Pos2> = dashes.into_iter().flatten().collect();
+                    let edge = egui::Rect::from_points(&points).expand(0.5);
                     assert!((edge.width() - side).abs() < 0.6, "{what}: {edge:?}");
                 }
-                for end in dash_ends_in(&harness, theme.accent()) {
+                for end in lines_in(&harness, theme.accent()).into_iter().flatten() {
                     // The dashes reach half a pixel further in than their middle.
                     let gap = end.distance(center) - 0.5 - disc;
                     assert!((gap - 1.0).abs() < 0.1, "{what}: a gap of {gap}");
@@ -1542,4 +1547,161 @@ fn an_accent_bar_marks_the_current_thumbnail() {
         assert_eq!(bars[0].x_range(), picture.x_range(), "{slide}");
         assert!(bars[0].top() > picture.bottom(), "{slide}: under it");
     }
+}
+
+// RC-BUTTON-1.4, RC-BUTTON-1.5, RC-BUTTON-1.6: an icon button is a ghost square; a pending button
+// keeps its size and its focus; a disabled one is dimmed.
+#[test]
+fn a_buttons_states_keep_its_box() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Button::icon(rusty_components::Glyph::Trash, "Delete"));
+        ui.add(Button::new("Save"));
+        ui.add(Button::new("Save").pending(true));
+        ui.add(Button::new("Close").enabled(false));
+    });
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let icon = harness.rect_of(Role::Button, "Delete");
+    assert_eq!(icon.width(), icon.height());
+    let frame = crate::drawing::frame_over(&harness.output().shapes, icon);
+    assert!(frame.is_none_or(|(fill, _)| fill == egui::Color32::TRANSPARENT));
+    let saves: Vec<_> = harness
+        .get_all_by_role_and_label(Role::Button, "Save")
+        .collect();
+    let [plain, pending] = &saves[..] else {
+        panic!("two Save buttons");
+    };
+    assert_eq!(plain.rect().size(), pending.rect().size());
+    pending.focus();
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_all_by_role_and_label(Role::Button, "Save")
+            .last()
+            .is_some_and(|save| save.is_focused())
+    );
+    let close = crate::drawing::painted_text(&harness, "Close");
+    assert_ne!(close.color, theme.text(), "dimmed");
+}
+
+// RC-BUTTON-1.5: a pending button tells assistive technology that it is busy and takes no press,
+// and keeps its name and the focus.
+#[test]
+fn a_pending_button_reads_as_busy() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Button::new("Save").pending(true));
+        ui.add(ToggleButton::new(&mut true, "Pin").button(|button| button.pending(true)));
+        ui.add(Button::new("Send"));
+    });
+    harness.focus(Role::Button, "Save").run_steps(2);
+    for (label, pending) in [("Save", true), ("Pin", true), ("Send", false)] {
+        let node = harness.get_by_role_and_label(Role::Button, label);
+        assert_eq!(node.accesskit_node().is_disabled(), pending, "{label}");
+        assert_eq!(node.accesskit_node().data().is_busy(), pending, "{label}");
+    }
+    assert!(harness.has_focus(Role::Button, "Save"));
+}
+
+// RC-SEGMENTED-1.5: an icon-only segment is as wide as its icon and its size's padding.
+#[test]
+fn icon_only_segments_keep_their_padding() {
+    use rusty_components::{Glyph, Size};
+    for (size, width) in [
+        (Size::Xs, 24.0),
+        (Size::Sm, 28.0),
+        (Size::Md, 36.0),
+        (Size::Lg, 44.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(
+                SegmentedChoice::new(&mut 0, [(0, "List"), (1, "Board")])
+                    .icon_only(vec![Glyph::Bars3, Glyph::ViewColumns])
+                    .size(size),
+            );
+        });
+        harness.run();
+        let board = harness.rect_of(Role::RadioButton, "Board");
+        assert!((board.width() - width).abs() < 0.5, "{size:?}: {board:?}");
+    }
+}
+
+// RC-CHOICE-GROUP-1.3: a one-line description stands right under its choice, which is no taller
+// for it than the line.
+#[test]
+fn a_short_description_stands_right_under_its_choice() {
+    let tops = |description: Option<&'static str>| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let mut basic = Choice::new(1, "Basic");
+            if let Some(text) = description {
+                basic = basic.description(text);
+            }
+            let _ = ChoiceGroup::new("Plan", &mut Some(1))
+                .choices([basic, Choice::new(2, "Plus")])
+                .show(ui);
+        });
+        harness.run();
+        let text = description.map(|text| assert_painted(&harness, text));
+        let rect = |label: &str| harness.rect_of(Role::RadioButton, label);
+        (rect("Basic"), text, rect("Plus").top())
+    };
+    let (basic, text, under) = tops(Some("One workspace"));
+    let text = text.expect("the description is painted");
+    assert!(
+        (text.top() - basic.bottom()).abs() < 1.5,
+        "{text:?} under {basic:?}"
+    );
+    let (_, _, plain) = tops(None);
+    let taller = under - plain;
+    assert!(
+        (taller - text.height()).abs() < 1.5,
+        "{taller} for {text:?}"
+    );
+}
+
+// RC-CHECKBOX-1.2: a box keeps square corners in the shadcn flavor, whose small radius is round.
+#[test]
+fn a_shadcn_checkbox_is_no_circle() {
+    use rusty_components::Size;
+    for size in Size::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Checkbox::new(&mut true, "Notes").size(size));
+        });
+        rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Shadcn);
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let rects = super::drawing::painted_rects(&harness.output().shapes);
+        let boxed = rects.iter().find(|rect| rect.fill == theme.accent());
+        let corner = boxed.map(|rect| rect.corner_radius);
+        assert_eq!(corner, Some(egui::CornerRadius::same(4)), "{size:?}");
+    }
+}
+
+// RC-TABS-1.3: a tab's icon is drawn before its label, in the label's color.
+#[test]
+fn tabs_draw_their_icons() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            let _ = Tabs::new(current, [(0, "Code"), (1, "Issues")])
+                .icons(vec![Some(rusty_components::Glyph::Users), None])
+                .show(ui);
+        },
+        0,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let side = theme.tokens.icon_size_lg;
+    let label = crate::drawing::painted_text(&harness, "Code");
+    let icon = egui::Rect::from_center_size(
+        egui::pos2(label.rect.left() - 6.0 - side / 2.0, label.rect.center().y),
+        egui::Vec2::splat(side + 4.0),
+    );
+    let mut shapes = harness.output().shapes.clone();
+    shapes.retain(|clipped| icon.contains_rect(clipped.shape.visual_bounding_rect()));
+    crate::drawing::assert_draws_glyph(
+        &crate::drawing::outline(&shapes, label.color),
+        rusty_components::Glyph::Users,
+        side,
+        label.color,
+        "the tab's icon",
+    );
 }

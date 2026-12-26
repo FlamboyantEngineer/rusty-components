@@ -7,8 +7,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use egui::{
-    CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, RichText, Sense,
-    Shape, Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
+    CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, Sense, Shape,
+    Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -261,12 +261,8 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         /// layout kept changes nothing (RC-FORM-LAYOUT-3.5).
         inspector(inspector: impl FnMut(&mut Ui, &mut FormLayoutNode<D>) -> bool + 'a)
             = Some(Box::new(inspector));
-    }
-
-    /// Names the designer's kept state, for several on one page.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
+        /// Names the designer's kept state, for several on one page.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = IdSalt::new(id_salt);
     }
 
     /// Draws the designer; `leaf` draws each leaf's preview, in [`FormLayoutMode::Design`].
@@ -280,7 +276,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         let announcer = Announcer::new(id.with("moves"));
         let editable = !self.read_only && self.enabled;
         // A drag let go while no designer drew is over (RC-FOCUS-3.3).
-        if !editable || crate::common::drag::over(ui.ctx()) {
+        if !editable || crate::common::drag::over(ui) {
             memory.drag = None;
         }
         // Forget a selection whose node is gone.
@@ -362,6 +358,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
     /// `.ui-form-layout-designer__palette { display: flex; flex-wrap: wrap; gap: 6px }`.
     fn draw_palette(&self, ui: &mut Ui, memory: &Memory, actions: &mut Vec<Action>) {
         let theme = Theme::of(ui);
+        let members = crate::common::access::Members::of(ui);
         let inner = ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             for entry in self.palette {
@@ -386,6 +383,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         widget_info(&inner.response, &|| {
             WidgetInfo::labeled(egui::Role::Group, true, strings::FORM_LAYOUT_PALETTE)
         });
+        members.join(&inner.response);
     }
 
     fn draw_canvas(
@@ -440,17 +438,15 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         };
         // `.ui-form-layout-designer__canvas { padding: 8px; border: 1px dashed border-strong;
         // min-height: 3em }`.
+        let members = crate::common::access::Members::of(ui);
         let frame = Frame::new().inner_margin(Margin::same(8));
         let response = frame
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_min_height(3.0 * tokens.font_size);
                 if empty {
-                    let note = galley(
-                        ui,
-                        RichText::new(strings::FORM_LAYOUT_EMPTY).color(theme.muted()),
-                        theme.font(tokens.font_size_md, Weight::Regular),
-                    );
+                    let font = theme.font(tokens.font_size_md, Weight::Regular);
+                    let note = galley(ui, strings::FORM_LAYOUT_EMPTY, font);
                     let (rect, _) = ui.allocate_exact_size(note.size(), Sense::hover());
                     ui.painter().galley(rect.min, note, theme.muted());
                 }
@@ -467,6 +463,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         let rect = response.rect;
         let mut shapes = Vec::new();
         let corner = rusty_theme::radius(tokens.radius);
+        members.join_id(ui.ctx(), hit.id);
         dashed_frame(
             &mut shapes,
             rect,
@@ -507,8 +504,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
                     Stroke::new(1.0, theme.border()),
                 );
                 ui.add_space(8.0);
-                ui.add_enabled_ui(editable, |ui| inspector(ui, &mut draft))
-                    .inner
+                crate::common::enabled_ui(ui, editable, |ui| inspector(ui, &mut draft)).inner
             })
             .inner;
         if !changed || !editable {
@@ -936,6 +932,7 @@ impl Canvas<'_> {
                 Stroke::new(1.0, theme.border())
             })
             .corner_radius(rusty_theme::radius(tokens.radius));
+        let members = crate::common::access::Members::of(ui);
         let response = ui
             .scope(|ui| {
                 if dragging {
@@ -959,7 +956,7 @@ impl Canvas<'_> {
                                 );
                             }
                             None => {
-                                ui.add_enabled_ui(self.enabled, |ui| {
+                                crate::common::enabled_ui(ui, self.enabled, |ui| {
                                     leaf(ui, node, FormLayoutMode::Design);
                                 });
                             }
@@ -970,6 +967,7 @@ impl Canvas<'_> {
             .inner;
         let rect = response.rect;
         let painter = ui.painter();
+        members.join_id(ui.ctx(), hit.id);
         if node.locked {
             // `[data-locked] { border-style: dashed }`.
             let mut shapes = Vec::new();
@@ -1095,7 +1093,9 @@ impl Canvas<'_> {
                 let remove = ui.add(
                     Button::icon(Glyph::XMark, strings::form_layout_remove(label)).size(Size::Sm),
                 );
-                memory::store(ui.ctx(), remove_width_id, remove.rect.width());
+                let drawn = remove.rect.width();
+                let reason = "a form designer's remove button";
+                crate::common::keep_size(ui, remove_width_id, remove_width, drawn, reason);
                 if remove.clicked() {
                     self.actions.push(Action::Remove(node.id.clone()));
                 }

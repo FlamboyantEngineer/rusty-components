@@ -338,18 +338,14 @@ impl<'a> RelationMatrix<'a> {
         /// Gives each body cell a menu of kinds and Remove relation, reported in
         /// [`RelationMatrixResponse::relation_change`] (RC-RELATION-MATRIX-2.4).
         relation_menu(on: bool) = on;
-    }
-
-    /// Gives the row and column headers a menu of these groups, reported in
-    /// [`RelationMatrixResponse::axis_action`] (RC-RELATION-MATRIX-2.5).
-    pub fn axis_menu(mut self, groups: &[RelationAxisGroup]) -> Self {
-        self.axis_groups = groups.to_vec();
-        self
+        /// Gives the row and column headers a menu of these groups, reported in
+        /// [`RelationMatrixResponse::axis_action`] (RC-RELATION-MATRIX-2.5).
+        axis_menu(groups: &[RelationAxisGroup]) => axis_groups = groups.to_vec();
     }
 
     /// Shows the matrix.
     pub fn show(self, ui: &mut Ui) -> RelationMatrixResponse {
-        let id = ui.make_persistent_id(("relation-matrix", &self.label));
+        let id = crate::common::memory::own_id(ui, ("relation-matrix", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let theme = Theme::of(ui);
         let row_keys: Vec<&str> = self.rows.iter().map(|row| row.id.as_str()).collect();
@@ -441,18 +437,23 @@ impl<'a> RelationMatrix<'a> {
             .fill(theme.canvas())
             .stroke(Stroke::new(1.0, theme.border()))
             .corner_radius(rusty_theme::radius(theme.tokens.radius));
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
-            ScrollArea::both()
+            let area = ScrollArea::both()
                 .id_salt(id.with("scroll"))
                 .max_height(MAX_HEIGHT)
-                .auto_shrink([true, true])
-                .show_viewport_revealing(ui, |ui, viewport| {
+                .auto_shrink([true, true]);
+            crate::common::sized_in_page(ui, area, MAX_HEIGHT).show_viewport_revealing(
+                ui,
+                |ui, viewport| {
                     let origin = ui.max_rect().min;
                     ui.set_min_size(content);
                     run.draw(ui, origin, viewport);
-                });
+                },
+            );
         });
         let response = inner.response;
+        members.join(&response);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(accesskit::Role::Grid);
             node.set_label(self.label.clone());
@@ -829,7 +830,7 @@ impl Run<'_, '_> {
                 }
                 // `.ui-relation-matrix__column { padding: 6px 2px; gap: 4px }`.
                 let count_galley = painter.layout_no_wrap(
-                    count.to_string(),
+                    strings::grouped(count),
                     theme.font(tokens.font_size_xs, Weight::Regular),
                     if count == 0 { color } else { theme.muted() },
                 );
@@ -882,7 +883,7 @@ impl Run<'_, '_> {
                 let (color, weight) = Self::coverage(theme, count);
                 // `.ui-relation-matrix__row-header { padding: 0 8px; gap: 8px }`.
                 let count_galley = painter.layout_no_wrap(
-                    count.to_string(),
+                    strings::grouped(count),
                     theme.font(tokens.font_size_xs, Weight::Regular),
                     if count == 0 { color } else { theme.muted() },
                 );

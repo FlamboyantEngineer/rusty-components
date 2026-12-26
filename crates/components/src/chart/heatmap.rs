@@ -140,13 +140,9 @@ impl CalendarHeatmap {
         self
     }
 
-    /// How many levels above the lowest, 4 by default, from 1 to 100.
-    pub fn levels(mut self, levels: u32) -> Self {
-        self.levels = levels.clamp(1, MOST_LEVELS);
-        self
-    }
-
     setters! {
+        /// How many levels above the lowest, 4 by default, from 1 to 100.
+        levels(levels: u32) = levels.clamp(1, MOST_LEVELS);
         /// The value at or below which a day is level 0; zero, or a lower value, by default.
         min_value(value: f64) = Some(value);
         /// The value at or above which a day is the top level; the highest value by default.
@@ -510,6 +506,7 @@ impl CalendarHeatmap {
         access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::List, true, "Scale")
         });
+        let members = access::Members::of(ui);
         for (((fill, state, label), text), place) in items.into_iter().zip(texts).zip(places) {
             let rect = place.translate(bar.min.to_vec2());
             let item = ui.interact(rect, response.id.with(&label), Sense::hover());
@@ -526,6 +523,7 @@ impl CalendarHeatmap {
                 theme.text(),
             );
         }
+        members.join(&response);
     }
 }
 

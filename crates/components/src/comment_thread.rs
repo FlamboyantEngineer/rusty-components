@@ -312,6 +312,9 @@ struct Memory {
     delete_failed: HashSet<String>,
     /// The revealed reply that takes focus.
     focus_reply: Option<String>,
+    /// The menu button of the comment whose editor holds the focus: it takes that once the editor
+    /// closes.
+    editor_menu: Option<egui::Id>,
     /// The comment whose editor opens in the next pass, past the click or key that chose Edit.
     opening: Option<String>,
     /// The highlighted comment last frame, to scroll once a change.
@@ -491,15 +494,8 @@ impl<'a> CommentThread<'a> {
         read_only(read_only: bool) = read_only;
         /// The thread whose anchor is current: raised, with the shared shadow.
         selected(selected: bool) = selected;
-    }
-
-    /// An error after the comments (RC-COMMENT-THREAD-1.7).
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into);
-        self
-    }
-
-    setters! {
+        /// An error after the comments (RC-COMMENT-THREAD-1.7).
+        error(error: Option<impl Into<String>>) = error.map(Into::into);
         /// Shows the opening comment and the latest `count` replies, with a button for the rest
         /// (RC-COMMENT-THREAD-1.5).
         visible_replies(count: usize) = Some(count);
@@ -562,7 +558,7 @@ impl<'a> CommentThread<'a> {
         /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
         markup_images(images: crate::MarkupImagePolicy) = images;
         /// The width; the space available up to 440 by default (`max-width: 440px`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// The host's controls in the header, after the resolve button (`headerActions`).
         header_actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
         /// Draws a comment's body in place of its text; return `false` to draw the text after all.
@@ -615,6 +611,7 @@ impl<'a> CommentThread<'a> {
         }
         // Outcomes of edits and deletions the host reports (RC-COMMENT-THREAD-2.3, 2.4).
         settle(&mut memory, self.comments);
+        self.withdraw(&mut memory);
 
         let mut expanded = match &self.expanded {
             Some(value) => **value,
@@ -675,8 +672,11 @@ impl<'a> CommentThread<'a> {
                 }
                 // Resolve, Retry and Cancel go once pressed; a control near them takes the focus.
                 crate::focus::recover(ui, id, shown.response.rect, None);
+                let editor = id.with("editor");
+                crate::focus::recover(ui, editor, shown.response.rect, memory.editor_menu);
             })
             .response;
+        crate::common::access::placed(&response);
         out.response = response;
 
         if self.collapsible {
@@ -899,7 +899,11 @@ impl<'a> CommentThread<'a> {
                     out.closed = true;
                 }
             }
-            memory.trailing_width = Some(child.min_rect().width());
+            let drawn = child.min_rect().width();
+            let first = memory.trailing_width.replace(drawn).is_none();
+            if (drawn - trailing_width).abs() > 0.5 {
+                crate::common::lay_out_again(ui.ctx(), first, "a comment thread's controls");
+            }
             trailing_height = row_height;
         }
         ui.allocate_space(vec2(full, lead_height.max(trailing_height)));
@@ -976,6 +980,8 @@ impl<'a> CommentThread<'a> {
                             ui.horizontal(|ui| {
                                 ui.add_space(indent);
                                 let button = Button::new(strings::show_more_replies(range.len()))
+                                    // `.ui-comment-thread__show-more`.
+                                    .content_color(theme.accent_ink())
                                     .variant(Variant::Ghost)
                                     .size(Size::Sm);
                                 if ui
@@ -1147,10 +1153,16 @@ impl<'a> CommentThread<'a> {
         ui.push_id(id, |ui| {
             ui.horizontal(|ui| {
                 // `UserIdentity size="sm"`: 8 px between avatar and text.
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                ui.add(author.avatar(Size::Sm));
-                ui.vertical(|ui| {
+                let side = crate::people::avatar_side(Size::Sm);
+                let line = |size, weight| crate::people::row_height(ui, &theme.font(size, weight));
+                let mut expected = line(tokens.font_size_md, Weight::Strong);
+                if time.is_some() || edited {
+                    expected += line(tokens.font_size_sm, Weight::Regular);
+                }
+                let text = |ui: &mut Ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    // The time's row is as tall as its text, not as a control.
+                    ui.spacing_mut().interact_size.y = 0.0;
                     ui.add(
                         crate::Label::new(author.name.clone())
                             .font_size(tokens.font_size_md)
@@ -1160,6 +1172,8 @@ impl<'a> CommentThread<'a> {
                     if time.is_some() || edited {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
+                            // `.ui-comment-thread-reply__time { color: var(--ref-muted) }`.
+                            ui.visuals_mut().override_text_color = Some(theme.muted());
                             if let Some(time) = time {
                                 ui.add(
                                     RelativeTime::new(time, self.now)
@@ -1182,6 +1196,9 @@ impl<'a> CommentThread<'a> {
                             }
                         });
                     }
+                };
+                crate::people::beside_picture(ui, (side, 8.0, expected), text, |ui| {
+                    ui.add(author.avatar(Size::Sm))
                 });
             })
             .response
@@ -1199,11 +1216,13 @@ impl<'a> CommentThread<'a> {
         memory: &mut Memory,
         out: &mut CommentThreadResponse,
     ) {
+        // The comment's own scope keeps what the host draws in two comments apart.
+        let comment_id = id.with(("comment", &comment.id));
         let builder = UiBuilder::new()
+            .scope_id(comment_id)
             .accessibility_role(Role::Article)
             .accessibility_label(comment.author.name.clone());
-        let comment_id = id.with(("comment", &comment.id));
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             // `.ui-comment-thread-reply { gap: 2px }`.
             ui.spacing_mut().item_spacing.y = 2.0;
             let width = ui.available_width();
@@ -1216,6 +1235,7 @@ impl<'a> CommentThread<'a> {
                 comment.edited,
                 comment_id.with("author"),
             );
+            let mut menu_button = None;
             if menu_here {
                 let size = Size::Sm.control_height(Theme::of(ui).tokens);
                 let rect = Rect::from_min_size(
@@ -1233,11 +1253,15 @@ impl<'a> CommentThread<'a> {
                 let trigger = Button::icon(Glyph::EllipsisHorizontal, strings::COMMENT_ACTIONS)
                     .size(Size::Sm);
                 let mut chosen = None;
-                child.push_id(comment_id.with("menu"), |ui| {
-                    DropdownMenu::from_button(trigger).show(ui, |menu| {
-                        chosen = comment_menu(menu, comment, memory, self.read_only);
-                    });
-                });
+                child.scope_builder(
+                    crate::common::keyed(&child, comment_id.with("menu")),
+                    |ui| {
+                        let (button, _) = DropdownMenu::from_button(trigger).show(ui, |menu| {
+                            chosen = comment_menu(menu, comment, memory, self.read_only);
+                        });
+                        menu_button = Some(button.id);
+                    },
+                );
                 if let Some(choice) = chosen {
                     self.apply_choice(choice, comment, memory, out);
                 }
@@ -1249,6 +1273,13 @@ impl<'a> CommentThread<'a> {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     if memory.editors.contains_key(&comment.id) {
                         self.editor_ui(ui, comment_id, comment, memory, out);
+                        if ui.memory(egui::Memory::focused).is_some_and(|focused| {
+                            let widget = ui.ctx().read_response(focused);
+                            widget.is_some_and(|widget| ui.min_rect().contains_rect(widget.rect))
+                        }) {
+                            memory.editor_menu = menu_button;
+                        }
+                        crate::focus::watch_area(ui, ui.min_rect(), id.with("editor"));
                     } else {
                         let drawn = match self.body.as_mut() {
                             Some(body) => body(ui, comment),
@@ -1313,6 +1344,25 @@ impl<'a> CommentThread<'a> {
                     memory.confirm = None;
                 }
             }
+        });
+    }
+
+    /// Closes the editors and the delete confirmation the reader may no longer use, but for a save
+    /// under way (RC-COMMENT-THREAD-2.6).
+    fn withdraw(&self, memory: &mut Memory) {
+        if memory.editors.is_empty() && memory.confirm.is_none() {
+            return;
+        }
+        let comment = |id: &str| self.comments.iter().find(|comment| comment.id == id);
+        memory.editors.retain(|id, editor| {
+            editor.awaiting.is_some()
+                || !self.read_only && comment(id).is_some_and(|comment| comment.editable)
+        });
+        let _ = memory.confirm.take_if(|id| {
+            self.read_only
+                || comment(id).is_none_or(|comment| {
+                    !comment.deletable || !comment.confirms_delete.unwrap_or(self.confirms_delete)
+                })
         });
     }
 
@@ -1524,32 +1574,35 @@ fn activity_row(ui: &mut Ui, id: egui::Id, row: &ThreadActivity, out: &mut Comme
     } else {
         theme.muted()
     };
-    ui.push_id(id.with(("activity", &row.key)), |ui| {
-        ui.horizontal(|ui| {
-            // `.ui-comment-thread__activity-item { gap: 6px; font-size: sm }`.
-            ui.spacing_mut().item_spacing.x = 6.0;
-            if row.kind != ActivityKind::Error {
-                ui.add(Spinner::new().size(tokens.font_size_sm).color(color));
-            }
-            ui.add(
-                crate::Label::new(row.label.clone())
-                    .font_size(tokens.font_size_sm)
-                    .color(color),
-            );
-            let mut offer = |label: &str| {
-                let button = Button::new(label).variant(Variant::Ghost).size(Size::Xs);
-                let button = ui.add(button);
-                crate::focus::watch(&button, id);
-                button.clicked()
-            };
-            if row.cancellable && offer(strings::CANCEL) {
-                out.cancel_activity = Some(row.key.clone());
-            }
-            if row.retryable && offer(strings::RETRY) {
-                out.retry_activity = Some(row.key.clone());
-            }
-        });
-    });
+    ui.scope_builder(
+        crate::common::keyed(ui, id.with(("activity", &row.key))),
+        |ui| {
+            ui.horizontal(|ui| {
+                // `.ui-comment-thread__activity-item { gap: 6px; font-size: sm }`.
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if row.kind != ActivityKind::Error {
+                    ui.add(Spinner::new().size(tokens.font_size_sm).color(color));
+                }
+                ui.add(
+                    crate::Label::new(row.label.clone())
+                        .font_size(tokens.font_size_sm)
+                        .color(color),
+                );
+                let mut offer = |label: &str| {
+                    let button = Button::new(label).variant(Variant::Ghost).size(Size::Xs);
+                    let button = ui.add(button);
+                    crate::focus::watch(&button, id);
+                    button.clicked()
+                };
+                if row.cancellable && offer(strings::CANCEL) {
+                    out.cancel_activity = Some(row.key.clone());
+                }
+                if row.retryable && offer(strings::RETRY) {
+                    out.retry_activity = Some(row.key.clone());
+                }
+            });
+        },
+    );
 }
 
 /// Gives a composer the thread's images, and the images to put into it this frame.

@@ -24,6 +24,8 @@ struct Review {
     /// The anchors' top edges, by annotation, as the layer reported them.
     tops: Vec<(String, Option<f32>)>,
     marks: usize,
+    /// The layer is not on the page.
+    away: bool,
 }
 
 fn review() -> Review {
@@ -43,6 +45,7 @@ fn review() -> Review {
         clears: false,
         tops: Vec::new(),
         marks: 0,
+        away: false,
     }
 }
 
@@ -51,6 +54,9 @@ fn layer(review: Review) -> Harness<'static, Review> {
         .with_size(egui::vec2(700.0, 500.0))
         .build_ui_state(
             |ui, review: &mut Review| {
+                if review.away {
+                    return;
+                }
                 let margin = AnnotationMargin::new()
                     .presentation(review.presentation)
                     .open(&mut review.open)
@@ -835,4 +841,37 @@ fn rc_annotation_layer_2_12_a_pushed_card_glides_to_its_place() {
         settled as f32 * dt <= theme.tokens.duration_fast + 2.0 * dt,
         "over the fast duration: {settled} {tops:?}"
     );
+}
+
+// RC-ANNOTATION-LAYER-2.12, RC-MOTION-1.1: the cards of a margin that appears stand in their
+// places from the first frame; only a card its neighbours push later glides.
+#[test]
+fn rc_annotation_layer_2_12_cards_appear_in_their_places() {
+    let mut harness = layer(Review {
+        away: true,
+        ..review()
+    });
+    harness.run_steps(6);
+    harness.state_mut().away = false;
+    super::first_frame::assert_stands_from_here("cards", &mut harness);
+}
+
+// RC-ANNOTATION-LAYER-2.5: the marker of an orphaned annotation is a ring of even dashes.
+#[test]
+fn an_orphaned_marker_is_edged_in_even_dashes() {
+    let mut harness = layer(Review {
+        annotations: vec![Annotation::target("gone", "nowhere on the page")],
+        presentation: AnnotationPresentation::Icons,
+        ..review()
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let marker = harness.rect_of(Role::Button, "Annotation 1 of 1");
+    let dashes = crate::widgets::lines_in(&harness, theme.border());
+    // 3 px on 3 px round a ring 27 px across.
+    assert_eq!(dashes.len(), 14);
+    for at in dashes.iter().flatten() {
+        let off = at.distance(marker.center()) - 13.5;
+        assert!(off.abs() < 0.1, "{off} px off the ring");
+    }
 }

@@ -290,3 +290,181 @@ fn asks_without_approval_data() {
     harness.click(Role::Button, "Approve").run_steps(2);
     assert_eq!(harness.state().approved, 1);
 }
+
+// RC-CHAT-TOOL-CALL-4.1: the buttons keep one row's height, in a tall window and in a message,
+// whose content has no height of its own to give.
+#[test]
+fn the_approval_buttons_take_one_row() {
+    for in_message in [false, true] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 900.0))
+            .build_ui(move |ui| {
+                let call = asking();
+                let card = |ui: &mut egui::Ui| {
+                    let _ = ChatToolCall::new(&call)
+                        .approvable(true)
+                        .deniable(true)
+                        .show(ui);
+                    ui.label("After the call");
+                };
+                if in_message {
+                    let _ = rusty_components::ChatMessage::new("m").show(ui, card);
+                } else {
+                    card(ui);
+                }
+            });
+        harness.run_steps(3);
+        let approve = harness.rect_of(Role::Button, "Approve");
+        let after = harness.rect_of_label("After the call");
+        let gap = after.top() - approve.bottom();
+        assert!((0.0..40.0).contains(&gap), "{in_message} {approve} {after}");
+    }
+}
+
+// RC-CHAT-TOOL-CALL-4.3: Escape goes to Deny, and from Deny on to what is around the card.
+#[test]
+fn escape_on_deny_goes_on_to_the_dialog() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 700.0))
+        .build_ui_state(
+            |ui, open: &mut bool| {
+                rusty_components::Dialog::new("d").title("Kitchen").show(
+                    ui.ctx(),
+                    open,
+                    |ui, _| {
+                        let _ = ChatToolCall::new(&asking())
+                            .approvable(true)
+                            .deniable(true)
+                            .show(ui);
+                    },
+                );
+            },
+            true,
+        );
+    harness.run_steps(6);
+    harness.focus(Role::Button, "Approve").run_steps(2);
+    harness.press(Key::Escape).run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    // The form's Escape is the form's.
+    harness.press(Key::Enter).run_steps(3);
+    harness.press(Key::Escape).run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    assert!(*harness.state());
+    // Deny's tooltip, shown by the keyboard's focus, may take one of its own.
+    harness.press(Key::Escape).run_steps(3);
+    if *harness.state() {
+        harness.press(Key::Escape).run_steps(3);
+    }
+    assert!(!*harness.state(), "the dialog closes");
+}
+
+// RC-CHAT-TOOL-CALL-1.1: the label is strong and muted at the page's size, 8 px stand before the
+// status, and the body begins under the label's glyph.
+#[test]
+fn a_card_reads_at_the_page_text_size() {
+    let mut harness = harness(host(search()));
+    harness.run();
+    harness
+        .click(Role::Button, "Search recipes Done 1.2 seconds")
+        .run_steps(10);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let line = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .find(|painted| painted.text.starts_with("Search recipes"))
+        .expect("the summary");
+    assert_eq!(
+        line.format.font_id,
+        theme.font(theme.tokens.font_size, rusty_theme::Weight::Strong)
+    );
+    assert_eq!(line.color, theme.muted());
+    let card = harness
+        .get_by_role_and_label(Role::Button, "Search recipes Done 1.2 seconds")
+        .rect();
+    let arguments = crate::drawing::painted_text(&harness, "Arguments").rect;
+    assert!((arguments.left() - card.left() - 28.0).abs() < 0.5);
+}
+
+// RC-CHAT-TOOL-CALL-1.3: each status reads its own word, and only a running call is busy.
+#[test]
+fn every_status_reads_its_word() {
+    for (status, word) in [
+        (ToolCallStatus::Pending, "Pending"),
+        (ToolCallStatus::Running, "Running"),
+        (ToolCallStatus::ApprovalRequested, "Needs approval"),
+        (ToolCallStatus::Succeeded, "Done"),
+        (ToolCallStatus::Failed, "Failed"),
+        (ToolCallStatus::Denied, "Denied"),
+        (ToolCallStatus::Cancelled, "Cancelled"),
+    ] {
+        let call = ToolCallData {
+            status,
+            ..ToolCallData::new("c", "search_recipes")
+        };
+        let mut harness = harness(host(call));
+        harness.run_steps(2);
+        let name = format!("Search recipes {word}");
+        let trigger = harness.get_by_role_and_label(Role::Button, &name);
+        assert_eq!(
+            trigger.accesskit_node().data().is_busy(),
+            status == ToolCallStatus::Running,
+            "{word}"
+        );
+    }
+}
+
+// RC-CHAT-TOOL-CALL-1.4: a duration takes the unit of its rounded value.
+#[test]
+fn a_duration_near_a_minute_reads_as_one() {
+    let mut harness = harness(host(ToolCallData {
+        duration_ms: Some(59_950),
+        ..search()
+    }));
+    harness.run_steps(2);
+    assert!(harness.shows(Role::Button, "Search recipes Done 1 minute"));
+}
+
+// RC-CHAT-TOOL-CALL-3.1: the card opens and closes with its status until the reader toggles it;
+// from then on the reader's choice holds.
+#[test]
+fn a_card_follows_its_status_until_it_is_pressed() {
+    let mut harness = harness(host(asking()));
+    let expanded = |harness: &Harness<'_, Host>, word: &str| {
+        harness.is_expanded(Role::Button, &format!("Set oven temperature {word}"))
+    };
+    harness.run_steps(2);
+    assert_eq!(expanded(&harness, "Needs approval"), Some(true));
+    harness.state_mut().call.status = ToolCallStatus::Succeeded;
+    harness.run_steps(4);
+    assert_eq!(expanded(&harness, "Done"), Some(false));
+    harness
+        .click(Role::Button, "Set oven temperature Done")
+        .run_steps(4);
+    harness.state_mut().call.status = ToolCallStatus::Failed;
+    harness.run_steps(4);
+    assert_eq!(
+        expanded(&harness, "Failed"),
+        Some(true),
+        "the reader's choice"
+    );
+}
+
+// RC-CHAT-TOOL-CALL-1.7: the letter is a whole one: with its accent, and as it is where its
+// capital is two letters.
+#[test]
+fn a_letter_mark_shows_a_whole_letter() {
+    for (source, letter) in [
+        ("e\u{301}cole", "E\u{301}"),
+        ("\u{df}eta", "\u{df}"),
+        ("--notes", "N"),
+    ] {
+        let call = ToolCallData {
+            status: ToolCallStatus::Succeeded,
+            source: Some(source.to_owned()),
+            ..ToolCallData::new("1", "lookup")
+        };
+        let harness = Harness::new_ui(move |ui| {
+            let _ = ChatToolCall::new(&call).show(ui);
+        });
+        crate::drawing::assert_painted(&harness, letter);
+    }
+}

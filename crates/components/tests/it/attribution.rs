@@ -156,10 +156,27 @@ fn hover_card_opens_on_focus() {
     });
     harness.run();
     assert!(!harness.shows_label("Field research"));
+    // The time, which tells its date on focus, then the name.
+    harness.press(egui::Key::Tab).run();
     harness.press(egui::Key::Tab).run();
     // Egui's clock advances by the harness step: past the 600 ms opening delay.
     harness.run_steps(10);
     harness.get_by_label("Field research");
     let name = harness.get_by_role_and_label(Role::Button, "Maria Santos");
     assert!(name.accesskit_node().is_focused());
+}
+
+// RC-ATTRIBUTION-1.3: the small avatar's initials have the size of a small avatar's.
+#[test]
+fn the_initials_fit_the_small_avatar() {
+    let mut harness = Harness::new_ui(|ui| {
+        Attribution::new("2026-12-14T11:42:00Z", NOW)
+            .person(maria())
+            .show_avatar(true)
+            .show(ui);
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let initials = crate::drawing::painted_text(&harness, "MS");
+    assert_eq!(initials.format.font_id.size, theme.tokens.font_size_2xs);
 }

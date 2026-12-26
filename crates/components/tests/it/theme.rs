@@ -3,8 +3,8 @@
 
 use egui::FontDefinitions;
 use egui_kittest::Harness;
-use rusty_components::{Button, Heading};
-use rusty_theme::{Flavor, install, install_fonts, set_flavor, weights_installed};
+use rusty_components::{Button, Choice, ChoiceGroup, Heading, Section};
+use rusty_theme::{Flavor, Theme, install, install_fonts, set_flavor, weights_installed};
 
 // RC-THEME-3.1: `set_fonts` after the theme takes the weight families away; medium and strong text
 // draws with the proportional family until the theme's fonts are installed again. The harness
@@ -45,4 +45,38 @@ fn a_change_of_look_keeps_reduced_motion() {
     }
     install(&ctx, Flavor::Reference);
     assert!(ctx.global_style().animation_time <= 0.0);
+}
+
+// RC-THEME-3.2: the lines of a colored or sized text are 1.5 times its size apart too, in a
+// section and a choice.
+#[test]
+fn every_text_of_more_lines_keeps_the_line_height() {
+    const NOTE: &str = "Bring gloves and a rake, and leave the gate as you found it";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(220.0, 600.0))
+        .build_ui(|ui| {
+            Section::new("Tools")
+                .description(NOTE)
+                .show(ui, |_| {}, |_| {});
+            ChoiceGroup::new("Day", &mut None)
+                .choices([Choice::new(1, "Monday").description(NOTE)])
+                .show(ui);
+        });
+    install(&harness.ctx, Flavor::Reference);
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let notes: Vec<_> = super::drawing::painted_texts(&harness)
+        .into_iter()
+        .filter(|painted| painted.text == NOTE)
+        .collect();
+    assert_eq!(notes.len(), 2);
+    for note in notes {
+        let line = theme.line_height(note.format.font_id.size);
+        let lines = note.rect.height() / line;
+        assert!(lines > 1.5, "{lines} lines");
+        assert!(
+            (lines - lines.round()).abs() < 0.01,
+            "{lines} lines of {line} px"
+        );
+    }
 }

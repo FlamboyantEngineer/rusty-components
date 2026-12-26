@@ -10,17 +10,18 @@ description, validation and dirty state. The picker vocabulary (`PickerOption`,
 `PickerSection`, `PickerEntry`) is shared with the other pickers.
 
 Not ported: remote search through a loader (`loadItems`, paging, search delay; the caller filters
-`items` from the typed text and sets `loading` instead), list virtualization (the list scrolls
-within 320 px), custom option content, shortcuts and tooltips on options, the composed
-input/content parts, native form reset and the typed-text value of `ComboboxField`.
+`items` from the typed text and sets `loading` instead), custom option content, shortcuts and
+tooltips on options, the composed input/content parts, native form reset, the typed-text value of
+`ComboboxField` and focus on the input as it first shows (`autoFocus`, UIC-COMBOBOX-5.7).
 
 ## RC-COMBOBOX-1 Field
 
 - **1.1** The field frame holds the chips of a multiple combobox, a search glyph for the `Search`
-  variant and the text input, then the busy indicator and the clear button when they apply, and
-  the button that opens the list ("Show suggestions", not a tab stop). The input is a combobox
-  named by `label`, reporting whether the list is open, the highlighted option as its active
-  descendant, busy while loading and invalid when marked.
+  variant and the text input, then the busy indicator and the clear button when they apply, and the
+  button that opens the list ("Show suggestions", not a tab stop). The input is a combobox one types
+  into, whose text, caret and selection assistive technology reads, named by `label`, reporting
+  whether the list is open, the highlighted option as its active descendant, busy while loading and
+  invalid when marked.
 - **1.2** `size` sets the frame height and the type of the field and of the list's rows; the
   default width is 240 px (`width` changes it).
 - **1.3** Disabled or read-only, the list never opens; read-only draws the dashed inactive frame
@@ -40,6 +41,7 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   assistive technology, only those near the view and the highlighted one, as RC-SELECT-FIELD-3.7.
 - **2.2** `default_items` are filtered by the typed text (labels containing it, ignoring case and
   accents; sections left empty are dropped). `items` are shown as given, for a caller that filters them.
+  Deleting the whole text of a single combobox clears its value.
   `input_value` holds the text outside the combobox.
 - **2.3** The list opens as the reader types (`MenuTrigger::Input`, the default), also on focus
   (`Focus`), or only on Arrow Down, Arrow Up and the button (`Manual`). Opened without typing, the
@@ -50,7 +52,8 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   highlighted option picks it.
 - **2.5** With `allows_custom_value`, typed text stays when the input loses focus or Escape
   closes the list, and no option is chosen: a value whose label the text no longer is becomes
-  `None`, reported as `Clear`. Without it, the input goes back to the chosen label
+  `None`, reported as `Clear`. Text the host set stays the same way, and a value the host sets
+  later shows its label. Without `allows_custom_value`, the input goes back to the chosen label
   or empties.
 - **2.6** An empty list still opens (unless `allows_empty_collection(false)`) and says "No
   results", or "Loading" while loading.
@@ -73,7 +76,8 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   longer one is left. Every insertion completes, also one typed over the added part; deleting
   never does, and text being composed waits for its commit.
 - **3.5** A chip draws its option's icon before its label.
-- **3.7** The combobox remembers the option of every id it picked, and `known_options` names
+- **3.7** The combobox remembers the option of every chosen id it listed or picked, as it was last
+  listed, and `known_options` names
   chosen ids the suggestions do not list; a listed option names an id first.
 
 ## RC-COMBOBOX-4 Option content
@@ -98,5 +102,6 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
 ## RC-COMBOBOX-8 Field
 
 - **8.1** `ComboboxField` names the combobox by its label, describes it, marks the frame dirty
-  while the value differs from the committed one and, when `required`, reports an empty value
+  while the value differs from the committed one (without `.committed(…)`, the first value, or the
+  last one the caller set while the field had no focus) and, when `required`, reports an empty value
   as invalid ("A value is required."), shown as its validation mode allows.

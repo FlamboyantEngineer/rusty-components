@@ -4,10 +4,12 @@ Reference: ui-components `specs/FIELD.md`, `labs/reference/field.css`, `labs/sha
 `Field` lays out a label, a control, a description and a message line; [Text Field](TEXT-FIELD.md)
 builds on it, and a host can hold its own control in it.
 
-Not ported: help buttons, decorations, the field menu (Clear, Reset, Set to default), undo
-history beyond the text box's own, previous values, external
-form errors, asynchronous validators (a caller shows a running check with `pending`), the
-`responsive` label layout and the message tooltip.
+Not ported: decorations, the field menu (Clear, Reset, Set to default), undo history beyond the text
+box's own, previous values, external form errors, asynchronous validators (a caller shows a running
+check with `pending`), the `responsive` label layout, the message tooltip, `Fieldset` (a legend that
+names a group of fields and disables them together, UIC-FIELD-10.1, 10.2), the `pattern` rule for
+text (7.2; a caller checks it with `TextField::validate`) and a caller's own way of counting a
+text's length (7.4).
 
 ## RC-FIELD-1 Layout
 
@@ -36,19 +38,31 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   6 px apart and centred on its first line, named `Help for <label>`; its tooltip shows the
   help, which also describes the button. Every field control takes `help` and `help_button`.
 - **1.9** In a row or a grid cell a field starts at the top of the row, so fields side by side stay
-  level.
+  level, and in a row that wraps a field without room goes to the next line.
 - **1.10** Pressing the label focuses the control, unless the field is disabled. A control of a
   host's own finds the press in `FieldContext::label_pressed`.
+- **1.11** A field, and every other widget that edits a value of the caller's, marks its `response`
+  changed in the frames its own `changed` tells of, as egui's widgets do.
+- **1.12** `size` sets the height of a control's frame (20, 24, 28 or 32 px), and a row of small
+  controls or avatars is no taller than they are.
+- **1.13** A disabled field leaves its label, description and message at full strength, and so its
+  text control (RC-FIELD-2.1). A color field's swatch keeps its color. What dims by itself
+  while disabled (a check box, a switch, a button, a code editor's source) still does. In a
+  disabled `Ui` a field looks the same: it takes egui's fade off itself, and a control of a host's
+  own in it draws its disabled look from `Theme`.
 
 ## RC-FIELD-2 Control frame
 
 - **2.1** `paint_control_frame` and `control_frame_shapes` draw a text control's frame: the
   field fill and border at the base radius; the border in the dirty color while dirty (never while
   read-only or disabled, which offer no restore either), danger while invalid, warning while warning, and the focus color while focused; a 1 px focus outline
-  outside the border while focused (shadcn: the focus halo, and a 3 px danger ring while
-  invalid); a dashed border, which follows the corners as every dashed frame does, and the
-  inactive fill while read-only; the inactive fill, dimmed to
-  the disabled opacity, while disabled.
+  outside the border while focused (shadcn: the focus halo, and while invalid without
+  the focus a 3 px danger ring; an invalid control with the focus keeps its danger border under the
+  focus halo, where ui-components' shadcn look keeps the danger ring and shows no focus); a dashed border, which follows the corners as every dashed frame does, and the
+  inactive fill while read-only or disabled. A disabled control keeps its border at full strength
+  and draws its text and icons muted; the shadcn look of the text field, input, textarea, input
+  group, select and combobox fades the control as a whole to the disabled opacity instead, as its
+  stylesheets do.
 
 ## RC-FIELD-3 Validation
 
@@ -65,6 +79,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **3.4** The message shows under the control in the danger color while invalid, the warning
   color while warning, muted italic while pending; it describes the control, which is marked
   invalid while the field is.
+- **3.5** A key that edits nothing (Backspace in an empty text, Delete at its end, a paste of the text
+  it replaces) is no change: it reports none and shows no validation.
 
 ## RC-FIELD-6 Typing
 
@@ -97,3 +113,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   popup goes then, as in ui-components: an application that locks its form while it saves gets no
   second save. The value keeps the edit, which `changed` reported. A field whose caller gives
   `committed` is dirty against it once open again, and commits when focus next leaves it.
+- **6.8** Fields that share a label under one parent, such as a billing and a shipping "Name", are
+  independent, as in ui-components: each has its own focus, draft and value. The first takes its id
+  from the label; a repeat adds its number, so its draft follows its place when an earlier one of
+  that label leaves. The same holds for every widget that takes its id from its label or from a
+  default name. Two given the same `id_salt` still are one.

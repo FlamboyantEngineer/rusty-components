@@ -251,5 +251,9 @@ mod tests {
                 MergeChunkKind::Unchanged
             ]
         );
+        // Two changes of one side in one conflict keep the line between them.
+        let joined = merge_three_way("a\nb\nc\nd\n", "A\nb\nC\nd\n", "x\ny\nz\nd\n");
+        assert_eq!(joined[0].kind, MergeChunkKind::Conflict);
+        assert_eq!(joined[0].ours, ["A", "b", "C"]);
     }
 }

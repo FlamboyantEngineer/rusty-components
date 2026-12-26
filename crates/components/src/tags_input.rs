@@ -334,15 +334,9 @@ impl<'a> TagsInput<'a> {
         text(text: &'a mut String) = Some(text);
         /// A hint in the empty input.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// The text that ends a tag besides Enter and a pasted line break; a comma by default.
-    pub fn delimiters(mut self, delimiters: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.rules.delimiters = delimiters.into_iter().map(Into::into).collect();
-        self
-    }
-
-    setters! {
+        /// The text that ends a tag besides Enter and a pasted line break; a comma by default.
+        delimiters(delimiters: impl IntoIterator<Item = impl Into<String>>) => rules.delimiters =
+            delimiters.into_iter().map(Into::into).collect();
         /// The most tags the field takes; a tag past it is refused.
         max_values(max_values: usize) => rules.max_values = Some(max_values);
         /// Accepts a tag equal to one the field already holds.
@@ -360,15 +354,12 @@ impl<'a> TagsInput<'a> {
     }
 
     /// Draws the field and reports what happened.
-    pub fn show(self, ui: &mut Ui) -> TagsInputResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> TagsInputResponse {
+        let (field, salt) = self.options.field(ui);
         let enabled = self.options.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     /// Reads the input's keys and paste before the text edit sees them (RC-TAGS-INPUT-1.4):
@@ -678,6 +669,7 @@ impl<'a> TagsInput<'a> {
             look: &look,
             tone: Tone::Neutral,
             removable: !locked && memory.edit.is_none(),
+            read_only: locked,
             selection_mode: SelectionMode::None,
             enabled,
             wrap_ends: false,
@@ -702,11 +694,13 @@ impl<'a> TagsInput<'a> {
             GAP,
         );
         let mut none = BTreeSet::new();
+        let members = crate::common::access::Members::of(ui);
         let outcome = layout.show(ui, &places, &mut none);
+        let start = Rect::from_min_size(pos2(inner_left, top_left.y + 3.0), egui::Vec2::ZERO);
+        let tags_rect = places.iter().fold(start, |all, place| all.union(*place));
+        members.join(&ui.interact(tags_rect, tags_id, Sense::hover()));
         if let Some(index) = focus_tag {
             if let Some(last) = tags.len().checked_sub(1) {
-                // Reached by a key: the tag shows its focus ring.
-                memory::store(ui.ctx(), tags_id.with("keyed"), true);
                 ui.memory_mut(|m| m.request_focus(layout.tag_id(index.min(last))));
             } else {
                 focus_input = true;

@@ -80,6 +80,8 @@ struct Memory {
     focused: GridSize,
     /// Focus is to go to the focused cell (`autoFocus`, or a key moved it).
     focus: bool,
+    /// The cell under the pointer, previewed once as the pointer comes to it.
+    hovered: Option<GridSize>,
     /// The pass it last drew in.
     pass: u64,
 }
@@ -157,22 +159,18 @@ impl GridSizePicker {
         enabled(enabled: bool) = enabled;
         /// Focuses the first cell each time the picker comes to show.
         auto_focus(auto_focus: bool) = auto_focus;
-    }
-
-    /// Names the picker's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
+        /// Names the picker's kept state; its label by default.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(id_salt));
     }
 
     /// Draws the picker.
     pub fn show(self, ui: &mut Ui) -> GridSizeResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let id = ui.make_persistent_id(
             self.id_salt
-                .unwrap_or_else(|| egui::IdSalt::new(&self.label)),
+                .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label)),
         );
         let cell_id = |size: GridSize| id.with(("cell", size.rows, size.columns));
         let first = GridSize::new(1, 1);
@@ -184,13 +182,16 @@ impl GridSizePicker {
                 preview: first,
                 focused: first,
                 focus: self.auto_focus,
+                hovered: None,
                 pass,
             });
         memory.pass = pass;
-        // Bounds that shrink clamp the preview and the focused cell for good.
-        memory.preview = memory.preview.clamp_to(self.max);
-        memory.focused = memory.focused.clamp_to(self.max);
+        // Bounds that shrink clamp the preview and the focused cell for good, with its focus.
         let had_focus = ui.memory(|m| m.has_focus(cell_id(memory.focused)));
+        let focused = memory.focused.clamp_to(self.max);
+        memory.focus |= had_focus && focused != memory.focused;
+        memory.preview = memory.preview.clamp_to(self.max);
+        memory.focused = focused;
 
         // The keys move the focused cell and the preview from the focused cell.
         if had_focus && enabled {
@@ -248,10 +249,12 @@ impl GridSizePicker {
             }
         });
 
+        let members = crate::common::access::Members::of(ui);
         let mut selected = None;
+        let mut hovered = None;
         let mut painter = ui.painter().clone();
         if !enabled {
-            painter.multiply_opacity(tokens.disabled_opacity);
+            painter.multiply_opacity(theme.disabled_opacity());
         }
         let corner = CornerRadius::same(tokens.radius_xs.round() as u8);
         for row in 1..=shown.rows {
@@ -277,7 +280,11 @@ impl GridSizePicker {
                 cell_response.describe(&|| WidgetInfo::labeled(Role::Cell, enabled, &name));
                 if enabled {
                     if cell_response.hovered() {
-                        memory.preview = size;
+                        // One that merely rests here leaves the preview to the keys.
+                        if memory.hovered != Some(size) {
+                            memory.preview = size;
+                        }
+                        hovered = Some(size);
                     }
                     focus_clicked(&cell_response);
                     if cell_response.has_focus() && !is_focused {
@@ -317,10 +324,12 @@ impl GridSizePicker {
                 }
             }
         }
+        members.join(&response);
         if memory.focus && enabled {
             ui.memory_mut(|m| m.request_focus(cell_id(memory.focused)));
         }
         memory.focus = false;
+        memory.hovered = hovered;
 
         // The readout, hidden from assistive technology: the cells name the size.
         painter.text(

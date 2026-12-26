@@ -7,7 +7,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{focus_visible, galley, paint_focus_halo, setters},
+    common::{focus_visible, galley, memory, paint_focus_halo, setters},
 };
 
 /// Where a step stands (`data-status`).
@@ -68,20 +68,12 @@ impl Step {
         }
     }
 
-    /// A muted line after the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    /// Its own status, which wins on every step but the current one, where only `Error` does
-    /// (`Current` is ignored: the list's current step is the only current one).
-    pub fn status(mut self, status: StepStatus) -> Self {
-        self.status = Some(status).filter(|status| *status != StepStatus::Current);
-        self
-    }
-
     setters! {
+        /// A muted line after the label.
+        description(description: impl Into<String>) = description.into();
+        /// Its own status, which wins on every step but the current one, where only `Error` does
+        /// (`Current` is ignored: the list's current step is the only current one).
+        status(status: StepStatus) = Some(status).filter(|status| *status != StepStatus::Current);
         /// Shows "Optional" after the label.
         optional(optional: bool) = optional;
         /// A glyph in place of the number while the step is upcoming or current.
@@ -206,9 +198,45 @@ impl Steps {
                 } else {
                     self.horizontal_list(ui, &statuses, current, &mut action);
                 }
+                self.hand_focus_on(ui, &statuses, current);
             })
             .response;
+        crate::common::access::placed(&response);
         StepsResponse { response, action }
+    }
+
+    /// Gives the focus of a step that was pressed, and as the current one is no button, to the
+    /// nearest step that is, one before it first (RC-FOCUS-1.5).
+    fn hand_focus_on(&self, ui: &Ui, statuses: &[StepStatus], current: Option<usize>) {
+        let key = ui.scope_id().with("focused-step");
+        let id_of = |index: usize| ui.scope_id().with(("step", index));
+        let focused = ui.memory(egui::Memory::focused);
+        let held = (0..self.items.len()).find(|&index| focused == Some(id_of(index)));
+        let left = memory::load::<usize>(ui.ctx(), key);
+        // egui takes the focus of the step as it draws it without a press.
+        if let (None, Some(left)) = (focused, left)
+            && current == Some(left)
+        {
+            let takes = |&index: &usize| {
+                let settled = statuses.get(index).is_some_and(|status| status.settled());
+                let enabled = self.items.get(index).is_some_and(|step| step.enabled);
+                index != left && settled && enabled
+            };
+            let mut nearest = (0..left).rev().chain(left..self.items.len());
+            if let Some(next) = nearest.find(takes)
+                && self.pressable
+                && self.enabled
+            {
+                ui.memory_mut(|memory| memory.request_focus(id_of(next)));
+            }
+        }
+        match held {
+            Some(index) => {
+                memory::store_if_changed(ui.ctx(), key, index);
+            }
+            None if left.is_some() => ui.data_mut(|data| data.remove::<usize>(key)),
+            None => {}
+        }
     }
 
     fn horizontal_list(
@@ -453,20 +481,16 @@ impl Steps {
         };
         painter.circle_filled(center, 10.0, fill);
         if status == StepStatus::Skipped {
-            let points: Vec<egui::Pos2> = (0..=48)
-                .map(|step| {
-                    let angle = step as f32 / 48.0 * std::f32::consts::TAU;
-                    center + vec2(angle.cos(), angle.sin()) * 9.5
-                })
-                .collect();
-            painter.extend(egui::Shape::dashed_line(
-                &points,
-                Stroke::new(1.0, border),
-                3.0,
-                2.0,
-            ));
+            let ring = Rect::from_center_size(center, Vec2::splat(19.0));
+            painter.extend(crate::common::dashed_pill(ring, Stroke::new(1.0, border)));
         } else {
-            painter.circle_stroke(center, 10.0 - width / 2.0, Stroke::new(width, border));
+            crate::common::paint_ring(
+                painter,
+                center,
+                10.0,
+                egui::Color32::TRANSPARENT,
+                Stroke::new(width, border),
+            );
         }
         let glyph = match status {
             StepStatus::Complete => Some(Glyph::Check),

@@ -39,6 +39,9 @@ pub struct Theme {
     /// Whether the Geist weights are installed; [`Theme::font`] falls back to the proportional
     /// family until they are.
     pub weights: bool,
+    /// Read in a disabled `Ui` egui dims: its widgets do not dim theirs again. A `Ui` whose
+    /// `disabled_alpha` is 1 is not dimmed, and its widgets draw their own disabled look.
+    dimmed: bool,
 }
 
 impl Theme {
@@ -55,6 +58,7 @@ impl Theme {
             dark,
             tokens,
             weights: true,
+            dimmed: false,
         }
     }
 
@@ -64,6 +68,7 @@ impl Theme {
         let (flavor, weights) = installed(ui.ctx());
         Self {
             weights,
+            dimmed: !ui.is_enabled() && ui.visuals().disabled_alpha() < 1.0,
             ..Self::new(flavor, ui.visuals().dark_mode)
         }
     }
@@ -195,14 +200,40 @@ impl Theme {
         Self::mix(self.canvas(), tone, amount)
     }
 
-    /// `color` at `--ref-disabled-opacity`.
+    /// The opacity a disabled widget draws at: `--ref-disabled-opacity`, or 1 in a disabled `Ui`
+    /// egui dims as a whole, so that a widget is dimmed once (RC-THEME-2.5).
+    pub fn disabled_opacity(&self) -> f32 {
+        if self.dimmed {
+            1.0
+        } else {
+            self.tokens.disabled_opacity
+        }
+    }
+
+    /// `color` at the [disabled opacity](Self::disabled_opacity).
     pub fn disabled(&self, color: Color32) -> Color32 {
-        color.gamma_multiply(self.tokens.disabled_opacity)
+        color.gamma_multiply(self.disabled_opacity())
+    }
+
+    /// The color of a mark on a fill of a disabled control, dimmed with it: CSS fades the finished
+    /// picture, so what lies on the fill is mixed with the canvas behind the control, not made
+    /// see-through over a fill already dimmed (RC-THEME-2.6).
+    pub fn disabled_on(&self, mark: Color32) -> Color32 {
+        Self::mix(self.canvas(), mark, self.tokens.disabled_opacity)
     }
 
     /// `color`, [dimmed](Self::disabled) unless `enabled`.
     pub fn faded(&self, color: Color32, enabled: bool) -> Color32 {
         if enabled { color } else { self.disabled(color) }
+    }
+
+    /// `mark` on a control's fill, [dimmed with it](Self::disabled_on) unless `enabled`.
+    pub fn faded_on(&self, mark: Color32, enabled: bool) -> Color32 {
+        if enabled {
+            mark
+        } else {
+            self.disabled_on(mark)
+        }
     }
 }
 

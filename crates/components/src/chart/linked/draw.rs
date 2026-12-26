@@ -16,7 +16,7 @@ use crate::chart::frame::{self, RefAxis, Side};
 use crate::chart::path;
 use crate::chart::viewport::{self, Axis, AxisScale, ViewState};
 use crate::chart::{XValue, series_color};
-use crate::common::{focus_visible, galley};
+use crate::common::{dashed_line, focus_visible, galley};
 use crate::menu::{Menu, context_menu};
 
 mod rows;
@@ -274,7 +274,7 @@ fn gutters(
         right -= width;
         let axis = y_axis(channel, linked, plot);
         let shown = |value: f64| channel.y_scale.forward(value).unwrap_or(0.0);
-        let current = (shown(axis.domain.0), shown(axis.domain.1));
+        let mut current = (shown(axis.domain.0), shown(axis.domain.1));
         let home = channel.home();
         let home = (shown(home.0), shown(home.1));
         let response = ui.interact(
@@ -302,12 +302,24 @@ fn gutters(
                 );
                 let bound = (home.0.min(current.0), home.1.max(current.1));
                 let (span, full) = (wanted.1 - wanted.0, bound.1 - bound.0);
-                if span >= full {
-                    set_shown(linked, channel, bound, home);
+                let zoomed = if span >= full {
+                    Some(bound)
                 } else if span > full * viewport::DEEPEST {
                     // Rounding can leave `bound.1 - span` a hair below `bound.0`.
                     let start = wanted.0.clamp(bound.0, (bound.1 - span).max(bound.0));
-                    set_shown(linked, channel, (start, start + span), home);
+                    Some((start, start + span))
+                } else {
+                    None
+                };
+                if let Some(zoomed) = zoomed {
+                    set_shown(linked, channel, zoomed, home);
+                    // A drag of this axis starts or goes on from the zoomed range.
+                    current = zoomed;
+                    if let Some(drag) = &mut linked.y_drag
+                        && drag.channel == channel.id
+                    {
+                        (drag.start, drag.from) = (zoomed, pos.y);
+                    }
                 }
             }
         }
@@ -914,20 +926,9 @@ pub(super) fn paint_lane(
         let place = |x: f64, value: f64| Some(pos2(axis.map(x)?, y.map(value)?));
         if linked.shows(&channel.id, Layer::Band) {
             let fill = color.gamma_multiply(if overlay { 0.12 } else { 0.15 });
-            let limits: Vec<Option<(Pos2, Pos2)>> = window
-                .iter()
-                .map(|s| {
-                    let (lower, upper) = s.limits?;
-                    Some((place(s.x, lower)?, place(s.x, upper)?))
-                })
-                .collect();
-            painter.add(path::strip(thin_edges(&limits, columns), fill));
-            let band: Vec<Option<(Pos2, Pos2)>> = channel
-                .band_window(axis.domain)
-                .iter()
-                .map(|(x, lower, upper)| Some((place(*x, *lower)?, place(*x, *upper)?)))
-                .collect();
-            painter.add(path::strip(thin_edges(&band, columns), fill));
+            for edges in envelopes(channel, window, axis.domain, place) {
+                painter.add(path::strip(thin_edges(&edges, columns), fill));
+            }
         }
         if linked.shows(&channel.id, Layer::Baseline)
             && let Some(level) = channel.baseline.and_then(|level| y.map(level))
@@ -954,8 +955,9 @@ pub(super) fn paint_lane(
                 .iter()
                 .filter_map(|(x, value)| place(*x, *value))
                 .collect();
-            painter.extend(Shape::dashed_line(
-                &inside_dashes(thin_dense(&points, columns), plot),
+            painter.extend(dashed_line(
+                painter.clip_rect(),
+                &thin_dense(&points, columns),
                 Stroke::new(1.5, reference_color(chart, theme, color)),
                 DASH.0,
                 DASH.1,
@@ -992,7 +994,14 @@ pub(super) fn paint_lane(
                     && let Some(reading) = channel.sample_at(x, axis.scale)
                     && let (Some(px), Some(py)) = (axis.map(x), y.map(reading.y))
                 {
-                    painter.circle_stroke(pos2(px, py), 5.0, Stroke::new(3.0, theme.focus()));
+                    // `r={5}`, whose edge of 2 px straddles it.
+                    crate::common::paint_ring(
+                        &painter,
+                        pos2(px, py),
+                        6.0,
+                        Color32::TRANSPARENT,
+                        Stroke::new(2.0, theme.focus()),
+                    );
                 }
             }
         }
@@ -1074,6 +1083,33 @@ fn thin(line: &[Pos2]) -> Vec<Pos2> {
     path::decimate(line, |point| point.x.floor(), |point| f64::from(point.y))
 }
 
+/// The edges of the envelopes `channel` has over `window`, its samples in view: their limits, then
+/// its acceptance band. A channel without one lists nothing for it.
+fn envelopes(
+    channel: &LinkedChannel,
+    window: &[Sample],
+    domain: (f64, f64),
+    place: impl Fn(f64, f64) -> Option<Pos2>,
+) -> Vec<Vec<Option<(Pos2, Pos2)>>> {
+    let edge = |x, lower, upper| Some((place(x, lower)?, place(x, upper)?));
+    let mut envelopes = Vec::new();
+    if channel.has_limits {
+        let limits = window.iter().map(|s| {
+            let (lower, upper) = s.limits?;
+            edge(s.x, lower, upper)
+        });
+        envelopes.push(limits.collect());
+    }
+    if !channel.band.is_empty() {
+        let band = channel.band_window(domain).iter();
+        envelopes.push(
+            band.map(|(x, lower, upper)| edge(*x, *lower, *upper))
+                .collect(),
+        );
+    }
+    envelopes
+}
+
 /// An envelope's `(lower, upper)` edges, thinned per pixel column when dense on a plot `columns`
 /// wide: within each unbroken run, the edges either limit keeps (UIC-CHART-15.1), with a break
 /// between runs.
@@ -1097,35 +1133,6 @@ fn thin_edges(edges: &[Option<(Pos2, Pos2)>], columns: f32) -> Vec<Option<(Pos2,
         thinned.extend(kept.into_iter().map(|(_, edge)| Some(edge)));
     }
     thinned
-}
-
-/// A dashed line's points with the parts well outside `plot` cut away, so a deep zoom dashes the
-/// plot's width only. The start moves by whole dash periods, so the dashes stay where they were.
-fn inside_dashes(mut line: Vec<Pos2>, plot: Rect) -> Vec<Pos2> {
-    let period = DASH.0 + DASH.1;
-    let (left, right) = (plot.min.x - period, plot.max.x + period);
-    if let [a, b, ..] = line[..]
-        && a.x < left
-        && b.x > a.x
-    {
-        let length = a.distance(b);
-        let before = length * (left - a.x) / (b.x - a.x);
-        let skipped = (before / period).floor() * period;
-        if skipped > 0.0
-            && skipped < length
-            && let Some(first) = line.first_mut()
-        {
-            *first = a + (b - a) * (skipped / length);
-        }
-    }
-    if let [.., a, b] = line[..]
-        && b.x > right
-        && b.x > a.x
-        && let Some(end) = line.last_mut()
-    {
-        *end = a + (b - a) * ((right - a.x) / (b.x - a.x)).max(0.0);
-    }
-    line
 }
 
 /// A channel's fixed points: labelled circles that select their readout row. Returns where their
@@ -1191,9 +1198,11 @@ fn points(
         } else {
             Stroke::new(1.0, color)
         };
-        painter.circle(
+        // `r={3.5}`, whose edge straddles it.
+        crate::common::paint_ring(
+            &painter,
             centre,
-            4.0,
+            3.5 + ring.width / 2.0,
             color
                 .gamma_multiply(0.2)
                 .blend(theme.canvas().gamma_multiply(0.8)),
@@ -1228,6 +1237,27 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
         .filter(|(_, distance)| *distance <= SNAP)
         .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)))
         .map_or(raw, |(x, _)| x)
+}
+
+/// Where a line at `value` goes when it is asked to `raw`: inside the view, at the sample near
+/// there. Snapping never moves it back past where it was.
+fn snap_ahead(
+    chart: &LinkedLineChart,
+    lanes: &[Lane],
+    axis: &Axis,
+    extent: (f64, f64),
+    (value, raw): (f64, f64),
+) -> f64 {
+    let raw = raw
+        .clamp(extent.0, extent.1)
+        .clamp(axis.domain.0, axis.domain.1);
+    let channels = lanes.iter().flat_map(|lane| lane.channels.iter().copied());
+    let snapped = snap(chart, &channels.collect::<Vec<_>>(), raw, axis);
+    if (snapped - value) * (raw - value) > 0.0 {
+        snapped
+    } else {
+        raw
+    }
 }
 
 /// The cursors and markers: draggable, focusable sliders across every plot (RC-CHART-15.2).
@@ -1291,17 +1321,29 @@ pub(super) fn lines(
             let response = drag::primary(ui.interact(strip, handle, sense))
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
             if place == 0 {
-                let span = (scale.forward(axis.domain.1).unwrap_or(1.0)
-                    - scale.forward(axis.domain.0).unwrap_or(0.0))
-                .max(f64::MIN_POSITIVE);
-                let percent = (scale.forward(value).unwrap_or(0.0)
-                    - scale.forward(axis.domain.0).unwrap_or(0.0))
-                    / span
-                    * 100.0;
-                let text = slider_text(chart, value, lanes, linked);
+                let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
+                let start = shown(axis.domain.0);
+                let span =
+                    (scale.forward(axis.domain.1).unwrap_or(1.0) - start).max(f64::MIN_POSITIVE);
+                let percent = |value: f64| (shown(value) - start) / span * 100.0;
+                // A step is the hundredth of the view an arrow key moves.
+                let reach = access::Adjustable {
+                    min: 0.0,
+                    max: 100.0,
+                    step: 1.0,
+                };
+                let mut now = value;
+                if let Some(asked) = reach.asked(&response, percent(value)) {
+                    let raw = scale.back(start + span * asked / 100.0);
+                    now = snap_ahead(chart, lanes, axis, extent, (value, raw));
+                    linked.move_mark(&mark, now);
+                    linked.selected = Some(key.clone());
+                }
+                let text = slider_text(chart, now, lanes, linked);
                 access::widget_info(&response, &|| {
-                    WidgetInfo::slider(true, percent, mark.0.name(&short))
+                    WidgetInfo::slider(true, percent(now), mark.0.name(&short))
                 });
+                reach.describe(&response, percent(now));
                 access::accesskit_node(ui.ctx(), slider_id, &mut |node| {
                     node.set_value(text.clone());
                 });
@@ -1481,32 +1523,21 @@ fn move_by_keys(
     let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
     let span = shown(axis.domain.1) - shown(axis.domain.0);
     let (left, right, shift, home, end, delete) = ui.input(|input| {
+        let held = input.modifiers;
+        let free = !(held.alt || held.ctrl || held.command);
         (
-            input.key_pressed(Key::ArrowLeft),
-            input.key_pressed(Key::ArrowRight),
-            input.modifiers.shift,
-            input.key_pressed(Key::Home),
-            input.key_pressed(Key::End),
+            free && input.key_pressed(Key::ArrowLeft),
+            free && input.key_pressed(Key::ArrowRight),
+            held.shift,
+            free && input.key_pressed(Key::Home),
+            free && input.key_pressed(Key::End),
             input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace),
         )
     });
     let step = span * if shift { 0.1 } else { 0.01 };
     let target = if left || right {
-        let raw = scale
-            .back(shown(value) + if left { -step } else { step })
-            .clamp(extent.0, extent.1)
-            .clamp(axis.domain.0, axis.domain.1);
-        let channels: Vec<usize> = lanes
-            .iter()
-            .flat_map(|lane| lane.channels.clone())
-            .collect();
-        let snapped = snap(chart, &channels, raw, axis);
-        // Snapping never moves the line back past where it was.
-        Some(if (snapped - value) * (raw - value) > 0.0 {
-            snapped
-        } else {
-            raw
-        })
+        let raw = scale.back(shown(value) + if left { -step } else { step });
+        Some(snap_ahead(chart, lanes, axis, extent, (value, raw)))
     } else if home {
         Some(axis.domain.0.max(extent.0))
     } else if end {
@@ -1564,21 +1595,72 @@ mod tests {
         assert_eq!(runs[1], vec![pos2(2.0, 8.0), pos2(3.0, 7.0)]);
     }
 
-    // RC-CHART-15.1: a deep zoom dashes the plot's width only, and the dashes stay in phase.
+    // RC-CHART-15.1: a deep zoom dashes the plot only, along either axis, and the dashes stay in
+    // phase.
     #[test]
     fn dashes_are_bounded_and_keep_their_phase() {
         let plot = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 50.0));
-        let line = vec![pos2(-1.0e6, 10.0), pos2(1.0e6, 10.0)];
-        let cut = inside_dashes(line.clone(), plot);
-        let skipped = cut[0].x - line[0].x;
-        assert!(skipped > 0.0 && (skipped % 8.0).abs() < 1e-3, "{skipped}");
-        assert!(cut[0].x <= -8.0 && cut[0].x > -16.0, "{:?}", cut[0]);
-        assert_eq!(cut[1], pos2(108.0, 10.0));
-        let dashes = Shape::dashed_line(&cut, Stroke::new(1.0, Color32::RED), DASH.0, DASH.1);
-        assert!(dashes.len() <= 16, "{}", dashes.len());
-        // A line inside the plot is left alone.
-        let inside = vec![pos2(0.0, 1.0), pos2(50.0, 2.0), pos2(100.0, 3.0)];
-        assert_eq!(inside_dashes(inside.clone(), plot), inside);
+        let stroke = Stroke::new(1.0, Color32::RED);
+        let dashes = |line: &[Pos2]| {
+            let shapes = dashed_line(plot, line, stroke, DASH.0, DASH.1);
+            let ends = shapes.into_iter().map(|shape| {
+                let Shape::LineSegment { points, .. } = shape else {
+                    panic!("no dash: {shape:?}");
+                };
+                points
+            });
+            ends.collect::<Vec<_>>()
+        };
+        for (from, to) in [
+            (pos2(-1.0e6, 10.0), pos2(1.0e6, 10.0)),
+            (pos2(10.0, -1.0e6), pos2(10.0, 1.0e6)),
+        ] {
+            let drawn = dashes(&[from, to]);
+            assert!((8..=20).contains(&drawn.len()), "{}", drawn.len());
+            for [start, end] in drawn {
+                let phase = (start.distance(from) + 1.0) % 8.0 - 1.0;
+                assert!(phase.abs() < 0.2, "{start:?}");
+                assert!((start.distance(end) - 5.0).abs() < 0.1, "{start:?}");
+            }
+        }
+        // Around a corner and across it, as egui dashes the whole path.
+        let path = [
+            pos2(0.0, 1.0),
+            pos2(50.0, 2.0),
+            pos2(50.0, 40.0),
+            pos2(90.0, 3.0),
+        ];
+        let whole = Shape::dashed_line(&path, stroke, DASH.0, DASH.1);
+        let drawn = dashes(&path);
+        assert_eq!(drawn.len(), whole.len());
+        for (dash, whole) in drawn.iter().zip(&whole) {
+            let whole = whole.visual_bounding_rect();
+            let dash = Shape::line_segment(*dash, stroke).visual_bounding_rect();
+            assert!(
+                dash.min.distance(whole.min) < 0.01,
+                "{dash:?} is not {whole:?}"
+            );
+            assert!(
+                dash.max.distance(whole.max) < 0.01,
+                "{dash:?} is not {whole:?}"
+            );
+        }
+    }
+
+    // RC-CHART-15.1: a channel without limits or a band lists none of its samples for them.
+    #[test]
+    fn a_channel_without_limits_lists_no_edges() {
+        let samples: Vec<Sample> = (0..100).map(|i| sample(f64::from(i), 1.0)).collect();
+        let edges = |channel: &LinkedChannel| {
+            let place = |x: f64, y: f64| Some(pos2(x as f32, y as f32));
+            let envelopes = envelopes(channel, &samples, (0.0, 99.0), place);
+            envelopes.iter().map(Vec::len).collect::<Vec<_>>()
+        };
+        let plain = LinkedChannel::new("a", "Alpha", [(0.0, 1.0), (99.0, 1.0)]);
+        assert_eq!(edges(&plain), Vec::<usize>::new());
+        assert_eq!(edges(&plain.band([(0.0, 0.0, 2.0), (99.0, 0.0, 2.0)])), [2]);
+        let limited = LinkedChannel::with_limits("a", "Alpha", [(0.0, 1.0, 0.0, 2.0)]);
+        assert_eq!(edges(&limited), [100]);
     }
 
     // RC-CHART-15.1: sparse envelopes keep every edge and break where a limit is missing; a dense

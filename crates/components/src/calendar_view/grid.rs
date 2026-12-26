@@ -114,13 +114,13 @@ fn covers(days: &[Date], segment: &Segment, focus: Date) -> bool {
 }
 
 /// The grid's frame, named by the period on show (RC-CALENDAR-VIEW-4.1).
-fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Rect {
+fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Response {
     let (frame, response) = ui.allocate_exact_size(size, Sense::hover());
     let name = title.to_owned();
     response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
     let radius = rusty_theme::radius(run.theme.tokens.radius);
     ui.painter().rect_filled(frame, radius, run.theme.canvas());
-    frame
+    response
 }
 
 /// A column header, named by its weekday or day in full.
@@ -165,7 +165,9 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         })
         .collect();
     let total = header_height + laid.iter().map(|week| week.5).sum::<f32>();
-    let frame = grid_frame(ui, run, vec2(width, total), title);
+    let grid = grid_frame(ui, run, vec2(width, total), title);
+    let members = crate::common::access::Members::of(ui);
+    let frame = grid.rect;
     let painter = ui.painter().clone();
     let header = Rect::from_min_size(frame.min, vec2(width, header_height));
     painter.rect_filled(
@@ -214,6 +216,11 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         }
         for ((column, day), cell) in days.iter().enumerate().zip(&cells) {
             let rect = cell.rect;
+            if column > 0 {
+                // Under the events, which cross from day to day in one piece.
+                let line = Stroke::new(1.0, border);
+                ui.painter().vline(rect.min.x + 0.5, rect.y_range(), line);
+            }
             let outside = day.month_start(0) != month;
             paint_number(
                 ui,
@@ -270,14 +277,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             let drawn = Drawn::bar(&segment, days, rect, TimeText::Start, false);
             event::paint_preview(ui, run, &drawn);
         }
-        for (column, response) in cells.iter().enumerate() {
-            if column > 0 {
-                ui.painter().vline(
-                    response.rect.min.x + 0.5,
-                    response.rect.y_range(),
-                    Stroke::new(1.0, border),
-                );
-            }
+        for response in &cells {
             if focus_visible(response) {
                 paint_focus_inset(ui.painter(), response.rect, CornerRadius::ZERO, &theme);
             }
@@ -291,6 +291,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     let radius = rusty_theme::radius(tokens.radius);
     ui.painter()
         .rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+    members.join(&grid);
 }
 
 /// A crowded day's `+n more` button, opening every event of the day (RC-CALENDAR-VIEW-2.4).
@@ -359,7 +360,9 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     // `.ui-calendar-view__all-day { min-height: 24px; padding: 2px 0; gap: 2px }`.
     let all_day_height = (lanes as f32 * LANE + 2.0).max(24.0) + note_height;
     let total = header_height + all_day_height + TIMED_HEIGHT;
-    let frame = grid_frame(ui, run, vec2(width, total), title);
+    let grid = grid_frame(ui, run, vec2(width, total), title);
+    let members = crate::common::access::Members::of(ui);
+    let frame = grid.rect;
     let header = Rect::from_min_size(frame.min, vec2(width, header_height));
     let radius = rusty_theme::radius(tokens.radius);
     ui.painter().rect_filled(
@@ -451,6 +454,14 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             );
         }
     }
+    // The grid's lines lie under the events, which cross them in one piece.
+    let line = Stroke::new(1.0, border);
+    let painter = ui.painter();
+    painter.hline(frame.x_range(), header.max.y - 0.5, line);
+    painter.hline(frame.x_range(), timed_top - 0.5, line);
+    for column in 0..days.len() {
+        painter.vline(column_left(column) + 0.5, frame.y_range(), line);
+    }
     let bars_top = pos2(frame.min.x + GUTTER, all_day_top + 2.0 + note_height);
     for segment in &segments {
         let rect = bar_rect(bars_top, column_width, segment);
@@ -508,23 +519,11 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         }
     }
     let painter = ui.painter();
-    painter.hline(
-        frame.x_range(),
-        header.max.y - 0.5,
-        Stroke::new(1.0, border),
-    );
-    painter.hline(frame.x_range(), timed_top - 0.5, Stroke::new(1.0, border));
-    for column in 0..days.len() {
-        painter.vline(
-            column_left(column) + 0.5,
-            frame.y_range(),
-            Stroke::new(1.0, border),
-        );
-    }
     for response in &cells {
         if focus_visible(response) {
             paint_focus_inset(painter, response.rect, CornerRadius::ZERO, &theme);
         }
     }
     painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+    members.join(&grid);
 }

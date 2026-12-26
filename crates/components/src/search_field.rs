@@ -60,6 +60,8 @@ pub struct SearchField<'a> {
     width: Option<f32>,
     pending: bool,
     read_only: bool,
+    /// It searches what the widget around it shows, so a locked form leaves it usable.
+    of_view: bool,
     enabled: bool,
     clear_label: Option<String>,
     clear_text: Option<String>,
@@ -106,6 +108,7 @@ impl<'a> SearchField<'a> {
             width: None,
             pending: false,
             read_only: false,
+            of_view: false,
             enabled: true,
             clear_label: None,
             clear_text: None,
@@ -129,15 +132,8 @@ impl<'a> SearchField<'a> {
         /// The box's size: `md` for toolbars and panels, `sm` and `xs` for dense chrome
         /// (RC-SEARCH-FIELD-1.2).
         size(size: Size) = size;
-    }
-
-    /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
-    setters! {
+        /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
+        width(width: f32) = crate::layout::bound(width);
         /// Shows a busy indicator after the query while results load (RC-SEARCH-FIELD-2.3).
         pending(pending: bool) = pending;
         /// Shows the query without letting it change.
@@ -151,11 +147,14 @@ impl<'a> SearchField<'a> {
         /// Checks the query; an error marks it invalid, a warning only advises
         /// (RC-SEARCH-FIELD-2.2).
         validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
+        /// Names the box's kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
-    /// Names the box's kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
+    /// Marks the search of a widget's own list, which changes only what is shown: it stays usable
+    /// in a locked form (RC-FORM-1.13).
+    pub(crate) fn of_view(mut self) -> Self {
+        self.of_view = true;
         self
     }
 
@@ -165,14 +164,16 @@ impl<'a> SearchField<'a> {
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright(self, ui: &mut Ui) -> SearchFieldResponse {
+    fn show_upright(mut self, ui: &mut Ui) -> SearchFieldResponse {
+        self.read_only |= !self.of_view && crate::form::read_only(ui);
         let salt = self
             .id_salt
-            .unwrap_or_else(|| IdSalt::new(("search-field", &self.label)));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, ("search-field", &self.label)));
         let enabled = self.enabled && ui.is_enabled();
         // `.ui-search-field { width: 240px; max-width: 100% }`.
         let width = self.width.unwrap_or(240.0).min(ui.available_width());
-        ui.add_enabled_ui(enabled, |ui| match self.layout {
+        crate::common::wrap_for(ui, width);
+        let content = |ui: &mut Ui| match self.layout {
             SearchLabelLayout::ControlOnly => {
                 let id = ui.make_persistent_id(salt);
                 let (response, _) = self.control(ui, id, width, enabled);
@@ -194,6 +195,12 @@ impl<'a> SearchField<'a> {
                     })
                     .inner
             }
+        };
+        crate::common::enabled_ui(ui, enabled, |ui| {
+            if !enabled {
+                crate::common::undim(ui);
+            }
+            content(ui)
         })
         .inner
     }
@@ -247,8 +254,7 @@ impl<'a> SearchField<'a> {
             pos2(rect.min.x + 8.0 + glyph_side / 2.0, rect.center().y),
             vec2(glyph_side, glyph_side),
         );
-        let glyph_color = theme.faded(theme.muted(), enabled);
-        Glyph::MagnifyingGlass.paint(ui.painter(), glyph_rect, glyph_color);
+        Glyph::MagnifyingGlass.paint(ui.painter(), glyph_rect, theme.muted());
 
         let show_clear = editable && !self.value.is_empty();
         // The clear button fits inside the frame: `calc(var(--ref-control-height) - 6px)`.
@@ -288,7 +294,6 @@ impl<'a> SearchField<'a> {
         let look = BareText {
             color: Some(color),
             placeholder: self.placeholder.as_deref(),
-            placeholder_color: (!enabled).then(|| theme.disabled(theme.muted())),
             enabled,
             locked: self.read_only,
             frame: Some(rect),
@@ -326,7 +331,8 @@ impl<'a> SearchField<'a> {
                 Some(text) => Button::new(text.as_str()).size(Size::Xs),
                 None => Button::icon(Glyph::XMark, clear_name.as_str()).size(Size::Xs),
             }
-            .variant(Variant::Ghost);
+            .variant(Variant::Ghost)
+            .height(button_side);
             let clear = ui
                 .push_id(id.with("clear"), |ui| ui.put(clear_rect, button))
                 .inner;

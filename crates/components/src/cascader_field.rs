@@ -25,7 +25,7 @@ use crate::{
     },
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    fit::{TYPEAHEAD_PAUSE, Typeahead},
     list_view::AUTO_VIRTUALIZE_ROWS,
     overlay::{height_left, left_popup},
     picker::{LevelLook, PickerOption, RowLook, field_popup, option_row, status_row},
@@ -77,15 +77,9 @@ impl CascaderOption {
         icon(icon: Glyph) = Some(icon);
         /// Disables the option.
         disabled(disabled: bool) = disabled;
-    }
-
-    /// Makes the option a branch holding `children`.
-    pub fn children(mut self, children: impl IntoIterator<Item = CascaderOption>) -> Self {
-        self.children = Some(children.into_iter().collect());
-        self
-    }
-
-    setters! {
+        /// Makes the option a branch holding `children`.
+        children(children: impl IntoIterator<Item = CascaderOption>) =
+            Some(children.into_iter().collect());
         /// Makes the option a branch whose children load when it first opens.
         has_children(has_children: bool) = has_children;
         /// Marks the children's load as failed.
@@ -220,17 +214,13 @@ impl<'a> CascaderField<'a> {
         options(options: &'a [CascaderOption]) => items = options;
         /// The trigger's text without a value; "Select an option" by default.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> CascaderFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> CascaderFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
@@ -239,7 +229,7 @@ impl<'a> CascaderField<'a> {
         });
         let outcome = response.inner;
         CascaderFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             open_changed: outcome.open_changed,
             open: outcome.open,
@@ -879,19 +869,16 @@ impl<'a> CascaderField<'a> {
                 && let Some(active) = memory.active.get(parent)
             {
                 *moves = Some(Move::Focus(parent, active.clone()));
-            } else if let Some(at) = memory.typeahead.step(
-                ui,
-                TYPEAHEAD_PAUSE,
-                TypeaheadFold::Lowercase,
-                index,
-                options.len(),
-                |at| {
-                    options
-                        .get(at)
-                        .filter(|option| !option.disabled)
-                        .map(|option| option.label.as_str())
-                },
-            ) && at != index
+            } else if let Some(at) =
+                memory
+                    .typeahead
+                    .step(ui, TYPEAHEAD_PAUSE, index, options.len(), |at| {
+                        options
+                            .get(at)
+                            .filter(|option| !option.disabled)
+                            .map(|option| option.label.as_str())
+                    })
+                && at != index
                 && let Some(target) = options.get(at)
             {
                 *moves = Some(Move::Focus(level, target.id.clone()));

@@ -83,7 +83,7 @@ pub(crate) fn math_tokens(text: &str, tokens: &[MessageToken]) -> MathTokens {
 
 /// Appends a token for each math span of `run`, which starts at byte `start` of the text the
 /// tokens belong to, and the math it stands for (RC-COMMENT-THREAD-3.7).
-pub(crate) fn append_math(
+fn append_math(
     run: &str,
     start: usize,
     tokens: &mut Vec<MessageToken>,

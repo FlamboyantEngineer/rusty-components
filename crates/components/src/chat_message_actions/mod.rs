@@ -240,7 +240,8 @@ impl<'a> ChatMessageActions<'a> {
         react(react: bool) = react;
     }
 
-    /// The emoji React offers; the reaction bar's quick emoji by default.
+    /// Emoji offered in a row above the emoji picker React opens, such as [`crate::QUICK_EMOJI`];
+    /// none by default.
     pub fn quick_emoji<S: Into<String>>(mut self, emoji: impl IntoIterator<Item = S>) -> Self {
         self.quick_emoji = Some(emoji.into_iter().map(Into::into).collect());
         self
@@ -304,7 +305,8 @@ impl<'a> ChatMessageActions<'a> {
         let mut run = None;
         let size = self.size;
         let muted = theme.muted();
-        let inner = row_scope(ui, egui::UiBuilder::new(), egui::Align::Center, |ui| {
+        let row = (size.control_height(theme.tokens), egui::Align::Center);
+        let inner = row_scope(ui, egui::UiBuilder::new(), row, |ui| {
             // `.ui-chat-message-actions { gap: 2px }`
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
             let roves = rove::begin(ui, self.id, rove::Rove::default());

@@ -19,7 +19,7 @@ use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, select_chars};
 use crate::common::{access::Describe as _, setters};
 use crate::{
-    Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
+    Glyph, MatchOptions, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::{focus_visible, press::pressed_on},
     field::{FrameState, ValidationStatus, control_frame_shapes},
     overlay::out_of_sight,
@@ -124,13 +124,36 @@ struct Memory {
     /// The text the reader typed, which filters the list; `None` while the input shows a label
     /// the combobox wrote.
     query: Option<String>,
+    /// A single value as the last pass left it, to tell when the host sets another.
+    left_value: Option<String>,
     open: bool,
     highlight: Option<RowKey>,
     scroll_to_highlight: bool,
     focused: bool,
-    /// The options of the current value, remembered from picks (RC-COMBOBOX-3.7).
+    /// The options of the current value, as they were last listed (RC-COMBOBOX-3.7).
     known: Vec<PickerOption>,
     frame_height: Option<f32>,
+}
+
+impl Memory {
+    /// Remembers `option` as it is listed now, for when a search no longer lists it.
+    fn remember(&mut self, option: &PickerOption) {
+        match self.known.iter_mut().find(|known| known.id == option.id) {
+            Some(known) if known == option => {}
+            Some(known) => known.clone_from(option),
+            None => self.known.push(option.clone()),
+        }
+    }
+
+    /// Remembers the options of the current value, `ids` in `all`, and only those.
+    fn keep_chosen(&mut self, ids: &[String], all: &[PickerEntry]) {
+        self.known.retain(|option| ids.contains(&option.id));
+        for id in ids {
+            if let Some(option) = picker_options(all).find(|option| option.id == *id) {
+                self.remember(option);
+            }
+        }
+    }
 }
 
 /// The source of the suggestions.
@@ -222,22 +245,13 @@ impl<'a> Combobox<'a> {
         Self::new(id_salt, ComboboxValue::Multiple(values))
     }
 
-    /// Suggestions the combobox filters by the typed text (`defaultItems`, RC-COMBOBOX-2.2).
-    pub fn default_items(
-        mut self,
-        entries: impl IntoIterator<Item = impl Into<PickerEntry>>,
-    ) -> Self {
-        self.source = Source::Filtered(entries.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Suggestions shown as given, which the caller filters from the typed text (`items`).
-    pub fn items(mut self, entries: impl IntoIterator<Item = impl Into<PickerEntry>>) -> Self {
-        self.source = Source::Given(entries.into_iter().map(Into::into).collect());
-        self
-    }
-
     setters! {
+        /// Suggestions the combobox filters by the typed text (`defaultItems`, RC-COMBOBOX-2.2).
+        default_items(entries: impl IntoIterator<Item = impl Into<PickerEntry>>) => source =
+            Source::Filtered(entries.into_iter().map(Into::into).collect());
+        /// Suggestions shown as given, which the caller filters from the typed text (`items`).
+        items(entries: impl IntoIterator<Item = impl Into<PickerEntry>>) => source =
+            Source::Given(entries.into_iter().map(Into::into).collect());
         /// Holds the typed text in `text` (`inputValue`); the combobox keeps it otherwise.
         input_value(text: &'a mut String) => input = Some(text);
         /// Names the input (`aria-label`).
@@ -249,7 +263,7 @@ impl<'a> Combobox<'a> {
         /// The size of the field and its list's rows.
         size(size: Size) = size;
         /// The width; 240 pixels by default (`.ui-combobox { width: 240px }`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// `false` disables it.
         enabled(enabled: bool) = enabled;
         /// Shows the value without letting it change.
@@ -284,18 +298,11 @@ impl<'a> Combobox<'a> {
         highlight_matches(highlight: bool) = highlight;
         /// What an empty list says, instead of "No results" (RC-COMBOBOX-5.4).
         empty_state(text: impl Into<String>) = Some(text.into());
-    }
-
-    /// Options that name chosen ids the suggestions do not list now (RC-COMBOBOX-3.7).
-    pub fn known_options(mut self, options: impl IntoIterator<Item = PickerOption>) -> Self {
-        self.known_options = options.into_iter().collect();
-        self
-    }
-
-    /// Controls above the list, such as filters (RC-COMBOBOX-5.5).
-    pub fn list_header(mut self, header: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.list_header = Some(Box::new(header));
-        self
+        /// Options that name chosen ids the suggestions do not list now (RC-COMBOBOX-3.7).
+        known_options(options: impl IntoIterator<Item = PickerOption>) =
+            options.into_iter().collect();
+        /// Controls above the list, such as filters (RC-COMBOBOX-5.5).
+        list_header(header: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(header));
     }
 
     /// The id the input takes, for a field that names it.
@@ -459,11 +466,12 @@ impl Run {
     }
 
     /// Leaving the input or Escape closes the list and puts back the chosen `label`, or
-    /// `keeps_text` that is custom, which takes the place of the option it does not name
-    /// (RC-COMBOBOX-2.5).
+    /// `keeps_text` that is custom, typed here or set by the host, which takes the place of the
+    /// option it does not name (RC-COMBOBOX-2.5).
     fn leave(&mut self, value: &mut ComboboxValue<'_>, label: String, keeps_text: bool) {
         self.open(false, ComboboxOpenChangeReason::Dismiss);
-        if !(keeps_text && self.memory.query.is_some()) {
+        let own_text = self.memory.query.is_some() || holds_own_text(value);
+        if !(keeps_text && own_text) {
             self.memory.query = None;
             self.write(label, ComboboxInputChangeReason::Sync);
         } else if self.text != label {
@@ -516,10 +524,7 @@ impl Run {
         let Some(option) = picker_options(all).find(|option| option.id == picked) else {
             return;
         };
-        let known = &mut self.memory.known;
-        if !known.iter().any(|known| known.id == option.id) {
-            known.push(option.clone());
-        }
+        self.memory.remember(option);
         match value {
             ComboboxValue::Single(value) => {
                 if value.as_deref() != Some(picked.as_str()) {
@@ -560,11 +565,15 @@ impl Run {
 impl Combobox<'_> {
     /// Draws the combobox and its open list.
     pub fn show(self, ui: &mut Ui) -> ComboboxResponse {
-        crate::common::upright(ui, |ui| self.show_upright(ui))
+        let enabled = self.enabled;
+        crate::common::upright(ui, |ui| {
+            crate::common::text_control(ui, enabled, |ui| self.show_upright(ui))
+        })
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(mut self, ui: &mut Ui) -> ComboboxResponse {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
@@ -589,9 +598,8 @@ impl Combobox<'_> {
         };
         let creates = self.allows_create;
         let creatable = |create_text: &str| creates && creatable(create_text, all);
-        // Keep only the remembered options of the current value.
         let ids = self.value.ids();
-        run.memory.known.retain(|option| ids.contains(&option.id));
+        run.memory.keep_chosen(&ids, all);
         let chosen_label = |memory: &Memory, ids: &[String]| -> String {
             match ids.first() {
                 Some(id) if !multiple => name_of(id, all, &self.known_options, &memory.known)
@@ -604,8 +612,14 @@ impl Combobox<'_> {
         if !editable && run.memory.open {
             run.open(false, ComboboxOpenChangeReason::Lock);
         }
+        // A value the host sets takes the place of the text typed before it.
+        if let ComboboxValue::Single(Some(value)) = &self.value
+            && run.memory.left_value.as_ref() != Some(value)
+        {
+            run.memory.query = None;
+        }
         // The input shows the chosen label while the reader is not typing.
-        if run.memory.query.is_none() && !(self.allows_custom_value && !multiple && ids.is_empty())
+        if run.memory.query.is_none() && !(self.allows_custom_value && holds_own_text(&self.value))
         {
             let label = chosen_label(&run.memory, &ids);
             run.write(label, ComboboxInputChangeReason::Sync);
@@ -752,7 +766,7 @@ impl Combobox<'_> {
         let entry_height = entry.min_rect().height();
         let (inserts, commits) = insertion(ui);
         // A composition that ends as it stood changes no text, but completes now.
-        let typed = response.changed() && run.text != before
+        let typed = response.changed()
             || self.completes_inline && commits && editable && response.has_focus();
 
         // Typing (RC-COMBOBOX-2.2, RC-COMBOBOX-3.4).
@@ -769,7 +783,9 @@ impl Combobox<'_> {
 
         // The buttons.
         let mut keep_focus = false;
-        if toggle.clicked() {
+        let asked = crate::common::access::asked_open(ui.ctx(), input_id)
+            .is_some_and(|open| editable && open != run.memory.open);
+        if toggle.clicked() || asked {
             run.toggle();
             keep_focus = true;
         }
@@ -798,8 +814,14 @@ impl Combobox<'_> {
             top_left,
             vec2(width, (entry_height + pad_block * 2.0).max(height)),
         );
-        let query_marks =
-            (self.highlight_matches && !query.is_empty()).then(|| TextMatchQuery::new(&query));
+        let query_marks = (self.highlight_matches && !query.is_empty()).then(|| {
+            // As the filter compares: without accents.
+            let options = MatchOptions {
+                ignore_accents: true,
+                ..MatchOptions::default()
+            };
+            TextMatchQuery::with_options(&query, options)
+        });
         let mut picked_from_list = None;
         if popup_open {
             let listed = list::List {
@@ -894,10 +916,14 @@ impl Combobox<'_> {
             Some(input) => input.clone_from(&run.text),
             None => run.memory.text = Some(run.text.clone()),
         }
+        run.memory.left_value = match &self.value {
+            ComboboxValue::Single(value) => (*value).clone(),
+            ComboboxValue::Multiple(_) => None,
+        };
         let result_open = run.memory.open;
         memory::store(ui.ctx(), id, run.memory);
         ComboboxResponse {
-            response,
+            response: crate::common::marked(response, run.changed.is_some()),
             changed: run.changed,
             input_changed: run.input_changed,
             open_changed: run.open_changed,
@@ -931,11 +957,7 @@ impl Combobox<'_> {
 
     /// The input's text color: muted while it is disabled.
     fn text_color(&self, theme: &Theme, editable: bool) -> egui::Color32 {
-        if editable || self.read_only {
-            theme.text()
-        } else {
-            theme.muted()
-        }
+        crate::common::control_ink(theme, editable || self.read_only)
     }
 
     /// Paints the trailing controls: the toggle, hovered or while the list is `open`, the clear
@@ -954,7 +976,7 @@ impl Combobox<'_> {
         let icon_color = if editable {
             theme.text()
         } else {
-            theme.disabled(theme.muted())
+            theme.muted()
         };
         if toggle.hovered() || open {
             painter.rect_filled(toggle.rect, small_corner(&theme), theme.hover());
@@ -980,8 +1002,8 @@ impl Combobox<'_> {
         }
     }
 
-    /// Assistive technology: a combobox input that reports the list (RC-COMBOBOX-1.1) and, while
-    /// it is `open`, its `active` row.
+    /// Assistive technology: a combobox one types into that reports the list (RC-COMBOBOX-1.1) and,
+    /// while it is `open`, its `active` row.
     fn describe(&self, ui: &Ui, input_id: Id, open: bool, active: Option<Id>) {
         let label = self.label.clone();
         let busy = self.loading;
@@ -989,7 +1011,7 @@ impl Combobox<'_> {
         let read_only = self.read_only;
         let disabled = !self.enabled || !ui.is_enabled();
         accesskit_node(ui.ctx(), input_id, &mut |node| {
-            node.set_role(Role::ComboBox);
+            node.set_role(Role::EditableComboBox);
             if !label.is_empty() {
                 node.set_label(label.clone());
             }
@@ -1012,6 +1034,12 @@ impl Combobox<'_> {
             }
         });
     }
+}
+
+/// Whether the text of a combobox that takes custom text is its own: it picks one option and none
+/// is chosen, so no label takes the text's place.
+fn holds_own_text(value: &ComboboxValue<'_>) -> bool {
+    matches!(value, ComboboxValue::Single(None))
 }
 
 /// Whether a create row offers `text`: no option's label folds to it.

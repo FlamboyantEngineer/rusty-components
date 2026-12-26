@@ -33,11 +33,45 @@ pub(crate) fn watch_area(ui: &Ui, area: Rect, key: Id) {
     }
 }
 
+/// The first control drawn inside `area` that takes focus.
+pub(crate) fn first_in(ui: &Ui, area: Rect) -> Option<Id> {
+    ui.ctx().viewport(|viewport| {
+        let mut widgets = viewport.this_pass.widgets.get_layer(ui.layer_id());
+        widgets
+            .find(|widget| {
+                let takes_focus = widget.enabled && widget.sense.is_focusable();
+                takes_focus && area.contains(widget.rect.center())
+            })
+            .map(|widget| widget.id)
+    })
+}
+
 /// The control inside `area` that holds the focus, for a widget that hands it on by its own rules.
 /// Call it after they drew.
-#[cfg(feature = "data-views")]
 pub(crate) fn focused_in(ui: &Ui, area: Rect) -> Option<Id> {
     held_in(ui, area).map(|held| held.id)
+}
+
+/// Whether the focused control stands in `area`, a place of `ui`'s, by this pass or, where it has
+/// not drawn yet, the last one. A dialog or menu that lies over the area is not in it, nor is what
+/// stands beside the view that `area` runs on out of.
+pub(crate) fn inside(ui: &Ui, area: Option<Rect>) -> bool {
+    let Some(area) = area else {
+        return false;
+    };
+    let focused = ui.memory(egui::Memory::focused);
+    focused
+        .and_then(|focused| ui.ctx().read_response(focused))
+        .is_some_and(|control| {
+            control.layer_id == ui.layer_id() && holds(area, ui.clip_rect(), &control)
+        })
+}
+
+/// Whether `area`, of which `view` shows, holds `control`. One scrolled out of sight itself counts
+/// by its place alone.
+pub(crate) fn holds(area: Rect, view: Rect, control: &Response) -> bool {
+    let seen = control.interact_rect;
+    area.contains_rect(control.rect) && (!seen.is_positive() || view.intersects(seen))
 }
 
 fn held_in(ui: &Ui, area: Rect) -> Option<Held> {
@@ -57,10 +91,11 @@ fn held_in(ui: &Ui, area: Rect) -> Option<Held> {
 
 /// Once the control watched under `key` is gone with its focus, gives the focus to `heir`, else to
 /// the control nearest to where it was inside `area`. Call it after everything in `area` drew.
-pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) {
+/// `false` says that neither is there, which leaves the focus nowhere.
+pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) -> bool {
     let key = key.with("held-focus");
     let Some(held) = memory::load::<Held>(ui.ctx(), key) else {
-        return;
+        return true;
     };
     let focused = ui.memory(egui::Memory::focused);
     let heir = (focused == Some(held.id))
@@ -93,9 +128,10 @@ pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) {
         .flatten();
     match heir {
         // It still holds the focus.
-        None if focused == Some(held.id) => return,
+        None if focused == Some(held.id) => return true,
         Some(Some(heir)) => ui.memory_mut(|memory| memory.request_focus(heir)),
         _ => {}
     }
     ui.data_mut(|data| data.remove::<Held>(key));
+    heir != Some(None)
 }

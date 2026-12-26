@@ -2,14 +2,15 @@
 //! (RC-MESSAGE-COMPOSER-3.12). An image loader installed on the context serves each paste under
 //! [`SCHEME`] from a copy no larger than [`PREVIEW_SIDE`], kept until the host forgets it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::RandomState};
+use std::hash::BuildHasher as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
 use egui::{Color32, ColorImage, Context, Id, Vec2};
 
-use crate::attachment::PASTED_IMAGE_SCHEME as SCHEME;
+use crate::attachment::{PASTED_IMAGE_SCHEME as SCHEME, is_pasted};
 use crate::common::memory;
 
 /// The longest side of the copy an address serves: a thumbnail is at most 480 points wide, and
@@ -19,10 +20,24 @@ const PREVIEW_SIDE: usize = 1024;
 /// At most this many samples across a block of pixels the copy averages into one.
 const SAMPLES: usize = 4;
 
-#[derive(Default)]
 struct PastedImages {
     images: Mutex<HashMap<String, Arc<ColorImage>>>,
+    /// Told apart from the loader of every other run, so that a message saved with an address of
+    /// one run never shows a picture of another.
+    run: u64,
     next: AtomicU64,
+}
+
+impl PastedImages {
+    fn new() -> Self {
+        // In a web page the standard library's keys are the same in every run.
+        let started = jiff::Timestamp::now().as_nanosecond();
+        Self {
+            images: Mutex::default(),
+            run: RandomState::new().hash_one(started),
+            next: AtomicU64::new(0),
+        }
+    }
 }
 
 impl ImageLoader for PastedImages {
@@ -66,18 +81,13 @@ impl ImageLoader for PastedImages {
     }
 }
 
-fn is_pasted(uri: &str) -> bool {
-    uri.strip_prefix(SCHEME)
-        .is_some_and(|rest| rest.starts_with("://"))
-}
-
 /// The context's loader, installed on first use.
 fn loader(ctx: &Context) -> Arc<PastedImages> {
     let id = Id::unique("rusty-components-pasted-images");
     if let Some(loader) = memory::load::<Arc<PastedImages>>(ctx, id) {
         return loader;
     }
-    let loader = Arc::new(PastedImages::default());
+    let loader = Arc::new(PastedImages::new());
     let shared: Arc<PastedImages> = Arc::clone(&loader);
     ctx.add_image_loader(shared);
     memory::store(ctx, id, Arc::clone(&loader));
@@ -88,7 +98,7 @@ fn loader(ctx: &Context) -> Arc<PastedImages> {
 pub(crate) fn register(ctx: &Context, pixels: &Arc<ColorImage>) -> (String, Vec2) {
     let loader = loader(ctx);
     let serial = loader.next.fetch_add(1, Ordering::Relaxed);
-    let uri = format!("{SCHEME}://{serial}.png");
+    let uri = format!("{SCHEME}://{:016x}-{serial}.png", loader.run);
     let copy = preview(pixels);
     if let Ok(mut images) = loader.images.lock() {
         images.insert(uri.clone(), copy);

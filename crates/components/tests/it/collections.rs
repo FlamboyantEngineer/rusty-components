@@ -202,6 +202,10 @@ fn load_more_loads_on_press() {
         load_more_text("Load more", Some(0)),
         "Load more (0 remaining)"
     );
+    assert_eq!(
+        load_more_text("Load more", Some(12_345)),
+        "Load more (12,345 remaining)"
+    );
     let mut harness = Harness::new_ui_state(
         |ui, loads: &mut Loads| {
             let response = LoadMore::new("messages")
@@ -809,24 +813,6 @@ fn painted_lines(harness: &Harness<'_>) -> Vec<(Vec<egui::Pos2>, egui::Stroke)> 
         .collect()
 }
 
-/// The stroked circles painted in the last frame: radius and stroke.
-fn painted_rings(harness: &Harness<'_>) -> Vec<(egui::Pos2, f32, egui::Stroke)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.stroke.width > 0.0
-            {
-                Some((circle.center, circle.radius, circle.stroke))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 // RC-SEGMENTED-BAR-1.3: segments fill with their tone's fill, neutral with the strong border, in
 // spans as wide as their shares; ring arcs stroke with the tone color.
 #[test]
@@ -866,6 +852,7 @@ fn segmented_bar_fills_segments_with_their_tones() {
     assert_eq!(
         arcs,
         [
+            theme.border(),
             Tone::Success.color(&theme),
             Tone::Danger.color(&theme),
             theme.border_strong(),
@@ -909,11 +896,10 @@ fn segmented_bar_sizes_track_ring_and_text() {
         });
         donut.run();
         let scale = ring / 32.0;
-        let base = painted_rings(&donut);
-        assert_eq!(base.len(), 1, "{size:?}: one base ring");
-        let (_, radius, stroke) = base[0];
+        let (track, stroke) = &painted_lines(&donut)[0];
+        let radius = egui::Rect::from_points(track).width() / 2.0;
         assert!(
-            (radius - 13.0 * scale).abs() < 0.01,
+            (radius - 13.0 * scale).abs() < 0.1,
             "{size:?}: radius {radius}"
         );
         assert!(
@@ -936,14 +922,28 @@ fn segmented_rings_sweep_clockwise_from_twelve() {
             ui.add(checks_bar(BarSize::Lg, shape));
         });
         harness.run();
-        let rings = painted_rings(&harness);
-        let (center, base, width) = (rings[0].0, rings[0].1, rings[0].2.width);
+        let mut arcs = painted_lines(&harness);
+        assert_eq!(arcs.len(), 4, "{shape:?}: the track and one arc per share");
+        let (track, line) = arcs.remove(0);
+        let bounds = egui::Rect::from_points(&track);
+        let center = bounds.center();
         assert!(
-            (base - radius).abs() < 0.01 && (width - stroke).abs() < 0.01,
-            "{shape:?}"
+            (bounds.width() / 2.0 - radius).abs() < 0.05 && (line.width - stroke).abs() < 0.01,
+            "{shape:?}: {bounds:?}"
         );
-        let arcs = painted_lines(&harness);
-        assert_eq!(arcs.len(), 3, "{shape:?}: one arc per share");
+        // The track is drawn within its 32 units, where the arcs are.
+        let ctx = &harness.ctx;
+        let shape_of_track = egui::epaint::ClippedShape {
+            clip_rect: egui::Rect::EVERYTHING,
+            shape: egui::Shape::line(track, line),
+            transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
+        };
+        for drawn in ctx.tessellate(vec![shape_of_track], 1.0) {
+            if let egui::epaint::Primitive::Mesh(mesh) = drawn.primitive {
+                let box_of_ring = egui::Rect::from_center_size(center, egui::vec2(34.0, 34.0));
+                assert!(box_of_ring.contains_rect(mesh.calc_bounds()), "{shape:?}");
+            }
+        }
         let first = &arcs[0].0;
         let top = first[0];
         assert!(
@@ -1522,4 +1522,111 @@ fn rc_text_match_2_3_queries_nest_and_override() {
     let query = TextMatchQuery::new("hei");
     assert!(query.matches("Line height"));
     assert!(!query.matches("Line spacing"));
+}
+
+/// The stroked circles painted in the last frame: radius and stroke.
+fn painted_rings(harness: &Harness<'_>) -> Vec<(egui::Pos2, f32, egui::Stroke)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape
+                && circle.stroke.width > 0.0
+            {
+                Some((circle.center, circle.radius, circle.stroke))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-STEPS-1.3: a marker is 20 px across with its edge inside, whatever the width of the edge;
+// egui strokes a circle outside the radius it is given.
+#[test]
+fn step_markers_are_twenty_pixels_across() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_components::Steps::new([
+            rusty_components::Step::new("upload", "Upload"),
+            rusty_components::Step::new("map", "Map"),
+            rusty_components::Step::new("confirm", "Confirm"),
+        ])
+        .current("map")
+        .show(ui);
+    });
+    harness.run();
+    let rings = painted_rings(&harness);
+    assert_eq!(rings.len(), 3);
+    for (_, radius, stroke) in rings {
+        assert_eq!(radius + stroke.width, 10.0, "{stroke:?}");
+    }
+}
+
+// RC-MESSAGE-1.2: a footer that wrapped goes back to the message's end edge once it is short again.
+#[test]
+fn a_footer_that_wrapped_goes_back_to_the_end() {
+    use rusty_components::{Button, Message, MessageAlign};
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(216.0, 300.0))
+        .build_ui_state(
+            |ui, count: &mut usize| {
+                let count = *count;
+                let _ = Message::new("Message from Ada")
+                    .align(MessageAlign::End)
+                    .footer(move |ui| {
+                        for at in 0..count {
+                            let button = Button::new(format!("Copy {at}"));
+                            ui.add_sized(egui::vec2(115.0, 28.0), button);
+                        }
+                    })
+                    .show(ui, |ui| {
+                        ui.label("Hello");
+                    });
+            },
+            1_usize,
+        );
+    harness.run_steps(4);
+    let at_end = harness.rect_of(Role::Button, "Copy 0");
+    assert!(at_end.left() > 80.0, "{at_end:?}");
+    harness.state_mut().clone_from(&3);
+    harness.run_steps(4);
+    assert!(harness.rect_of(Role::Button, "Copy 0").left() < 20.0);
+    harness.state_mut().clone_from(&1);
+    harness.run_steps(6);
+    assert_eq!(harness.rect_of(Role::Button, "Copy 0"), at_end);
+}
+
+// RC-PROSE-TABLE-2.2: the heading row, the footer and the cells of a row header column are strong,
+// the other cells regular. The weights are families of their own only with the theme's fonts.
+#[cfg(feature = "geist")]
+#[test]
+fn prose_table_headers_are_strong() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+        ui.add(
+            ProseTable::new([
+                ProseColumn::new("Planet").row_header(true),
+                ProseColumn::new("Moons"),
+            ])
+            .row(ProseRow::new(["Jupiter", "95"]))
+            .footer(ProseRow::new(["Total", "241"])),
+        );
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let family = |weight| theme.font(theme.tokens.font_size, weight).family;
+    let strong = family(rusty_theme::Weight::Strong);
+    assert_ne!(strong, family(rusty_theme::Weight::Regular));
+    for (text, expected) in [
+        ("Planet", &strong),
+        ("Moons", &strong),
+        ("Jupiter", &strong),
+        ("95", &family(rusty_theme::Weight::Regular)),
+        ("Total", &strong),
+        ("241", &strong),
+    ] {
+        let drawn = painted_text(&harness, text).format.font_id.family;
+        assert_eq!(&drawn, expected, "{text}");
+    }
 }

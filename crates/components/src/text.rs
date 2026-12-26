@@ -4,7 +4,7 @@ use egui::{
     Align2, CursorIcon, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
     WidgetInfo, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::{
     Glyph, Tone,
@@ -63,12 +63,8 @@ impl Link {
         /// Marks a link that leaves the app with a trailing arrow and opens it in a new tab, which its
         /// name says (RC-LINK-1.4).
         external(external: bool) = external;
-    }
-
-    /// The type size; the body size by default.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
-        self
+        /// The type size; the body size by default.
+        font_size(size: f32) => size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
     }
 }
 
@@ -322,13 +318,63 @@ impl Badge {
             (true, Size::Xs | Size::Sm) => 4.0,
             (true, _) => 6.0,
         };
-        (height, padding, font_size, font_size + 2.0)
+        match (theme.flavor, self.size) {
+            // labs/shadcn/badge.css, `[data-size='md']`: `min-height: 1.25rem; padding: 0 8px` in
+            // the xs type, a count's too, with 12 px icons.
+            (Flavor::Shadcn, Size::Md) => (20.0, 8.0, tokens.font_size_xs, tokens.icon_size_sm),
+            (Flavor::Shadcn, Size::Xs | Size::Sm | Size::Lg) | (Flavor::Reference, _) => {
+                (height, padding, font_size, font_size + 2.0)
+            }
+        }
+    }
+
+    /// The padding before a glyph: 6 px at `Md` in the shadcn look, else that of the text.
+    fn start_padding(&self, theme: &Theme, padding: f32) -> f32 {
+        if theme.flavor == Flavor::Shadcn && self.size == Size::Md && self.glyph.is_some() {
+            6.0 // `:has(> .ui-badge__start-icon) { padding-inline-start: 6px }`
+        } else {
+            padding
+        }
+    }
+
+    /// The fill, border and ink in the shadcn look (labs/shadcn/badge.css, RC-BADGE-1.2): no edge
+    /// but an outline badge's, and a toned one's text in its tone.
+    fn shadcn_colors(&self, theme: &Theme) -> (egui::Color32, egui::Color32, egui::Color32) {
+        let clear = egui::Color32::TRANSPARENT;
+        let neutral = self.tone == Tone::Neutral;
+        let tone = self.tone.color(theme);
+        let tone_fill = self.tone.fill(theme);
+        match self.variant {
+            BadgeVariant::Subtle if neutral => (theme.surface(), clear, theme.text()),
+            BadgeVariant::Subtle => {
+                let share = if theme.dark && self.tone == Tone::Danger {
+                    0.2
+                } else {
+                    0.1
+                };
+                (tone_fill.gamma_multiply(share), clear, tone)
+            }
+            BadgeVariant::Solid if neutral => (theme.accent(), clear, theme.on_fill()),
+            BadgeVariant::Solid => (tone_fill, clear, self.tone.on_fill(theme)),
+            BadgeVariant::Outline => (clear, theme.border(), theme.text()),
+            BadgeVariant::Ghost if neutral => (clear, clear, theme.text()),
+            BadgeVariant::Ghost => (clear, clear, tone),
+        }
+    }
+
+    /// Whether the badge is a glyph alone, in the middle of a round badge.
+    fn is_glyph_alone(&self) -> bool {
+        self.text.is_empty() && self.glyph.is_some()
     }
 
     /// The size the badge takes.
     pub(crate) fn desired_size(&self, ui: &Ui) -> Vec2 {
         let theme = Theme::of(ui);
         let (height, padding, font_size, icon) = self.metrics(&theme);
+        if self.is_glyph_alone() {
+            // `.ui-comment-thread__status[data-icon-only] { min-width: 18px; padding: 0 }`.
+            return Vec2::splat(height);
+        }
         let label = galley(
             ui,
             self.text.as_str(),
@@ -339,11 +385,16 @@ impl Badge {
         } else {
             0.0
         };
-        // A count is at least as wide as it is tall (`min-width: 22px`, 18 and 26 px).
-        let min_width = if self.count.is_some() { height } else { 0.0 };
+        // A count is about as wide as it is tall (`min-width: 22px`, 18 and 26 px).
+        let min_width = match (self.count.is_some(), self.size) {
+            (false, _) => 0.0,
+            (true, Size::Md) => 22.0,
+            (true, Size::Xs | Size::Sm | Size::Lg) => height,
+        };
+        let sides = self.start_padding(&theme, padding) + padding;
         // `box-sizing: border-box` with `border: 1px` on both sides.
         vec2(
-            (label.size().x + glyph_width + padding * 2.0 + 2.0).max(min_width),
+            (label.size().x + glyph_width + sides + 2.0).max(min_width),
             height,
         )
     }
@@ -364,6 +415,14 @@ impl Badge {
         let transparent = egui::Color32::TRANSPARENT;
         let counted = self.count.is_some();
         let (fill, border, text) = match self.variant {
+            BadgeVariant::Subtle
+            | BadgeVariant::Solid
+            | BadgeVariant::Outline
+            | BadgeVariant::Ghost
+                if theme.flavor == Flavor::Shadcn =>
+            {
+                self.shadcn_colors(&theme)
+            }
             // `.ui-badge[data-count][data-variant='subtle']`: no border, a muted wash and muted
             // text, or the tone's wash.
             BadgeVariant::Subtle if counted && neutral => (
@@ -398,7 +457,11 @@ impl Badge {
             StrokeKind::Inside,
         );
         // Inside the 1 px border.
-        let mut x = rect.min.x + 1.0 + padding;
+        let mut x = if self.is_glyph_alone() {
+            rect.center().x - icon / 2.0
+        } else {
+            rect.min.x + 1.0 + self.start_padding(&theme, padding)
+        };
         if let Some(glyph) = self.glyph {
             glyph.paint(
                 painter,
@@ -571,7 +634,7 @@ impl Widget for Shortcut {
 pub struct Separator {
     vertical: bool,
     label: Option<String>,
-    spacing: f32,
+    spacing: Option<f32>,
 }
 
 impl Separator {
@@ -580,7 +643,7 @@ impl Separator {
         Self {
             vertical: false,
             label: None,
-            spacing: 8.0,
+            spacing: None,
         }
     }
 
@@ -595,8 +658,15 @@ impl Separator {
     setters! {
         /// A muted label in the middle of a horizontal rule.
         label(label: impl Into<String>) = Some(label.into());
-        /// The space on each side of the rule.
-        spacing(spacing: f32) = spacing;
+    }
+
+    /// The space on each side of the rule: 12 px above and below a horizontal one and 8 px
+    /// beside a vertical one by default.
+    pub fn spacing(mut self, spacing: f32) -> Self {
+        if (0.0..f32::INFINITY).contains(&spacing) {
+            self.spacing = Some(spacing);
+        }
+        self
     }
 }
 
@@ -604,10 +674,14 @@ impl Widget for Separator {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let stroke = Stroke::new(1.0, theme.border());
+        // `margin-block: 12px`, `margin-inline: 8px`.
+        let spacing = self
+            .spacing
+            .unwrap_or(if self.vertical { 8.0 } else { 12.0 });
         if self.vertical {
             let height = ui.available_height().min(ui.spacing().interact_size.y);
             let (rect, response) =
-                ui.allocate_exact_size(vec2(self.spacing, height), Sense::hover());
+                ui.allocate_exact_size(vec2(spacing * 2.0 + 1.0, height), Sense::hover());
             ui.painter().vline(rect.center().x, rect.y_range(), stroke);
             return response;
         }
@@ -618,7 +692,7 @@ impl Widget for Separator {
                 theme.font(theme.tokens.font_size_sm, Weight::Regular),
             )
         });
-        let height = label.as_ref().map_or(1.0, |galley| galley.size().y) + self.spacing * 2.0;
+        let height = label.as_ref().map_or(1.0, |galley| galley.size().y) + spacing * 2.0;
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         // Decoration: AccessKit has no static separator, only the movable bar between panes

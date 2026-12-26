@@ -4,7 +4,7 @@
 //! grid's rows end with their section, the picker's are all as long.
 
 use egui::{
-    Align2, CornerRadius, Frame, Galley, Id, Key, Rect, Response, Sense, Stroke, Ui,
+    Align2, CornerRadius, Frame, Galley, Id, Rect, Response, Sense, Stroke, Ui,
     accesskit::{self, Role},
     text::LayoutJob,
     vec2,
@@ -14,7 +14,7 @@ use rusty_theme::{Theme, Weight};
 use crate::common::access::accesskit_node;
 use crate::common::{memory, paint_focus_inset};
 use crate::fit::one_line_job;
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
+use crate::fit::{Arrows, Step, TYPEAHEAD_PAUSE, Typeahead, step_pressed, step_target};
 use crate::{SearchField, SearchFieldResponse};
 
 /// The message's room around its text: `padding: 16px` in both reference partials.
@@ -41,10 +41,7 @@ pub(crate) fn search(
     auto_focus: bool,
     focused_once: &mut bool,
 ) -> SearchFieldResponse {
-    let search = field
-        .id_salt(id.with("search"))
-        .width(ui.available_width())
-        .show(ui);
+    let search = field.id_salt(id.with("search")).show(ui);
     if auto_focus && !*focused_once {
         search.response.request_focus();
     }
@@ -94,24 +91,15 @@ pub(crate) fn key_target(
     vertical: impl FnOnce(Vertical) -> Option<usize>,
     name: impl Fn(usize) -> Option<String>,
 ) -> Option<usize> {
-    let pressed = |key| ui.input(|input| input.key_pressed(key));
-    if pressed(Key::ArrowLeft) {
-        return at.checked_sub(1);
+    if let Some(step) = step_pressed(ui, Arrows::Horizontal, false) {
+        return step_target(step, at, count, |_| true);
     }
-    if pressed(Key::ArrowRight) {
-        return (at + 1 < count).then_some(at + 1);
-    }
-    if pressed(Key::ArrowUp) {
-        return vertical(Vertical::Up);
-    }
-    if pressed(Key::ArrowDown) {
-        return vertical(Vertical::Down);
-    }
-    if pressed(Key::Home) {
-        return Some(0);
-    }
-    if pressed(Key::End) {
-        return count.checked_sub(1);
+    if let Some(step) = step_pressed(ui, Arrows::Vertical, false) {
+        return vertical(if step == Step::Next {
+            Vertical::Down
+        } else {
+            Vertical::Up
+        });
     }
     // Names are put together only on a pass with typed text.
     if !ui.input(|input| (input.events.iter()).any(|event| matches!(event, egui::Event::Text(_)))) {
@@ -120,14 +108,9 @@ pub(crate) fn key_target(
     let names: Vec<Option<String>> = (0..count).map(name).collect();
     // From the current cell on, wrapping, so the same letter steps through the names.
     typeahead
-        .step(
-            ui,
-            TYPEAHEAD_PAUSE,
-            TypeaheadFold::Lowercase,
-            at,
-            count,
-            |index| names.get(index)?.as_deref(),
-        )
+        .step(ui, TYPEAHEAD_PAUSE, at, count, |index| {
+            names.get(index)?.as_deref()
+        })
         .filter(|&index| index != at)
 }
 

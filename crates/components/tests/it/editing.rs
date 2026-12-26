@@ -794,3 +794,52 @@ fn a_split_keeps_the_caret_before_the_rest() {
     harness.run();
     assert_eq!(input(&harness), "aQ");
 }
+
+// RC-TAGS-INPUT-1.3: a field that allows duplicates takes the same tag twice.
+#[test]
+fn duplicates_are_taken_where_allowed() {
+    for (allowed, expected) in [(false, vec!["red"]), (true, vec!["red", "red"])] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, tags: &mut Vec<String>| {
+                let _ = TagsInput::new("Labels", tags)
+                    .allows_duplicates(allowed)
+                    .show(ui);
+            },
+            vec!["red".to_owned()],
+        );
+        harness.run();
+        harness.focus(Role::TextInput, "Labels").run();
+        harness.type_in(Role::TextInput, "Labels", "red").run();
+        harness.press(Key::Enter).run();
+        assert_eq!(*harness.state(), expected, "{allowed}");
+    }
+}
+
+// RC-TAG-GROUP-1.6: the tags of a read-only group take focus and show what is selected, and
+// nothing removes or selects one.
+#[test]
+fn a_read_only_tag_group_is_read_and_not_changed() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (selection, reports): &mut (BTreeSet<String>, usize)| {
+            let tags = [Tag::new("a", "Alpha"), Tag::new("b", "Beta")];
+            let response = TagGroup::new("Labels")
+                .removable(true)
+                .selection_mode(SelectionMode::Multiple)
+                .read_only(true)
+                .show(ui, &tags, selection);
+            *reports += response.removed.len() + usize::from(response.selection_changed);
+        },
+        (BTreeSet::from(["b".to_owned()]), 0),
+    );
+    harness.run();
+    assert!(!harness.shows(Role::Button, "Remove Alpha"));
+    harness.click(Role::Row, "Alpha").run();
+    assert!(harness.has_focus(Role::Row, "Alpha"));
+    harness.press(Key::Space).run();
+    harness.press(Key::ArrowRight).run();
+    assert!(harness.has_focus(Role::Row, "Beta"));
+    harness.press(Key::Delete).run();
+    let beta = harness.get_by_role_and_label(Role::Row, "Beta");
+    assert_eq!(beta.accesskit_node().is_selected(), Some(true));
+    assert_eq!(*harness.state(), (BTreeSet::from(["b".to_owned()]), 0));
+}

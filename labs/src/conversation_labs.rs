@@ -35,14 +35,14 @@ use rusty_components::{
     set_chat_reaction,
 };
 
-use crate::section::{caption, cycled, section};
+use crate::section::{Later, caption, cycled, log, section};
 
 /// What the conversation samples keep between frames.
 #[derive(Debug, Default)]
 pub struct ConversationState {
     reference_opened: Option<String>,
     posted: Vec<String>,
-    slow_save: Option<(String, f64)>,
+    slow_save: Later<String>,
     fail_next: bool,
     slow_event: Option<String>,
     focus_event: Option<String>,
@@ -50,7 +50,6 @@ pub struct ConversationState {
     mention_asked: Option<(String, f64)>,
     threads: Option<ThreadSamples>,
     transcripts: Option<TranscriptSamples>,
-    chat_event: Option<String>,
     scrollers: Option<ScrollerSamples>,
     composers: Option<ComposerSamples>,
     activity: Option<ActivitySamples>,
@@ -299,9 +298,15 @@ fn sample_mentions() -> Vec<MentionCandidate> {
 }
 
 /// Who `@query` finds: names with a word starting with the query, after a short delay.
-fn search_mentions(asked: &mut Option<(String, f64)>, now: f64, query: &str) -> MentionSearch {
-    match asked {
-        Some((asked, at)) if asked == query && now - *at >= 0.15 => {
+fn search_mentions(
+    ctx: &egui::Context,
+    asked: &mut Option<(String, f64)>,
+    query: &str,
+) -> MentionSearch {
+    const DELAY: f64 = 0.15;
+    let now = ctx.input(|input| input.time);
+    let answer = match asked {
+        Some((asked, at)) if asked == query && now - *at >= DELAY => {
             let lower = query.to_lowercase();
             MentionSearch::Ready(
                 sample_mentions()
@@ -321,7 +326,11 @@ fn search_mentions(asked: &mut Option<(String, f64)>, now: f64, query: &str) -> 
             *asked = Some((query.to_owned(), now));
             MentionSearch::Loading
         }
+    };
+    if matches!(answer, MentionSearch::Loading) {
+        ctx.request_repaint_after_secs(DELAY as f32);
     }
+    answer
 }
 
 /// The comment composer lab.
@@ -346,7 +355,6 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
             }
         },
     );
-    let now = ui.input(|input| input.time);
     section(
         ui,
         "Pending submits",
@@ -354,12 +362,9 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             ui.add(Switch::new(&mut state.fail_next, "Fail the next save"));
             ui.add_space(8.0);
-            let submission = match &state.slow_save {
-                Some((_, started)) if now - started < 1.5 => {
-                    ui.ctx().request_repaint();
-                    Submission::Pending
-                }
-                Some((text, _)) => {
+            let submission = match state.slow_save.take(ui) {
+                None if state.slow_save.is_waiting() => Submission::Pending,
+                Some(text) => {
                     let failed = state.fail_next;
                     state.slow_event = Some(if failed {
                         "The save failed; the draft stays.".to_owned()
@@ -367,7 +372,6 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                         format!("Saved: {text}")
                     });
                     state.fail_next = false;
-                    state.slow_save = None;
                     if failed {
                         Submission::Failed
                     } else {
@@ -383,8 +387,7 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                 .width(420.0)
                 .show(ui);
             if let Some(text) = slow.submitted {
-                state.slow_save = Some((text, now));
-                ui.ctx().request_repaint();
+                state.slow_save = Later::due_in(ui, 1.5, text);
             }
             caption(
                 ui,
@@ -440,8 +443,9 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
         "Mentions",
         "Type @ to mention a person, a group or the assistant: arrows move, Enter or Tab picks, Backspace removes a pill whole.",
         |ui| {
+            let ctx = ui.ctx().clone();
             let mut asked = state.mention_asked.clone();
-            let mut source = |query: &str| search_mentions(&mut asked, now, query);
+            let mut source = |query: &str| search_mentions(&ctx, &mut asked, query);
             let mentioned = CommentComposer::new("lab-mentions")
                 .label("Reply with mentions")
                 .default_value(
@@ -451,9 +455,6 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                 .width(420.0)
                 .show(ui);
             state.mention_asked = asked;
-            if matches!(state.mention_asked, Some((_, at)) if now - at < 0.2) {
-                ui.ctx().request_repaint();
-            }
             if let Some(text) = mentioned.submitted {
                 let people: Vec<String> = parse_mentions(&text)
                     .into_iter()
@@ -515,15 +516,15 @@ impl Reactions {
 
 /// The comment thread lab.
 pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
-    let now = ui.input(|input| input.time);
     let samples = state.threads.get_or_insert_with(ThreadSamples::new);
     section(
         ui,
         "Discussion",
         "A quoted anchor, a resolve button, menus to edit or delete your own comments, reactions, mentions and a reply box.",
         |ui| {
+            let ctx = ui.ctx().clone();
             let mut asked = samples.thread_asked.clone();
-            let mut source = |query: &str| search_mentions(&mut asked, now, query);
+            let mut source = |query: &str| search_mentions(&ctx, &mut asked, query);
             let reactions = Reactions::take(
                 &samples.discussion,
                 &mut samples.reactions,
@@ -542,9 +543,6 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 .show(ui);
             (samples.reactions, samples.recent_emoji) = reactions.into_inner();
             samples.thread_asked = asked;
-            if matches!(samples.thread_asked, Some((_, at)) if now - at < 0.2) {
-                ui.ctx().request_repaint();
-            }
             if let Some(text) = thread.replied {
                 samples.discussion.push(
                     ThreadComment::new(
@@ -920,7 +918,7 @@ struct TranscriptSamples {
     escape: bool,
     history: Vec<Sample>,
     older_left: usize,
-    loading_since: Option<f64>,
+    loading: Later<()>,
     highlight: Option<String>,
     long: Vec<Sample>,
     long_items: Vec<ChatSequenceItem>,
@@ -1038,7 +1036,7 @@ impl TranscriptSamples {
             escape: false,
             history,
             older_left: 2,
-            loading_since: None,
+            loading: Later::default(),
             highlight: None,
             long,
             long_items,
@@ -1099,13 +1097,7 @@ fn transcript_rows(
 }
 
 /// Draws one row of a grouped sequence.
-fn draw_row(
-    ui: &mut Ui,
-    row: &TranscriptRow,
-    item: &ChatSequenceItem,
-    samples: &mut [Sample],
-    events: &mut Vec<String>,
-) {
+fn draw_row(ui: &mut Ui, row: &TranscriptRow, item: &ChatSequenceItem, samples: &mut [Sample]) {
     match item {
         ChatSequenceItem::Date { date, .. } => {
             ui.add(ChatDateSeparator::new(date.clone(), NOW));
@@ -1185,10 +1177,10 @@ fn draw_row(
                 toggle_reaction(&mut sample.reactions, &emoji, on);
             }
             if copied {
-                events.push(format!("Copied {id}."));
+                log(ui, format!("Copied {id}."));
             }
             if let Some(quoted) = out.quote_pressed {
-                events.push(format!("Quote pressed: {quoted}."));
+                log(ui, format!("Quote pressed: {quoted}."));
             }
         }
     }
@@ -1204,7 +1196,6 @@ const REPLY: &str = "Sounds good. Shape it gently, keep the seam underneath, and
 pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
     let now = ui.input(|input| input.time);
     let samples = state.transcripts.get_or_insert_with(TranscriptSamples::new);
-    let mut events = Vec::new();
     section(
         ui,
         "Follow and anchor",
@@ -1237,7 +1228,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 .height(380.0)
                 .show(ui, |ui, row| {
                     if let Some(item) = items.get(row.index) {
-                        draw_row(ui, row, item, chat, &mut events);
+                        draw_row(ui, row, item, chat);
                     }
                 });
             if let Some(read) = out.read {
@@ -1301,29 +1292,24 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
         "History, unread and highlight",
         "Scroll to the top: older messages load after a short delay and the messages in view stay put. The unread bar jumps to the first unread message; Highlight scrolls a message to the middle and focuses it.",
         |ui| {
-            if let Some(since) = samples.loading_since {
-                if now - since > 1.0 {
-                    samples.loading_since = None;
-                    samples.older_left -= 1;
-                    let batch = samples.older_left;
-                    let older: Vec<Sample> = (0..10)
-                        .map(|n| {
-                            let who = Some(*cycled(&["Ben Okafor", "Chloe Martin", ME], n));
-                            Sample::new(
-                                format!("o{batch}-{n}"),
-                                who,
-                                minutes_ago(
-                                    800 - i64::try_from(batch).unwrap_or(0) * 100
-                                        + i64::try_from(n).unwrap_or(0) * 6,
-                                ),
-                                format!("Older message {n} from batch {batch}."),
-                            )
-                        })
-                        .collect();
-                    samples.history.splice(0..0, older);
-                } else {
-                    ui.ctx().request_repaint();
-                }
+            if samples.loading.take(ui).is_some() {
+                samples.older_left -= 1;
+                let batch = samples.older_left;
+                let older: Vec<Sample> = (0..10)
+                    .map(|n| {
+                        let who = Some(*cycled(&["Ben Okafor", "Chloe Martin", ME], n));
+                        Sample::new(
+                            format!("o{batch}-{n}"),
+                            who,
+                            minutes_ago(
+                                800 - i64::try_from(batch).unwrap_or(0) * 100
+                                    + i64::try_from(n).unwrap_or(0) * 6,
+                            ),
+                            format!("Older message {n} from batch {batch}."),
+                        )
+                    })
+                    .collect();
+                samples.history.splice(0..0, older);
             }
             ui.horizontal(|ui| {
                 if ui.add(Button::new("Highlight message 12")).clicked() {
@@ -1338,17 +1324,17 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
             let history = &mut samples.history;
             let out = ChatTranscript::new("lab-history", &entries)
                 .has_older(samples.older_left > 0)
-                .loading_older(samples.loading_since.is_some())
+                .loading_older(samples.loading.is_waiting())
                 .first_unread(Some("h18"))
                 .highlighted(samples.highlight.as_deref())
                 .height(360.0)
                 .show(ui, |ui, row| {
                     if let Some(item) = items.get(row.index) {
-                        draw_row(ui, row, item, history, &mut events);
+                        draw_row(ui, row, item, history);
                     }
                 });
-            if out.load_older && samples.loading_since.is_none() {
-                samples.loading_since = Some(now);
+            if out.load_older && !samples.loading.is_waiting() {
+                samples.loading = Later::due_in(ui, 1.0, ());
                 ui.ctx().request_repaint();
             }
         },
@@ -1475,7 +1461,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 .show(ui)
                 .clicked()
             {
-                events.push("Quote pressed.".to_owned());
+                log(ui, "Quote pressed.".to_owned());
             }
         },
     );
@@ -1492,7 +1478,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 .height(320.0)
                 .show(ui, |ui, row| {
                     if let Some(item) = items.get(row.index) {
-                        draw_row(ui, row, item, long, &mut events);
+                        draw_row(ui, row, item, long);
                     }
                 });
             ui.add_space(12.0);
@@ -1514,12 +1500,6 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 });
         },
     );
-    if let Some(event) = events.pop() {
-        state.chat_event = Some(event);
-    }
-    if let Some(event) = &state.chat_event {
-        caption(ui, event);
-    }
 }
 
 /// The message scroller samples' conversation and the reply being streamed.
@@ -1718,7 +1698,7 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
 #[derive(Debug)]
 struct ComposerSamples {
     sent: Vec<String>,
-    pending_until: Option<f64>,
+    reply: Later<()>,
     queued: Vec<String>,
     approval: String,
     search: bool,
@@ -1739,7 +1719,7 @@ impl ComposerSamples {
     fn new() -> Self {
         Self {
             sent: Vec::new(),
-            pending_until: None,
+            reply: Later::default(),
             queued: Vec::new(),
             approval: "ask".to_owned(),
             search: false,
@@ -1798,7 +1778,7 @@ pub(crate) fn approval_options() -> Vec<ComposerOption> {
             .description("Make changes, then report."),
         ComposerOption::new("locked", "Read only")
             .glyph(Glyph::LockClosed)
-            .disabled(Some("Not allowed in this room.")),
+            .disabled(true, Some("Not allowed in this room.")),
     ]
 }
 
@@ -1829,7 +1809,7 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
                     .items(vec![
                         ComposerMenuItem::new("notes", "Notebook"),
                         ComposerMenuItem::new("archive", "Archive")
-                            .disabled(Some("Sign in to use the archive.")),
+                            .disabled(true, Some("Sign in to use the archive.")),
                     ]),
             ],
         ),
@@ -1863,18 +1843,11 @@ pub(crate) fn sample_clipboard(ui: &mut Ui, enabled: &mut bool) -> fn() -> Vec<C
 
 /// The message composer lab.
 pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
-    let now = ui.input(|input| input.time);
     let samples = state.composers.get_or_insert_with(ComposerSamples::new);
-    if samples.pending_until.is_some_and(|until| now >= until) {
-        samples.pending_until = None;
-        if !samples.queued.is_empty() {
-            let next = samples.queued.remove(0);
-            samples.sent.push(next);
-            samples.pending_until = Some(now + 4.0);
-        }
-    }
-    if samples.pending_until.is_some() {
-        ui.ctx().request_repaint();
+    if samples.reply.take(ui).is_some() && !samples.queued.is_empty() {
+        let next = samples.queued.remove(0);
+        samples.sent.push(next);
+        samples.reply = Later::due_in(ui, 4.0, ());
     }
     section(
         ui,
@@ -1884,7 +1857,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             let clipboard = sample_clipboard(ui, &mut samples.paste_samples);
             let options = approval_options();
             let sections = composer_sections(samples.plan);
-            let pending = samples.pending_until.is_some();
+            let pending = samples.reply.is_waiting();
             let attachments = samples.attachments.clone();
             let mut removed = None;
             let mut search = samples.search;
@@ -1936,18 +1909,18 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                     samples.event = Some(format!("Queued: {text}"));
                 } else {
                     samples.sent.push(text);
-                    samples.pending_until = Some(now + 4.0);
+                    samples.reply = Later::due_in(ui, 4.0, ());
                     samples.event = Some("Sent; the reply runs for 4 s.".to_owned());
                 }
                 samples.attachments.clear();
             }
             if let Some(message) = out.submitted_now {
                 samples.sent.push(describe_message(&message));
-                samples.pending_until = Some(now + 4.0);
+                samples.reply = Later::due_in(ui, 4.0, ());
                 samples.event = Some("Stopped the reply and sent at once.".to_owned());
             }
             if out.stopped {
-                samples.pending_until = None;
+                samples.reply = Later::default();
                 samples.event = Some("Stopped the reply.".to_owned());
             }
             if out.attach || !out.dropped.is_empty() {
@@ -2359,7 +2332,6 @@ pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
 struct ToolSamples {
     calls: Vec<ToolCallData>,
     rows: Vec<ToolCallData>,
-    events: Vec<String>,
 }
 
 fn tool_call(
@@ -2484,7 +2456,6 @@ impl ToolSamples {
         Self {
             calls: vec![search, ask, running, failed, denied, weather],
             rows,
-            events: Vec::new(),
         }
     }
 }
@@ -2498,9 +2469,7 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
         "A finished call opens to its arguments and result; a call that asks for approval is open with Approve, Deny (with a reason) and Always allow. Ctrl+Enter approves and Escape moves to Deny while focus is in the card.",
         |ui| {
             if ui.add(Button::new("Reset")).clicked() {
-                let events = std::mem::take(&mut samples.events);
                 *samples = ToolSamples::new();
-                samples.events = events;
             }
             ui.add_space(8.0);
             for index in 0..samples.calls.len() {
@@ -2531,7 +2500,7 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
                     None
                 };
                 if let Some((decision, reason, status)) = decision {
-                    samples.events.push(format!("{}: {decision:?}", call.id));
+                    log(ui, format!("{}: {decision:?}", call.id));
                     let Some(call) = samples.calls.get_mut(index) else {
                         continue;
                     };
@@ -2543,17 +2512,6 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
                 }
                 ui.add_space(8.0);
             }
-            caption(
-                ui,
-                &format!(
-                    "Decisions: {}",
-                    if samples.events.is_empty() {
-                        "none yet".to_owned()
-                    } else {
-                        samples.events.join(", ")
-                    }
-                ),
-            );
         },
     );
     section(
@@ -2579,7 +2537,6 @@ struct PartsSamples {
     work: Vec<ChatPart>,
     streaming: bool,
     expansion: ChatPartsExpansion,
-    events: Vec<String>,
 }
 
 fn sample_source(title: &str, site: &str, url: Option<&str>, snippet: &str) -> ChatSource {
@@ -2743,33 +2700,32 @@ impl PartsSamples {
             work,
             streaming: true,
             expansion: ChatPartsExpansion::default(),
-            events: Vec::new(),
         }
     }
 }
 
 /// Records what a message's parts reported.
-fn record_parts(events: &mut Vec<String>, message: &str, response: &ChatPartsResponse) {
+fn record_parts(ui: &Ui, message: &str, response: &ChatPartsResponse) {
     if let Some(target) = &response.approved {
-        events.push(format!("{message}: approved {}", target.part_id));
+        log(ui, format!("{message}: approved {}", target.part_id));
     }
     if let Some((target, denial)) = &response.denied {
-        events.push(format!(
-            "{message}: denied {} ({:?})",
-            target.part_id, denial.reason
-        ));
+        log(
+            ui,
+            format!("{message}: denied {} ({:?})", target.part_id, denial.reason),
+        );
     }
     if let Some(target) = &response.always_allowed {
-        events.push(format!("{message}: always allowed {}", target.part_id));
+        log(ui, format!("{message}: always allowed {}", target.part_id));
     }
     if let Some(id) = &response.retried_attachment {
-        events.push(format!("{message}: retry {id}"));
+        log(ui, format!("{message}: retry {id}"));
     }
     if let Some(applied) = &response.applied_code {
-        events.push(format!("{message}: apply {:?}", applied.code));
+        log(ui, format!("{message}: apply {:?}", applied.code));
     }
     if let Some(link) = &response.clicked_link {
-        events.push(format!("{message}: followed {link}"));
+        log(ui, format!("{message}: followed {link}"));
     }
 }
 
@@ -2787,7 +2743,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             let parts = samples.answer.clone();
             let response = ChatParts::new("answer", &parts).show(ui);
-            record_parts(&mut samples.events, "answer", &response);
+            record_parts(ui, "answer", &response);
         },
     );
     section(
@@ -2819,7 +2775,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
                 .apply_code(None)
                 .retries_attachments(true)
                 .show(ui);
-            record_parts(&mut samples.events, "reply", &response);
+            record_parts(ui, "reply", &response);
         },
     );
     section(
@@ -2830,9 +2786,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
             ui.horizontal(|ui| {
                 ui.add(Switch::new(&mut samples.streaming, "Streaming"));
                 if ui.add(Button::new("Reset")).clicked() {
-                    let events = std::mem::take(&mut samples.events);
                     *samples = PartsSamples::new();
-                    samples.events = events;
                 }
             });
             ui.add_space(8.0);
@@ -2844,7 +2798,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
                 .always_allowable(true)
                 .expansion(&mut samples.expansion)
                 .show(ui);
-            record_parts(&mut samples.events, "work", &response);
+            record_parts(ui, "work", &response);
             let decision = if response.approved.is_some() {
                 Some((ApprovalDecision::Approved, ToolCallStatus::Running))
             } else if response.denied.is_some() {
@@ -2866,17 +2820,6 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
                     }
                 }
             }
-            caption(
-                ui,
-                &format!(
-                    "Events: {}",
-                    if samples.events.is_empty() {
-                        "none yet".to_owned()
-                    } else {
-                        samples.events.join(", ")
-                    }
-                ),
-            );
         },
     );
 }
@@ -2889,7 +2832,6 @@ struct QuestionSamples {
     sending: Option<(usize, Vec<ChatQuestionAnswer>, f64)>,
     fail_next: bool,
     failed: Option<usize>,
-    events: Vec<String>,
 }
 
 impl QuestionSamples {
@@ -2957,7 +2899,6 @@ impl QuestionSamples {
             sending: None,
             fail_next: false,
             failed: None,
-            events: Vec::new(),
         }
     }
 }
@@ -2992,9 +2933,7 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
                     "Refuse the next request",
                 ));
                 if ui.add(Button::new("Reset")).clicked() {
-                    let events = std::mem::take(&mut samples.events);
                     *samples = QuestionSamples::new();
-                    samples.events = events;
                 }
             });
             ui.add_space(8.0);
@@ -3018,29 +2957,16 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
                 .request(request)
                 .show(ui);
             if let Some(answers) = response.submitted {
-                samples
-                    .events
-                    .push(format!("submitted {} answers", answers.len()));
+                log(ui, format!("submitted {} answers", answers.len()));
                 samples.failed = None;
                 samples.sending = Some((0, answers, now + 1.2));
             }
             if response.dismissed {
-                samples.events.push("dismissed".to_owned());
+                log(ui, "dismissed".to_owned());
                 if let Some(card) = samples.cards.first_mut() {
                     card.status = ChatQuestionStatus::Dismissed;
                 }
             }
-            caption(
-                ui,
-                &format!(
-                    "Events: {}",
-                    if samples.events.is_empty() {
-                        "none yet".to_owned()
-                    } else {
-                        samples.events.join(", ")
-                    }
-                ),
-            );
         },
     );
     section(
@@ -3072,7 +2998,6 @@ struct ActionMessage {
 struct ActionSamples {
     assistant: Vec<ActionMessage>,
     people: Vec<ActionMessage>,
-    events: Vec<String>,
     slow_delete: bool,
     deleting: Option<(String, f64)>,
     rating: Option<ChatFeedbackRating>,
@@ -3120,7 +3045,6 @@ impl ActionSamples {
                 ),
             ],
             people,
-            events: Vec::new(),
             slow_delete: true,
             deleting: None,
             rating: None,
@@ -3144,7 +3068,6 @@ fn action_message(
     message: &mut ActionMessage,
     assistant_chat: bool,
     delete_request: Submission,
-    events: &mut Vec<String>,
 ) -> ChatMessageActionsResponse {
     let own = message.sent;
     let mut actions = ChatMessageActions::new(("lab-actions", message.id))
@@ -3214,20 +3137,23 @@ fn action_message(
         if let Some(next) = set_chat_reaction(&message.reactions, &change) {
             message.reactions = next;
         }
-        events.push(format!(
-            "{} {emoji} on {}",
-            if on { "reacted" } else { "took back" },
-            message.id
-        ));
+        log(
+            ui,
+            format!(
+                "{} {emoji} on {}",
+                if on { "reacted" } else { "took back" },
+                message.id
+            ),
+        );
     }
     if out.copied {
-        events.push(format!("copied {}", message.id));
+        log(ui, format!("copied {}", message.id));
     }
     if out.replied {
-        events.push(format!("reply to {}", message.id));
+        log(ui, format!("reply to {}", message.id));
     }
     if out.edited {
-        events.push(format!("edit {}", message.id));
+        log(ui, format!("edit {}", message.id));
     }
     if let Some(feedback) = &out.feedback {
         let rating = match feedback.rating {
@@ -3242,7 +3168,7 @@ fn action_message(
         if let Some(comment) = &feedback.comment {
             text = format!("{text}: \"{comment}\"");
         }
-        events.push(text);
+        log(ui, text);
     }
     out
 }
@@ -3255,7 +3181,7 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
         if now >= at {
             samples.deleting = None;
             samples.people.retain(|m| m.id != id);
-            samples.events.push(format!("deleted {id}"));
+            log(ui, format!("deleted {id}"));
         } else {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs_f64(at - now));
@@ -3278,14 +3204,17 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
                 .show(ui);
             if let Some(feedback) = out.feedback {
                 samples.rating = feedback.rating;
-                samples.events.push(format!(
-                    "bar rated {}",
-                    match feedback.rating {
-                        Some(ChatFeedbackRating::Up) => "good",
-                        Some(ChatFeedbackRating::Down) => "bad",
-                        None => "cleared",
-                    }
-                ));
+                log(
+                    ui,
+                    format!(
+                        "bar rated {}",
+                        match feedback.rating {
+                            Some(ChatFeedbackRating::Up) => "good",
+                            Some(ChatFeedbackRating::Down) => "bad",
+                            None => "cleared",
+                        }
+                    ),
+                );
             }
             for (fired, name) in [
                 (out.copied, "copy"),
@@ -3294,11 +3223,11 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
                 (out.deleted, "delete"),
             ] {
                 if fired {
-                    samples.events.push(format!("bar {name}"));
+                    log(ui, format!("bar {name}"));
                 }
             }
             if let Some(emoji) = out.reacted {
-                samples.events.push(format!("bar reacted {emoji}"));
+                log(ui, format!("bar reacted {emoji}"));
             }
         },
     );
@@ -3309,7 +3238,7 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             ui.set_max_width(620.0);
             for message in &mut samples.assistant {
-                action_message(ui, message, true, Submission::Idle, &mut samples.events);
+                action_message(ui, message, true, Submission::Idle);
                 ui.add_space(16.0);
             }
         },
@@ -3330,7 +3259,7 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
                 } else {
                     Submission::Idle
                 };
-                let out = action_message(ui, message, false, request, &mut samples.events);
+                let out = action_message(ui, message, false, request);
                 if out.deleted {
                     confirmed = Some(message.id.to_owned());
                 }
@@ -3341,26 +3270,13 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
                     samples.deleting = Some((id, now + 1.5));
                 } else {
                     samples.people.retain(|m| m.id != id);
-                    samples.events.push(format!("deleted {id}"));
+                    log(ui, format!("deleted {id}"));
                 }
             }
             if ui.add(Button::new("Reset")).clicked() {
-                let events = std::mem::take(&mut samples.events);
                 *samples = ActionSamples::new();
-                samples.events = events;
             }
         },
-    );
-    caption(
-        ui,
-        &format!(
-            "Events: {}",
-            if samples.events.is_empty() {
-                "none yet".to_owned()
-            } else {
-                samples.events.join("; ")
-            }
-        ),
     );
 }
 
@@ -3369,7 +3285,6 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
 struct PickerSamples {
     controlled: Option<String>,
     controlled_effort: Option<String>,
-    events: Vec<String>,
     disabled: bool,
     /// The order of the assistant-style pickers' parts, as an index into `PART_ORDERS`.
     order: usize,
@@ -3434,7 +3349,7 @@ fn lab_models() -> Vec<ChatModelOption> {
         ChatModelOption::new("classic", "Classic")
             .glyph(Glyph::Clock)
             .group(ChatModelGroup::More)
-            .disabled(Some("Retired last month")),
+            .disabled(true, Some("Retired last month")),
     ]
 }
 
@@ -3460,7 +3375,7 @@ pub(crate) fn chat_lab_models() -> Vec<ChatModelOption> {
         ChatModelOption::new("max", "Max")
             .chip(ChatModelChip::new("Preview").tone(Tone::Info))
             .group(ChatModelGroup::More)
-            .disabled(Some("Not available in this workspace")),
+            .disabled(true, Some("Not available in this workspace")),
     ]
 }
 
@@ -3527,7 +3442,9 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
                 })
                 .show(ui);
             ui.add(Switch::new(&mut samples.disabled, "Disable the composer"));
-            samples.events.extend(changes);
+            for change in changes {
+                log(ui, change);
+            }
         },
     );
     section(
@@ -3630,11 +3547,11 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
                 .effort(samples.controlled_effort.as_deref())
                 .show(ui);
             if let Some(model) = out.model_changed {
-                samples.events.push(format!("host model {model}"));
+                log(ui, format!("host model {model}"));
                 samples.controlled = Some(model);
             }
             if let Some(effort) = out.effort_changed {
-                samples.events.push(format!("host effort {effort}"));
+                log(ui, format!("host effort {effort}"));
                 samples.controlled_effort = Some(effort);
             }
             caption(
@@ -3646,17 +3563,6 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
                 ),
             );
         },
-    );
-    caption(
-        ui,
-        &format!(
-            "Events: {}",
-            if samples.events.is_empty() {
-                "none yet".to_owned()
-            } else {
-                samples.events.join(", ")
-            }
-        ),
     );
 }
 
@@ -3940,10 +3846,9 @@ pub(crate) struct ChatSamples {
     hold: bool,
     queue: Vec<ChatQueuedMessage>,
     sent: usize,
-    events: Vec<String>,
     /// The composer's files, and when each one uploading finishes.
     files: Vec<AttachmentData>,
-    uploads: Vec<(String, f64)>,
+    uploads: Vec<Later<String>>,
     mentions: MentionSamples,
 }
 
@@ -4062,7 +3967,6 @@ impl ChatSamples {
             hold: false,
             queue: Vec::new(),
             sent: 0,
-            events: Vec::new(),
             files: Vec::new(),
             uploads: Vec::new(),
             mentions: MentionSamples {
@@ -4354,25 +4258,22 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 })
                 .show(ui);
             // Files upload for a second and a half; sent files leave the composer.
-            for (id, done) in &samples.uploads {
-                if now >= *done
-                    && let Some(file) = samples.files.iter_mut().find(|f| &f.id == id)
+            for upload in &mut samples.uploads {
+                if let Some(id) = upload.take(ui)
+                    && let Some(file) = samples.files.iter_mut().find(|f| f.id == id)
                 {
                     file.status = None;
                     file.progress = None;
                     file.error = None;
                 }
             }
-            samples.uploads.retain(|(_, done)| now < *done);
-            if !samples.uploads.is_empty() {
-                ui.ctx().request_repaint();
-            }
+            samples.uploads.retain(Later::is_waiting);
             if out.attach || !out.dropped.is_empty() {
                 let id = format!("file-{}", samples.files.len() + samples.sent + 1);
                 let mut file =
                     chat_file(&id, &format!("trail-notes-{}.txt", samples.files.len() + 1));
                 file.status = Some(AttachmentStatus::Uploading);
-                samples.uploads.push((id, now + 1.5));
+                samples.uploads.push(Later::due_in(ui, 1.5, id));
                 samples.files.push(file);
             }
             if let Some(id) = &out.attachment_retried
@@ -4380,7 +4281,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
             {
                 file.error = None;
                 file.status = Some(AttachmentStatus::Uploading);
-                samples.uploads.push((id.clone(), now + 1.5));
+                samples.uploads.push(Later::due_in(ui, 1.5, id.clone()));
             }
             if let Some(id) = &out.attachment_removed {
                 samples.files.retain(|f| &f.id != id);
@@ -4429,7 +4330,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 samples.stop();
             }
             ui.add(Switch::new(&mut samples.hold, "Hold the reply"));
-            record_chat(&mut samples.events, &out);
+            record_chat(ui, &out);
         },
     );
     let lab = &mut state.chat_lab;
@@ -4618,27 +4519,27 @@ fn mention_sample(ui: &mut Ui, mentions: &mut MentionSamples, participants: &[Ch
     });
 }
 
-fn record_chat(events: &mut Vec<String>, out: &ChatResponse) {
+fn record_chat(ui: &Ui, out: &ChatResponse) {
     if let Some(message) = &out.sent {
-        events.push(format!("sent \"{}\"", message.text));
+        log(ui, format!("sent \"{}\"", message.text));
     }
     if let Some(id) = &out.copied {
-        events.push(format!("copied {id}"));
+        log(ui, format!("copied {id}"));
     }
     if let Some((id, feedback)) = &out.feedback {
-        events.push(format!("rated {id} {:?}", feedback.rating));
+        log(ui, format!("rated {id} {:?}", feedback.rating));
     }
     if let Some((id, change)) = &out.reacted {
-        events.push(format!("reacted {} on {id}", change.emoji));
+        log(ui, format!("reacted {} on {id}", change.emoji));
     }
     if let Some((id, _)) = &out.edited {
-        events.push(format!("edited {id}"));
+        log(ui, format!("edited {id}"));
     }
     if let Some(id) = &out.deleted {
-        events.push(format!("deleted {id}"));
+        log(ui, format!("deleted {id}"));
     }
     if out.stopped {
-        events.push("stopped".to_owned());
+        log(ui, "stopped".to_owned());
     }
     for (pressed, event) in [
         (out.settings_opened, "opened AI settings"),
@@ -4646,12 +4547,12 @@ fn record_chat(events: &mut Vec<String>, out: &ChatResponse) {
         (out.new_chat, "started a new chat"),
     ] {
         if pressed {
-            events.push(event.to_owned());
+            log(ui, event.to_owned());
         }
     }
 }
 
-/// The chat list lab's conversations, selection and events.
+/// The chat list lab's conversations and selection.
 #[derive(Debug)]
 struct ChatListSamples {
     history: Vec<ChatConversation>,
@@ -4660,7 +4561,6 @@ struct ChatListSamples {
     long: Option<Vec<ChatConversation>>,
     pages: usize,
     loading_until: Option<f64>,
-    events: Vec<String>,
 }
 
 /// Untitled chats of an assistant, newest first: titles alone.
@@ -4747,7 +4647,6 @@ impl ChatListSamples {
             long: None,
             pages: 1,
             loading_until: None,
-            events: Vec::new(),
         }
     }
 }
@@ -4785,7 +4684,6 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
         "Chat history and people's conversations",
         "Left, an assistant's history: titles alone under a heading, a New chat row, search (try \"map\"), a status mark and Load more. Right, conversations between people: avatars with presence, last messages, unread counts (capped at 99), a muted group and someone typing. Arrow keys move through the rows, typed letters jump to a title, Enter opens; a secondary click or Shift+F10 opens a row's menu.",
         |ui| {
-            let mut events = Vec::new();
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 let history = &mut samples.history;
@@ -4793,6 +4691,7 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
                 let more = samples.pages < 3;
                 list_box(ui, 300.0, 460.0, |ui| {
                     let mut deleted = None;
+                    let mut renamed = None;
                     let out = ChatList::new("history", history)
                         .heading("Recents")
                         .new_chat(true)
@@ -4805,7 +4704,7 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
                                 .add(MenuItem::new("Rename").glyph(Glyph::PencilSquare))
                                 .clicked()
                             {
-                                events.push(format!("Rename {}", conversation.title));
+                                renamed = Some(format!("Rename {}", conversation.title));
                             }
                             if menu
                                 .add(
@@ -4819,20 +4718,23 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
                             }
                         })
                         .show(ui);
+                    if let Some(event) = renamed {
+                        log(ui, event);
+                    }
                     if let Some(id) = out.selected {
-                        events.push(format!("Opened {id}"));
+                        log(ui, format!("Opened {id}"));
                     }
                     if out.new_chat {
-                        events.push("New chat".to_owned());
+                        log(ui, "New chat".to_owned());
                     }
                     if out.load_more {
-                        events.push("Load more".to_owned());
+                        log(ui, "Load more".to_owned());
                         samples.loading_until = Some(now + 1.0);
                         ui.ctx().request_repaint();
                     }
                     if let Some(id) = deleted {
                         history.retain(|conversation| conversation.id != id);
-                        events.push(format!("Deleted {id}"));
+                        log(ui, format!("Deleted {id}"));
                     }
                 });
                 let people = &samples.people;
@@ -4843,7 +4745,7 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
                         .now(NOW)
                         .show(ui);
                     if let Some(id) = out.selected {
-                        events.push(format!("Opened {id}"));
+                        log(ui, format!("Opened {id}"));
                     }
                 });
                 list_box(ui, 260.0, 460.0, |ui| {
@@ -4854,10 +4756,6 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
                         .show(ui);
                 });
             });
-            samples.events.extend(events);
-            let last = samples.events.last().map_or("none yet", String::as_str);
-            ui.add_space(8.0);
-            ui.label(format!("Events: {last}"));
         },
     );
     section(

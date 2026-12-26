@@ -36,7 +36,7 @@ fn a_card_is_a_region_named_by_its_title() {
     });
     assert!(harness.shows(Role::Region, "Orchard row"));
     let heading = harness.get_by_role_and_label(Role::Heading, "Orchard row");
-    assert_eq!(heading.accesskit_node().level(), Some(2));
+    assert_eq!(heading.accesskit_node().level(), Some(1));
     for text in ["Twelve trees", "Body text", "Updated Monday"] {
         assert!(harness.shows_label(text), "{text}");
     }
@@ -537,4 +537,271 @@ fn the_toggle_chevron_turns_while_expanded() {
             if expanded { "expanded" } else { "collapsed" },
         );
     }
+}
+
+// RC-CARD-7.1, RC-CARD-7.2: what More shows does not change the presentation, which would swing
+// back and forth; a presentation changes back only 8 points past its breakpoint, and closes More.
+#[test]
+fn a_card_with_more_open_keeps_its_presentation() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .build_ui_state(
+            |ui, (width, height, seen): &mut (f32, f32, Vec<Presentation>)| {
+                ui.set_max_width(*width);
+                let response = Card::new("orchard")
+                    .title("Orchard")
+                    .description("Twelve trees")
+                    .actions(|ui| {
+                        let _button = ui.button("Prune");
+                    })
+                    .presentation_steps(PresentationSteps {
+                        compact: Some(PresentationStep {
+                            width: Some(300.0),
+                            height: Some(*height),
+                        }),
+                        minimal: None,
+                    })
+                    .show(ui, |ui| ui.add_space(40.0));
+                seen.push(response.presentation);
+            },
+            (500.0, 0.0, Vec::new()),
+        );
+    harness.run_steps(4);
+    assert_eq!(harness.state().2.last(), Some(&Presentation::Full));
+    // A breakpoint just above the full card's height.
+    harness.state_mut().1 = harness.rect_of(Role::Region, "Orchard").height() + 1.0;
+    harness.run_steps(4);
+    harness
+        .click(Role::Button, "Show more Orchard")
+        .run_steps(2);
+    assert!(harness.shows_label("Twelve trees"));
+    harness.state_mut().2.clear();
+    harness.run_steps(10);
+    assert_eq!(harness.state().2, [Presentation::Compact; 10]);
+
+    // By width alone: narrow, then 4 and 9 points past the breakpoint.
+    harness.state_mut().1 = 0.0;
+    for (width, presentation) in [
+        (290.0, Presentation::Compact),
+        (304.0, Presentation::Compact),
+        (309.0, Presentation::Full),
+        (304.0, Presentation::Full),
+    ] {
+        harness.state_mut().0 = width;
+        harness.run_steps(4);
+        assert_eq!(harness.state().2.last(), Some(&presentation), "at {width}");
+    }
+    harness.state_mut().0 = 290.0;
+    harness.run_steps(4);
+    assert!(
+        !harness.shows_label("Twelve trees"),
+        "More closed meanwhile"
+    );
+}
+
+// RC-CARD-1.2: a title alone stands at the top of the card and a footer is as tall as its text, as
+// in ui-components; beside a control the title centres on it.
+#[test]
+fn a_title_and_a_footer_take_no_more_than_their_lines() {
+    let height = |draw: fn(&mut egui::Ui)| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(400.0, 300.0))
+            .build_ui(draw);
+        harness.run_steps(3);
+        harness.rect_of(Role::Region, "Orchard").height()
+    };
+    let title = height(|ui| {
+        Card::new("orchard").title("Orchard").show(ui, |_| {});
+    });
+    let small = height(|ui| {
+        Card::new("orchard")
+            .title("Orchard")
+            .size(rusty_components::Size::Sm)
+            .show(ui, |_| {});
+    });
+    // The title's line of 1.4 times its size, not the 28 px of a row of controls.
+    assert!(title < 74.0 && small < 54.0, "{title}, {small}");
+    let footer = height(|ui| {
+        Card::new("orchard")
+            .title("Orchard")
+            .footer(|ui| {
+                ui.label("Twelve trees");
+            })
+            .show(ui, |_| {});
+    });
+    // 8 px of padding around an 18 px line and the rule over it.
+    assert!((footer - title - 35.0).abs() < 1.5, "{footer} over {title}");
+}
+
+// RC-CARD-6.2: a card that holds its own state starts as `default_expanded` says, and its toggle
+// hides the footer with the body.
+#[test]
+fn a_card_that_holds_its_state_starts_collapsed() {
+    let mut harness = Harness::new_ui(|ui| {
+        Card::new("own")
+            .title("Harvest")
+            .collapsible(true)
+            .default_expanded(false)
+            .footer(|ui| {
+                ui.label("Footer text");
+            })
+            .show(ui, |ui| {
+                ui.label("Body text");
+            });
+    });
+    harness.run();
+    for shown in [false, true, false] {
+        assert_eq!(harness.shows_label("Body text"), shown);
+        assert_eq!(harness.shows_label("Footer text"), shown);
+        harness.click(Role::Button, "Details Harvest").run();
+    }
+}
+
+// RC-CARD-7.1, RC-CARD-7.2: a card lower than its compact height is compact; a minimal one shows
+// its abbreviation in place of the title.
+#[test]
+fn a_minimal_card_shows_its_abbreviation() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(240.0, 400.0))
+        .build_ui(|ui| {
+            Card::new("minimal")
+                .title("Orchard row")
+                .abbreviation("OR")
+                .summary(|ui| {
+                    ui.label("Twelve trees");
+                })
+                .presentation_steps(PresentationSteps {
+                    compact: None,
+                    minimal: Some(PresentationStep::width(360.0)),
+                })
+                .show(ui, |ui| {
+                    ui.label("Body text");
+                });
+        });
+    harness.run();
+    let painted: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|painted| painted.text)
+        .collect();
+    assert!(painted.iter().any(|text| text == "OR"), "{painted:?}");
+    assert!(!painted.iter().any(|text| text == "Orchard row"));
+    assert!(!painted.iter().any(|text| text == "Twelve trees"));
+}
+
+// RC-CARD-2.4: `fill` gives the body the card's whole interior, within its border.
+#[test]
+fn a_filled_card_insets_nothing() {
+    let inset = body_inset(|card| card.fill(true));
+    assert!((inset - egui::vec2(1.0, 1.0)).length() < 0.01, "{inset:?}");
+}
+
+/// A grid of numbered cards in a scroll area 400 px high.
+struct Many {
+    count: usize,
+    virtualized: Option<bool>,
+    /// The cards drawn in the last frame.
+    drawn: usize,
+}
+
+fn many(count: usize, virtualized: Option<bool>) -> Harness<'static, Many> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(340.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Many| {
+                state.drawn = 0;
+                let items: Vec<CardGridItem> = (0..state.count)
+                    .map(|n| CardGridItem::new(format!("c{n}"), format!("Card {n}")))
+                    .collect();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let _ = CardGrid::new("many")
+                        .label("Many")
+                        .min_item_width(150.0)
+                        .virtualized(state.virtualized)
+                        .show(ui, &items, &mut BTreeSet::new(), |ui, item, _| {
+                            state.drawn += 1;
+                            // Rows differ in height.
+                            let lines = if item.key().ends_with('7') { 4 } else { 1 };
+                            Card::new(item.key()).title(item.key()).show(ui, |ui| {
+                                for _ in 0..lines {
+                                    ui.label("Line");
+                                }
+                                let _ = ui.add(Button::new(format!("Open {}", item.key())));
+                            });
+                        });
+                });
+            },
+            Many {
+                count,
+                virtualized,
+                drawn: 0,
+            },
+        );
+    harness.run();
+    harness.step();
+    harness
+}
+
+// RC-CARD-5.5: past 100 cards only the rows near the view draw; `virtualized` says otherwise.
+#[test]
+fn a_long_grid_draws_the_rows_near_the_view() {
+    let cases = [
+        (100, None, 100..=100),
+        (101, None, 2..=20),
+        (1000, None, 2..=20),
+        (1000, Some(false), 1000..=1000),
+        (40, Some(true), 2..=20),
+    ];
+    for (count, virtualized, expected) in cases {
+        let harness = many(count, virtualized);
+        let drawn = harness.state().drawn;
+        assert!(expected.contains(&drawn), "{count}: {drawn} drawn");
+        let grid = harness.get_by_role_and_label(Role::Grid, "Many");
+        assert_eq!(grid.accesskit_node().data().size_of_set(), Some(count));
+    }
+}
+
+// RC-CARD-5.5: End, an arrow and typed text move to cards out of view and scroll them in; the
+// place of each card among all is told.
+#[test]
+fn focus_moves_scroll_a_card_of_a_long_grid_in() {
+    let mut harness = many(1000, None);
+    harness.focus(Role::Row, "Card 0").run();
+    let expect_shown = |harness: &Harness<'_, Many>, name: &str, place: usize| {
+        assert_eq!(focused_label(harness).as_deref(), Some(name));
+        let card = harness.get_by_role_and_label(Role::Row, name);
+        let rect = card.rect();
+        assert!(
+            rect.min.y >= -1.0 && rect.max.y <= 401.0,
+            "{name} at {rect:?}"
+        );
+        assert_eq!(card.accesskit_node().data().position_in_set(), Some(place));
+    };
+    harness.press(Key::End).run();
+    expect_shown(&harness, "Card 999", 999);
+    assert!(harness.state().drawn <= 24, "{}", harness.state().drawn);
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::ArrowUp).run();
+    expect_shown(&harness, "Card 991", 991);
+    harness.press(Key::Home).run();
+    expect_shown(&harness, "Card 0", 0);
+    harness.event(egui::Event::Text("Card 5".to_owned()));
+    harness.run();
+    expect_shown(&harness, "Card 5", 5);
+}
+
+// RC-CARD-5.5: a card whose control has the focus stays drawn while the reader scrolls on.
+#[test]
+fn a_card_with_the_focus_inside_stays_drawn() {
+    let mut harness = many(1000, None);
+    harness.focus(Role::Button, "Open c3").run();
+    harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
+    for _ in 0..10 {
+        harness.event(super::support::wheel_event(egui::vec2(0.0, -400.0)));
+        harness.run();
+    }
+    assert_eq!(focused_label(&harness).as_deref(), Some("Open c3"));
+    let card = harness.get_by_role_and_label(Role::Row, "Card 3");
+    assert!(card.rect().max.y < 0.0, "scrolled away: {:?}", card.rect());
 }

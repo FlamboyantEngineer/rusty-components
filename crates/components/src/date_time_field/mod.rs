@@ -15,7 +15,7 @@ use std::sync::Arc;
 use egui::{
     Event, FocusDirection, FontId, Galley, Id, ImeEvent, Key, Pos2, Rect, Response, Sense, Shape,
     Ui, Vec2, WidgetInfo,
-    accesskit::{Action, Role},
+    accesskit::{Action, HasPopup, Role},
     pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -223,31 +223,15 @@ impl<'a> DateTimeField<'a> {
         /// asked for a range's two ends and for the days between them, up to 200 years from the
         /// start, on every pass, so keep it cheap.
         unavailable(unavailable: impl Fn(Date) -> bool + 'a) = Some(Box::new(unavailable));
-    }
-
-    /// Offers `presets` before the calendar (RC-DATE-TIME-FIELD-3.2).
-    pub fn presets(mut self, presets: impl IntoIterator<Item = DatePreset>) -> Self {
-        self.presets = presets.into_iter().collect();
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock: marks today in the calendar and
-    /// enables the Today and Now actions (RC-DATE-TIME-FIELD-2.2).
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
-    }
-
-    /// The committed value, which marks the field dirty while the value differs.
-    pub fn committed(mut self, committed: Option<String>) -> Self {
-        self.committed = Some(committed.unwrap_or_default());
-        self
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Offers `presets` before the calendar (RC-DATE-TIME-FIELD-3.2).
+        presets(presets: impl IntoIterator<Item = DatePreset>) = presets.into_iter().collect();
+        /// The clock, in seconds since 1970 on the local wall clock: marks today in the calendar and
+        /// enables the Today and Now actions (RC-DATE-TIME-FIELD-2.2).
+        now(now: f64) = Some(now);
+        /// The committed value, which marks the field dirty while the value differs.
+        committed(committed: Option<String>) = Some(committed.unwrap_or_default());
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 }
 
@@ -302,8 +286,8 @@ fn cut(moment: Moment, granularity: Granularity) -> Moment {
 
 impl DateTimeField<'_> {
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> DateTimeFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> DateTimeFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
@@ -321,7 +305,7 @@ impl DateTimeField<'_> {
         });
         let outcome = response.inner;
         DateTimeFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             committed: outcome.committed,
             open_changed: outcome.open_changed,
@@ -533,7 +517,8 @@ impl DateTimeField<'_> {
         let (x, button) = if self.mode == DateTimeMode::Time {
             (pass.time_steps(ui, &mut run, &row, x + 4.0), None)
         } else {
-            let (x, button) = pass.calendar_button(ui, &mut run, &row, x + 4.0);
+            let (x, button) =
+                pass.calendar_button(ui, &mut run, &row, (x + 4.0, &self.options.label));
             (x, Some(button))
         };
         let frame_rect = Rect::from_min_max(row.top_left, pos2(x, row.top_left.y + row.height));
@@ -567,8 +552,11 @@ impl DateTimeField<'_> {
         );
         ui.allocate_rect(frame_rect, Sense::hover());
         let open = run.memory.open;
-        if let Some(first) = &first_response {
-            accesskit_node(ui.ctx(), first.id, &mut |node| node.set_expanded(open));
+        if let Some(button) = &button {
+            accesskit_node(ui.ctx(), button.id, &mut |node| {
+                node.set_expanded(open);
+                node.set_has_popup(HasPopup::Dialog);
+            });
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
         memory::store(ui.ctx(), memory_id, run.memory);
@@ -696,7 +684,11 @@ impl DateTimeField<'_> {
         let sense = crate::common::click_sense(pass.enabled);
         let response = ui.interact(rect, pass.segment_id((part, kind)), sense);
         let name = self.segment_name(pass.range, (part, kind));
-        let value_text = if placeholder { String::new() } else { text };
+        let value_text = if placeholder {
+            strings::EMPTY_VALUE.to_owned()
+        } else {
+            text
+        };
         let editable = pass.editable;
         crate::common::reveal_focus(&response);
         response.describe(&|| {
@@ -704,6 +696,17 @@ impl DateTimeField<'_> {
             info.current_text_value = Some(value_text.clone());
             info
         });
+        if let Some(shown) = run.memory.parts.get(part) {
+            let (now, min, max) = shown.reach(kind, pass.cycle);
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                if let Some(now) = now {
+                    node.set_numeric_value(now.into());
+                }
+                node.set_min_numeric_value(min.into());
+                node.set_max_numeric_value(max.into());
+                node.set_numeric_value_step(1.0);
+            });
+        }
         if editable {
             pass.assistive_steps(ui, run, &response, (part, kind));
         }
@@ -826,6 +829,7 @@ impl DateTimeField<'_> {
                 bounds: (self.day_bound(false), self.day_bound(true)),
                 disabled: false,
                 allowed: &allowed,
+                unavailable: self.unavailable.as_deref(),
                 picking: self.picking(&run.memory),
                 set: &[],
                 presets: &presets,
@@ -992,7 +996,8 @@ impl DateTimeField<'_> {
         }
     }
 
-    /// Issues and commit: Enter, focus leaving the field, or a pick (RC-DATE-TIME-FIELD-1.3).
+    /// Issues and commit: Enter, focus leaving the field, a pick or a step
+    /// (RC-DATE-TIME-FIELD-1.3).
     fn settle(
         &self,
         ui: &Ui,
@@ -1015,7 +1020,7 @@ impl DateTimeField<'_> {
         }
         // Locking the field takes its focus, which commits nothing (RC-FIELD-6.7).
         let did_commit = pass.editable
-            && (run.enter || left || run.commit_now)
+            && (run.enter || left || run.commit_now || run.stepped)
             && own.is_none()
             && run.memory.committed.as_ref() != Some(&key);
         let empty = key.is_empty() && !filled.incomplete;
@@ -1120,6 +1125,9 @@ struct Run {
     open_changed: Option<bool>,
     changed: bool,
     commit_now: bool,
+    /// The wheel, a step button or assistive technology stepped a segment, which commits at once
+    /// (RC-DATE-TIME-FIELD-1.3).
+    stepped: bool,
     pressed_inside: bool,
 }
 
@@ -1209,15 +1217,28 @@ impl Pass {
         run.edited = true;
     }
 
-    /// Offers assistive technology the increment and decrement actions, and takes them.
+    /// Offers assistive technology the increment and decrement actions and a number to set, and
+    /// takes them.
     fn assistive_steps(&self, ui: &Ui, run: &mut Run, response: &Response, at: (usize, Kind)) {
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.add_action(Action::Increment);
             node.add_action(Action::Decrement);
+            node.add_action(Action::SetValue);
         });
+        // No focus leaves a field it never was in, so a date set from outside commits at once too.
+        let commits = at.1.is_time() || !run.memory.had_focus && self.focused_segment(ui).is_none();
+        if let Some(number) = crate::common::access::asked_number(response)
+            && let Some(shown) = run.memory.parts.get_mut(at.0)
+        {
+            shown.set_number(at.1, number, self.cycle);
+            run.memory.typed = None;
+            run.edited = true;
+            run.stepped |= commits;
+        }
         let steps = crate::common::access::asked_steps(response);
         if steps != 0 {
             self.step(run, at, steps);
+            run.stepped |= commits;
         }
     }
 
@@ -1228,6 +1249,7 @@ impl Pass {
             return;
         }
         self.step(run, at, notches);
+        run.stepped = true;
         ui.input_mut(|input| {
             input.smooth_scroll_delta = Vec2::ZERO;
         });
@@ -1254,6 +1276,7 @@ impl Pass {
             if response.clicked() {
                 let at = run.memory.last_time.unwrap_or((0, Kind::Hour));
                 self.step(run, at, if later { 1 } else { -1 });
+                run.stepped = true;
                 if let Some(at) = run.memory.last_time {
                     ui.memory_mut(|m| m.request_focus(self.segment_id(at)));
                 }
@@ -1265,14 +1288,23 @@ impl Pass {
 
     /// The calendar button of a date, from `x`: `.ui-date-time-field__button`, a control height
     /// less 6 px, square.
-    fn calendar_button(&self, ui: &Ui, run: &mut Run, row: &Row, x: f32) -> (f32, Response) {
+    fn calendar_button(
+        &self,
+        ui: &Ui,
+        run: &mut Run,
+        row: &Row,
+        (x, label): (f32, &str),
+    ) -> (f32, Response) {
         let theme = Theme::of(ui);
         let side = row.height - 6.0;
         let rect = Rect::from_min_size(pos2(x, row.center() - side / 2.0), Vec2::splat(side));
         let sense = crate::common::click_sense(self.editable);
         let response =
             crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
-        response.describe(&|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
+        response.describe(&|| {
+            let name = format!("{}, {label}", strings::CALENDAR);
+            WidgetInfo::labeled(Role::Button, self.editable, name)
+        });
         run.field_focus |= response.has_focus();
         run.toggle_open = response.clicked();
         let radius = rusty_theme::radius(theme.tokens.radius_sm);

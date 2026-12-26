@@ -22,6 +22,7 @@ pub(super) trait Drive {
     fn click_label(&mut self, label: &str) -> &mut Self;
     fn focus(&mut self, role: Role, label: &str) -> &mut Self;
     fn focus_label(&mut self, label: &str) -> &mut Self;
+    /// The widget must have the focus: typed text reaches no other.
     fn type_in(&mut self, role: Role, label: &str, text: &str) -> &mut Self;
     fn press(&mut self, key: Key) -> &mut Self;
     fn press_with(&mut self, modifiers: Modifiers, key: Key) -> &mut Self;
@@ -65,7 +66,14 @@ impl<S> Drive for Harness<'_, S> {
 
     #[track_caller]
     fn type_in(&mut self, role: Role, label: &str, text: &str) -> &mut Self {
-        self.get_by_role_and_label(role, label).type_text(text);
+        let node = self.get_by_role_and_label(role, label);
+        // A list opened by typing shows its active option as focused; the field keeps the focus.
+        let focus = self.ctx.memory(egui::Memory::focused);
+        assert!(
+            focus.is_some_and(|id| id.accesskit_id() == node.accesskit_node().locate().0),
+            "typed text goes to the focused widget: focus {label:?} first"
+        );
+        node.type_text(text);
         self
     }
 
@@ -250,7 +258,7 @@ pub(super) fn names_of<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
 }
 
 /// The texts the last frame copied.
-#[cfg(any(feature = "code", feature = "pdf"))]
+#[cfg(any(feature = "code", feature = "conversation", feature = "pdf"))]
 pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
     let commands = &harness.output().platform_output.commands;
     commands
@@ -345,4 +353,29 @@ pub(super) fn drawn_at_every_width(show: impl Fn(&mut Ui) + 'static) -> Harness<
         harness.run_steps(2);
     }
     harness
+}
+
+/// What screen readers were told of: every node of a live region that has words, by its id. A node
+/// that joins them is announced, one that stays is not.
+pub(super) fn spoken<S>(harness: &Harness<'_, S>) -> Vec<(String, String)> {
+    harness
+        .root()
+        .children_recursive()
+        .filter_map(|node| {
+            let node = node.accesskit_node();
+            let text = node.label().or_else(|| node.value())?;
+            let told = node.live() != egui::accesskit::Live::Off
+                && node.role() != Role::TextRun
+                && !text.is_empty();
+            told.then(|| (format!("{:?}", node.id()), text))
+        })
+        .collect()
+}
+
+/// The button that opens the calendar of the one date field on show.
+pub(super) fn calendar_button<'h>(harness: &'h Harness<'_, impl Sized>) -> egui_kittest::Node<'h> {
+    harness.get_by(|node| {
+        let label = node.label().unwrap_or_default();
+        node.role() == Role::Button && label.starts_with("Calendar, ")
+    })
 }

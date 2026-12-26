@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::keys::take_exact;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_halo};
 use crate::common::{memory, setters};
@@ -198,32 +199,17 @@ impl ScrollRegion {
         scrollbar(mode: ScrollbarMode) = mode;
         /// When overlay scrollbars show.
         scrollbar_visibility(visibility: ScrollbarVisibility) => visibility = visibility;
-    }
-
-    /// How long scrolling lasts after the last scroll, in seconds; 0.6 by default.
-    pub fn hide_delay(mut self, seconds: f32) -> Self {
-        self.hide_delay = seconds.max(0.0);
-        self
-    }
-
-    setters! {
+        /// How long scrolling lasts after the last scroll, in seconds; 0.6 by default.
+        hide_delay(seconds: f32) = seconds.max(0.0);
         /// Starts at the bottom and stays there while the reader is there, as a log does
         /// (RC-SCROLL-REGION-4.4).
         stick_to_bottom(stick: bool) = stick;
         /// Fades the edges the content reaches past, up to 8 pixels deep (RC-SCROLL-REGION-4.6).
         edge_fades(fades: bool) = fades;
-    }
-
-    /// The tallest the viewport gets.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = crate::layout::bound(height);
-        self
-    }
-
-    /// The widest the viewport gets.
-    pub fn max_width(mut self, width: f32) -> Self {
-        self.max_width = crate::layout::bound(width);
-        self
+        /// The tallest the viewport gets.
+        max_height(height: f32) = crate::layout::bound(height);
+        /// The widest the viewport gets.
+        max_width(width: f32) = crate::layout::bound(width);
     }
 
     /// Adds a named layer of overview markers (RC-SCROLL-REGION-3).
@@ -241,7 +227,7 @@ impl ScrollRegion {
 
     /// Scrolls to `offset` this frame, as following a link or restoring a position does.
     pub fn scroll_to(mut self, offset: Vec2) -> Self {
-        self.jump = Some(offset);
+        self.jump = Some(offset).filter(|offset| !offset.any_nan());
         self
     }
 
@@ -338,8 +324,12 @@ impl ScrollRegion {
             && state.offset.is_some_and(|last| last.y > 0.5)
             && offset.y <= 0.5
             && overflow[1];
+        // Away from the end as it was: content added to a region that rests at its end moves the
+        // end, not the reader.
         let bottom_reached = moved
-            && state.offset.is_some_and(|last| last.y < range.y - 0.5)
+            && state
+                .offset
+                .is_some_and(|last| last.y < state.range.y - 0.5)
             && offset.y >= range.y - 0.5
             && overflow[1];
         state.offset = Some(offset);
@@ -389,8 +379,8 @@ impl ScrollRegion {
         // RC-SCROLL-REGION-2: overlay tracks and thumbs.
         if !native {
             let shown = |axis: usize, thumb_focused: bool| {
-                let scrolls = enabled.get(axis).copied().unwrap_or(false);
-                let overflows = overflow.get(axis).copied().unwrap_or(false);
+                let scrolls = crate::common::flag(&enabled, axis);
+                let overflows = crate::common::flag(&overflow, axis);
                 match self.visibility {
                     _ if thumb_focused => scrolls,
                     ScrollbarVisibility::Auto => overflows,
@@ -455,7 +445,10 @@ impl ScrollRegion {
                     next[axis] = value.clamp(0.0, scroll_range);
                     state.pending = Some(next);
                     state.last_scroll = now;
-                    ui.ctx().request_repaint();
+                    // A thumb held still moves nothing: the page rests.
+                    if (next[axis] - offset[axis]).abs() > f32::EPSILON {
+                        ui.ctx().request_repaint();
+                    }
                 }
                 let opacity =
                     if response.hovered() || response.dragged() || focus_visible(&response) {
@@ -488,6 +481,21 @@ impl ScrollRegion {
             bottom_reached,
         }
     }
+}
+
+/// Lets the rows of `area` take their full height, at most what shows at once, where `ui` stands in
+/// a row that grows with its content: that row has the height of one control to give, which would
+/// cut the rows to egui's least height.
+pub(crate) fn grow_in_row(ui: &Ui, area: egui::ScrollArea) -> egui::ScrollArea {
+    if ui.available_height() > ui.spacing().interact_size.y {
+        return area;
+    }
+    let shows = ui.clip_rect().height();
+    area.min_scrolled_height(if shows.is_finite() {
+        shows
+    } else {
+        ui.ctx().content_rect().height()
+    })
 }
 
 /// Makes a scroll area shown next in `ui` land where its explicit offset puts it: an offset past
@@ -548,17 +556,17 @@ fn thumb_keys(ui: &Ui, axis: usize, at: f32, visible: f32, range: f32) -> Option
     };
     ui.input_mut(|input| {
         let mods = egui::Modifiers::NONE;
-        if input.consume_key(mods, back) {
+        if take_exact(input, mods, back) {
             Some(at - 40.0)
-        } else if input.consume_key(mods, forward) {
+        } else if take_exact(input, mods, forward) {
             Some(at + 40.0)
-        } else if input.consume_key(mods, Key::PageUp) {
+        } else if take_exact(input, mods, Key::PageUp) {
             Some(at - visible)
-        } else if input.consume_key(mods, Key::PageDown) {
+        } else if take_exact(input, mods, Key::PageDown) {
             Some(at + visible)
-        } else if input.consume_key(mods, Key::Home) {
+        } else if take_exact(input, mods, Key::Home) {
             Some(0.0)
-        } else if input.consume_key(mods, Key::End) {
+        } else if take_exact(input, mods, Key::End) {
             Some(range)
         } else {
             None

@@ -7,7 +7,7 @@ use egui::epaint::text::FontsView;
 use egui::{Color32, CornerRadius, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
 use super::measure::job;
-use super::style::EditorLook;
+use super::style::{BULLETS, EditorLook};
 
 /// What to draw besides the document.
 #[derive(Clone, Debug, Default)]
@@ -83,6 +83,17 @@ pub(super) fn paint(
                         egui::StrokeKind::Inside,
                     ));
                 }
+            }
+            DisplayItem::Text(run) if BULLETS.contains(&&*run.source) => {
+                let level = BULLETS.iter().position(|text| *text == &*run.source);
+                let center = rect(run.bounds).center() + offset;
+                let level = level.unwrap_or_default();
+                painter.push(crate::common::list_bullet(
+                    center,
+                    (2.5, 4.5),
+                    level,
+                    color(run.color),
+                ));
             }
             DisplayItem::Text(run) => {
                 let Some(spec) = list.fonts.get(run.font.index()) else {

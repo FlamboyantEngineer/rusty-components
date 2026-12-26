@@ -42,6 +42,8 @@ const positions = {
 
 const typed = { 'command-palette': 'o' };
 
+export const height = 1400;
+
 export default async function interact(page, lab) {
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   if (lab in typed) {

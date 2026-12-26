@@ -7,8 +7,7 @@ use std::ops::Range;
 
 use egui::{
     Align, FontId, Galley, Id, IdSalt, Key, Layout, Modifiers, Painter, Popup, Rect, Response,
-    RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
-    vec2,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -25,7 +24,7 @@ use crate::fit::Arrows;
 use crate::{
     Button, FindBar, FindOption, Glyph, Variant,
     common::{focus_visible, galley, live_region, paint_focus_inset},
-    find_bar::{BarFit, EmptyNavigation, FindFocus},
+    find_bar::{BarFit, FindFocus},
     search_snippet::{SearchSnippet, SnippetContext, build_search_snippet},
     strings,
 };
@@ -170,7 +169,6 @@ pub struct SearchPane<'a> {
     replace_disabled: bool,
     replace_all_disabled: bool,
     expanded: Option<&'a mut bool>,
-    empty_navigation: EmptyNavigation,
     closable: bool,
     focus: Option<FindFocus>,
     max_mounted: usize,
@@ -275,7 +273,6 @@ impl<'a> SearchPane<'a> {
             replace_disabled: false,
             replace_all_disabled: false,
             expanded: None,
-            empty_navigation: EmptyNavigation::default(),
             closable: false,
             focus: None,
             max_mounted: 200,
@@ -330,8 +327,6 @@ impl<'a> SearchPane<'a> {
         replace_all_disabled(disabled: bool) = disabled;
         /// Holds whether a hidable pane shows its replace controls; the pane keeps it otherwise.
         replace_expanded(expanded: &'a mut bool) => expanded = Some(expanded);
-        /// What Previous and Next match do while there is no result.
-        empty_navigation(empty_navigation: EmptyNavigation) = empty_navigation;
         /// Adds a Close button, which Escape anywhere in the pane also presses.
         closable(closable: bool) = closable;
     }
@@ -359,16 +354,11 @@ impl<'a> SearchPane<'a> {
         self
     }
 
-    /// The tallest the result list grows before it scrolls; the space left by default.
-    pub fn max_height(mut self, max_height: f32) -> Self {
-        self.max_height = Some(max_height);
-        self
-    }
-
-    /// Names the pane's kept state.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+    setters! {
+        /// The tallest the result list grows before it scrolls; the space left by default.
+        max_height(max_height: f32) = Some(max_height);
+        /// Names the pane's kept state.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the pane.
@@ -378,7 +368,9 @@ impl<'a> SearchPane<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui) -> SearchPaneResponse {
-        let salt = self.id_salt.unwrap_or_else(|| IdSalt::new("search-pane"));
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, "search-pane"));
         ui.scope_builder(
             UiBuilder::new()
                 .id_salt(salt)
@@ -526,7 +518,6 @@ impl<'a> SearchPane<'a> {
                 current_index,
             )
             .pending(state == SearchPaneState::Pending)
-            .empty_navigation(self.empty_navigation)
             .closable(self.closable)
             .fit(BarFit::Pane)
             .landmark(false)
@@ -937,7 +928,8 @@ impl ResultList<'_> {
 
 /// Lays `text` out on one line in `font` and `color`.
 fn line_galley(ui: &Ui, text: &str, font: &FontId, color: egui::Color32) -> std::sync::Arc<Galley> {
-    galley(ui, RichText::new(text).color(color), font.clone())
+    let text = crate::common::rich(&Theme::of(ui), text, font.clone());
+    galley(ui, text.color(color), font.clone())
 }
 
 fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {

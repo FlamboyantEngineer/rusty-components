@@ -25,7 +25,7 @@ These are screenshots of the labs ([how they are made](docs/images/README.md)).
 | Crate | What it holds |
 | --- | --- |
 | `rusty-components` | The widgets, under the names ui-components gives them |
-| `rusty-theme` | The design tokens (colors, type, sizes, radii, shadows, motion) as egui styles for light and dark, in two looks: the reference stylesheet and shadcn/ui's neutral theme; the Geist fonts |
+| `rusty-theme` | The design tokens (colors, type, sizes, radii, shadows, motion) as egui styles for light and dark, in two looks: the reference stylesheet and shadcn/ui's neutral theme, whose own shapes the basic controls take (RC-THEME-1.3); the Geist fonts |
 | `rusty-labs` | A lab per widget, native and on the web: every variant, size and state |
 
 egui's own widgets (labels, sliders, windows, scroll bars) pick up the theme too. For the theme
@@ -177,7 +177,10 @@ images in `pasted_files` when the integration sends `egui::Event::PasteImage`. S
 paste working. A pasted picture carries a `thumbnail_url` that shows at once; build its
 attachment with `ChatFile::attachment`. In a web page the composer decodes pasted pictures itself,
 since eframe passes only text. With an upload handler, `ChatController::apply` attaches the files
-automatically.
+automatically, and `ChatController::poll` frees a pasted picture once its file is removed or its
+upload gives a thumbnail of its own. A host that keeps the files itself calls
+`egui::Context::forget_image` with the `thumbnail_url` when it no longer shows it, or the copy (up
+to 4 MB) stays until the application ends.
 See [pasting files](specs/MESSAGE-COMPOSER.md#rc-message-composer-3-conversations).
 
 ## Building
@@ -225,7 +228,7 @@ Measured with a minimal eframe app (release, stripped, x86-64 Linux; the app wit
 are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
 
 "Crates" counts what a feature alone adds on Linux to the 65 crates of a build without features,
-egui's included; features share crates, and `full` comes to 169.
+egui's included; features share crates, and `full` comes to 174.
 
 | Feature | What it adds | Dependencies | Crates | Size |
 | --- | --- | --- | ---: | --- |
@@ -234,6 +237,7 @@ egui's included; features share crates, and `full` comes to 169.
 | `monochrome-emoji` | egui's emoji fonts, for the monochrome emoji drawing |  | 1 | 0.74 MB |
 | `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, image | 13 | 4.9 MB once emoji are drawn |
 | `system-emoji` | emoji drawn with the system's color emoji font | fontdb, swash | 9 |  |
+| `picture-loader` | `install_picture_loader`, which decodes the PNG, JPEG, GIF, BMP and WebP pictures of images, avatars and comments; without it the host installs a loader of its own | image | 19 |  |
 | `charts` | the charts, sparklines, heatmap and linked line charts |  | 0 |  |
 | `data-views` | table, pivot table, timeline, calendar, board, dashboard grid, filter bar, condition builder, facet and transfer lists, relation matrix and columns, time zone field | jiff | 2 |  |
 | `canvas` | diagram canvas, state machine views, annotation layer, image hotspots, signature pad |  | 0 |  |

@@ -1,7 +1,7 @@
 //! Behaviour of the property panel family and the four-side property strip, driven by role and
 //! label with keys and clicks as a user would.
 
-use egui::{Role, accesskit::Toggled};
+use egui::{Key, Role, accesskit::Toggled};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -694,4 +694,124 @@ fn strip_cells_lay_letters_before_their_controls() {
         2,
         "the field and the tooltip"
     );
+}
+
+// RC-FOUR-SIDE-2.2, RC-FIELD-3.5: a key that edits nothing in a linked side leaves the other
+// side its own value.
+#[test]
+fn a_key_that_edits_nothing_leaves_the_linked_side() {
+    let mut harness = strip(Strip {
+        linked: [true, false],
+        ..Strip::default()
+    });
+    harness.focus(Role::TextInput, "Margin top").run();
+    harness.press(Key::End).run();
+    harness.press(Key::Delete).run();
+    assert_eq!(harness.state().values, ["1", "2", "3", "4"]);
+    assert_eq!(harness.state().changes, 0);
+}
+
+// RC-FOUR-SIDE-1.1, RC-FOUR-SIDE-2.1: a value stands level with the letter of its side, and the
+// rules between two linked sides lie on whole rows of pixels.
+#[test]
+fn a_strip_draws_level_and_sharp() {
+    let mut harness = strip(Strip::default());
+    harness.run();
+    let text = |text| super::drawing::painted_text(&harness, text).rect.center().y;
+    assert!(
+        (text("1") - text("T")).abs() <= 1.0,
+        "{} {}",
+        text("1"),
+        text("T")
+    );
+    let mut rules = 0;
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+            && (points[0].y - points[1].y).abs() < 0.01
+            && (stroke.width - 1.0).abs() < 0.01
+        {
+            rules += 1;
+            assert_eq!(points[0].y.fract(), 0.5, "{points:?}");
+        }
+    }
+    assert!(rules > 0, "the unlinked pairs have dashed rules");
+}
+
+// RC-PROPERTY-PANEL-6.1, RC-LAYOUT-1.4: a strip's cells and a grid's keep controls of the same name
+// apart.
+#[test]
+fn controls_of_one_name_in_two_cells_stay_apart() {
+    fn like(ui: &mut egui::Ui, name: &str) {
+        let id = ui.scope_id().with("like");
+        let (_, rect) = ui.allocate_space(egui::vec2(40.0, 20.0));
+        let label = format!("Like {name}");
+        ui.interact(rect, id, egui::Sense::click())
+            .widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, label.as_str()));
+    }
+    let mut harness = Harness::new_ui(|ui| {
+        PropertyStrip::new().show(ui, |ui| {
+            for (letter, label) in [("W", "Width"), ("H", "Height")] {
+                PropertyStripCell::new(letter, label).show(ui, |ui| like(ui, label));
+            }
+        });
+        rusty_components::Grid::new(rusty_components::Columns::Count(2)).show(ui, |grid| {
+            for name in ["One", "Two"] {
+                grid.cell(|ui| like(ui, name));
+            }
+        });
+    });
+    harness.run();
+    for name in ["Width", "Height", "One", "Two"] {
+        harness.get_by_role_and_label(Role::Button, &format!("Like {name}"));
+    }
+}
+
+// RC-PROPERTY-PANEL-6.1: two strips of one place may hold cells of one name; each keeps the width
+// of its own, so the page comes to rest.
+#[test]
+fn strips_with_cells_of_one_name_come_to_rest() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui(|ui| {
+            for value in ["1", "1000000"] {
+                PropertyStrip::new().show(ui, |ui| {
+                    PropertyStripCell::new("W", "Width").show(ui, |ui| ui.button(value));
+                });
+            }
+        });
+    harness.run_steps(12);
+    let output = &harness.output().viewport_output;
+    let rest = output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(rest > std::time::Duration::from_secs(1), "{rest:?}");
+}
+
+// RC-PROPERTY-PANEL-1.1: the search box takes the rest of the header's line after the content,
+// or a line of its own when less than 192 pixels are left; the panel stays in its place.
+#[test]
+fn header_content_and_the_search_box_share_the_line() {
+    for (width, one_line) in [(250.0, false), (400.0, true), (800.0, true)] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, 300.0))
+            .build_ui(|ui| {
+                let room = ui.available_width();
+                let shown = PropertyPanel::new("tools")
+                    .label("Tools")
+                    .searchable(true)
+                    .header(|ui| {
+                        ui.label("Garden tools");
+                    })
+                    .show(ui, |_| {});
+                let used = shown.response.rect.width();
+                assert!(used <= room + 0.5, "{used} in {room}");
+            });
+        harness.run();
+        let text = harness.rect_of_label("Garden tools");
+        let search = harness.rect_of(Role::SearchInput, "Filter Tools");
+        assert_eq!(
+            text.y_range().intersects(search.y_range()),
+            one_line,
+            "{width}"
+        );
+        assert!(search.right() <= width, "{search:?}");
+    }
 }

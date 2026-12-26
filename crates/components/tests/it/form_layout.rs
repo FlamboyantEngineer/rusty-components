@@ -484,7 +484,7 @@ fn nodes_carry_their_parts_and_names() {
 
 // RC-FORM-LAYOUT-3.2: with nothing selected the first node is the canvas's one Tab stop; clicking
 // a node selects it, as does clicking its body outside a nested node, and the selected node is
-// drawn on the selected fill with an accent border.
+// drawn on the selected fill with its ordinary border.
 #[test]
 fn clicking_and_focusing_select_nodes() {
     let mut harness = designer(sample(), false);

@@ -366,3 +366,16 @@ fn only_the_primary_button_drags_a_block_or_selects_text() {
         |harness| selected(harness).to_string(),
     );
 }
+
+// RC-RICH-TEXT-EDITOR-8.2: Shift+Enter is no key of the open menu: it breaks the line.
+#[test]
+fn shift_enter_passes_the_open_insert_menu() {
+    let mut harness = harness(json!([paragraph("")]));
+    focus(&mut harness);
+    type_text(&mut harness, "/div");
+    assert_eq!(options(&harness)[0], "Divider");
+    press(&mut harness, Modifiers::SHIFT, Key::Enter);
+    let written = content(&harness).to_string();
+    assert!(written.contains("hardBreak"), "{written}");
+    assert!(!written.contains("horizontalRule"), "{written}");
+}

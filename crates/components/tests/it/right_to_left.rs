@@ -4,17 +4,20 @@
 use std::collections::BTreeSet;
 
 use egui::{Align, Layout, Rect, Ui, Widget as _, accesskit::Role, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
-    Accordion, ActionRow, AttachmentData, AttachmentList, Avatar, AvatarGroup, Badge, Banner,
-    Button, Card, CardGrid, CardGridItem, Carousel, CharacterGrid, Checkbox, ColorField, Columns,
-    Combobox, DateTimeField, DescriptionList, DescriptionRow, Dialog, Disclosure, Drawer,
-    EmojiPicker, EmptyState, FeedbackAction, FindBar, FourSidePropertyStrip, Grid, InlineEdit,
-    InlineTextField, Input, InputGroup, List, ListRow, ListView, ListViewEntry, ListViewItem,
-    NumberField, OverflowList, Pagination, PickerOption, ProseColumn, ProseTable, RowAction,
-    SearchField, SectionHeader, Segment, SegmentedBar, SelectField, Step, Steps, Switch, Tabs, Tag,
-    TagGroup, TagsInput, TextField, Textarea, Trace, TraceLine, Tree, TreeNode, TreeState, Wizard,
-    WizardStep,
+    Accordion, ActionRow, AttachmentData, AttachmentList, Attribution, Avatar, AvatarGroup, Badge,
+    Banner, Button, ButtonGroup, Card, CardGrid, CardGridItem, Carousel, CharacterGrid, Checkbox,
+    ColorField, Columns, Combobox, DateTimeField, DescriptionList, DescriptionRow, Dialog,
+    Disclosure, Drawer, EmojiPicker, EmptyState, FeedbackAction, FindBar, FourSidePropertyStrip,
+    Grid, InlineEdit, InlineTextField, Input, InputGroup, List, ListRow, ListView, ListViewEntry,
+    ListViewItem, NumberField, OverflowList, Pagination, Person, PickerOption, ProseColumn,
+    ProseTable, Reaction, ReactionBar, RowAction, SearchField, SectionHeader, Segment,
+    SegmentedBar, SelectField, Step, Steps, Switch, Tabs, Tag, TagGroup, TagsInput, TextField,
+    Textarea, Trace, TraceLine, Tree, TreeNode, TreeState, Wizard, WizardStep, ZoomControl,
 };
 
 use super::support::Drive as _;
@@ -35,6 +38,11 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
             let actions = [RowAction::new("a", "Edit"), RowAction::new("b", "Copy")];
             ActionRow::new("row").show(ui, &actions);
         }),
+        ("Attribution", |ui| {
+            Attribution::new("2026-01-01", 1_800_000_000.0)
+                .person(Person::new("Maria Santos"))
+                .show(ui);
+        }),
         ("AttachmentList", |ui| {
             let files = [AttachmentData::new("a", "notes.txt", "text/plain")];
             AttachmentList::new(&files).show(ui);
@@ -48,6 +56,12 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
             Banner::new("banner")
                 .title("Saved")
                 .action(FeedbackAction::new("undo", "Undo"))
+                .show(ui);
+        }),
+        ("ButtonGroup", |ui| {
+            ButtonGroup::new()
+                .button(Button::new("One"))
+                .button(Button::new("Two"))
                 .show(ui);
         }),
         ("Card", |ui| {
@@ -171,6 +185,10 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
                 ProseColumn::new("Note"),
             ]));
         }),
+        ("ReactionBar", |ui| {
+            let reactions = [Reaction::new("👍").count(2), Reaction::new("🎉").count(1)];
+            ReactionBar::new(&reactions).show(ui);
+        }),
         ("SearchField", |ui| {
             SearchField::new("Search", &mut String::new())
                 .width(120.0)
@@ -235,6 +253,9 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
                 WizardStep::new("b", "Second"),
             ];
             Wizard::new("wizard", &steps).show(ui, |ui, _| ui.label("Body"));
+        }),
+        ("ZoomControl", |ui| {
+            ZoomControl::new(&mut 1.0).show(ui);
         }),
     ];
     widgets.to_vec()
@@ -348,4 +369,44 @@ fn dialog_and_drawer_slots_take_any_control() {
     harness.run_steps(6);
     let share = harness.rect_of_label("Share");
     assert!(window.contains_rect(share), "{share:?}");
+}
+
+/// The named parts of what `show` draws in `layout`, from left to right.
+fn parts(show: Show, layout: Layout) -> Vec<String> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(1000.0, 700.0))
+        .build_ui(move |ui| {
+            ui.with_layout(layout, show);
+        });
+    harness.run_steps(6);
+    let mut parts: Vec<(f32, f32, String)> = harness
+        .query_all_by(|node| node.label().is_some() && node.raw_bounds().is_some())
+        .map(|node| {
+            let name = format!(
+                "{:?} {}",
+                node.accesskit_node().role(),
+                node.accesskit_node().label().unwrap_or_default()
+            );
+            (node.rect().top(), node.rect().left(), name)
+        })
+        .collect();
+    let first = parts.first().map_or(0.0, |(top, ..)| *top);
+    // The parts of one line, whose tops differ by less than a line's height.
+    parts.retain(|(top, ..)| (top - first).abs() < 12.0);
+    parts.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
+    parts.into_iter().map(|(.., name)| name).collect()
+}
+
+// RC-LAYOUT-3.1: in a row from the right a widget keeps its own parts in reading order.
+#[test]
+fn every_widget_keeps_its_parts_in_reading_order() {
+    let mut wrong = Vec::new();
+    for (name, show) in widgets() {
+        let left = parts(show, Layout::left_to_right(Align::Min));
+        let right = parts(show, Layout::right_to_left(Align::Min));
+        if left != right {
+            wrong.push(format!("{name}: {right:?}, not {left:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

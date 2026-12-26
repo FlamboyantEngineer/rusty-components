@@ -203,13 +203,10 @@ impl<'a> TimeZoneField<'a> {
 
     field_option_setters!(no_restore);
 
-    /// The zones offered; every geographic zone of the database and `UTC` by default.
-    pub fn zones(mut self, zones: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.zones = Some(zones.into_iter().map(Into::into).collect());
-        self
-    }
-
     setters! {
+        /// The zones offered; every geographic zone of the database and `UTC` by default.
+        zones(zones: impl IntoIterator<Item = impl Into<String>>) =
+            Some(zones.into_iter().map(Into::into).collect());
         /// The instant the offsets are read at, in seconds since 1970 (UTC), read to the quarter
         /// hour; without one the options show their identifiers alone.
         reference_time(instant: f64) => reference = Some(instant);
@@ -217,12 +214,8 @@ impl<'a> TimeZoneField<'a> {
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// Adds a button that clears the zone.
         clearable(clearable: bool) = clearable;
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.

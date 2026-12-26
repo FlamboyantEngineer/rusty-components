@@ -121,7 +121,7 @@ impl DonutChart {
                     "Total {}, largest {} at {}",
                     format::number_in(total, span),
                     largest.label,
-                    format::percent(*share)
+                    format::percent_with(*share, 1)
                 )
             });
         let legend = self.options.legend(&theme, true, false, &self.segments);
@@ -140,7 +140,7 @@ impl DonutChart {
                     vec![
                         segment.label.clone(),
                         format::number_in(segment.amount(), span),
-                        format::percent(*share),
+                        format::percent_with(*share, 1),
                     ]
                 })
                 .collect(),
@@ -190,7 +190,7 @@ impl DonutChart {
                     let (_, segment) = shown.get(at)?;
                     let share = shares.get(at)?;
                     let value = format::number_in(segment.amount(), span);
-                    let percent = format::percent(*share);
+                    let percent = format::percent_with(*share, 1);
                     let name = format!("{}: {value}, {percent}", segment.label);
                     let tip = Tip {
                         title: None,

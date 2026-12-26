@@ -27,8 +27,8 @@ collapse button, sections of links and groups, a footer and an optional resize h
   18 px icon and its medium-weight label, truncated. A press reports its label in `pressed`.
   `current` marks it `aria-current="page"`, with the selected fill;
   hover takes the hover fill.
-- **2.3** A positive `count` shows after the label as a small badge, capped as `99+`, and over the
-  icon's top end while collapsed; the link's name ends with it (`rail_count_text`).
+- **2.3** A positive `count` shows after the label as a small badge, capped as `99+`, and hanging
+  off the icon's top end corner while collapsed; the link's name ends with it (`rail_count_text`).
 - **2.4** Collapsed, labels hide and show in a tooltip; an item without an icon shows its initials
   in a 24 px monogram.
 - **2.5** `group(label, icon, ..)` is a button with an indicator chevron (end, down while open)
@@ -44,5 +44,7 @@ collapse button, sections of links and groups, a footer and an optional resize h
 
 ## Not ported
 
-Persistence of the collapsed state and width (hosts keep `collapsed` and `width`), and
-right-to-left mirroring.
+Persistence of the collapsed state and width (hosts keep `collapsed` and `width`), right-to-left
+mirroring, `countLabel` (UIC-NAVIGATION-RAIL-2.3), and of groups (2.5): an open state the host holds
+or starts, a group opening when the current page moves into it, a closed group marking that it holds
+the current page, and focus moving to the group's button when it closes over the focused link.

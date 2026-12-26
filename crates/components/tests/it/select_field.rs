@@ -11,7 +11,7 @@ use rusty_components::{
     ValidationStatus, ValueDisplay,
 };
 
-use super::support::{Drive as _, fruits, names_of, primary, wheel_event};
+use super::support::{Drive as _, fruits, key_event, names_of, primary, wheel_event};
 
 #[derive(Default)]
 struct Picks {
@@ -268,6 +268,10 @@ fn the_search_box_filters_the_options() {
         names_of(&harness, Role::ListBoxOption),
         ["Apple", "Apricot"]
     );
+    harness.event(egui::Event::Text("zz".into()));
+    harness.run();
+    assert_eq!(names_of(&harness, Role::ListBoxOption), [""; 0]);
+    harness.get_by_label("No results");
     let mut harness = single(|select| select);
     open(&mut harness);
     assert!(!harness.shows_label("Filter Fruit"));
@@ -312,6 +316,7 @@ fn multiple_toggles_options_and_shows_chips() {
     assert_eq!(trigger_text(&harness), "2 selected");
     harness.click(Role::ListBoxOption, "Apple").run();
     assert_eq!(harness.state().values, ["pear"]);
+    assert_eq!(harness.state().changes, 3, "one for each press");
     assert!(harness.shows_label("Remove Pear"));
 }
 
@@ -604,9 +609,11 @@ fn tree_multiple_propagates_through_branches() {
     open(&mut harness);
     press_row(&mut harness, "Europe");
     press_row(&mut harness, "Norway");
+    assert_eq!(harness.state().changes, 0, "expanding chooses nothing");
     press_row(&mut harness, "Oslo");
     press_row(&mut harness, "Bergen");
     assert_eq!(harness.state().values, ["oslo", "bergen"]);
+    assert_eq!(harness.state().changes, 2);
     assert_eq!(trigger_text(&harness), "1 selected");
     let norway = harness.get_by_role_and_label(Role::TreeItem, "Norway");
     assert_eq!(norway.accesskit_node().is_selected(), Some(true));
@@ -1015,4 +1022,130 @@ fn the_wheel_brings_in_the_options_out_of_view() {
         .filter(|row| list.contains_rect(row.rect()))
         .count();
     assert!(shown >= 5, "{shown} options in the view");
+}
+
+// RC-SELECT-FIELD-3.6: letters typed on the closed trigger add up, case and accents aside, and a
+// space among them is one of them.
+#[test]
+fn letters_on_the_closed_trigger_add_up() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<String>| {
+            let options = [
+                "Avocado", "Cherry", "Carrot", "Cabbage", "New beet", "New yam", "Évora",
+            ]
+            .map(|name| PickerOption::new(name, name));
+            SelectField::single("Food", value).options(options).show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness.focus(Role::ComboBox, "Food").run();
+    let mut type_all = |letters: &str| {
+        for letter in letters.chars() {
+            if letter == ' ' {
+                harness.event(key_event(Key::Space, egui::Modifiers::NONE));
+            }
+            harness.event(egui::Event::Text(letter.to_string()));
+            harness.step();
+        }
+        // The pause that ends a search.
+        harness.run_steps(80);
+        harness.state().clone().unwrap_or_default()
+    };
+    assert_eq!(type_all("c"), "Cherry");
+    assert_eq!(
+        type_all("ca"),
+        "Carrot",
+        "`ca` starts at the letter after Cherry"
+    );
+    assert_eq!(type_all("cab"), "Cabbage");
+    assert_eq!(type_all("new y"), "New yam");
+    assert_eq!(type_all("e"), "Évora");
+}
+
+// RC-SELECT-FIELD-8.2: the maximum holds in a tree too: a branch that would choose past it is
+// refused whole, and one that fits is chosen.
+#[test]
+fn max_values_holds_for_a_branch() {
+    for (most, fits) in [(1, false), (3, true)] {
+        let mut harness =
+            tree_multiple(move |select| select.max_values(most).selectable_branches(true));
+        open(&mut harness);
+        press_row(&mut harness, "Europe");
+        // The first press opens the branch, the second chooses it.
+        press_row(&mut harness, "Norway");
+        press_row(&mut harness, "Norway");
+        let values = &harness.state().values;
+        assert_eq!(!values.is_empty(), fits, "at most {most}: {values:?}");
+        assert_eq!(values.iter().any(|id| id == "bergen"), fits, "{values:?}");
+    }
+}
+
+// RC-SELECT-FIELD-3.7: a list too long to draw whole opens with its chosen option in view and
+// stays there, whatever the length of a frame and with egui's scroll animation on or off.
+#[test]
+fn a_long_list_opens_at_its_chosen_option() {
+    for (step, animated) in [(1.0 / 60.0, false), (1.0 / 30.0, true), (0.1, true)] {
+        for chosen in [20, 60, 150, 200, 239] {
+            let options: Vec<PickerEntry> = (0..240)
+                .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
+                .collect();
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(400.0, 500.0))
+                .with_step_dt(step)
+                .build_ui_state(
+                    move |ui, state: &mut Long| {
+                        SelectField::single("Place", &mut state.value)
+                            .options_ref(&options)
+                            .show(ui);
+                    },
+                    Long {
+                        value: Some(format!("o{chosen}")),
+                    },
+                );
+            if !animated {
+                harness.ctx.all_styles_mut(|style| {
+                    style.scroll_animation = egui::style::ScrollAnimation::none();
+                });
+            }
+            harness.run();
+            harness.click(Role::ComboBox, "Place");
+            harness.run_steps(60);
+            let search = harness.rect_of_label("Filter Place").bottom();
+            let list = search..=search + 6.0 + 1.0 + 320.0;
+            let label = format!("Option {chosen}");
+            let row = harness.rect_of(Role::ListBoxOption, &label);
+            assert!(
+                list.contains(&row.top()) && list.contains(&row.bottom()),
+                "{label} at {step} s a frame: {row:?} in {list:?}"
+            );
+        }
+    }
+}
+
+// RC-COMBOBOX-2.1: the highlighted row alone has the hover fill, and the chosen
+// option's label alone the accent ink.
+#[test]
+fn the_highlighted_and_the_chosen_row_stand_out() {
+    let mut harness = single(|select| select);
+    harness.state_mut().value = Some("banana".to_owned());
+    harness.run();
+    open(&mut harness);
+    harness.press(Key::ArrowDown).run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let look = |name: &str| {
+        let row = harness.rect_of(Role::ListBoxOption, name);
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        let filled = rects.iter().any(|rect| {
+            rect.fill == theme.hover() && (rect.rect.center() - row.center()).length() < 1.0
+        });
+        let texts = crate::drawing::painted_texts(&harness);
+        let label = texts
+            .iter()
+            .find(|text| text.text == name && row.intersects(text.rect));
+        (filled, label.map(|label| label.color))
+    };
+    assert_eq!(look("Apple"), (false, Some(theme.text())));
+    assert_eq!(look("Banana"), (false, Some(theme.accent_ink())), "chosen");
+    assert_eq!(look("Cherry"), (true, Some(theme.text())), "highlighted");
 }

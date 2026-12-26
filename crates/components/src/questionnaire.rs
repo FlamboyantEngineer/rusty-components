@@ -3,9 +3,7 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use egui::{
-    Align, Frame, Id, IdSalt, Margin, Response, RichText, Stroke, Ui, UiBuilder, WidgetInfo,
-};
+use egui::{Align, Frame, Id, IdSalt, Margin, Response, Stroke, Ui, UiBuilder, WidgetInfo};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::keys::{CommitRule, commit_keys};
@@ -260,7 +258,7 @@ impl<'a> Questionnaire<'a> {
         if answered(answers.get(&question.name)) {
             return QuestionStatus::Answered;
         }
-        let id = ui.make_persistent_id(id_salt);
+        let id = ui.make_persistent_id(egui::IdSalt::new(id_salt));
         let memory: QuestionnaireMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         if memory.skipped.contains(&question.name) {
             QuestionStatus::Skipped
@@ -297,7 +295,7 @@ impl<'a> Questionnaire<'a> {
 
         let stepping = self.stepping && !questions.is_empty();
         let last = index + 1 >= questions.len();
-        let read_only = self.read_only;
+        let read_only = self.read_only || crate::form::read_only(ui);
         let mut changed = false;
         let mut pressed = Pressed::default();
         let mut input_focus = None;
@@ -494,9 +492,12 @@ fn progress(ui: &mut Ui, theme: &Theme, position: usize, count: usize) {
     let text = strings::question_progress(position, count);
     let response = ui.add(
         egui::Label::new(
-            RichText::new(&text)
-                .font(theme.font(tokens.font_size_sm, Weight::Medium))
-                .color(theme.muted()),
+            crate::common::rich(
+                theme,
+                &text,
+                theme.font(tokens.font_size_sm, Weight::Medium),
+            )
+            .color(theme.muted()),
         )
         .selectable(false),
     );
@@ -563,19 +564,24 @@ fn item(
         });
         // `.ui-questionnaire__item { gap: 8px }`.
         ui.spacing_mut().item_spacing.y = 8.0;
-        ui.add_enabled_ui(enabled, |ui| {
+        crate::common::enabled_ui(ui, enabled, |ui| {
             ui.add(
                 egui::Label::new(
-                    RichText::new(&question.title)
-                        .font(theme.font(tokens.font_size, Weight::Strong))
-                        .color(theme.text()),
+                    crate::common::rich(
+                        theme,
+                        &question.title,
+                        theme.font(tokens.font_size, Weight::Strong),
+                    )
+                    .color(theme.text()),
                 )
                 .selectable(false),
             );
             if let Some(description) = &question.description {
                 ui.add(
-                    egui::Label::new(RichText::new(description).color(theme.muted()))
-                        .selectable(false),
+                    egui::Label::new(
+                        crate::common::rich_body(ui, description).color(theme.muted()),
+                    )
+                    .selectable(false),
                 );
             }
             match &question.answer {
@@ -613,9 +619,12 @@ fn item(
             // `.ui-questionnaire__error`: danger, small.
             ui.add(
                 egui::Label::new(
-                    RichText::new(strings::QUESTION_ANSWER_TO_CONTINUE)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(tokens.danger.color()),
+                    crate::common::rich(
+                        theme,
+                        strings::QUESTION_ANSWER_TO_CONTINUE,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
+                    .color(tokens.danger.color()),
                 )
                 .selectable(false),
             );
@@ -685,42 +694,47 @@ fn choices(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    let response = ui
-                        .add_enabled_ui(!option.disabled, |ui| {
-                            if multiple {
-                                let mut on = selected;
-                                let response = ui.add(Checkbox::new(&mut on, option.label.clone()));
-                                if on != selected {
-                                    if on {
-                                        next.push(option.value.clone());
-                                    } else {
-                                        next.retain(|value| *value != option.value);
-                                    }
+                    let response = crate::common::enabled_ui(ui, !option.disabled, |ui| {
+                        if multiple {
+                            let mut on = selected;
+                            let checkbox = Checkbox::new(&mut on, option.label.clone())
+                                .read_only(look.read_only);
+                            let response = ui.add(checkbox);
+                            if on != selected {
+                                if on {
+                                    next.push(option.value.clone());
+                                } else {
+                                    next.retain(|value| *value != option.value);
                                 }
-                                response
-                            } else {
-                                let mut chosen = held.first().cloned();
-                                let value = Some(option.value.clone());
-                                let radio = Radio::new(&mut chosen, value, option.label.clone())
-                                    .read_only(look.read_only);
-                                let response = ui.add(radio);
-                                if response.changed() {
-                                    next = chosen.into_iter().collect();
-                                }
-                                response
                             }
-                        })
-                        .inner;
+                            response
+                        } else {
+                            let mut chosen = held.first().cloned();
+                            let value = Some(option.value.clone());
+                            let radio = Radio::new(&mut chosen, value, option.label.clone())
+                                .read_only(look.read_only);
+                            let response = ui.add(radio);
+                            if response.changed() {
+                                next = chosen.into_iter().collect();
+                            }
+                            response
+                        }
+                    })
+                    .inner;
                     if let Some(description) = &option.description {
                         // Right under the label's line, past the mark and its 6-pixel gap.
                         ui.add_space(-gap);
+                        ui.spacing_mut().interact_size.y = 0.0;
                         ui.horizontal(|ui| {
                             ui.add_space(indent);
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(description)
-                                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                                        .color(theme.muted()),
+                                    crate::common::rich(
+                                        theme,
+                                        description,
+                                        theme.font(tokens.font_size_sm, Weight::Regular),
+                                    )
+                                    .color(theme.muted()),
                                 )
                                 .selectable(false),
                             );

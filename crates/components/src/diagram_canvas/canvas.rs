@@ -8,7 +8,7 @@ use std::{
 
 use egui::{
     Align2, CursorIcon, Id, Key, Modifiers, Painter, Pos2, Rangef, Rect, Role, Sense, Shape,
-    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, emath::GuiRounding as _, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -29,7 +29,7 @@ use crate::{
     common::{
         access, drag, drag_abandoned, focus_visible,
         layer::{in_layer, latest_pos, painter_over, pointer_over},
-        paint_focus_halo,
+        paint_focus_halo, take_escape_key,
     },
     strings,
     zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level, zoom_key},
@@ -103,7 +103,7 @@ pub(super) fn palette(ui: &mut Ui, state: &mut Pass<'_>, items: &[DiagramPalette
         .id_salt("diagram-palette")
         .accessibility_role(Role::Group)
         .accessibility_label(strings::DIAGRAM_PALETTE);
-    ui.scope_builder(group, |ui| {
+    crate::common::access::scope(ui, group, |ui| {
         ui.horizontal_wrapped(|ui| {
             // `.ui-diagram-canvas__palette { gap: 6px }`.
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -201,7 +201,6 @@ enum NodeKey {
     Remove,
     Toggle(bool),
     Finish,
-    Cancel,
     Zoom(bool),
 }
 
@@ -243,8 +242,12 @@ pub(super) fn show(
 
     // A press on the background or an edge (RC-DIAGRAM-CANVAS-4.1, 4.2, 5.2).
     let mut found = Found::default();
-    if state.memory.focus_inside && ui.input(|input| input.key_pressed(Key::Escape)) {
+    if let Some(focused) = state.memory.focus_inside
+        && state.memory.connecting.is_some()
+        && take_escape_key(ui)
+    {
         cancel_connection(state.memory, &mut found.announce);
+        ui.memory_mut(|memory| memory.request_focus(focused));
     }
     if background.clicked() {
         press_background(ui, state, &view, (&background, &drawn_edges), &mut found);
@@ -310,8 +313,9 @@ impl View {
         self.rect.min + self.viewport.to_view(point).to_vec2()
     }
 
+    /// Where `box_` is drawn, on whole steps of egui's layout at every zoom.
     fn screen_rect(&self, box_: Rect) -> Rect {
-        Rect::from_min_max(self.to_screen(box_.min), self.to_screen(box_.max))
+        Rect::from_min_max(self.to_screen(box_.min), self.to_screen(box_.max)).round_ui()
     }
 
     /// A point on screen, in diagram coordinates.
@@ -324,7 +328,7 @@ impl View {
 #[derive(Default)]
 struct Found {
     announce: Vec<String>,
-    focus_inside: bool,
+    focus_inside: Option<Id>,
     focus_node: Option<(String, Pos2)>,
     keyed: Option<(String, NodeKey)>,
     /// The node being moved was let go.
@@ -629,7 +633,7 @@ fn draw_node(
         response.request_focus();
     }
     if response.has_focus() {
-        found.focus_inside = true;
+        found.focus_inside = Some(response.id);
         found.focus_node = Some((node.id.clone(), screen.center()));
         state.memory.viewport_active = false;
         if response.gained_focus() {
@@ -905,7 +909,9 @@ fn draw_port(
         port: port.id.clone(),
         rect: port_rect,
     });
-    found.focus_inside |= response.has_focus();
+    if response.has_focus() {
+        found.focus_inside = Some(response.id);
+    }
     if response.clicked() {
         press_port(state, (node, port), &name, found);
     }
@@ -1192,13 +1198,15 @@ fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
     ui.input_mut(|input| {
         let shift = input.modifiers.shift;
         let alt = input.modifiers.alt;
+        // Ctrl, Cmd, and Alt where nothing moves, belong to others (RC-FOCUS-1.8).
+        let held = input.modifiers.ctrl || input.modifiers.command || alt && !editing;
         for (key, direction, step) in [
             (Key::ArrowUp, DiagramDirection::Up, vec2(0.0, -1.0)),
             (Key::ArrowDown, DiagramDirection::Down, vec2(0.0, 1.0)),
             (Key::ArrowLeft, DiagramDirection::Left, vec2(-1.0, 0.0)),
             (Key::ArrowRight, DiagramDirection::Right, vec2(1.0, 0.0)),
         ] {
-            if input.consume_key(input.modifiers, key) {
+            if !held && input.consume_key(input.modifiers, key) {
                 return Some(if editing && !alt {
                     NodeKey::Move(step * if shift { 5.0 } else { 1.0 })
                 } else {
@@ -1218,9 +1226,6 @@ fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
         }
         if crate::common::press::take(input, Modifiers::NONE, Key::Enter) {
             return Some(NodeKey::Finish);
-        }
-        if input.consume_key(Modifiers::NONE, Key::Escape) {
-            return Some(NodeKey::Cancel);
         }
         zoom_key(input, Modifiers::NONE).map(NodeKey::Zoom)
     })
@@ -1260,7 +1265,6 @@ fn node_action(
         NodeKey::Remove => remove(state, nodes, edges, shown, Some(key), announce),
         NodeKey::Toggle(toggle) => select(state.selection, shown, state.mode, key, toggle),
         NodeKey::Finish => connect(state, nodes, (key.to_owned(), None), announce),
-        NodeKey::Cancel => cancel_connection(state.memory, announce),
         NodeKey::Zoom(up) => {
             let next =
                 find_next_zoom_level(&DEFAULT_ZOOM_LEVELS, f64::from(state.viewport.zoom), up);
@@ -1347,7 +1351,7 @@ fn paint_port(
     } else {
         theme.border_strong()
     };
-    painter.circle(at, size / 2.0 - 1.0, fill, Stroke::new(2.0, ring));
+    crate::common::paint_ring(painter, at, size / 2.0, fill, Stroke::new(2.0, ring));
 }
 
 /// Keeps the node just moved in view, as one that gains focus is (RC-DIAGRAM-CANVAS-3.4).

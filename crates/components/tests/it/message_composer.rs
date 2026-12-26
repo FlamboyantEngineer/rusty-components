@@ -13,6 +13,8 @@ use rusty_components::{
     MessageToken, Submission, TokenKind,
 };
 
+use rusty_theme::Theme;
+
 use super::support::Drive as _;
 
 #[derive(Default)]
@@ -729,9 +731,9 @@ fn controlled(
 
 fn approval_options() -> Vec<ComposerOption> {
     vec![
-        ComposerOption::new("ask", "Ask first").disabled(Some("Not for this chat")),
+        ComposerOption::new("ask", "Ask first").disabled(true, Some("Not for this chat")),
         ComposerOption::new("auto", "Auto edit"),
-        ComposerOption::new("plan", "Plan only"),
+        ComposerOption::new("plan", "Plan only").disabled(false, Some("Not for this chat")),
     ]
 }
 
@@ -809,10 +811,11 @@ fn menu_sections() -> Vec<ComposerMenuSection> {
                 ComposerMenuItem::new("photo", "Photo")
                     .glyph(rusty_components::Glyph::Photo)
                     .description("From the library")
+                    .disabled(false, Some("No library found"))
                     .shortcut("Ctrl+P"),
                 ComposerMenuItem::new("scan", "Scan")
                     .description("With the camera")
-                    .disabled(Some("No camera found")),
+                    .disabled(true, Some("No camera found")),
                 ComposerMenuItem::new("more", "More sources").items(vec![
                     ComposerMenuItem::new("drive", "Shared drive"),
                     ComposerMenuItem::new("link", "From a link"),
@@ -1175,7 +1178,7 @@ fn rc_message_composer_3_1_the_banner() {
             ui.label("Replying to Ana");
         })
     });
-    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let theme = Theme::of_ctx(&harness.ctx);
     let banner = crate::drawing::painted_text(&harness, "Replying to Ana");
     let input = harness.rect_of(Role::MultilineTextInput, "Message");
     assert!(
@@ -1184,16 +1187,21 @@ fn rc_message_composer_3_1_the_banner() {
     );
     assert_eq!(banner.color, theme.muted());
     assert!((banner.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
-    let tint = theme.tint(theme.accent(), theme.tokens.tint_subtle);
+    let tint = Theme::mix(theme.surface(), theme.accent(), theme.tokens.tint_subtle);
     let tinted = harness
         .output()
         .shapes
         .iter()
-        .any(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) => rect.fill == tint && rect.rect.contains_rect(banner.rect),
-            _ => false,
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => (rect.fill == tint).then_some(rect.rect),
+            _ => None,
         });
-    assert!(tinted, "on the accent's tint");
+    let tinted = tinted.expect("the banner is tinted with the accent on the surface");
+    assert!(tinted.contains_rect(banner.rect));
+    assert!(
+        (tinted.height() - banner.rect.height() - 8.0).abs() < 0.5,
+        "one line and 4 px above and below: {tinted:?}"
+    );
 }
 
 fn composer_sections() -> Vec<ComposerMenuSection> {
@@ -1348,6 +1356,198 @@ fn compact_row_follows_the_controls() {
     assert_eq!(settled(&mut harness), Some(false), "a short caption fits");
     harness.state_mut().long = true;
     assert_eq!(settled(&mut harness), Some(true), "the long caption again");
+}
+
+// RC-MESSAGE-COMPOSER-1.1: the text stands 6 px from the sides of its box and 4 px from the top.
+#[test]
+fn the_text_box_keeps_its_padding() {
+    let mut harness = harness(Host {
+        draft: "Hello".into(),
+        ..host()
+    });
+    harness.run();
+    let field = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .rect();
+    let text = crate::drawing::painted_text(&harness, "Hello").rect;
+    assert_eq!((text.min - field.min).round(), vec2(6.0, 4.0));
+}
+
+// RC-MESSAGE-COMPOSER-3.12: another run of the application never gives a pasted picture the
+// address of one pasted in this run, which a saved message may still name.
+#[test]
+fn a_pasted_picture_has_an_address_of_its_run() {
+    let pasted = || {
+        let mut harness = harness(host());
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .focus();
+        harness.run();
+        harness.event(bitmap());
+        harness.run_steps(2);
+        let file = harness.state().pasted.first();
+        file.and_then(|file| file.thumbnail_url.clone())
+    };
+    let first = pasted();
+    assert!(first.is_some());
+    assert_ne!(pasted(), first);
+}
+
+// RC-MESSAGE-COMPOSER-1.8: a message is typed in the size it is read in, and Send is a medium
+// button among the small ones of its row.
+#[test]
+fn a_message_is_typed_in_the_size_it_is_read_in() {
+    use rusty_components::Size;
+    let mut text = ComposerMessage::from("Oak");
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = MessageComposer::new("sizes")
+            .value(&mut text)
+            .accepts_files(true)
+            .start_controls(|ui, controls| {
+                controls.attach(ui);
+            })
+            .show(ui);
+    });
+    harness.run();
+    let tokens = Theme::of_ctx(&harness.ctx).tokens;
+    let typed = crate::drawing::painted_text(&harness, "Oak");
+    assert_eq!(typed.format.font_id.size, tokens.font_size);
+    let send = harness.rect_of(Role::Button, "Send");
+    assert_eq!(
+        send.size(),
+        egui::Vec2::splat(Size::Md.control_height(tokens))
+    );
+    let add = harness.rect_of(Role::Button, "Attach files");
+    assert_eq!(add.height(), Size::Sm.control_height(tokens));
+    assert!(
+        (add.center().y - send.center().y).abs() < 0.6,
+        "{add} beside {send}"
+    );
+}
+
+// RC-MESSAGE-COMPOSER-4.4: Shift+Tab leaves an open list for the control before the text box, and
+// picks nothing.
+#[test]
+fn shift_tab_goes_back_from_open_suggestions() {
+    let mut harness = Harness::new_ui_state(
+        |ui, draft: &mut ComposerMessage| {
+            ui.add(rusty_components::Button::new("Before"));
+            let people = [ComposerSuggestion::new("u1", "Ana Lopez")];
+            let _ = MessageComposer::new("composer")
+                .value(draft)
+                .mentions(&people)
+                .show(ui);
+        },
+        ComposerMessage::default(),
+    );
+    harness.run();
+    harness
+        .focus(Role::MultilineTextInput, "Message")
+        .run_steps(3);
+    harness.event(egui::Event::Text("@".to_owned()));
+    harness.run_steps(4);
+    assert!(harness.shows(Role::ListBox, "Suggestions"));
+    harness.press_with(Modifiers::SHIFT, Key::Tab).run_steps(6);
+    assert!(harness.has_focus(Role::Button, "Before"));
+    assert_eq!(harness.state().text, "@");
+    assert!(!harness.shows(Role::ListBox, "Suggestions"));
+}
+
+// RC-MESSAGE-COMPOSER-6.4: the host's controls run once a pass, so a panel the host holds open
+// shows once, a shortcut read among the controls arrives, and a fixed id stands in one place.
+#[test]
+fn the_hosts_controls_run_once_a_pass() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(500.0, 300.0))
+        .build_ui_state(
+            |ui, (runs, hits): &mut (Vec<usize>, u32)| {
+                let mut ran = 0;
+                let _ = MessageComposer::new("once")
+                    .end_controls(|ui, _| {
+                        ran += 1;
+                        let shortcut = |input: &mut egui::InputState| {
+                            input.consume_key(Modifiers::COMMAND, Key::M)
+                        };
+                        *hits += u32::from(ui.input_mut(shortcut));
+                        let budget = ui.button("Budget");
+                        egui::Popup::from_response(&budget)
+                            .open(true)
+                            .show(|ui| ui.button("Apply"));
+                    })
+                    .show(ui);
+                runs.push(ran);
+            },
+            (Vec::new(), 0),
+        );
+    harness.run_steps(4);
+    assert_eq!(harness.query_all_by_label("Apply").count(), 1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::M);
+    harness.run_steps(2);
+    assert_eq!(harness.state().1, 1);
+    assert!(harness.state().0.iter().all(|&runs| runs == 1));
+}
+
+/// A composer `width` wide whose one end control is the host's own, 220 points wide at full size
+/// and 60 while compact, telling so when it `reports`; answers whether the row is compact.
+struct Shortening {
+    width: f32,
+    reports: bool,
+    passes: Vec<bool>,
+}
+
+// RC-MESSAGE-COMPOSER-6.4, 6.5: a host's control that shortens itself lets the row return to full
+// size once it fits, whether it tells what it left out or not, and the mode never alternates.
+#[test]
+fn a_hosts_shortening_control_returns_to_full_size() {
+    for reports in [true, false] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(700.0, 300.0))
+            .build_ui_state(
+                |ui, state: &mut Shortening| {
+                    let reports = state.reports;
+                    let out = MessageComposer::new("own")
+                        .width(state.width)
+                        .end_controls(move |ui, controls| {
+                            let width = if controls.compact() { 60.0 } else { 220.0 };
+                            ui.allocate_space(vec2(width, 20.0));
+                            if controls.compact() && reports {
+                                controls.left_out(160.0);
+                            }
+                        })
+                        .show(ui);
+                    state.passes.push(out.compact);
+                },
+                Shortening {
+                    width: 200.0,
+                    reports,
+                    passes: Vec::new(),
+                },
+            );
+        for (width, compact) in [(200.0, true), (400.0, false), (150.0, true), (400.0, false)] {
+            harness.state_mut().width = width;
+            harness.run_steps(4);
+            harness.state_mut().passes.clear();
+            harness.run_steps(6);
+            let passes = &harness.state().passes;
+            assert!(
+                passes.iter().all(|&pass| pass == compact),
+                "{width} wide, reports {reports}: {passes:?}"
+            );
+        }
+    }
+}
+
+// RC-MESSAGE-COMPOSER-6.4: the row is in its mode, its send button at the end, from the first
+// frame it shows.
+#[test]
+fn a_narrow_row_is_compact_from_the_first_frame() {
+    let mut harness = caption_harness();
+    harness.step();
+    let first = harness.rect_of(Role::Button, "Send");
+    assert_eq!(harness.state().passes.last(), Some(&true));
+    harness.run_steps(3);
+    assert_eq!(harness.rect_of(Role::Button, "Send"), first);
 }
 
 // RC-MESSAGE-COMPOSER-1.1: the composer keeps its border while its text box has focus, without

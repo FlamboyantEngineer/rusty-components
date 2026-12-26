@@ -7,9 +7,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap, ChartEvent, Columns,
-    Date, DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries, LinkedChannel,
-    LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
+    BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap, ChartCursor,
+    ChartEvent, Columns, Date, DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries,
+    LinkedChannel, LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
 };
 
 use super::support::Drive as _;
@@ -538,5 +538,105 @@ fn date_axes_reach_the_ends_of_the_calendar() {
                 .show(ui);
         });
         assert_eq!(harness.query_all_by_role(Role::Image).count(), 2);
+    }
+}
+
+/// How many strokes and other shapes the last frame painted.
+fn shape_count(harness: &Harness<'_, impl Sized>) -> usize {
+    fn count(shape: &egui::Shape) -> usize {
+        if let egui::Shape::Vec(shapes) = shape {
+            shapes.iter().map(count).sum()
+        } else {
+            1
+        }
+    }
+    let shapes = harness.output().shapes.iter();
+    shapes.map(|clipped| count(&clipped.shape)).sum()
+}
+
+// RC-CHART-15.1: the dashed reference trace is dashed in the plot only, however far a zoom along
+// the value axis or a far-off sample takes it out of there.
+#[test]
+fn a_reference_trace_is_dashed_in_the_plot_only() {
+    let wave = |i: i32| (f64::from(i), (f64::from(i) * 0.1).sin());
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui(move |ui| {
+            let channel =
+                LinkedChannel::new("a", "Alpha", (0..600).map(wave)).reference((0..600).map(wave));
+            let _ = LinkedLineChart::new("l", "Capture")
+                .allows_y_zoom(true)
+                .show_readings(false)
+                .channel(channel)
+                .show(ui);
+        });
+    harness.run_steps(2);
+    let plot = harness.rect_of(Role::Pane, "Alpha plot");
+    harness.event(Event::PointerMoved(pos2(
+        plot.min.x - 10.0,
+        plot.center().y,
+    )));
+    for notch in 0..4 {
+        harness.event(Event::Zoom(2.7));
+        harness.run_steps(2);
+        let count = shape_count(&harness);
+        assert!(count < 8_000, "{count} shapes at notch {notch}");
+    }
+    let harness = drawn(vec2(700.0, 400.0), |ui| {
+        let channel = LinkedChannel::new("a", "Alpha", [(0.0, 0.0), (4.0, 5.0)])
+            .y_range(0.0, 5.0)
+            .reference([(0.0, 1.0), (1.0, 100_000.0), (4.0, 2.0)]);
+        let _ = LinkedLineChart::new("l", "Capture")
+            .show_readings(false)
+            .channel(channel)
+            .show(ui);
+    });
+    let count = shape_count(&harness);
+    assert!(count < 1_000, "{count} shapes with a far-off sample");
+}
+
+// RC-CHART-15.2, RC-CHART-15.6: a cursor, a marker or a y range that is no number draws nothing,
+// reports no change and lets the chart come to rest.
+#[test]
+fn marks_that_are_no_number_let_the_chart_rest() {
+    type Options = fn(LinkedLineChart) -> LinkedLineChart;
+    let cases: [(&str, Options); 4] = [
+        ("cursors", |chart| {
+            chart.cursors(vec![ChartCursor::new("A", f64::NAN)])
+        }),
+        ("default cursors", |chart| {
+            chart.default_cursors(vec![ChartCursor::new("A", f64::NAN)])
+        }),
+        ("markers", |chart| {
+            chart.markers(vec![ChartCursor::new("m", f64::NAN)])
+        }),
+        ("y ranges", |chart| {
+            chart.y_ranges(vec![("a".to_owned(), (f64::NAN, 1.0))])
+        }),
+    ];
+    for (case, options) in cases {
+        let mut harness =
+            Harness::builder()
+                .with_size(vec2(600.0, 400.0))
+                .build_ui_state(
+                    move |ui, changes: &mut usize| {
+                        let chart = LinkedLineChart::new("l", "Capture")
+                            .channel(LinkedChannel::new("a", "Alpha", [(0.0, 1.0), (5.0, 2.0)]));
+                        *changes += usize::from(options(chart).show(ui).changed);
+                    },
+                    0,
+                );
+        assert!(harness.try_run().is_ok(), "{case}: never rests");
+        assert_eq!(*harness.state(), 0, "{case}");
+    }
+}
+
+// RC-CHART-4.6: a chart takes the height, a donut the diameter, it is told.
+#[test]
+fn charts_take_the_height_they_are_told() {
+    let harness = drawn(vec2(900.0, 3000.0), |ui| sized_charts(ui, 400.0));
+    for label in ["Line", "Scatter", "Bars", "Donut"] {
+        let height = harness.rect_of_label(label).height();
+        assert!((400.0..=500.0).contains(&height), "{label} {height}");
     }
 }

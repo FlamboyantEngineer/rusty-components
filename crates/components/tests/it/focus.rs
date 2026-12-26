@@ -1,13 +1,17 @@
 //! What takes focus shows, in every scrolling place (specs/FOCUS.md).
 
+use std::collections::BTreeSet;
+
 use egui::{Key, Modifiers, Rect, Role, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Dialog, Input, NumberField, PinInput, ScrollRegion, SearchField, SegmentedChoice,
-    TextField, Theme, ToolbarRow,
+    Accordion, Button, CharacterCategory, CharacterGrid, Dialog, GridCharacter, Input, ListView,
+    ListViewEntry, ListViewItem, Menubar, MultiDateField, NumberField, Outline, OutlineHeading,
+    PinInput, ScrollRegion, SearchField, SegmentedChoice, TextField, Theme, ToolbarRow, Tree,
+    TreeNode, TreeState,
 };
 
 use super::support::{Drive as _, wheel_event};
@@ -501,7 +505,7 @@ fn focus_rings_take_their_place() {
             rusty_theme::Flavor::Reference => {
                 assert_eq!(
                     crate::drawing::rings_in(shapes, focus),
-                    [(button.expand(2.0), 2.0)]
+                    [(button.expand(4.0), 2.0)]
                 );
             }
             rusty_theme::Flavor::Shadcn => {
@@ -825,6 +829,8 @@ fn assert_only_a_bare_key_moves(
 ) {
     let mut harness = Harness::builder()
         .with_size(vec2(600.0, 400.0))
+        // The emoji picker's pictures come in over about ten frames (RC-EMOJI-PICKER-1.6).
+        .with_max_steps(16)
         .build_ui(show);
     harness.run();
     for _ in 0..tabs {
@@ -968,4 +974,558 @@ fn a_click_on_a_plain_button_takes_no_focus() {
         assert_eq!(focused(&harness), None, "{name}");
     }
     assert!(*harness.state());
+}
+
+// RC-FOCUS-1.2: 2 px of the page's color stand between a control and its ring, so that the ring
+// shows around a button filled with the accent, which the light theme draws in the ring's color.
+#[test]
+fn a_gap_parts_the_ring_from_a_filled_button() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ui.add(Button::new("Save").variant(rusty_components::Variant::Primary));
+    });
+    harness.run();
+    let button = tabbed_to(&mut harness, "Save");
+    let theme = Theme::of_ctx(&harness.ctx);
+    let shapes = &harness.output().shapes;
+    assert_eq!(
+        crate::drawing::rings_in(shapes, theme.canvas()),
+        [(button.expand(2.0), 2.0)]
+    );
+    assert_eq!(
+        crate::drawing::rings_in(shapes, theme.focus()),
+        [(button.expand(4.0), 2.0)]
+    );
+}
+
+/// Focus on the button "Act k3" of the item `k3` stays on it when the item before leaves and when
+/// one arrives.
+fn check_focus_stays_in_its_item(what: &str, show: fn(&mut egui::Ui, &[String])) {
+    let items: Vec<String> = (0..6).map(|item| format!("k{item}")).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(move |ui, items: &mut Vec<String>| show(ui, items), items);
+    harness.run();
+    harness.focus(Role::Button, "Act k3").run();
+    harness.state_mut().remove(0);
+    harness.run();
+    let left = focused(&harness).map(|(name, _)| name);
+    assert_eq!(left.as_deref(), Some("Act k3"), "{what}: k0 left");
+    harness.state_mut().insert(0, "new".to_owned());
+    harness.run();
+    let arrived = focused(&harness).map(|(name, _)| name);
+    assert_eq!(arrived.as_deref(), Some("Act k3"), "{what}: one arrived");
+}
+
+fn act(ui: &mut egui::Ui, key: &str) {
+    let _ = ui.add(Button::new(format!("Act {key}")));
+}
+
+// RC-FOCUS-1.10: a control inside an item of a list keeps focus while items before it come and go.
+#[test]
+fn focus_stays_in_an_item_while_others_come_and_go() {
+    check_focus_stays_in_its_item("list", |ui, items| {
+        let entries: Vec<rusty_components::ListViewEntry> = items
+            .iter()
+            .map(|key| rusty_components::ListViewItem::new(key.clone(), key.clone()).into())
+            .collect();
+        rusty_components::ListView::new("list").show(
+            ui,
+            &entries,
+            &mut std::collections::BTreeSet::new(),
+            |ui, item| act(ui, item.key()),
+        );
+    });
+    check_focus_stays_in_its_item("tree", |ui, items| {
+        let nodes: Vec<rusty_components::TreeNode> = items
+            .iter()
+            .map(|key| rusty_components::TreeNode::new(key.clone(), key.clone()))
+            .collect();
+        rusty_components::Tree::new("tree", "Items").show(
+            ui,
+            &nodes,
+            &mut rusty_components::TreeState::default(),
+            |ui, node| act(ui, &node.id),
+        );
+    });
+    check_focus_stays_in_its_item("card grid", |ui, items| {
+        let cards: Vec<rusty_components::CardGridItem> = items
+            .iter()
+            .map(|key| rusty_components::CardGridItem::new(key.clone(), key.clone()))
+            .collect();
+        rusty_components::CardGrid::new("cards")
+            .label("Items")
+            .show(
+                ui,
+                &cards,
+                &mut std::collections::BTreeSet::new(),
+                |ui, item, _| act(ui, item.key()),
+            );
+    });
+    check_focus_stays_in_its_item("overflow list", |ui, items| {
+        rusty_components::OverflowList::new("row").show(
+            ui,
+            items,
+            Clone::clone,
+            |ui, key, _| act(ui, key),
+            |_, _| {},
+        );
+    });
+}
+
+#[cfg(feature = "data-views")]
+#[test]
+fn focus_stays_in_a_card_while_others_come_and_go() {
+    check_focus_stays_in_its_item("board", |ui, items| {
+        let columns = [rusty_components::BoardColumn::new("todo", "To do")];
+        rusty_components::Board::new("Chores", &columns, items, Clone::clone, |_: &String| {
+            "todo".to_owned()
+        })
+        .show(ui, |ui, card, _| act(ui, card));
+    });
+}
+
+/// Checks that Alt with `key` changes nothing in the group `name`, which `tabs` Tabs reach, and
+/// that the page can still read it; then that the key alone does something.
+fn assert_alt_is_left_to_the_page(
+    name: &str,
+    tabs: usize,
+    key: Key,
+    mut show: impl FnMut(&mut egui::Ui) + 'static,
+) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, left: &mut usize| {
+                show(ui);
+                *left += usize::from(ui.input(|input| input.key_pressed(key)));
+            },
+            0,
+        );
+    harness.run();
+    for _ in 0..tabs {
+        harness.press(Key::Tab).run();
+    }
+    let seen = |harness: &Harness<'_, usize>| -> Vec<_> {
+        harness
+            .query_all_by(|node| node.label().is_some() || node.value().is_some())
+            .map(|node| {
+                let shown = node.accesskit_node();
+                (
+                    shown.label(),
+                    shown.value(),
+                    node.is_focused(),
+                    shown.data().is_expanded(),
+                )
+            })
+            .collect()
+    };
+    let before = seen(&harness);
+    assert!(before.iter().any(|(_, _, focused, _)| *focused), "{name}");
+    harness.press_with(Modifiers::ALT, key).run();
+    assert_eq!(seen(&harness), before, "{name} with Alt");
+    assert!(*harness.state() > 0, "{name} leaves the key");
+    harness.press(key).run();
+    assert_ne!(seen(&harness), before, "{name} with the key alone");
+}
+
+// RC-FOCUS-1.8: a key of a group held with a modifier is left to the page, which may read it as a
+// shortcut of its own: nothing moves, folds or steps, and the key is still there.
+#[test]
+fn a_group_leaves_a_key_with_alt_to_the_page() {
+    let mut open = std::collections::BTreeSet::new();
+    let mut state = TreeState::default();
+    let nodes = [TreeNode::new("a", "Fruit").children(vec![TreeNode::new("b", "Pears")])];
+    assert_alt_is_left_to_the_page("a tree", 1, Key::ArrowRight, move |ui| {
+        let _ = Tree::new("tree", "Food").show(ui, &nodes, &mut state, |_, _| {});
+    });
+    assert_alt_is_left_to_the_page("an outline", 2, Key::ArrowLeft, |ui| {
+        let headings = [
+            OutlineHeading::new("a", "Fruit", 1),
+            OutlineHeading::new("b", "Pears", 2),
+        ];
+        let _ = Outline::new("outline", &headings).show(ui);
+    });
+    assert_alt_is_left_to_the_page("menubar titles", 1, Key::ArrowRight, |ui| {
+        Menubar::new().show(ui, |bar| {
+            for title in ["File", "Edit"] {
+                bar.menu(title, |menu| {
+                    let _ = menu.item("New");
+                });
+            }
+        });
+    });
+    assert_alt_is_left_to_the_page("an accordion", 1, Key::ArrowDown, |ui| {
+        Accordion::new("sections").show(ui, |group| {
+            for title in ["One", "Two"] {
+                let _ = group.item(title, title, |ui| ui.label("Body"));
+            }
+        });
+    });
+    assert_alt_is_left_to_the_page("a character grid", 2, Key::ArrowRight, |ui| {
+        let marks = [("§", "Section sign"), ("¶", "Pilcrow sign")];
+        let marks = marks.map(|(mark, name)| GridCharacter::new(mark, name));
+        let categories = [CharacterCategory::new("marks", "Marks", marks)];
+        let _ = CharacterGrid::new("symbols", &categories).show(ui);
+    });
+    let mut days = vec!["2026-03-06".to_owned()];
+    assert_alt_is_left_to_the_page("a calendar", 3, Key::ArrowRight, move |ui| {
+        let _ = MultiDateField::new("Days", &mut days).show(ui);
+    });
+    let rows = ["a", "b", "c"].map(|key| ListViewEntry::Item(ListViewItem::new(key, key)));
+    assert_alt_is_left_to_the_page("a list", 1, Key::PageDown, move |ui| {
+        let _ = ListView::new("list").show(ui, &rows, &mut open, |_, _| {});
+    });
+}
+
+/// The names of a group's five items, without the one the application removed.
+struct Five {
+    gone: Option<&'static str>,
+    draw: fn(&mut egui::Ui, &[&'static str]),
+}
+
+fn five(draw: fn(&mut egui::Ui, &[&'static str])) -> Harness<'static, Five> {
+    Harness::builder()
+        .with_size(vec2(700.0, 700.0))
+        .build_ui_state(
+            |ui, five: &mut Five| {
+                let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+                let left: Vec<_> = names
+                    .into_iter()
+                    .filter(|name| five.gone != Some(name))
+                    .collect();
+                ui.add(Button::new("Before"));
+                ui.allocate_ui(vec2(600.0, 500.0), |ui| (five.draw)(ui, &left));
+                ui.add(Button::new("After"));
+            },
+            Five { gone: None, draw },
+        )
+}
+
+/// A collection's name, its items' role, their names' prefix and what draws the items given.
+type Collection = (
+    &'static str,
+    Role,
+    &'static str,
+    fn(&mut egui::Ui, &[&'static str]),
+);
+
+/// The collections that hand focus on, each with the role and the prefix of its items' names.
+const COLLECTIONS: &[Collection] = &[
+    ("CardGrid", Role::Row, "", |ui, names| {
+        let items: Vec<_> = names
+            .iter()
+            .map(|name| rusty_components::CardGridItem::new(*name, *name))
+            .collect();
+        let _ = rusty_components::CardGrid::new("cards").show(
+            ui,
+            &items,
+            &mut BTreeSet::new(),
+            |ui, item, _| {
+                ui.label(format!("About {}", item.key()));
+            },
+        );
+    }),
+    #[cfg(feature = "conversation")]
+    ("ChatList", Role::Row, "", |ui, names| {
+        let chats: Vec<_> = names
+            .iter()
+            .map(|name| rusty_components::ChatConversation::new(*name, *name))
+            .collect();
+        let _ = rusty_components::ChatList::new("chats", &chats).show(ui);
+    }),
+    ("TagGroup", Role::Row, "", |ui, names| {
+        let tags: Vec<_> = names
+            .iter()
+            .map(|name| rusty_components::Tag::new(*name, *name))
+            .collect();
+        let _ = rusty_components::TagGroup::new("Labels").show(ui, &tags, &mut BTreeSet::new());
+    }),
+    #[cfg(feature = "data-views")]
+    ("Timeline", Role::Button, "", |ui, names| {
+        let rows = [rusty_components::TimelineRow::new("row", "Row")];
+        let items: Vec<_> = names
+            .iter()
+            .zip(1..)
+            .map(|(name, at)| {
+                let day = rusty_components::Date::from_days(20_000 + at * 2);
+                rusty_components::TimelineItem::bar(*name, "row", *name, day, day)
+            })
+            .collect();
+        let _ = rusty_components::Timeline::new("Plan", &rows, &items).show(ui);
+    }),
+    #[cfg(feature = "data-views")]
+    ("DashboardGrid", Role::Button, "Resize ", |ui, names| {
+        let mut layout: Vec<_> = names
+            .iter()
+            .zip(0..)
+            .map(|(name, at)| rusty_components::DashboardItem::new(*name, 0, at, 2, 1))
+            .collect();
+        let _ = rusty_components::DashboardGrid::new("Overview", &mut layout)
+            .columns(4)
+            .row_height(60.0)
+            .editing(true)
+            .show(ui, |ui, item| {
+                ui.label(format!("About {}", item.id));
+            });
+    }),
+];
+
+/// Focuses an item, by a press where assistive technology's focus reaches the tab stop only.
+fn assert_takes_focus<S>(harness: &mut Harness<'_, S>, role: Role, label: &str) {
+    harness.focus(role, label).run_steps(3);
+    if !harness.has_focus(role, label) {
+        harness.click(role, label).run_steps(3);
+    }
+    assert!(harness.has_focus(role, label), "{label} has the focus");
+}
+
+// RC-FOCUS-1.5, RC-CARD-5.1, RC-CHAT-LIST-5.2, RC-TAG-GROUP-1.3, RC-TIMELINE-2.4,
+// RC-DASHBOARD-GRID-2.2: the item after the focused one takes its focus when the application
+// removes that, or the one before it at the end.
+#[test]
+fn an_item_the_application_removes_hands_its_focus_on() {
+    for &(widget, role, prefix, draw) in COLLECTIONS {
+        for (removed, next) in [("Charlie", "Delta"), ("Echo", "Delta")] {
+            let mut harness = five(draw);
+            harness.run_steps(3);
+            assert_takes_focus(&mut harness, role, &format!("{prefix}{removed}"));
+            harness.state_mut().gone = Some(removed);
+            harness.run_steps(4);
+            let label = focused(&harness).map(|(label, _)| label);
+            assert_eq!(
+                label.as_deref(),
+                Some(format!("{prefix}{next}").as_str()),
+                "{widget} without {removed}"
+            );
+        }
+    }
+}
+
+// RC-FOCUS-1.5: focus that went elsewhere stays there, also in the pass that removes the item, and
+// an item that comes back does not take it.
+#[test]
+fn a_removed_item_leaves_the_focus_of_others_alone() {
+    for &(widget, role, prefix, draw) in COLLECTIONS {
+        let mut harness = five(draw);
+        harness.run_steps(3);
+        assert_takes_focus(&mut harness, role, &format!("{prefix}Charlie"));
+        let after = harness.get_by_role_and_label(Role::Button, "After");
+        after.focus();
+        harness.state_mut().gone = Some("Charlie");
+        harness.run_steps(4);
+        harness.state_mut().gone = None;
+        harness.run_steps(4);
+        let label = focused(&harness).map(|(label, _)| label);
+        assert_eq!(label.as_deref(), Some("After"), "{widget}");
+    }
+}
+
+// RC-CHAT-LIST-5.2: Delete in a row's menu leaves the keyboard on the row that took its place.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_chat_deleted_in_its_menu_hands_its_focus_on() {
+    use rusty_components::{ChatConversation, ChatList, MenuItem};
+    let mut harness = Harness::builder()
+        .with_size(vec2(360.0, 500.0))
+        .build_ui_state(
+            |ui, names: &mut Vec<&'static str>| {
+                let chats: Vec<_> = names
+                    .iter()
+                    .map(|name| ChatConversation::new(*name, *name))
+                    .collect();
+                let mut deleted = None;
+                ui.allocate_ui(vec2(300.0, 300.0), |ui| {
+                    let _ = ChatList::new("chats", &chats)
+                        .context_menu(|menu, chat| {
+                            if menu.add(MenuItem::new("Delete")).clicked() {
+                                deleted = Some(chat.id.clone());
+                            }
+                        })
+                        .show(ui);
+                });
+                names.retain(|name| deleted.as_deref() != Some(name));
+                ui.add(Button::new("After"));
+            },
+            vec!["Alpha", "Bravo", "Charlie"],
+        );
+    harness.run_steps(3);
+    assert_takes_focus(&mut harness, Role::Row, "Bravo");
+    harness.input_mut().events.push(egui::Event::Key {
+        key: Key::F10,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    });
+    harness.run_steps(6);
+    harness.click(Role::MenuItem, "Delete").run_steps(8);
+    assert_eq!(*harness.state(), ["Alpha", "Charlie"]);
+    assert_eq!(
+        focused(&harness).map(|found| found.0).as_deref(),
+        Some("Charlie")
+    );
+}
+
+// RC-FOCUS-1.5, RC-STEPS-2.1: a step pressed to go back becomes the current one and hands its focus
+// to the step beside it, so Tab goes on from there.
+#[test]
+fn going_back_a_step_keeps_the_place() {
+    use rusty_components::{Step, Steps};
+    for vertical in [false, true] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, current: &mut String| {
+                let _before = ui.button("Before");
+                let names = ["One", "Two", "Three"];
+                let steps = Steps::new(names.map(|name| Step::new(name, name)))
+                    .current(current.clone())
+                    .pressable(true)
+                    .vertical(vertical);
+                if let Some(step) = steps.show(ui).action {
+                    *current = step;
+                }
+                let _after = ui.button("After");
+            },
+            "Three".to_owned(),
+        );
+        harness.run();
+        harness.focus(Role::Button, "Two Completed").run();
+        harness.press(Key::Enter).run();
+        assert_eq!(harness.state(), "Two");
+        assert!(harness.has_focus(Role::Button, "One Completed"));
+        harness.press(Key::Tab).run();
+        assert!(harness.has_focus(Role::Button, "After"));
+    }
+}
+
+// RC-FOCUS-1.5, RC-RELATION-COLUMNS-2.1: a walk started anew from an item with nothing on its side
+// goes on in the middle column, as one cut back by a crumb does.
+#[test]
+#[cfg(feature = "data-views")]
+fn a_walk_from_a_leaf_keeps_the_focus() {
+    use rusty_components::{RelationColumns, RelationDirection, RelationItem, RelationPath};
+    let next = |of: &RelationItem, direction: RelationDirection| {
+        let links = [("need", "goal"), ("goal", "check"), ("check", "end")];
+        links
+            .iter()
+            .filter_map(|(from, to)| match direction {
+                RelationDirection::Upstream => (*to == of.id).then_some(*from),
+                RelationDirection::Downstream => (*from == of.id).then_some(*to),
+            })
+            .map(|id| RelationItem::new(id, id))
+            .collect()
+    };
+    let mut harness = Harness::builder()
+        .with_size(vec2(1400.0, 500.0))
+        .build_ui_state(
+            move |ui, (start, path): &mut (RelationItem, RelationPath)| {
+                let shown = RelationColumns::new("walk", "Links", start).show(ui, path, next);
+                if let Some(id) = shown.action {
+                    *start = RelationItem::new(id.clone(), id);
+                    *path = RelationPath::default();
+                }
+            },
+            (RelationItem::new("goal", "goal"), RelationPath::default()),
+        );
+    harness.run();
+    harness.focus(Role::Row, "need, 0 upstream").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().0.id, "need");
+    assert!(harness.has_focus(Role::Row, "need"));
+
+    harness.focus(Role::Row, "goal, 1 downstream").run();
+    harness.press(Key::Space).run();
+    harness.click(Role::Row, "check, 1 downstream").run();
+    harness.focus(Role::Link, "goal").run();
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().1.downstream, ["goal"]);
+    assert!(harness.has_focus(Role::Row, "need"));
+}
+
+// RC-FOCUS-1.3: a widget with a scroll area of its own, further down a page, scrolls the page to
+// what takes focus inside it.
+#[cfg(feature = "canvas")]
+#[test]
+fn a_page_scrolls_to_a_state_that_takes_focus() {
+    use rusty_components::{StateMachineSequence, StateMachineState, StateMachineTransition};
+
+    let states = [
+        StateMachineState::new("draft", "Draft"),
+        StateMachineState::new("done", "Done"),
+    ];
+    let transitions = [StateMachineTransition::new("go", "draft", "done").label("go")];
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add(Button::new("before"));
+                ui.add_space(900.0);
+                let _ = StateMachineSequence::new(&states, &transitions)
+                    .label("Flow")
+                    .show(ui);
+                ui.add_space(900.0);
+            });
+        });
+    harness.run();
+    harness.press(Key::Tab).run();
+    for _ in 0..2 {
+        harness.press(Key::Tab).run();
+        let (label, rect) = focused(&harness).expect("something in the sequence has the focus");
+        assert_ne!(label, "before");
+        assert!(
+            rect.top() >= 0.0 && rect.bottom() <= 400.0,
+            "{label} has focus out of view, at {rect:?}"
+        );
+    }
+}
+
+// RC-FOCUS-1.2: a radio and a switch draw the checkbox's outline, 2 px wide and 2 px off their
+// mark, when the keyboard focuses them.
+#[test]
+fn radios_and_switches_draw_the_outline_too() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (choice, on): &mut (u8, bool)| {
+            ui.add(rusty_components::Radio::new(choice, 0, "Weekly"));
+            ui.add(rusty_components::Switch::new(on, "Reminders"));
+        },
+        (0, false),
+    );
+    harness.run();
+    let focus = Theme::of_ctx(&harness.ctx).focus();
+    for name in ["Weekly", "Reminders"] {
+        let control = tabbed_to(&mut harness, name);
+        let rings = crate::drawing::rings_in(&harness.output().shapes, focus);
+        let [(ring, width)] = rings[..] else {
+            panic!("one outline around {name}: {rings:?}");
+        };
+        assert!((width - 2.0).abs() < 0.01, "{name}: {width}");
+        assert!(ring.expand(4.0).intersects(control), "{ring:?} {control:?}");
+    }
+}
+
+// RC-FOCUS-1.8: the emoji picker's tabs, an accordion, a sequence's states and a chat list leave an
+// arrow held with a modifier alone.
+#[test]
+fn tabs_titles_states_and_chats_move_with_a_bare_arrow_only() {
+    assert_only_a_bare_key_moves("an accordion", 1, Key::ArrowDown, |ui| {
+        Accordion::new("sections").show(ui, |group| {
+            for title in ["One", "Two"] {
+                let _ = group.item(title, title, |ui| ui.label("Body"));
+            }
+        });
+    });
+    assert_only_a_bare_key_moves("the emoji tabs", 2, Key::ArrowRight, |ui| {
+        let _ = rusty_components::EmojiPicker::new("emoji").show(ui);
+    });
+    #[cfg(feature = "canvas")]
+    assert_only_a_bare_key_moves("states", 1, Key::ArrowRight, |ui| {
+        use rusty_components::{StateMachineSequence, StateMachineState};
+        let states = ["Draft", "Ready"].map(|name| StateMachineState::new(name, name));
+        let _ = StateMachineSequence::new(&states, &[]).show(ui);
+    });
+    #[cfg(feature = "conversation")]
+    assert_only_a_bare_key_moves("a chat list", 2, Key::ArrowDown, |ui| {
+        let chats =
+            ["Fruit", "Pears"].map(|name| rusty_components::ChatConversation::new(name, name));
+        let _ = rusty_components::ChatList::new("chats", &chats).show(ui);
+    });
 }

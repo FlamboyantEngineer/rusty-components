@@ -840,7 +840,7 @@ fn previews_show_a_thumbnail_or_the_type_glyph() {
         crate::drawing::assert_draws_glyph(
             &crate::drawing::outline(&before_name(&harness, name), theme.muted()),
             glyph,
-            theme.tokens.icon_size_md,
+            theme.tokens.icon_size_lg,
             theme.muted(),
             name,
         );
@@ -966,7 +966,7 @@ fn rc_file_upload_3_7_files_show_their_family_glyph() {
         crate::drawing::assert_draws_glyph(
             &crate::drawing::outline(&before_name(&harness, name), theme.muted()),
             glyph,
-            theme.tokens.icon_size_md,
+            theme.tokens.icon_size_lg,
             theme.muted(),
             name,
         );
@@ -1257,4 +1257,153 @@ fn tab_walks_through_a_long_list() {
         focused_button(&harness).as_deref(),
         Some("Remove file 40.pdf")
     );
+}
+
+// RC-FILE-UPLOAD-1.2, RC-FILE-UPLOAD-2.3: the description ends with the count limit; more than
+// three refusals are counted by reason, and an offer whose files all pass removes the message.
+#[test]
+fn many_refusals_are_counted_until_a_clean_offer() {
+    let mut harness = upload(UploadState {
+        chooser: ["a", "b", "c", "d"]
+            .map(|name| OfferedFile::new(format!("{name}.txt"), "text/plain", 100))
+            .to_vec(),
+        max_files: Some(5),
+        ..UploadState::default()
+    });
+    let button = harness.get_by_role_and_label(Role::Button, "Upload files");
+    assert_eq!(
+        button.accesskit_node().description().as_deref(),
+        Some("PDF or images · Up to 1,000 B · Up to 5 files")
+    );
+    harness.click(Role::Button, "Upload files").run();
+    let alert = harness.get_by_role(Role::Alert);
+    let text = alert.accesskit_node().label().unwrap_or_default();
+    assert!(text.contains('4') && !text.contains("a.txt"), "{text}");
+    harness.state_mut().chooser = vec![OfferedFile::new("e.pdf", "application/pdf", 100)];
+    harness.click(Role::Button, "Upload files").run();
+    assert!(harness.query_by_role(Role::Alert).is_none());
+}
+
+/// RC-FILE-UPLOAD-3.2, 3.3: a row is a line of small buttons in 4 px of padding and a border, and
+/// an error stands right under it in the row's type size.
+#[test]
+fn rows_are_a_line_of_small_buttons_high() {
+    let files = vec![
+        FileUploadItem::new("a", "report.pdf").size(10),
+        FileUploadItem::new("b", "plan.pdf")
+            .size(10)
+            .error("The server refused it"),
+    ];
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = FileUpload::new("Upload files")
+            .files(&files)
+            .removable(true)
+            .show(ui);
+    });
+    harness.run();
+    let rows: Vec<egui::Rect> = (harness.get_all_by_role(Role::ListItem))
+        .map(|row| row.rect())
+        .collect();
+    let [plain, failed] = rows[..] else {
+        panic!("two rows: {rows:?}");
+    };
+    assert!((plain.height() - 34.0).abs() < 0.5, "{plain:?}");
+    assert!((failed.height() - 53.5).abs() < 1.5, "{failed:?}");
+    let error = super::drawing::painted_text(&harness, "The server refused it");
+    assert!((error.format.font_id.size - 13.0).abs() < 0.01);
+}
+
+/// RC-FILE-UPLOAD-1.1: the drop zone is 56 px tall and centres its title over its description.
+#[test]
+fn the_drop_zone_centres_its_texts() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = FileUpload::new("Import contacts")
+            .variant(FileUploadVariant::Dropzone)
+            .accepted_file_types(&[".csv"])
+            .show(ui);
+    });
+    harness.run();
+    let title = crate::drawing::painted_text(&harness, "Import contacts").rect;
+    let hint = harness.get_by_label("CSV").rect();
+    let browse = harness.rect_of(Role::Button, "Browse");
+    let middle = title.union(hint).center().y;
+    assert!(
+        (middle - browse.center().y).abs() <= 1.0,
+        "{title:?} {hint:?} {browse:?}"
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let zone = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .find(|rect| rect.fill == theme.surface() && rect.rect.contains_rect(title))
+        .map(|rect| rect.rect.height());
+    assert_eq!(zone, Some(56.0));
+}
+
+/// RC-FILE-FIELD-3.2: a removed file's row cuts its name to the room its size, download link and
+/// restore button leave at the row's end, in that order, and is drawn in the danger color.
+#[test]
+fn a_removed_row_keeps_its_commands_at_its_end() {
+    let long = "a-very-long-report-name-that-does-not-fit-beside-its-commands-at-all";
+    for id in [long, "b"] {
+        let mut value = Vec::new();
+        let committed = vec![stored(id)];
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(440.0, 400.0))
+            .build_ui(move |ui| {
+                ui.set_width(360.0);
+                let _ = FileField::new("Attachments", &mut value)
+                    .committed(committed.clone())
+                    .allows_multiple(true)
+                    .show_restore_button(true)
+                    .show(ui);
+            });
+        harness.run();
+        let row = harness.rect_of(Role::Group, "Removed files");
+        let size = harness.rect_of_label("2.0 KB");
+        let download = harness.rect_of(Role::Link, &format!("Download {id}.pdf"));
+        let restore = harness.rect_of(Role::Button, &format!("Restore {id}.pdf"));
+        assert!(row.width() <= 361.0, "{row:?}");
+        assert!(
+            size.right() <= download.left() && download.right() <= restore.left(),
+            "{size:?} {download:?} {restore:?}"
+        );
+        assert!(
+            (row.right() - restore.right()).abs() < 7.0,
+            "{restore:?} in {row:?}"
+        );
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let danger = theme.tokens.danger.color();
+        assert_ne!(crate::drawing::dash_ends_in(&harness, danger), []);
+        let struck = crate::drawing::painted_texts(&harness)
+            .into_iter()
+            .any(|text| text.color == danger && text.rect.right() <= size.left());
+        assert!(struck, "{id}");
+        // Tab goes on from the download link to Restore.
+        harness
+            .focus(Role::Link, &format!("Download {id}.pdf"))
+            .run();
+        harness.press(egui::Key::Tab).run();
+        assert!(harness.has_focus(Role::Button, &format!("Restore {id}.pdf")));
+    }
+}
+
+// RC-FILE-FIELD-1.2: a single-file field that holds its file takes no other.
+#[test]
+fn a_full_single_file_field_takes_no_more() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut FieldState| {
+            let response = FileField::new("Photo", &mut state.value)
+                .offer(std::mem::take(&mut state.offer))
+                .show(ui);
+            let names = response.selected.iter().map(|file| file.name.clone());
+            state.selected.extend(names);
+        },
+        FieldState {
+            value: vec![stored("kept")],
+            offer: vec![OfferedFile::new("one.png", "image/png", 10)],
+            ..FieldState::default()
+        },
+    );
+    harness.run();
+    assert_eq!(harness.state().selected, Vec::<String>::new());
 }

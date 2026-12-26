@@ -653,16 +653,9 @@ impl<'a> PropertyPanel<'a> {
             = Some(Arc::new(filter));
         /// The search box's placeholder.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// Disables every row's controls; section and card triggers stay usable
-    /// (RC-PROPERTY-PANEL-1.3).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.disabled = !enabled;
-        self
-    }
-
-    setters! {
+        /// Disables every row's controls; section and card triggers stay usable
+        /// (RC-PROPERTY-PANEL-1.3).
+        enabled(enabled: bool) => disabled = !enabled;
         /// Opens one section at a time: opening one closes the one open before
         /// (`allowsMultipleExpanded={false}`, RC-PROPERTY-PANEL-2.4).
         accordion(accordion: bool) = accordion;
@@ -851,9 +844,15 @@ fn panel_header(
                     header(ui);
                 }
                 if let Some((name, placeholder, salt)) = search {
-                    // `.ui-property-panel__search { flex: 1 1 12rem }`.
+                    // `.ui-property-panel__search { flex: 1 1 12rem }`: the rest of the line, or a
+                    // line of its own when less than its basis is left.
+                    let left = |ui: &Ui| ui.available_size_before_wrap().x;
+                    if left(ui) < 192.0 && ui.cursor().min.x > ui.max_rect().min.x + 0.5 {
+                        ui.end_row();
+                    }
                     let mut field = SearchField::new(name, query)
-                        .width(ui.available_width().max(192.0))
+                        .of_view()
+                        .width(left(ui).max(192.0))
                         .id_salt(salt);
                     if let Some(placeholder) = placeholder {
                         field = field.placeholder(placeholder);
@@ -904,7 +903,7 @@ impl PropertyGroup {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let salt = self.title.clone().unwrap_or_default();
-        let id = ui.make_persistent_id(("property-group", salt));
+        let id = memory::own_id(ui, ("property-group", salt));
         let level = Level::begin(ui, id, self.title.as_deref(), Columns::Shared);
         let hidden = level.no_match();
         if !hidden {

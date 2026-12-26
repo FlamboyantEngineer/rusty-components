@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use egui::{Rect, Sense, Ui, vec2};
+use egui::{Rect, Ui, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::memory;
@@ -377,14 +377,11 @@ fn image_row(
     let upload = pending.and_then(|id| pictures.uploads.iter().find(|u| u.id == id));
     let picture = pictures.of(image);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(THUMB, THUMB), Sense::hover());
-        paint_thumb(ui, rect, picture.as_deref(), theme);
-        ui.vertical(|ui| {
+        let font = theme.font(theme.tokens.font_size, Weight::Regular);
+        let name_height = theme.line_height(font.size);
+        let text = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-            let name = egui::RichText::new(label_of(image))
-                .font(theme.font(theme.tokens.font_size, Weight::Regular))
-                .color(theme.text());
+            let name = crate::common::rich(theme, label_of(image), font).color(theme.text());
             ui.add(egui::Label::new(name).truncate());
             match (pending, upload.map(|u| &u.status)) {
                 (Some(_), Some(ImageUploadStatus::Uploading(share))) => {
@@ -411,13 +408,19 @@ fn image_row(
                 }
                 (None, _) if picture.is_none() => {
                     ui.label(
-                        egui::RichText::new(strings::IMAGE_MISSING)
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                            .color(theme.muted()),
+                        crate::common::rich(
+                            theme,
+                            strings::IMAGE_MISSING,
+                            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+                        )
+                        .color(theme.muted()),
                     );
                 }
                 (None, _) => {}
             }
+        };
+        crate::people::beside_picture(ui, (THUMB, 8.0, name_height), text, |ui| {
+            paint_thumb(ui, ui.max_rect(), picture.as_deref(), theme);
         });
         if enabled {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

@@ -21,7 +21,8 @@
   step) and Next at the end; the last step's Next reads Finish.
 - **2.2** Next and Back move the step; Finish and Skip close the tour and report it.
 - **2.3** Escape skips the tour.
-- **2.4** Finishing or skipping sets `open` false; a closed tour's step returns to 0.
+- **2.4** Finishing or skipping sets `open` false, as the owner may; the step of a tour that closes
+  returns to 0.
 - **2.5** Each step takes focus when it shows (RC-OVERLAY-3.1), and closing returns it to the
   opener.
 

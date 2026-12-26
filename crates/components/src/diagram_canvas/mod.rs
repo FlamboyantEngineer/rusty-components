@@ -181,9 +181,9 @@ struct Memory {
     focus_node: Option<(String, Pos2)>,
     /// A node to focus this pass.
     refocus: Option<String>,
-    /// A node or port held focus last pass: Escape, which egui takes focus away with before the
-    /// pass, still gives up a connection.
-    focus_inside: bool,
+    /// The node or port that held focus last pass: Escape, which egui takes focus away with before
+    /// the pass, still gives up a connection.
+    focus_inside: Option<Id>,
     /// An outline link to focus this pass, by its edge.
     focus_link: Option<String>,
 }
@@ -312,7 +312,7 @@ impl<'a> DiagramCanvas<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(mut self, ui: &mut Ui) -> DiagramCanvasResponse {
-        let id = ui.make_persistent_id(("diagram-canvas", &self.label));
+        let id = memory::own_id(ui, ("diagram-canvas", &self.label));
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let own_announcer = self.announcer.is_none();
@@ -352,13 +352,18 @@ impl<'a> DiagramCanvas<'a> {
         }
         // A drag let go while no canvas drew is over; a connection a press began goes on
         // (RC-FOCUS-3.3).
-        if crate::common::drag::over(ui.ctx()) {
+        if crate::common::drag::over(ui) {
             memory.moving = None;
+            memory.marquee = None;
             memory.palette_drag = None;
             memory
                 .connecting
                 .take_if(|connecting| connecting.pointer.is_some());
         }
+        // So is the drag of an entry that left the palette (RC-FOCUS-3.4).
+        let offered =
+            |kind: &str| self.editing && self.palette.iter().any(|item| item.kind == kind);
+        (memory.palette_drag).take_if(|kind| !offered(kind));
         if let Some(connecting) = &memory.connecting {
             let drawn = self.nodes.iter().any(|node| {
                 node.id == connecting.node
@@ -405,7 +410,7 @@ impl<'a> DiagramCanvas<'a> {
         let group = ui
             .scope_builder(
                 egui::UiBuilder::new()
-                    .id_salt(("diagram-canvas-group", &self.label))
+                    .id_salt(("diagram-canvas-group", id))
                     .layout(egui::Layout::top_down(egui::Align::Min))
                     .accessibility_role(egui::accesskit::Role::Group)
                     .accessibility_label(self.label.clone()),
@@ -493,8 +498,9 @@ fn toolbar(
                 canvas::zoom_about_centre(state, zoom);
             }
             let fit = ui.add(
-                crate::Button::icon(Glyph::ArrowsPointingIn, strings::DIAGRAM_FIT)
+                crate::Button::icon(Glyph::ArrowsPointingOut, strings::DIAGRAM_FIT)
                     .variant(crate::Variant::Ghost)
+                    .size(crate::Size::Sm)
                     .enabled(!nodes.is_empty()),
             );
             if fit.clicked() {
@@ -520,6 +526,7 @@ fn toolbar(
                     ],
                 )
                 .label(strings::DIAGRAM_VIEW)
+                .of_view()
                 .size(crate::Size::Sm),
             )
             .rect

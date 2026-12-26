@@ -9,9 +9,11 @@
 //
 // --interact names a module whose default export `async (page, lab) => void` runs before each
 // screenshot, to open a menu or hover a button. Its points are those of a page without the lab's
-// outline, which `--interact` hides, unless the module exports `outline = true`. A lab whose
-// picture the script's input does not change is named at the end, and the run fails, as it does
-// when a page reports an error. Screenshots land in dist/shots/ too.
+// outline, which `--interact` hides, unless the module exports `outline = true`; its `height`
+// export is the window's height when `--height` gives none. A lab whose picture the script's input
+// does not change, or, among the labs of `--labs`, one it sends no input to, is named at the end,
+// and the run fails, as it does when a page reports an error or `--labs` names no lab. Screenshots
+// land in dist/shots/ too.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -25,7 +27,15 @@ const allLabs = () =>
     ([, id]) => id,
   );
 const labs = option('labs', '').split(',').filter(Boolean);
-if (!labs.length) labs.push(...allLabs());
+const chosen = labs.length > 0;
+// The web labs open another lab for an id they do not know, without a word.
+const known = allLabs();
+const unknown = labs.filter((lab) => !known.includes(lab));
+if (unknown.length) {
+  console.error(`No such lab: ${unknown.join(', ')}`);
+  process.exit(1);
+}
+if (!chosen) labs.push(...known);
 const flavors = flag('flavors') ? ['reference', 'shadcn'] : ['reference'];
 const out = resolve(option('out', join(root, 'dist', 'showcase.html')));
 const title = option('title', 'rusty-components labs');
@@ -48,12 +58,13 @@ function countInput(page) {
   return input;
 }
 const width = Number(option('width', '1100'));
-const height = Number(option('height', '1300'));
+const height = Number(option('height', String(script?.height ?? 1300)));
 
 const server = await serve();
 const browser = await launch();
 const shots = [];
 const untouched = [];
+const idle = [];
 const failed = [];
 const shotDir = join(root, 'dist', 'shots');
 mkdirSync(shotDir, { recursive: true });
@@ -76,7 +87,8 @@ for (const lab of labs) {
       const input = countInput(page);
       await script?.default(page, lab);
       const png = script ? await settled(page) : before;
-      if (input.count > 0 && before.equals(png)) untouched.push(`${lab} ${look}`);
+      if (script && input.count === 0) idle.push(`${lab} ${look}`);
+      else if (script && before.equals(png)) untouched.push(`${lab} ${look}`);
       writeFileSync(join(shotDir, `${lab}-${flavor}-${theme}.png`), png);
       if (errors.length) {
         failed.push(`${lab} ${look}`);
@@ -134,6 +146,11 @@ console.log(`Wrote ${out} (${shots.length} screenshots).`);
 if (untouched.length) {
   console.error(`${interactPath} changed nothing on: ${untouched.join(', ')}`);
   process.exitCode = 1;
+}
+if (idle.length) {
+  // Over every lab a script passes by those it does not know; one named for it must be pressed.
+  console.error(`${interactPath} sent no input to: ${idle.join(', ')}`);
+  if (chosen) process.exitCode = 1;
 }
 if (failed.length) {
   console.error(`These pages reported errors: ${failed.join(', ')}`);

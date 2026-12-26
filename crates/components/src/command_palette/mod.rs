@@ -19,7 +19,7 @@ use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::common::{access::accesskit_node, setters};
 use crate::{
-    Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
+    Button, CloseReason, Glyph, MatchOptions, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
     strings,
     text_match::match_job,
@@ -128,12 +128,8 @@ impl<'a> CommandPalette<'a> {
         size(size: Size) = size;
         /// The chord that opens and closes it; `None` registers none.
         shortcut(shortcut: Option<KeyboardShortcut>) = shortcut;
-    }
-
-    /// Replaces the ranking with a test of a command's label or keyword against the typed text.
-    pub fn filter(mut self, filter: CommandFilter<'a>) -> Self {
-        self.filter = Filter::Custom(filter);
-        self
+        /// Replaces the ranking with a test of a command's label or keyword against the typed text.
+        filter(filter: CommandFilter<'a>) = Filter::Custom(filter);
     }
 
     /// Keeps every command whatever the typed text, for results the caller filtered itself.
@@ -202,6 +198,9 @@ impl<'a> CommandPalette<'a> {
             close = Some(CloseReason::Trigger);
         }
         let (page, titles) = resolve_page(self.entries, &state.path);
+        // A page whose command went away is no way back (RC-COMMAND-PALETTE-2.8).
+        state.path.truncate(titles.len());
+        state.saved.truncate(titles.len());
         let windowed = commands_in(page).len() > WINDOWED_COMMANDS;
         let ranked = matches!(self.filter, Filter::Rank)
             .then(|| Ranked::of(&mut state.ranked, page, &state.query));
@@ -287,7 +286,12 @@ impl<'a> CommandPalette<'a> {
         let layer_id = id.with("layer");
         let label = self.label.clone();
         let rows = rows_of(&shown);
-        let query = TextMatchQuery::new(&state.query);
+        // As the filter compares: without accents.
+        let options = MatchOptions {
+            ignore_accents: true,
+            ..MatchOptions::default()
+        };
+        let query = TextMatchQuery::with_options(&state.query, options);
         let mut lit_row: Option<Id> = None;
         let (_, outside) = blocking_layer(
             ctx,
@@ -654,7 +658,7 @@ fn empty_row(ui: &mut Ui, theme: &Theme, text: &str) {
         .inner_margin(Margin::symmetric(8, 16))
         .show(ui, |ui| {
             ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new(text).color(theme.muted()));
+                ui.label(crate::common::rich_body(ui, text).color(theme.muted()));
             });
         });
 }
@@ -667,7 +671,7 @@ fn loading_row(ui: &mut Ui, theme: &Theme) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.add(Spinner::new().size(14.0));
-                ui.label(egui::RichText::new(strings::LOADING).color(theme.muted()));
+                ui.label(crate::common::rich_body(ui, strings::LOADING).color(theme.muted()));
             });
         });
 }

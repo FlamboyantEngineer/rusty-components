@@ -442,10 +442,12 @@ fn indeterminate_bar_slides_its_fill() {
     });
     set_motion(&harness, true);
     let mut lefts = Vec::new();
+    let mut widest = 0.0_f32;
     for _ in 0..40 {
         harness.step();
         if let Some(fill) = last_fill(&harness) {
             assert!(fill.width() <= 80.0 + 0.01, "{fill:?}");
+            widest = widest.max(fill.width());
             lefts.push(fill.left());
         }
     }
@@ -453,6 +455,11 @@ fn indeterminate_bar_slides_its_fill() {
         lefts.windows(2).any(|pair| pair[1] > pair[0] + 1.0),
         "{lefts:?}"
     );
+    // 1.2 s later it stands where it stood: 24 passes.
+    for (now, later) in lefts.iter().zip(lefts.iter().skip(24)) {
+        assert!((now - later).abs() < 0.5, "{lefts:?}");
+    }
+    assert!((widest - 80.0).abs() < 0.01, "40 % of the track: {widest}");
 }
 
 // RC-TOUR-1.4: moving to a step with another target glides the spotlight there over the normal
@@ -547,6 +554,18 @@ fn loading_cover_fades_in() {
     let duration = theme.tokens.duration;
     harness.run_steps((duration / 0.05).ceil() as usize + 4);
     assert_eq!(cover_alpha(&harness), Some(full.a()));
+    // And out again once the work is done.
+    *harness.state_mut() = false;
+    harness.step();
+    harness.step();
+    let leaving = cover_alpha(&harness);
+    assert!(
+        leaving.is_some_and(|alpha| alpha > 0 && alpha < full.a()),
+        "the cover did not fade out: {leaving:?} of {}",
+        full.a()
+    );
+    harness.run_steps((duration / 0.05).ceil() as usize + 4);
+    assert_eq!(cover_alpha(&harness), None);
 }
 
 /// The filled rectangles in `shape`, nested ones included, that `keep` keeps.

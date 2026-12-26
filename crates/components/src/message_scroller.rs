@@ -6,11 +6,15 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use egui::{Align, Key, Layout, Modifiers, Response, Role, Sense, Ui, UiBuilder, vec2};
+use egui::{
+    Align, CornerRadius, Key, Layout, Modifiers, Response, Role, Sense, Ui, UiBuilder, vec2,
+};
+
+use rusty_theme::Theme;
 
 use crate::common::memory;
 use crate::common::part::slice_part;
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{access::accesskit_node, focus_visible, paint_focus_inset, setters};
 use crate::scroll_feed::{Feed, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
 use crate::{Announcer, Button, Glyph, Politeness, strings};
 
@@ -334,7 +338,7 @@ impl<'a> MessageScroller<'a> {
         /// Names the viewport.
         label(label: impl Into<String>) = Some(label.into());
         /// Its height; the space left by default.
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
     }
 
     /// Adds a jump button toward `edge`, reading `label` ("Jump to latest" or "Scroll backward"
@@ -443,7 +447,7 @@ impl<'a> MessageScroller<'a> {
                                 .clone()
                                 .unwrap_or_else(|| format!("#{index}"));
                             let inner = ui.scope_builder(
-                                UiBuilder::new().id_salt(("scroller-item", &key)),
+                                crate::common::keyed(ui, ("scroller-item", &key)),
                                 |ui| {
                                     if item.streaming {
                                         accesskit_node(
@@ -537,6 +541,16 @@ impl<'a> MessageScroller<'a> {
         memory.feed.offset = next;
         let ids = self.items.iter().map(|item| item.message_id.as_deref());
         (memory.feed).keep_place(ids.zip(measured.iter().copied()), next, next);
+
+        if focus_visible(&response) {
+            // The scroll stop shows its focus as every other one (RC-FOCUS-1.1).
+            paint_focus_inset(
+                ui.painter(),
+                response.rect,
+                CornerRadius::ZERO,
+                &Theme::of(ui),
+            );
+        }
 
         // The jump buttons (RC-MESSAGE-SCROLLER-2.2).
         let mut jumped = None;

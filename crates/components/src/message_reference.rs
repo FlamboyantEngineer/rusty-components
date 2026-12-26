@@ -96,7 +96,7 @@ pub struct MessageReferencePresentation {
 }
 
 /// How a reference draws in text (ui-components' `variant`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MessageReferenceVariant {
     /// Boxed: a pill in a message, a framed chip alone. The default.
     #[default]
@@ -216,7 +216,12 @@ impl<'a> MessageReference<'a> {
         let removed = removable && {
             let name = crate::strings::remove_item(self.label);
             let button = Rect::from_min_size(pos2(text_right + gap, rect.min.y), vec2(row, row));
-            ui.put(button, Button::icon(Glyph::XMark, name).size(Size::Xs))
+            // In a child of its own: what follows keeps its distance from the chip.
+            ui.new_child(egui::UiBuilder::new().max_rect(button))
+                .add_sized(
+                    button.size(),
+                    Button::icon(Glyph::XMark, name).size(Size::Xs),
+                )
                 .clicked()
         };
         let text = chip_text(label, &self.presentation);
@@ -241,6 +246,20 @@ pub(crate) fn chip_text(label: &str, presentation: &MessageReferencePresentation
         text.push_str(part);
     }
     text
+}
+
+/// What of a chip takes room in its text: its words, icon and links, and how it draws.
+pub(crate) fn chip_room(
+    label: &str,
+    presentation: &MessageReferencePresentation,
+) -> impl std::hash::Hash + use<> {
+    (
+        chip_text(label, presentation),
+        presentation.icon.is_some(),
+        presentation.links.len(),
+        presentation.links_menu.is_some(),
+        presentation.variant,
+    )
 }
 
 /// An icon in a chip's text: the character after its reserved room, its button's side, its glyph

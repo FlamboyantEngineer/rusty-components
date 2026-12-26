@@ -275,7 +275,7 @@ fn panes_scroll_together_and_the_result_follows() {
     assert!(result_clip.height() <= 320.5, "{result_clip:?}");
     let base_title = harness.rect_of(Role::Group, "Base");
     assert!(
-        base_title.height() <= 240.5,
+        (base_title.height() - 240.0).abs() < 2.5,
         "the panes stop at 240: {base_title:?}"
     );
     harness.hover_at(base_title.center());
@@ -515,5 +515,108 @@ fn a_conflict_resolved_out_of_view_takes_its_new_height() {
     assert!(
         top(&harness) - before > 60.0,
         "the taller block moves the rest"
+    );
+}
+
+// RC-MERGE-VIEW-1.3, RC-FOCUS-1.3: Tab on to a conflict below the fold brings its button into the
+// result pane, although the sides, which follow, stop at another place.
+#[test]
+fn tab_brings_the_next_conflict_into_the_result() {
+    let mut harness = many(12);
+    harness.run_steps(4);
+    for at in 2..=9 {
+        harness
+            .focus(
+                Role::MultilineTextInput,
+                &format!("Result of conflict {}", at - 1),
+            )
+            .run_steps(40);
+        harness.press(egui::Key::Tab).run_steps(40);
+        assert_eq!(focused_label(&harness).as_deref(), Some("Take Ours"));
+        let take = harness
+            .query_all_by_role_and_label(Role::Button, "Take Ours")
+            .find(egui_kittest::Node::is_focused)
+            .map(|node| node.rect())
+            .expect("a focused button");
+        // The result pane, which cuts what it draws.
+        let shapes = &harness.output().shapes;
+        let pane = shapes.iter().find_map(|clipped| {
+            if let egui::Shape::Text(shape) = &clipped.shape
+                && shape.galley.text() == "Take Ours"
+                && take.contains(clipped.shape.visual_bounding_rect().center())
+            {
+                Some(clipped.clip_rect)
+            } else {
+                None
+            }
+        });
+        let pane = pane.expect("the button's text is drawn");
+        assert!(
+            pane.height() < 400.0 && pane.expand(1.0).contains_rect(take),
+            "conflict {at}: {take:?} in {pane:?}"
+        );
+    }
+}
+
+// RC-MERGE-VIEW-2.2: the take actions stand at the right end of the conflict's line, below each
+// other whatever each status says, and go to the next line as one group.
+#[test]
+fn take_actions_stand_at_the_end() {
+    let actions = |harness: &Harness<'_, Host>, name: &str| -> Vec<egui::Rect> {
+        harness
+            .query_all_by_role_and_label(Role::Button, name)
+            .map(|node| node.rect())
+            .collect()
+    };
+    let mut harness = harness();
+    harness.state_mut().resolutions = vec![MergeConflictResolution::Ours];
+    harness.run();
+    let ends = actions(&harness, "Take Base");
+    let block = harness.rect_of(Role::MultilineTextInput, "Result of conflict 1");
+    assert_eq!(ends.len(), 2);
+    for end in &ends {
+        assert!(
+            (block.right() - end.right()).abs() < 14.0,
+            "{end:?} over {block:?}"
+        );
+    }
+    harness.set_size(egui::vec2(430.0, 900.0));
+    harness.run();
+    let (first, last) = (
+        actions(&harness, "Take Ours"),
+        actions(&harness, "Take Base"),
+    );
+    let title = crate::drawing::assert_painted(&harness, "Conflict 1 of 2");
+    assert!((first[0].top() - last[0].top()).abs() < 0.5);
+    assert!(first[0].top() > title.bottom() - 2.0, "{first:?} {title:?}");
+}
+
+// RC-MERGE-VIEW-1.2, 3.2: conflict lines take the warning fill's tint and a clean change the info
+// tone's; the current conflict's lines take the selected color over theirs.
+#[test]
+fn conflict_changed_and_current_lines_are_tinted() {
+    let mut harness = harness();
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let fills = |harness: &Harness<'_, Host>, name: &str| {
+        let rows = harness.query_all_by_role_and_label(Role::Row, name);
+        let row = rows.map(|row| row.rect()).next().expect("a row");
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        rects
+            .iter()
+            .filter(|rect| (rect.rect.min - row.min).length() < 0.5)
+            .filter(|rect| (rect.rect.height() - row.height()).abs() < 0.5)
+            .map(|rect| rect.fill)
+            .collect::<Vec<_>>()
+    };
+    let conflict = theme.tint(tokens.warning_fill.color(), tokens.tint);
+    let changed = theme.tint(tokens.info.color(), tokens.tint_subtle);
+    assert_eq!(fills(&harness, "Conflict, line 2"), [conflict]);
+    assert_eq!(fills(&harness, "Changed, line 4"), [changed]);
+    harness.click_label("Next conflict").run();
+    assert_eq!(
+        fills(&harness, "Conflict, line 2"),
+        [conflict, theme.selected()]
     );
 }

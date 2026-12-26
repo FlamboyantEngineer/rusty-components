@@ -5,8 +5,9 @@ Reference: ui-components `specs/BREADCRUMB.md`, `labs/reference/breadcrumb.css`.
 ## RC-BREADCRUMB-1 Structure
 
 - **1.1** `Breadcrumb` draws its crumbs in order in one row, a navigation landmark.
-- **1.2** The last crumb is the current page: drawn in the text color, a disabled link that is
-  not focusable and cannot be activated.
+- **1.2** The last crumb is the current page: drawn in the text color and told to
+  assistive technology as the current page, a disabled link that is not focusable and cannot be
+  activated.
 - **1.3** Every other crumb is a link in the tab order, in the accent ink, underlined on hover.
   Activating it reports its `id` (its position without one) and opens its `url` through egui, in
   a new tab with Ctrl or Cmd.

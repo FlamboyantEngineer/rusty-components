@@ -148,6 +148,8 @@ struct Host {
     default_sidebar_open: bool,
     /// The host shows something else in the viewer's place.
     hidden: bool,
+    /// A dialog with one button lies over the viewer.
+    dialog: bool,
     sidebar_open: bool,
     rotation: u16,
     rotations: Vec<u16>,
@@ -193,6 +195,7 @@ impl Host {
             document: None,
             default_sidebar_open: false,
             hidden: false,
+            dialog: false,
             sidebar_open: false,
             rotation: 0,
             rotations: Vec::new(),
@@ -268,6 +271,11 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             host.rotation = response.rotation;
             host.rotations.extend(response.rotation_changed);
             host.downloads.extend(response.download);
+            if host.dialog {
+                egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
+                    let _agree = ui.button("Agree");
+                });
+            }
         },
         host,
     )
@@ -445,7 +453,7 @@ fn rc_pdf_viewer_4_2_4_3_goes_to_pages() {
     harness.click(Role::Button, "Next page").run_steps(3);
     assert_eq!(harness.state().page, 1);
     assert_eq!(harness.state().page_changes.last(), Some(&1));
-    let field = harness.get_by_role_and_label(Role::TextInput, "Page");
+    let field = harness.get_by_role_and_label(Role::SpinButton, "Page");
     field.click();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     field.type_text("9");
@@ -1172,11 +1180,12 @@ fn rc_pdf_viewer_2_4_bounds_links() {
     assert_eq!(harness.query_all_by_role(Role::Link).count(), 1);
 }
 
-// RC-PDF-VIEWER-2.4: a short form is a link and opens as written, and white space at the ends of an
-// address is left out of it; a control character inside one and a relative address make no link.
+// RC-PDF-VIEWER-2.4: an address opens as written, without white space at its ends; a control character
+// inside one, a web address without its slashes and a relative address make no link.
 #[test]
 fn rc_pdf_viewer_2_4_checks_the_addresses_of_links() {
     let addresses = [
+        "HTTP://example.com",
         "http:page",
         r" https://example.com/padded\r\n",
         r"https://example.com/a\tb",
@@ -1190,10 +1199,10 @@ fn rc_pdf_viewer_2_4_checks_the_addresses_of_links() {
         link(&format!("0 {} 200 {top}", top - 30), address)
     });
     let entries = "/MediaBox [0 0 300 300] /Annots \
-        [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R]";
+        [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R]";
     let mut harness = open(Host::new(Some(page_pdf(entries, "", extra))));
     assert_eq!(harness.query_all_by_role(Role::Link).count(), 2);
-    for address in ["http:page", "https://example.com/padded"] {
+    for address in ["HTTP://example.com", "https://example.com/padded"] {
         harness.click(Role::Link, address);
         // The frame that takes the click asks the platform to open the address.
         let opened = (0..4).find_map(|_| {
@@ -1566,7 +1575,7 @@ fn rc_pdf_viewer_2_7_says_which_character_map_is_missing() {
 #[test]
 fn rc_pdf_viewer_4_1_the_page_in_the_toolbar() {
     let mut harness = open(Host::new(Some(long_pdf(5))));
-    let field = harness.get_by_role_and_label(Role::TextInput, "Page");
+    let field = harness.get_by_role_and_label(Role::SpinButton, "Page");
     assert_eq!(field.accesskit_node().value().as_deref(), Some("1"));
     let field = field.rect();
     let label = crate::drawing::painted_texts(&harness)
@@ -1578,7 +1587,7 @@ fn rc_pdf_viewer_4_1_the_page_in_the_toolbar() {
     harness.state_mut().page = 3;
     harness.run_steps(3);
     assert_eq!(
-        harness.value_of(Role::TextInput, "Page").as_deref(),
+        harness.value_of(Role::SpinButton, "Page").as_deref(),
         Some("4")
     );
 }
@@ -1616,4 +1625,153 @@ fn rc_pdf_viewer_2_7_rc_features_1_10_the_predefined_maps_come_with_their_featur
     } else {
         assert_eq!(missing, ["UniJIS-UCS2-H"]);
     }
+}
+
+#[test]
+fn rc_pdf_viewer_4_6_shift_and_space_scroll_back() {
+    let mut harness = open(Host::new(Some(report())));
+    harness.click(Role::Document, "Report").run_steps(2);
+    let top = |harness: &Harness<'static, Host>| {
+        let at = harness
+            .state()
+            .position
+            .expect("the viewer tells its place");
+        at.page as f32 * 10_000.0 + at.top
+    };
+    let mut tops = Vec::new();
+    for modifiers in [
+        Modifiers::NONE,
+        Modifiers::NONE,
+        Modifiers::SHIFT,
+        Modifiers::SHIFT,
+    ] {
+        harness.press_with(modifiers, Key::Space).run_steps(3);
+        tops.push(top(&harness));
+    }
+    assert!(tops[1] > tops[0], "Space scrolls down: {tops:?}");
+    assert!(
+        tops[2] < tops[1] && tops[3] < tops[2],
+        "Shift+Space scrolls up: {tops:?}"
+    );
+}
+
+// RC-PDF-VIEWER-3.5, 5.8: a dialog over the viewer is not in it: its keys leave the pages alone and
+// the focus stays in it.
+#[test]
+fn rc_pdf_viewer_3_5_5_8_keys_in_a_dialog_over_the_pages_are_the_dialogs() {
+    let mut harness = open_wide(Host::new(Some(report())));
+    harness.state_mut().dialog = true;
+    harness.run_steps(3);
+    harness.focus(Role::Button, "Agree").run_steps(2);
+    harness
+        .press_with(Modifiers::COMMAND, Key::Equals)
+        .run_steps(3);
+    assert_eq!(harness.state().zoom, PdfZoom::PageWidth);
+    harness.press_with(Modifiers::COMMAND, Key::F).run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Agree"));
+}
+
+// RC-PDF-VIEWER-2.3, RC-FOCUS-1.5: a link that leaves the view with its page, followed or
+// scrolled away, leaves the focus to the document.
+#[test]
+fn rc_pdf_viewer_2_3_a_link_that_goes_leaves_the_focus_to_the_document() {
+    let mut harness = open(Host::new(Some(report())));
+    harness.focus(Role::Link, "Page 3");
+    harness.key_press(Key::Enter);
+    wait(&mut harness, |host| host.page == 2);
+    harness.run_steps(4);
+    assert!(harness.has_focus(Role::Document, "Report"));
+
+    harness.key_press(Key::Home);
+    wait(&mut harness, |host| host.page == 0);
+    harness.focus(Role::Link, "Page 3");
+    harness.run_steps(2);
+    harness.hover_at(pos2(400.0, 300.0));
+    for _ in 0..40 {
+        harness.event(super::support::wheel_event(vec2(0.0, -100.0)));
+        harness.step();
+    }
+    harness.run_steps(4);
+    assert!(!harness.shows(Role::Link, "Page 3"));
+    assert!(harness.has_focus(Role::Document, "Report"));
+}
+
+// RC-PDF-VIEWER-1.8: a context that is dropped takes the viewer, its worker and its document
+// with it.
+#[test]
+fn rc_pdf_viewer_1_8_a_dropped_context_frees_its_document() {
+    let bytes = report();
+    let harness = open(Host::new(Some(Arc::clone(&bytes))));
+    assert!(Arc::strong_count(&bytes) > 2);
+    drop(harness);
+    let start = std::time::Instant::now();
+    while Arc::strong_count(&bytes) > 1 {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(60),
+            "{} hold the document",
+            Arc::strong_count(&bytes)
+        );
+        std::thread::yield_now();
+    }
+}
+
+// RC-PDF-VIEWER-11.4: a move of less than a hundredth of a point is not reported.
+#[test]
+fn a_position_moved_by_a_hair_is_not_reported() {
+    let mut harness = open(Host::new(Some(long_pdf(5))));
+    harness.hover_at(egui::pos2(300.0, 300.0));
+    // Past the room over the first page.
+    harness.event(super::support::wheel_event(egui::vec2(0.0, -100.0)));
+    harness.run_steps(30);
+    let before = harness
+        .state()
+        .position
+        .map_or(0.0, |position| position.top);
+    assert!(before > 1.0, "{before}");
+    harness.state_mut().position = None;
+    harness.event(super::support::wheel_event(egui::vec2(0.0, -0.005)));
+    harness.run_steps(20);
+    assert_eq!(harness.state().position, None);
+    harness.event(super::support::wheel_event(egui::vec2(0.0, -0.05)));
+    harness.run_steps(20);
+    let moved = harness.state().position.map(|position| position.top);
+    assert!(moved.is_some_and(|top| top > before), "{moved:?}");
+}
+
+// RC-PDF-VIEWER-2.8: each drawn page is a region of the document that tells its text by lines,
+// placed on the page, also turned.
+#[test]
+fn a_page_tells_its_text_by_lines() {
+    let mut harness = open_with_room(Host::new(Some(long_pdf(3))));
+    let line = |harness: &Harness<'static, Host>| {
+        let line = harness
+            .query_all_by_role(Role::Label)
+            .find(|node| node.accesskit_node().value().as_deref() == Some("Page 1"))?;
+        let region = line.accesskit_node().parent()?;
+        // Past the scrolled area's own boxes, which say nothing.
+        let document = std::iter::successors(
+            region.parent(),
+            egui_kittest::kittest::AccessKitNode::parent,
+        )
+        .find(|node| node.role() != Role::GenericContainer)?;
+        assert_eq!(region.role(), Role::Region);
+        assert_eq!(region.label().as_deref(), Some("Page 1"));
+        assert_eq!(document.role(), Role::Document);
+        assert_eq!(document.label().as_deref(), Some("Report"));
+        let page = harness.rect_of(Role::Region, "Page 1");
+        assert!(page.contains_rect(line.rect()), "the line is on its page");
+        Some(line.rect())
+    };
+    let wakes = Wakes::of(&harness.ctx);
+    harness.step();
+    while line(&harness).is_none() {
+        wakes.next("the page's text did not come");
+        harness.step();
+    }
+    let upright = line(&harness).expect("the page's line");
+    assert!(upright.width() > upright.height());
+    choose_command(&mut harness, "Rotate clockwise");
+    wait(&mut harness, |host| host.rotation == 90 && !host.drawing);
+    let turned = line(&harness).expect("the turned page's line");
+    assert!(turned.height() > turned.width());
 }

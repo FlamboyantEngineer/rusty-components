@@ -1,7 +1,10 @@
 //! Behaviour of the step list editor, driven through its accessibility tree.
 
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Announcer, EditorStep, Politeness, StepColumn, StepListEditor, StepMove, is_step_list_dirty,
     move_step, resolve_step_drop, resolve_step_move,
@@ -369,4 +372,38 @@ fn a_refused_step_leaves_the_editor_at_rest() {
             assert!(field.is_none(), "{id} took the focus");
         }
     }
+}
+
+// RC-STEP-LIST-EDITOR-4.2: a step the application removes hands its focus on as a deletion from
+// its menu does; one removed elsewhere, or after the reader left, moves no focus.
+#[test]
+fn a_step_the_application_removes_hands_its_focus_on() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    second_expected(&harness).focus();
+    harness.run();
+    // Another step goes: the focus stays.
+    harness.state_mut().steps.remove(0);
+    harness.run();
+    let focused = |harness: &Harness<'_, Lab>| {
+        let node = harness.query_by(|node| node.is_focused() && node.label().is_some())?;
+        Some((node.accesskit_node().label()?, node.value()?))
+    };
+    let at = |label: &str, value: &str| Some((label.to_owned(), value.to_owned()));
+    assert_eq!(focused(&harness), at("Expected result", "See b"));
+    harness.state_mut().steps.remove(0);
+    harness.run();
+    assert_eq!(focused(&harness), at("Action", "Do c"));
+    harness.state_mut().steps.clear();
+    harness.run();
+    assert!(harness.has_focus(Role::Button, "Add step"));
+    harness.state_mut().steps = steps();
+    harness.run();
+    assert!(harness.has_focus(Role::Button, "Add step"));
+    harness.state_mut().steps.remove(1);
+    harness.run();
+    assert!(harness.has_focus(Role::Button, "Add step"));
 }

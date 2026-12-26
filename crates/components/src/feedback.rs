@@ -7,7 +7,7 @@ use egui::{
     Align, Color32, Frame, IdSalt, Layout, Margin, Rect, Response, RichText, Stroke, Ui, UiBuilder,
     Vec2, accesskit::Live, accesskit::Role as AkRole, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::memory;
 use crate::{
@@ -64,6 +64,7 @@ impl FeedbackAction {
     fn button(&self, size: Size) -> Button {
         let button = Button::new(self.label.as_str())
             .variant(Variant::Link)
+            .inline()
             .size(size)
             .pending(self.pending)
             .enabled(self.enabled);
@@ -72,6 +73,27 @@ impl FeedbackAction {
             None => button,
         }
     }
+}
+
+/// The builder of the `Ui` that is or holds a live region known by `salt`. Its id does not count
+/// the widgets before it: a region of another id is a new one, which screen readers announce again.
+/// Regions of one salt in one place are told apart by their turn in the pass.
+fn region(ui: &Ui, salt: impl std::hash::Hash + std::fmt::Debug) -> UiBuilder {
+    let id = ui.scope_id().with(("live-region", salt));
+    let pass = ui.ctx().cumulative_pass_nr();
+    let turn = match memory::load::<(u64, usize)>(ui.ctx(), id) {
+        Some((seen, turn)) if seen == pass => turn + 1,
+        _ => 0,
+    };
+    memory::store(ui.ctx(), id, (pass, turn));
+    UiBuilder::new().scope_id(id.with(turn))
+}
+
+/// Draws words of the region around them, which says them whole: they are not told a second time.
+fn quiet(ui: &Ui, words: &Response) {
+    crate::common::access::accesskit_node(ui.ctx(), words.id, &mut |node| {
+        node.set_live(Live::Off);
+    });
 }
 
 /// What [`InlineError::show`] and [`Banner::show`] report.
@@ -92,23 +114,41 @@ pub struct FeedbackResponse {
 #[must_use = "show it with `inline_error.show(ui)`"]
 #[derive(Clone, Debug)]
 pub struct InlineError {
+    id_salt: Option<IdSalt>,
     message: String,
     tone: Tone,
     pending: bool,
     retry: Option<FeedbackAction>,
     actions: Vec<FeedbackAction>,
+    font_size: Option<f32>,
+    small: bool,
 }
 
 impl InlineError {
     /// A danger message reading `message`.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
+            id_salt: None,
             message: message.into(),
             tone: Tone::Danger,
             pending: false,
             retry: None,
             actions: Vec::new(),
+            font_size: None,
+            small: false,
         }
+    }
+
+    /// Writes the message in the type size of the row it stands in (`font-size: inherit`).
+    pub(crate) fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size);
+        self
+    }
+
+    /// Small text and links, as an attachment sets them.
+    pub(crate) fn small(mut self) -> Self {
+        self.small = true;
+        self
     }
 
     setters! {
@@ -118,6 +158,9 @@ impl InlineError {
         /// A check still running: a spinner in place of the glyph, muted, a polite status
         /// (RC-INLINE-ERROR-2.2).
         pending(pending: bool) = pending;
+        /// Tells it from other errors of the same words in one place, such as those of two files, which
+        /// else go by their order (RC-INLINE-ERROR-1.8).
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws a Retry link; [`FeedbackResponse::retry`] reports it.
@@ -147,7 +190,14 @@ impl InlineError {
         } else {
             self.tone.color(&theme)
         };
-        let font = theme.font(tokens.font_size, Weight::Regular);
+        let small = if self.small {
+            tokens.font_size_sm
+        } else {
+            tokens.font_size
+        };
+        let size = self.font_size.unwrap_or(small);
+        let links = if self.small { Size::Sm } else { Size::Md };
+        let font = theme.font(size, Weight::Regular);
         // `line-height: inherit`: the document's 1.5 (RC-THEME-3.2).
         let line_height = theme.line_height(font.size);
         let glyph = tokens.icon_size_lg;
@@ -155,7 +205,8 @@ impl InlineError {
         let indent = glyph + 6.0;
         let mut retry = false;
         let mut action = None;
-        let inner = ui.scope_builder(UiBuilder::new(), |ui| {
+        let region = region(ui, (self.id_salt, &self.message));
+        let inner = ui.scope_builder(region, |ui| {
             let origin = ui.cursor().min;
             Frame::new()
                 .inner_margin(Margin {
@@ -167,7 +218,7 @@ impl InlineError {
                     ui.spacing_mut().interact_size.y = line_height;
                     ui.horizontal_wrapped(|ui| {
                         // margin-inline-end: 0.25em after each part, plus the word space.
-                        ui.spacing_mut().item_spacing = vec2(tokens.font_size * 0.5, 0.0);
+                        ui.spacing_mut().item_spacing = vec2(size * 0.5, 0.0);
                         let message = ui.label(
                             RichText::new(&self.message)
                                 .font(font)
@@ -184,10 +235,10 @@ impl InlineError {
                             node.set_label(self.message.as_str());
                         });
                         if let Some(link) = &self.retry {
-                            retry = ui.add(link.button(Size::Md)).clicked();
+                            retry = ui.add(link.button(links)).clicked();
                         }
                         for link in &self.actions {
-                            if ui.add(link.button(Size::Md)).clicked() {
+                            if ui.add(link.button(links)).clicked() {
                                 action = Some(link.id.clone());
                             }
                         }
@@ -291,9 +342,13 @@ impl Banner {
         let glyph = self
             .glyph
             .or_else(|| self.tone_glyph.then(|| self.tone.glyph()).flatten());
-        let icon = tokens.icon_size_md;
+        let icon = tokens.icon_size_lg;
+        // One card with a hairline whatever the tone, in the shadcn look (RC-BANNER-1.7).
+        let card = theme.flavor == Flavor::Shadcn && !self.inline;
         let (fill, border) = if self.inline {
             (Color32::TRANSPARENT, Color32::TRANSPARENT)
+        } else if card {
+            (theme.raised(), theme.border())
         } else if self.tone == Tone::Neutral {
             (theme.surface(), theme.border())
         } else {
@@ -305,6 +360,8 @@ impl Banner {
         };
         let margin = if self.inline {
             Margin::ZERO
+        } else if card {
+            Margin::symmetric(10, 8) // labs/shadcn/banner.css: padding: 8px 10px
         } else {
             // padding: 8px 12px.
             Margin::symmetric(12, 8)
@@ -334,7 +391,7 @@ impl Banner {
                     let row = row_with_trail(
                         ui,
                         id,
-                        Align::Center,
+                        if card { Align::Min } else { Align::Center },
                         if has_icon { icon } else { 0.0 },
                         gap,
                         |ui| self.content(ui),
@@ -359,11 +416,21 @@ impl Banner {
                             }
                         },
                     );
+                    let middle = if card {
+                        // Beside the first line: `margin-block-start: 2px`.
+                        row.min.y + 2.0 + icon / 2.0
+                    } else {
+                        row.center().y
+                    };
                     let at = Rect::from_center_size(
-                        pos2(row.min.x + icon / 2.0, row.center().y),
+                        pos2(row.min.x + icon / 2.0, middle),
                         Vec2::splat(icon),
                     );
-                    let tone = self.tone.color(&theme);
+                    let tone = if card {
+                        self.card_ink(&theme)
+                    } else {
+                        self.tone.color(&theme)
+                    };
                     if self.pending {
                         Spinner::new().size(icon).color(tone).paint(ui, at);
                     } else if let Some(glyph) = glyph {
@@ -376,6 +443,16 @@ impl Banner {
             retry: false,
             action,
             dismissed,
+        }
+    }
+
+    /// The ink of a shadcn banner's title and glyph (labs/shadcn/banner.css): the text color, or
+    /// danger.
+    fn card_ink(&self, theme: &Theme) -> Color32 {
+        if self.tone == Tone::Danger {
+            theme.tokens.danger.color()
+        } else {
+            theme.text()
         }
     }
 
@@ -393,14 +470,31 @@ impl Banner {
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
-        let builder = UiBuilder::new().accessibility_label(label);
+        let builder = region(ui, self.id_salt).accessibility_label(label);
         ui.scope_builder(builder, |ui| {
             live_region(ui, ui.unique_id(), role, live);
             ui.spacing_mut().item_spacing.y = 2.0;
-            let strong = theme.font(tokens.font_size_md, Weight::Strong);
+            let card = theme.flavor == Flavor::Shadcn;
+            let title = if card { Weight::Medium } else { Weight::Strong };
+            let strong = theme.font(tokens.font_size_md, title);
             let regular = theme.font(tokens.font_size_md, Weight::Regular);
-            // `.ui-banner { line-height: 1.4 }`; an inline banner inherits the document's 1.5.
-            let ratio = if self.inline { 1.5 } else { 1.4 };
+            // `.ui-banner { line-height: 1.4 }`, `calc(1.25 / 0.875)` in labs/shadcn/banner.css; an
+            // inline banner inherits the document's 1.5.
+            let ratio = match (self.inline, theme.flavor) {
+                (true, _) => 1.5,
+                (false, Flavor::Reference) => 1.4,
+                (false, Flavor::Shadcn) => 1.25 / 0.875,
+            };
+            let (title_ink, ink) = match (theme.flavor, self.tone) {
+                (Flavor::Reference, _) => (theme.text(), theme.text()),
+                (Flavor::Shadcn, Tone::Danger) => {
+                    let danger = self.card_ink(&theme);
+                    (danger, Theme::mix(theme.raised(), danger, 0.9))
+                }
+                (Flavor::Shadcn, Tone::Neutral | Tone::Info | Tone::Success | Tone::Warning) => {
+                    (theme.text(), theme.muted())
+                }
+            };
             let line_height = Some(tokens.font_size_md * ratio);
             if self.inline {
                 // One run of text: the title, 4 pixels, then the description.
@@ -416,24 +510,27 @@ impl Banner {
                     let gap = if self.title.is_empty() { 0.0 } else { 4.0 };
                     job.append(&self.description, gap, format(regular));
                 }
-                ui.label(job);
+                let words = ui.label(job);
+                quiet(ui, &words);
                 return;
             }
             if !self.title.is_empty() {
-                ui.label(
+                let words = ui.label(
                     RichText::new(&self.title)
                         .font(strong)
-                        .color(theme.text())
+                        .color(title_ink)
                         .line_height(line_height),
                 );
+                quiet(ui, &words);
             }
             if !self.description.is_empty() {
-                ui.label(
+                let words = ui.label(
                     RichText::new(&self.description)
                         .font(regular)
-                        .color(theme.text())
+                        .color(ink)
                         .line_height(line_height),
                 );
+                quiet(ui, &words);
             }
         });
     }
@@ -544,7 +641,8 @@ impl SaveStatus {
         retry(retry: bool) = retry;
         /// Fades the `saved` label away `seconds` after the phase becomes `saved`
         /// (RC-SAVE-STATUS-1.4).
-        hide_saved_after(seconds: f32) = Some(seconds);
+        hide_saved_after(seconds: f32) =
+            Some(seconds).filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
     }
 
     /// Shows the status; [`FeedbackResponse::retry`] reports the Retry link.
@@ -605,10 +703,12 @@ impl SaveStatus {
         };
         let color = base.gamma_multiply(opacity);
         let mut retry = false;
-        let inner = row_scope(ui, UiBuilder::new(), Align::Center, |ui| {
+        let height = theme.tokens.control_height_md;
+        let inner = row_scope(ui, UiBuilder::new(), (height, Align::Center), |ui| {
             // gap: 8px between the message and Retry; 4px inside the message.
             ui.spacing_mut().item_spacing.x = 8.0;
-            row_scope(ui, UiBuilder::new(), Align::Center, |ui| {
+            let region = region(ui, id);
+            row_scope(ui, region, (height, Align::Center), |ui| {
                 live_region(ui, ui.unique_id(), AkRole::Status, Live::Polite);
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if !shown {
@@ -625,9 +725,12 @@ impl SaveStatus {
                     glyph.paint(ui.painter(), rect, glyph_color);
                 }
                 ui.label(
-                    RichText::new(&label)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(color),
+                    crate::common::rich(
+                        &theme,
+                        &label,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
+                    .color(color),
                 );
             });
             if self.phase == SavePhase::Error && self.retry {
@@ -673,9 +776,11 @@ impl EmptyState {
     /// The small notice of a list without items: that it loads, or `empty`, its text for no items.
     pub(crate) fn show_small(ui: &mut Ui, loading: bool, empty: Option<&str>) {
         let notice = if loading {
-            Self::new("Loading").variant(EmptyVariant::Loading)
+            Self::new("")
+                .description("Loading")
+                .variant(EmptyVariant::Loading)
         } else if let Some(empty) = empty {
-            Self::new(empty)
+            Self::new("").description(empty)
         } else {
             return;
         };
@@ -708,16 +813,11 @@ impl EmptyState {
         self
     }
 
-    /// A decorative illustration over the title.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// The title's heading level, 1 to 6; one below the enclosing section's by default.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.heading_level = Some(level.clamp(1, 6));
-        self
+    setters! {
+        /// A decorative illustration over the title.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// The title's heading level, 1 to 6; one below the enclosing section's by default.
+        heading_level(level: u8) = Some(level.clamp(1, 6));
     }
 
     /// Shows the notice, with `actions` (such as buttons) under the description.
@@ -760,20 +860,21 @@ impl EmptyState {
         } else {
             format!("{} {}", self.title, self.description)
         };
-        let mut builder = UiBuilder::new().layout(Layout::top_down(cross));
-        if self.variant == EmptyVariant::Loading {
+        let loading = self.variant == EmptyVariant::Loading;
+        let mut builder = region(ui, &self.title).layout(Layout::top_down(cross));
+        if loading {
             builder = builder.accessibility_label(label);
         }
         let response = Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.scope_builder(builder, |ui| {
-                if self.variant == EmptyVariant::Loading {
+                if loading {
                     live_region(ui, ui.unique_id(), AkRole::Status, Live::Polite);
                 }
                 // gap: 4px.
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let icon = if self.small { 20.0 } else { 32.0 };
-                if self.variant == EmptyVariant::Loading {
+                if loading {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(icon), egui::Sense::hover());
                     Spinner::new()
                         .size(icon)
@@ -789,13 +890,16 @@ impl EmptyState {
                 }
                 if !self.title.is_empty() {
                     // `.ui-empty-state { font-style: italic }` slants the title too.
-                    ui.add(
+                    let title = ui.add(
                         Heading::new(self.title.as_str(), level)
                             .font(theme.font(tokens.font_size, Weight::Strong))
                             .color(theme.text())
                             .italics(true)
                             .line_height(theme.line_height(tokens.font_size)),
                     );
+                    if loading {
+                        quiet(ui, &title);
+                    }
                 }
                 if !self.description.is_empty() {
                     let text = RichText::new(&self.description)
@@ -808,10 +912,13 @@ impl EmptyState {
                     } else {
                         egui::Label::new(text).halign(Align::Center)
                     };
-                    ui.add(label);
+                    let words = ui.add(label);
+                    if loading {
+                        quiet(ui, &words);
+                    }
                 }
-                // margin-top: 8px (sm 4px); gap: 8px.
-                ui.add_space(if self.small { 0.0 } else { 4.0 });
+                // margin-top: 8px (sm 4px), beside the flex gap of 4px.
+                ui.add_space(if self.small { 4.0 } else { 8.0 });
                 // Centred actions start where last frame's width centres them.
                 let id = ui.unique_id().with("actions-width");
                 let last: f32 = memory::load(ui.ctx(), id).unwrap_or(0.0);
@@ -881,19 +988,11 @@ impl<'a> CopyButton<'a> {
         variant(variant: Variant) = variant;
         /// The button's size; `Md` by default.
         size(size: Size) = size;
-    }
-
-    /// Keys the "Copied" state by `id_salt` instead of the button's place in its parent, for a
-    /// button that moves between frames.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
-    /// Whether it can be pressed.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+        /// Keys the "Copied" state by `id_salt` instead of the button's place in its parent, for a
+        /// button that moves between frames.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
+        /// Whether it can be pressed.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Shows the button. egui's clipboard always takes the text, so there is no failed outcome
@@ -915,7 +1014,8 @@ impl<'a> CopyButton<'a> {
         } else {
             (Glyph::DocumentDuplicate, None, "")
         };
-        let inner = row_scope(ui, UiBuilder::new(), Align::Center, |ui| {
+        let height = self.size.control_height(theme.tokens);
+        let inner = row_scope(ui, UiBuilder::new(), (height, Align::Center), |ui| {
             let response = ui.add(
                 Button::icon(glyph, self.label.as_str())
                     .variant(self.variant)

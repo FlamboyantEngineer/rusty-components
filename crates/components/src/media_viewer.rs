@@ -186,15 +186,8 @@ impl<'a> MediaViewer<'a> {
         selected(key: &'a mut String) = Some(key);
         /// The image's zoom in percent of its fit, held by the caller.
         zoom(zoom: &'a mut f64) = Some(zoom);
-    }
-
-    /// The zoom each image starts at (100 by default).
-    pub fn default_zoom(mut self, zoom: f64) -> Self {
-        self.default_zoom = zoom_or_fit(zoom);
-        self
-    }
-
-    setters! {
+        /// The zoom each image starts at (100 by default).
+        default_zoom(zoom: f64) = zoom_or_fit(zoom);
         /// The wheel over the stage steps the zoom instead of scrolling.
         zooms_on_wheel(wheel: bool) = wheel;
         /// Adds the zoom control's reset button, which returns to the default zoom.
@@ -257,6 +250,9 @@ impl<'a> MediaViewer<'a> {
         let turns = Cell::new(memory.turns);
         let target = Cell::new(None::<usize>);
         let downloaded = Cell::new(false);
+        // The dialog's layer, and whether a control of a rendered file holds the focus.
+        let layer = Cell::new(None::<egui::LayerId>);
+        let in_file = Cell::new(false);
         let status = Cell::new(if item.is_image() {
             MediaStatus::Loading
         } else {
@@ -291,10 +287,13 @@ impl<'a> MediaViewer<'a> {
                 // order inside last frame's width.
                 let width_id = self.id.with("header-width");
                 let width: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
+                // As tall as Close and the row's own small controls.
+                let height = Size::Sm.control_height(Theme::of(ui).tokens);
                 let row = ui.allocate_ui_with_layout(
-                    vec2(width, 28.0),
+                    vec2(width, height),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
+                        ui.spacing_mut().interact_size.y = height;
                         ui.spacing_mut().item_spacing.x = 8.0;
                         header_actions(
                             ui,
@@ -312,10 +311,8 @@ impl<'a> MediaViewer<'a> {
                     },
                 );
                 let drawn = row.response.rect.width();
-                if (drawn - width).abs() > 0.5 {
-                    memory::store(ui.ctx(), width_id, drawn);
-                    ui.ctx().request_repaint();
-                }
+                let reason = "a media viewer's header";
+                crate::common::keep_size(ui, width_id, width, drawn, reason);
             });
         if let Some(caption) = &item.caption {
             dialog = dialog.description(caption.clone());
@@ -330,6 +327,7 @@ impl<'a> MediaViewer<'a> {
         // The dialog's own stop holds focus while it opens.
         let dialog_stop = Focus::new(Id::unique(self.id)).anchor_id();
         let response = dialog.show(ctx, open, |ui, _| {
+            layer.set(Some(ui.layer_id()));
             // Asked before the viewport registers this pass, as egui expects.
             let lost = ui
                 .memory(egui::Memory::focused)
@@ -392,7 +390,7 @@ impl<'a> MediaViewer<'a> {
                                 }
                             } else {
                                 let render = renderer.borrow_mut().take().flatten();
-                                file_stage(ui, view_id, item, &label, height, render);
+                                in_file.set(file_stage(ui, view_id, item, &label, height, render));
                             }
                         },
                     );
@@ -411,12 +409,15 @@ impl<'a> MediaViewer<'a> {
                 },
             );
         });
-        // RC-MEDIA-VIEWER-1.4: the viewer's keys, unless a text field or slider uses them.
+        // RC-MEDIA-VIEWER-1.4: the viewer's keys, unless a text field or slider uses them or they
+        // are pressed in a dialog or menu above. A control of a rendered file keeps the arrows and
+        // the page keys.
         // Runs after the dialog drew, so a focused slider or a panning viewport took its keys.
         let typing = ctx
             .memory(egui::Memory::focused)
             .is_some_and(|focused| egui::TextEdit::load_state(ctx, focused).is_some());
-        if !typing {
+        if !typing && holds_keys(ctx, layer.get()) {
+            let steps = !in_file.get();
             let moved = ctx.input_mut(|input| {
                 let none = Modifiers::NONE;
                 // `consume_key` lets Shift and Alt pass; Alt+Left is "back" in a browser.
@@ -425,12 +426,14 @@ impl<'a> MediaViewer<'a> {
                     return false;
                 }
                 let mut moved = true;
-                if plain
+                if steps
+                    && plain
                     && (input.consume_key(none, Key::PageUp)
                         || input.consume_key(none, Key::ArrowLeft))
                 {
                     target.set(index.checked_sub(1));
-                } else if plain
+                } else if steps
+                    && plain
                     && (input.consume_key(none, Key::PageDown)
                         || input.consume_key(none, Key::ArrowRight))
                 {
@@ -519,9 +522,12 @@ fn header_actions(
     if count > 1 {
         let text = strings::step_of_total(index + 1, count);
         let label = ui.label(
-            egui::RichText::new(&text)
-                .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                &text,
+                theme.font(theme.tokens.font_size_sm, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         live_region(ui, label.id, AkRole::Status, Live::Polite);
         access::accesskit_node(ui.ctx(), label.id, &mut |node| node.set_label(text.clone()));
@@ -676,6 +682,20 @@ fn failure(ui: &mut Ui, view_id: Id, item: &MediaItem, label: &str, height: f32,
     }
 }
 
+/// Whether presses go to the viewer in `layer`: nothing modal is above it, and what has the focus,
+/// if anything, is in it.
+fn holds_keys(ctx: &Context, layer: Option<egui::LayerId>) -> bool {
+    let modal = ctx.memory(egui::Memory::top_modal_layer);
+    let focused = ctx.memory(egui::Memory::focused);
+    let holder = focused.and_then(|id| {
+        ctx.viewport(|viewport| {
+            let (this, last) = (&viewport.this_pass.widgets, &viewport.prev_pass.widgets);
+            Some(this.get(id).or_else(|| last.get(id))?.layer_id)
+        })
+    });
+    layer.is_some() && (modal.is_none() || modal == layer) && (holder.is_none() || holder == layer)
+}
+
 /// A file that is not an image: the caller's rendering, or the fallback (RC-MEDIA-VIEWER-3).
 fn file_stage(
     ui: &mut Ui,
@@ -684,7 +704,7 @@ fn file_stage(
     label: &str,
     height: f32,
     render: Option<MediaRenderer<'_>>,
-) {
+) -> bool {
     let theme = Theme::of(ui);
     let rect = viewport_frame(ui, view_id, label, height, &theme);
     let mut child = ui.new_child(
@@ -699,6 +719,7 @@ fn file_stage(
         let glyph = file_glyph(item.media_type.as_deref().unwrap_or_default());
         notice(ui, rect, glyph, strings::PREVIEW_UNAVAILABLE, &theme, 0.0);
     }
+    crate::focus::focused_in(ui, rect).is_some_and(|id| id != zoom_view::viewport_id(view_id))
 }
 
 /// A glyph over a muted `text`, centred in `rect` with room for `extra` below them. More goes
@@ -722,9 +743,12 @@ fn notice(
     let (glyph_rect, _) = child.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
     glyph.paint(child.painter(), glyph_rect, theme.muted());
     let text = child.label(
-        egui::RichText::new(text)
-            .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
-            .color(theme.muted()),
+        crate::common::rich(
+            theme,
+            text,
+            theme.font(theme.tokens.font_size_md, Weight::Regular),
+        )
+        .color(theme.muted()),
     );
     (child, text)
 }
@@ -749,6 +773,7 @@ fn viewport_frame(ui: &mut Ui, view_id: Id, label: &str, height: f32, theme: &Th
 fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<usize> {
     let theme = Theme::of(ui);
     let mut picked = None;
+    let members = access::Members::of(ui);
     let strip = egui::ScrollArea::horizontal()
         .id_salt(id.with("thumbnails"))
         .auto_shrink([false, true])
@@ -768,6 +793,7 @@ fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<
     access::widget_info(&group, &|| {
         WidgetInfo::labeled(Role::Group, true, strings::THUMBNAILS)
     });
+    members.join(&group);
     picked
 }
 

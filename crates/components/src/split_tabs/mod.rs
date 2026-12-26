@@ -70,6 +70,13 @@ enum Focus<T> {
     Lost { tab: Option<T>, passes: u8 },
 }
 
+/// The view that held focus in the last pass, among the views of then.
+#[derive(Clone)]
+struct Held<T> {
+    view: String,
+    layout: SplitTabsNode<T>,
+}
+
 /// How long a [`Focus::Lost`] waits: egui lets go of what went away after a pass without it, and a
 /// closing menu hands focus on once more.
 const LOST_PASSES: u8 = 4;
@@ -193,6 +200,12 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             focus: memory::load::<Focus<T>>(ui.ctx(), focus_id),
         };
         ui.data_mut(|data| data.remove::<Focus<T>>(focus_id));
+        let held_id = id.with("held");
+        if pass.focus.is_none()
+            && let Some(held) = memory::load::<Held<T>>(ui.ctx(), held_id)
+        {
+            pass.focus = focus_after_layout(&held, &drawn);
+        }
         let had_focus = ui.memory(|memory| memory.focused().is_some());
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(id));
         pass.node(&mut child, &drawn);
@@ -201,8 +214,20 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             mut changes,
             dragging,
             focus,
+            placed,
             ..
         } = pass;
+        let held = placed.into_iter().find(|view| {
+            let whole = view.strip.map_or(view.body, |strip| strip.union(view.body));
+            crate::focus::inside(ui, Some(whole))
+        });
+        match held {
+            Some(Placed { id: view, .. }) => {
+                let layout = drawn.clone();
+                memory::store(ui.ctx(), held_id, Held { view, layout });
+            }
+            None => ui.data_mut(|data| data.remove::<Held<T>>(held_id)),
+        }
         if let Some(Focus::Lost { tab, passes }) = focus
             && passes > 0
         {
@@ -282,6 +307,30 @@ fn focus_after_removal<T: PartialEq + Clone>(
     let mut left = left.iter().filter_map(|group| group.shown());
     Some(Focus::Lost {
         tab: left.nth(index.saturating_sub(1)).cloned(),
+        passes: LOST_PASSES,
+    })
+}
+
+/// What takes the focus of the view that `held` it when the caller's `layout` has it no more
+/// (RC-SPLIT-TABS-2.4): the selected tab of the view that took its tabs, else of the view before it
+/// (after it, for the first), or the body of an empty one. `None` while the view is there.
+fn focus_after_layout<T: PartialEq + Clone>(
+    held: &Held<T>,
+    layout: &SplitTabsNode<T>,
+) -> Option<Focus<T>> {
+    let now = layout.groups();
+    if now.iter().any(|group| group.id == held.view) {
+        return None;
+    }
+    let before = held.layout.groups();
+    let index = before.iter().position(|group| group.id == held.view)?;
+    let taker = (before.get(index)?.shown()).and_then(|key| layout.group_of(key));
+    let (earlier, later) = before.split_at_checked(index)?;
+    let mut beside = earlier.iter().rev().chain(later);
+    let beside = beside.find_map(|old| now.iter().find(|group| group.id == old.id));
+    let view = taker.or(beside.copied()).or_else(|| now.first().copied())?;
+    Some(Focus::Lost {
+        tab: view.shown().cloned(),
         passes: LOST_PASSES,
     })
 }

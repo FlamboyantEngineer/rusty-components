@@ -2,6 +2,7 @@
 //! address, and shows a fallback, with an optional retry, once every source failed
 //! (RC-IMAGE-1, RC-IMAGE-2).
 
+use crate::common::setters;
 use egui::load::TexturePoll;
 use egui::{
     ImageSource, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
@@ -99,35 +100,18 @@ impl Image {
         }
     }
 
-    /// A backup address, requested once when the source fails or is blank (RC-IMAGE-2.3).
-    pub fn fallback_source(mut self, source: impl Into<ImageSource<'static>>) -> Self {
-        self.backup = Some(source.into());
-        self
-    }
-
-    /// The box the image takes before and after it loads, scaled down to the available width
-    /// (RC-IMAGE-1.5).
-    pub fn size(mut self, size: Vec2) -> Self {
-        self.size = Some(size).filter(|size| size.x.is_finite() && size.y.is_finite());
-        self
-    }
-
-    /// Text shown while the image loads, hidden from assistive technology (RC-IMAGE-1.4).
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder = Some(text.into()).filter(|text| !text.is_empty());
-        self
-    }
-
-    /// Decorative text shown once every source failed (RC-IMAGE-2.4).
-    pub fn fallback(mut self, text: impl Into<String>) -> Self {
-        self.fallback = Some(text.into()).filter(|text| !text.is_empty());
-        self
-    }
-
-    /// Offers "Reload image" after a failure (RC-IMAGE-2.5).
-    pub fn show_retry(mut self, show: bool) -> Self {
-        self.show_retry = show;
-        self
+    setters! {
+        /// A backup address, requested once when the source fails or is blank (RC-IMAGE-2.3).
+        fallback_source(source: impl Into<ImageSource<'static>>) => backup = Some(source.into());
+        /// The box the image takes before and after it loads, scaled down to the available width
+        /// (RC-IMAGE-1.5).
+        size(size: Vec2) = Some(size).filter(|size| size.x.is_finite() && size.y.is_finite());
+        /// Text shown while the image loads, hidden from assistive technology (RC-IMAGE-1.4).
+        placeholder(text: impl Into<String>) = Some(text.into()).filter(|text| !text.is_empty());
+        /// Decorative text shown once every source failed (RC-IMAGE-2.4).
+        fallback(text: impl Into<String>) = Some(text.into()).filter(|text| !text.is_empty());
+        /// Offers "Reload image" after a failure (RC-IMAGE-2.5).
+        show_retry(show: bool) = show;
     }
 
     fn key(&self) -> u64 {

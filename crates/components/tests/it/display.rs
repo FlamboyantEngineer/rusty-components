@@ -28,7 +28,8 @@ fn live(node: &Node<'_>) -> Live {
 }
 
 fn level(node: &Node<'_>) -> Option<usize> {
-    node.accesskit_node().level()
+    // accesskit counts from 0.
+    node.accesskit_node().level().map(|level| level + 1)
 }
 
 fn expanded(node: &Node<'_>) -> Option<bool> {
@@ -1156,4 +1157,175 @@ fn painted_percentages(harness: &Harness<'_>) -> Vec<String> {
         walk(&clipped.shape, &mut found);
     }
     found
+}
+
+/// The words announced as `harness` goes from one frame to the next that `change` leads to.
+fn announced<S>(harness: &mut Harness<'_, S>, change: impl FnOnce(&mut S)) -> Vec<String> {
+    let before = super::support::spoken(harness);
+    change(harness.state_mut());
+    harness.run_steps(3);
+    super::support::spoken(harness)
+        .into_iter()
+        .filter(|said| !before.contains(said))
+        .map(|(_, text)| text)
+        .collect()
+}
+
+// RC-INLINE-ERROR-1.8, RC-BANNER-2.2: a message is announced once, when it appears or its words
+// change, not again when the widgets around it change. Two errors of the same words are two.
+#[test]
+fn a_message_is_announced_once() {
+    struct Page {
+        above: usize,
+        error: &'static str,
+    }
+    let page = Page {
+        above: 0,
+        error: "Enter a name.",
+    };
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut Page| {
+            for line in 0..page.above {
+                ui.label(format!("Line {line}"));
+            }
+            InlineError::new(page.error).show(ui);
+            InlineError::new("Enter a name.").show(ui);
+            Banner::new("offline")
+                .title("Saved offline")
+                .description("Changes are sent later.")
+                .show(ui);
+            SaveStatus::new("save", SavePhase::Saved).show(ui);
+            EmptyState::new("Loading fruit")
+                .description("One moment.")
+                .variant(EmptyVariant::Loading)
+                .show(ui, |_| {});
+        },
+        page,
+    );
+    harness.run_steps(3);
+    let mut first: Vec<_> = super::support::spoken(&harness)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    first.sort();
+    let once = [
+        "Enter a name.",
+        "Enter a name.",
+        "Loading fruit One moment.",
+        "Saved",
+        "Saved offline Changes are sent later.",
+    ];
+    assert_eq!(first, once, "whole, not whole and in parts");
+    for above in [2, 1, 0] {
+        let again = announced(&mut harness, |page| page.above = above);
+        assert_eq!(again, Vec::<String>::new(), "{above} lines above");
+    }
+    let changed = announced(&mut harness, |page| page.error = "Enter a longer name.");
+    assert_eq!(changed, ["Enter a longer name."]);
+}
+
+// RC-FILE-UPLOAD-3.1: a file's error is not announced again when a file above it goes.
+#[test]
+fn a_file_error_is_announced_once() {
+    use rusty_components::{FileUpload, FileUploadItem};
+    let files = ["one.pdf", "two.pdf", "three.pdf"].map(|name| {
+        let file = FileUploadItem::new(name, name).size(10);
+        file.error("The server refused the file.")
+    });
+    let mut harness = Harness::new_ui_state(
+        |ui, files: &mut Vec<FileUploadItem>| {
+            FileUpload::new("Upload files").files(files).show(ui);
+        },
+        files.to_vec(),
+    );
+    harness.run_steps(3);
+    let again = announced(&mut harness, |files| {
+        *files = files.split_off(1);
+    });
+    assert_eq!(again, Vec::<String>::new());
+}
+
+/// Where each run of `texts` ends, a message `align`ed in a 200 px column drawing them as the
+/// labels of its footer; the message arrives in an application that was at rest.
+fn late_footer(align: MessageAlign, texts: &'static [&'static str]) -> Vec<egui::Rect> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 200.0))
+        .build_ui_state(
+            move |ui, arrived: &mut bool| {
+                ui.set_max_width(200.0);
+                if *arrived {
+                    Message::new("Late")
+                        .align(align)
+                        .footer(|ui| {
+                            for text in texts {
+                                ui.label(*text);
+                            }
+                        })
+                        .show(ui, |ui| drop(ui.label("Body")));
+                }
+            },
+            false,
+        );
+    harness.run();
+    *harness.state_mut() = true;
+    // Every frame the message asks for, and none beyond.
+    harness.run();
+    let painted = crate::drawing::painted_texts(&harness);
+    texts
+        .iter()
+        .filter_map(|text| painted.iter().find(|painted| painted.text == *text))
+        .map(|painted| painted.rect)
+        .collect()
+}
+
+// RC-MESSAGE-1.2: a text wider than the message wraps inside its footer, on either side, and a
+// footer of more items than one line holds wraps with the frames the message asks for itself.
+#[test]
+fn a_message_footer_wraps_inside_the_message() {
+    let long = &["Delivered to everybody in the walking group yesterday evening at nine"];
+    let several = &[
+        "Delivered this noon",
+        "Read by four people",
+        "Edited two times",
+    ];
+    for align in [MessageAlign::Start, MessageAlign::End] {
+        let rects = late_footer(align, long);
+        assert_eq!(rects.len(), 1, "{align:?}: the footer draws");
+        assert!(rects[0].right() <= 208.5, "{align:?}: {:?}", rects[0]);
+        assert!(rects[0].height() > 25.0, "{align:?}: {:?}", rects[0]);
+        let rects = late_footer(align, several);
+        assert_eq!(rects.len(), 3, "{align:?}: the footer draws");
+        for rect in &rects {
+            assert!(rect.right() <= 208.5, "{align:?}: {rects:?}");
+        }
+        assert!(
+            rects[2].bottom() > rects[0].bottom() + 5.0,
+            "{align:?}: {rects:?}"
+        );
+    }
+}
+
+// RC-SKELETON-1.1: a rectangle and a text line have the small radius, a circle half its side.
+#[test]
+fn skeletons_are_rounded() {
+    use rusty_components::SkeletonShape;
+    let mut harness = Harness::new_ui(|ui| {
+        for shape in [
+            SkeletonShape::Rectangle,
+            SkeletonShape::Text,
+            SkeletonShape::Circle,
+        ] {
+            ui.add(Skeleton::new().shape(shape).animated(false));
+        }
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let corners: Vec<egui::CornerRadius> = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .filter(|rect| rect.fill == theme.border())
+        .map(|rect| rect.corner_radius)
+        .collect();
+    let small = rusty_theme::radius(theme.tokens.radius_sm);
+    assert!(small.nw > 0);
+    assert_eq!(corners, [small, small, egui::CornerRadius::same(20)]);
 }

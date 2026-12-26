@@ -1,9 +1,13 @@
 //! The settings tree as data: sections, their settings, and what a query finds in them
 //! (RC-SETTINGS-DIALOG-1, 2).
 
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    sync::Arc,
+};
 
-use crate::{Glyph, MatchOptions, common::setters, split_match_terms, text_matches_terms};
+use crate::{Glyph, MatchOptions, common::setters, split_match_terms, text_match::term_marker};
 
 /// One setting: the label and description of its row, the words it is found by, and the id the
 /// host's control callback tells it apart by (`SettingsItem`).
@@ -33,21 +37,14 @@ impl SettingsItem {
         }
     }
 
-    /// Muted text under the label.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// More words a search finds the setting by.
-    #[must_use]
-    pub fn keywords(mut self, keywords: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.keywords = keywords.into_iter().map(Into::into).collect();
-        self
-    }
-
     setters! {
+        /// Muted text under the label.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// More words a search finds the setting by.
+        #[must_use]
+        keywords(keywords: impl IntoIterator<Item = impl Into<String>>) =
+            keywords.into_iter().map(Into::into).collect();
         /// The group the setting sits in on its page.
         #[must_use]
         group(group: impl Into<String>) = Some(group.into());
@@ -225,12 +222,105 @@ pub struct SettingsSearch<'s> {
 /// Finds the settings whose section path, group, label, description and keywords hold every
 /// term of `query`; a blank query finds nothing (RC-SETTINGS-DIALOG-2.1).
 pub fn search_settings<'s>(sections: &'s [SettingsSection], query: &str) -> SettingsSearch<'s> {
-    let terms = split_match_terms(query, MatchOptions::default());
-    let mut search = SettingsSearch::default();
-    if !terms.is_empty() {
-        for section in sections {
-            search_section(section, &[], &terms, &mut search.groups);
+    gather(sections, &setting_hits(sections, query))
+}
+
+/// Whether each setting answers a query, in tree order and each page in the order of its groups.
+type Hits = Arc<[bool]>;
+
+/// The answer to the last search, with a hash of the query and of the texts it read.
+#[derive(Clone, Debug, Default)]
+pub(super) struct LastSearch(Option<(u64, Hits)>);
+
+impl LastSearch {
+    /// [`search_settings`], reading the settings again only when the query or a text changed.
+    pub(super) fn search<'s>(
+        &mut self,
+        sections: &'s [SettingsSection],
+        query: &str,
+    ) -> SettingsSearch<'s> {
+        if query.trim().is_empty() {
+            return SettingsSearch::default();
         }
+        gather(sections, &self.hits(sections, query))
+    }
+
+    fn hits(&mut self, sections: &[SettingsSection], query: &str) -> Hits {
+        let mut hasher = DefaultHasher::new();
+        query.hash(&mut hasher);
+        hash_texts(sections, &mut hasher);
+        let key = hasher.finish();
+        match &self.0 {
+            Some((of, hits)) if *of == key => Arc::clone(hits),
+            _ => {
+                let hits = setting_hits(sections, query);
+                self.0 = Some((key, Arc::clone(&hits)));
+                hits
+            }
+        }
+    }
+}
+
+/// Hashes everything a search reads.
+fn hash_texts(sections: &[SettingsSection], hasher: &mut DefaultHasher) {
+    sections.len().hash(hasher);
+    for section in sections {
+        section.label.hash(hasher);
+        section.settings.len().hash(hasher);
+        for setting in &section.settings {
+            setting.label.hash(hasher);
+            setting.description.hash(hasher);
+            setting.keywords.hash(hasher);
+            setting.group.hash(hasher);
+        }
+        hash_texts(&section.children, hasher);
+    }
+}
+
+/// Which settings hold every term of `query`. A term holds no space, so it stands within one of a
+/// setting's texts, and the texts are read one by one: a heading once for all settings under it.
+fn setting_hits(sections: &[SettingsSection], query: &str) -> Hits {
+    let terms = split_match_terms(query, MatchOptions::default());
+    let mut hits = Vec::new();
+    if !terms.is_empty() {
+        let mark = term_marker(&terms, MatchOptions::default());
+        mark_sections(sections, &vec![false; terms.len()], &mark, &mut hits);
+    }
+    hits.into()
+}
+
+/// Adds the answers of `sections`, whose path holds the terms `above`.
+fn mark_sections(
+    sections: &[SettingsSection],
+    above: &[bool],
+    mark: &dyn Fn(&str, &mut [bool]),
+    hits: &mut Vec<bool>,
+) {
+    for section in sections {
+        let mut path = above.to_vec();
+        mark(&section.label, &mut path);
+        for (name, settings) in group_page_settings(&section.settings) {
+            let mut heading = path.clone();
+            if let Some(name) = name {
+                mark(name, &mut heading);
+            }
+            for setting in settings {
+                let mut held = heading.clone();
+                for text in std::iter::once(setting.label.as_str()).chain(setting.words()) {
+                    mark(text, &mut held);
+                }
+                hits.push(held.iter().all(|held| *held));
+            }
+        }
+        mark_sections(&section.children, &path, mark, hits);
+    }
+}
+
+/// The groups of the settings that `hits` answers for.
+fn gather<'s>(sections: &'s [SettingsSection], hits: &[bool]) -> SettingsSearch<'s> {
+    let mut search = SettingsSearch::default();
+    if hits.contains(&true) {
+        gather_sections(sections, &[], &mut hits.iter().copied(), &mut search.groups);
     }
     search.section_ids = search
         .groups
@@ -240,40 +330,27 @@ pub fn search_settings<'s>(sections: &'s [SettingsSection], query: &str) -> Sett
     search
 }
 
-fn search_section<'s>(
-    section: &'s SettingsSection,
-    parents: &[String],
-    terms: &[String],
+fn gather_sections<'s>(
+    sections: &'s [SettingsSection],
+    parents: &[&'s str],
+    hits: &mut dyn Iterator<Item = bool>,
     found: &mut Vec<SettingsResultGroup<'s>>,
 ) {
-    let mut path = parents.to_vec();
-    path.push(section.label.clone());
-    for (name, settings) in group_page_settings(&section.settings) {
-        let mut heading = path.clone();
-        heading.extend(name.map(str::to_owned));
-        let matches: Vec<&SettingsItem> = settings
-            .into_iter()
-            .filter(|setting| {
-                let text = heading
-                    .iter()
-                    .map(String::as_str)
-                    .chain([setting.label.as_str()])
-                    .chain(setting.words())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                text_matches_terms(&text, terms, MatchOptions::default())
-            })
-            .collect();
-        if !matches.is_empty() {
-            found.push(SettingsResultGroup {
-                section,
-                heading,
-                settings: matches,
-            });
+    for section in sections {
+        let mut path = parents.to_vec();
+        path.push(&section.label);
+        for (name, mut settings) in group_page_settings(&section.settings) {
+            settings.retain(|_| hits.next() == Some(true));
+            if !settings.is_empty() {
+                let heading = path.iter().copied().chain(name).map(str::to_owned);
+                found.push(SettingsResultGroup {
+                    section,
+                    heading: heading.collect(),
+                    settings,
+                });
+            }
         }
-    }
-    for child in &section.children {
-        search_section(child, &path, terms, found);
+        gather_sections(&section.children, &path, hits, found);
     }
 }
 
@@ -356,5 +433,21 @@ mod tests {
         let names: Vec<_> = groups.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, [None, Some("Two"), Some("One")]);
         assert_eq!(groups[1].1.len(), 2);
+    }
+
+    // RC-SETTINGS-DIALOG-2.1: a search that stands reads the settings once, until the query or a
+    // text changes.
+    #[test]
+    fn a_standing_search_reads_the_settings_once() {
+        let mut sections = tree();
+        let mut last = LastSearch::default();
+        let first = last.hits(&sections, "device fewer");
+        assert_eq!(*first, [false, false, true]);
+        assert!(Arc::ptr_eq(&first, &last.hits(&sections, "device fewer")));
+        assert_eq!(*last.hits(&sections, "radios"), [false, true, false]);
+        sections[0].label = "Radios".to_owned();
+        assert_eq!(*last.hits(&sections, "radios"), [true, true, false]);
+        assert_eq!(last.search(&sections, "wireless").groups.len(), 1);
+        assert_eq!(last.search(&sections, " ").groups.len(), 0);
     }
 }

@@ -8,9 +8,8 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::common::access::accesskit_node;
-use crate::common::rove::Group;
 use crate::common::{access::Describe as _, setters};
-use crate::fit::Arrows;
+use crate::fit::{Arrows, Step, hold_arrows_along, step_pressed, step_target};
 use crate::{
     Glyph,
     choice::paint_focus_outline,
@@ -143,31 +142,19 @@ impl<'a> RatingField<'a> {
 
     field_option_setters!();
 
-    /// The highest rating and the number of glyphs: 5 by default, rounded into 1 to 10.
-    pub fn max_value(mut self, max: f64) -> Self {
-        self.max = bounded_max(max);
-        self
-    }
-
     setters! {
+        /// The highest rating and the number of glyphs: 5 by default, rounded into 1 to 10.
+        max_value(max: f64) => max = bounded_max(max);
         /// Whole or half steps.
         step(step: RatingStep) = step;
         /// The glyph every position draws; a star by default.
         icon(icon: Glyph) = icon;
         /// A different glyph for the empty layer.
         empty_icon(icon: Glyph) = Some(icon);
-    }
-
-    /// The saved rating, which the field shows dirty against and restores.
-    pub fn committed(mut self, committed: Option<f64>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The caller's check of the rating.
-    pub fn validate(mut self, validate: impl Fn(Option<f64>) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+        /// The saved rating, which the field shows dirty against and restores.
+        committed(committed: Option<f64>) = Some(Saved(committed));
+        /// The caller's check of the rating.
+        validate(validate: impl Fn(Option<f64>) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Draws the field.
@@ -272,6 +259,7 @@ impl RatingLook {
                 vec2(side, side),
             )
         };
+        let members = crate::common::access::Members::of(ui);
         let mut pick = None;
         let mut preview = None;
         let mut focus_within = false;
@@ -317,13 +305,14 @@ impl RatingLook {
                 if focus_visible(&response) {
                     focus_rect = Some(item);
                 }
-                let keys = Group {
-                    arrows: Arrows::Rising,
-                    wraps: false,
-                    ends: false,
-                };
-                let target = keys.target(ui, radio_id(index), index, ratings.len(), |_| true);
-                move_to = target.or(move_to);
+                hold_arrows_along(ui, response.id, Arrows::Rising);
+                let pressed = step_pressed(ui, Arrows::Rising, false)
+                    .filter(|step| matches!(step, Step::Next | Step::Previous));
+                if let Some(step) = pressed {
+                    // At an end an arrow picks the rating it stands on, where that is not picked.
+                    let target = step_target(step, index, ratings.len(), |_| true);
+                    move_to = target.or((!selected).then_some(index));
+                }
             }
             if state.enabled && !state.locked {
                 let _ = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -355,6 +344,7 @@ impl RatingLook {
             );
         }
         let response = ui.interact(group_rect, id, Sense::hover());
+        members.join(&response);
         accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::RadioGroup);
         });
@@ -393,13 +383,9 @@ impl Rating {
         }
     }
 
-    /// The highest score and the number of glyphs: 5 by default, rounded into 1 to 10.
-    pub fn max_value(mut self, max: f64) -> Self {
-        self.max = bounded_max(max);
-        self
-    }
-
     setters! {
+        /// The highest score and the number of glyphs: 5 by default, rounded into 1 to 10.
+        max_value(max: f64) => max = bounded_max(max);
         /// `sm`, `md` (the default) or `lg`.
         size(size: Size) = size;
         /// The glyph every position draws; a star by default.

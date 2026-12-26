@@ -20,7 +20,7 @@ use rusty_components::{
 };
 use rusty_theme::Weight;
 
-use crate::section::{caption, cycled, section};
+use crate::section::{Later, caption, cycled, log, section};
 
 fn day(text: &str) -> Date {
     Date::parse(text).unwrap_or_else(|| Date::from_days(0))
@@ -47,7 +47,6 @@ struct TimelineLab {
     scale: TimelineScale,
     selection: BTreeSet<String>,
     editable: bool,
-    events: Vec<String>,
 }
 
 impl Default for TimelineLab {
@@ -127,7 +126,6 @@ impl Default for TimelineLab {
             scale: TimelineScale::Week,
             selection: BTreeSet::from(["f1".to_owned()]),
             editable: true,
-            events: Vec::new(),
         }
     }
 }
@@ -161,12 +159,15 @@ pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
                 .show(ui);
             if let Some(change) = response.change {
                 let (start, end) = change.next.days();
-                state.events.push(format!(
-                    "{}: {} to {}",
-                    change.next.label,
-                    start.medium(),
-                    end.medium()
-                ));
+                log(
+                    ui,
+                    format!(
+                        "{}: {} to {}",
+                        change.next.label,
+                        start.medium(),
+                        end.medium()
+                    ),
+                );
                 if let Some(item) = state
                     .items
                     .iter_mut()
@@ -184,13 +185,12 @@ pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
             caption(
                 ui,
                 &format!(
-                    "Selected: {}. Last change: {}.",
+                    "Selected: {}.",
                     if selected.is_empty() {
                         "nothing".to_owned()
                     } else {
                         selected.join(", ")
-                    },
-                    state.events.last().map_or("none", String::as_str)
+                    }
                 ),
             );
         },
@@ -206,6 +206,7 @@ pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
                 .show(ui);
         },
     );
+    crate::option_labs::timeline(ui);
 }
 
 fn at(text: &str, hour: u32, minute: u32) -> CalendarTime {
@@ -221,7 +222,6 @@ struct CalendarLab {
     agenda: CalendarViewState,
     drag_mode: CalendarDragMode,
     editable: bool,
-    log: Vec<String>,
     added: usize,
 }
 
@@ -289,7 +289,6 @@ impl Default for CalendarLab {
             },
             drag_mode: CalendarDragMode::Move,
             editable: true,
-            log: Vec::new(),
             added: 0,
         }
     }
@@ -319,7 +318,7 @@ pub fn calendar_view(ui: &mut Ui, state: &mut DataViewState) {
             });
             ui.add_space(12.0);
             let response = calendar(ui, lab, Which::Main);
-            apply(lab, response);
+            apply(ui, lab, response);
             let view = match lab.state.view {
                 CalendarViewKind::Month => "month",
                 CalendarViewKind::Week => "week",
@@ -328,11 +327,7 @@ pub fn calendar_view(ui: &mut Ui, state: &mut DataViewState) {
             };
             caption(
                 ui,
-                &format!(
-                    "View: {view}. Focused day: {}. Last: {}.",
-                    lab.state.date.medium(),
-                    lab.log.last().map_or("none", String::as_str)
-                ),
+                &format!("View: {view}. Focused day: {}.", lab.state.date.medium()),
             );
         },
     );
@@ -342,7 +337,7 @@ pub fn calendar_view(ui: &mut Ui, state: &mut DataViewState) {
         "The same events listed by day for the week on show: every event is in the Tab sequence.",
         |ui| {
             let response = calendar(ui, lab, Which::Agenda);
-            apply(lab, response);
+            apply(ui, lab, response);
         },
     );
     section(
@@ -351,9 +346,10 @@ pub fn calendar_view(ui: &mut Ui, state: &mut DataViewState) {
         "All-day bars above a time grid of 40 pixel hours; overlapping events share the width. Drag a timed event up or down to move it by 15 minutes, or its bottom edge to change its end.",
         |ui| {
             let response = calendar(ui, lab, Which::Week);
-            apply(lab, response);
+            apply(ui, lab, response);
         },
     );
+    crate::option_labs::calendar_view(ui);
 }
 
 /// Which of the lab's calendars to draw.
@@ -405,7 +401,7 @@ fn calendar(
 }
 
 /// Applies what a calendar reported to the lab's events, as an owner does.
-fn apply(lab: &mut CalendarLab, response: rusty_components::CalendarViewResponse) {
+fn apply(ui: &Ui, lab: &mut CalendarLab, response: rusty_components::CalendarViewResponse) {
     let title = |lab: &CalendarLab, id: &str| {
         lab.events
             .iter()
@@ -414,10 +410,10 @@ fn apply(lab: &mut CalendarLab, response: rusty_components::CalendarViewResponse
     };
     if let Some(id) = response.action {
         let pressed = title(lab, &id);
-        lab.log.push(format!("pressed {pressed}"));
+        log(ui, format!("pressed {pressed}"));
     }
     if let Some(change) = response.change {
-        lab.log.push(format!("changed {}", change.next.title));
+        log(ui, format!("changed {}", change.next.title));
         if let Some(event) = lab
             .events
             .iter_mut()
@@ -447,7 +443,7 @@ fn apply(lab: &mut CalendarLab, response: rusty_components::CalendarViewResponse
             "delete" => lab.events.retain(|event| event.id != chosen.event),
             _ => {}
         }
-        lab.log.push(format!("{} {name}", chosen.action));
+        log(ui, format!("{} {name}", chosen.action));
     }
 }
 
@@ -478,7 +474,6 @@ struct BoardLab {
     tasks: Vec<Task>,
     lanes: bool,
     handle_only: bool,
-    log: Vec<String>,
     added: usize,
 }
 
@@ -506,7 +501,6 @@ impl Default for BoardLab {
             ],
             lanes: true,
             handle_only: false,
-            log: Vec::new(),
             added: 0,
         }
     }
@@ -556,11 +550,10 @@ pub fn board(ui: &mut Ui, state: &mut DataViewState) {
                 ui.add(Badge::new(task.tag.0).tone(task.tag.1).size(Size::Sm));
             });
             if let Some(id) = response.action {
-                lab.log.push(format!("opened {id}"));
+                log(ui, format!("opened {id}"));
             }
             if let Some(moved) = response.moved {
-                lab.log
-                    .push(format!("moved {} to {}", moved.key, moved.column));
+                log(ui, format!("moved {} to {}", moved.key, moved.column));
                 lab.tasks = apply_board_move(
                     &lab.tasks,
                     &moved,
@@ -574,7 +567,7 @@ pub fn board(ui: &mut Ui, state: &mut DataViewState) {
                 );
             }
             if let Some(moved) = response.column_moved {
-                lab.log.push(format!("moved column {}", moved.key));
+                log(ui, format!("moved column {}", moved.key));
                 lab.columns = apply_column_move(&lab.columns, &moved);
             }
             if let Some(cell) = response.add_card {
@@ -586,14 +579,11 @@ pub fn board(ui: &mut Ui, state: &mut DataViewState) {
                     cell.lane.as_deref().unwrap_or("web"),
                     ("Feature", Tone::Info),
                 ));
-                lab.log.push(format!("added a card to {}", cell.column));
+                log(ui, format!("added a card to {}", cell.column));
             }
-            caption(
-                ui,
-                &format!("Last: {}.", lab.log.last().map_or("none", String::as_str)),
-            );
         },
     );
+    crate::option_labs::board(ui);
 }
 
 /// The dashboard grid lab's layouts.
@@ -602,7 +592,6 @@ struct DashboardLab {
     layout: Vec<DashboardItem>,
     editing: bool,
     notes: usize,
-    log: Vec<String>,
     states: Vec<Vec<DashboardItem>>,
 }
 
@@ -626,7 +615,6 @@ impl Default for DashboardLab {
             ],
             editing: true,
             notes: 0,
-            log: Vec::new(),
             states: vec![small_layout(); 6],
         }
     }
@@ -745,8 +733,7 @@ pub fn dashboard_grid(ui: &mut Ui, state: &mut DataViewState) {
                 ))])
                 .show(ui, tile_content);
             if let Some(action) = response.tile_action {
-                lab.log
-                    .push(format!("{} {}", action.action, action.item.id));
+                log(ui, format!("{} {}", action.action, action.item.id));
                 if action.action == "full-width"
                     && let Some(item) = lab.layout.iter_mut().find(|item| item.id == action.item.id)
                 {
@@ -763,8 +750,7 @@ pub fn dashboard_grid(ui: &mut Ui, state: &mut DataViewState) {
                     2,
                     1,
                 ));
-                lab.log
-                    .push(format!("added a note at {},{}", space.x, space.y));
+                log(ui, format!("added a note at {},{}", space.x, space.y));
             }
             ui.add_space(8.0);
             caption(ui, &layout_text(&lab.layout));
@@ -823,7 +809,6 @@ struct MatrixLab {
     columns: Vec<MatrixItem>,
     relations: Vec<MatrixRelation>,
     added: usize,
-    log: Vec<String>,
     large_rows: Vec<MatrixItem>,
     large_columns: Vec<MatrixItem>,
     large_relations: Vec<MatrixRelation>,
@@ -865,7 +850,6 @@ impl Default for MatrixLab {
                 MatrixRelation::new("f4", "c4").kind("covers"),
             ],
             added: 0,
-            log: Vec::new(),
             large_rows,
             large_columns,
             large_relations,
@@ -929,26 +913,20 @@ pub fn relation_matrix(ui: &mut Ui, state: &mut DataViewState) {
                 ])
                 .show(ui);
             if let Some(cell) = response.cell_action {
-                lab.log
-                    .push(format!("toggled {} and {}", cell.row, cell.column));
+                log(ui, format!("toggled {} and {}", cell.row, cell.column));
                 lab.relations =
                     toggle_relation(&lab.relations, &cell.row, &cell.column, Some("covers"));
             }
             if let Some(cell) = response.relation_change {
-                lab.log
-                    .push(format!("set {} and {}", cell.row, cell.column));
+                log(ui, format!("set {} and {}", cell.row, cell.column));
                 lab.relations =
                     set_relation(&lab.relations, &cell.row, &cell.column, cell.relation);
             }
             if let Some(action) = response.axis_action {
-                lab.log.push(format!("{:?} {}", action.action, action.key));
+                log(ui, format!("{:?} {}", action.action, action.key));
                 apply_axis(lab, action.axis, &action.key, action.action);
             }
             ui.add_space(8.0);
-            caption(
-                ui,
-                &format!("Last: {}.", lab.log.last().map_or("none", String::as_str)),
-            );
         },
     );
     section(
@@ -1088,11 +1066,10 @@ struct TableLab {
     reveal: Option<(&'static str, Option<&'static str>, bool)>,
     revealed: Option<String>,
     more_rows: Vec<Stock>,
-    more_since: Option<f64>,
+    more_due: Later<()>,
     paged_rows: Vec<Stock>,
     large_rows: Vec<Stock>,
     added: usize,
-    log: Vec<String>,
 }
 
 const CITIES: [&str; 8] = [
@@ -1198,11 +1175,10 @@ impl Default for TableLab {
             reveal: None,
             revealed: None,
             more_rows: stock(20),
-            more_since: None,
+            more_due: Later::default(),
             paged_rows: stock(240),
             large_rows: stock(10_000),
             added: 0,
-            log: Vec::new(),
             ordered: Vec::new(),
             ordering: TableState::default(),
             last_move: None,
@@ -1232,16 +1208,10 @@ fn loading_more(ui: &mut Ui, lab: &mut TableLab, columns: &[TableColumn<'_, Stoc
         "Loading more",
         "Scroll to the end: the table asks for more rows, shows a loader while they arrive, and asks again once they did, up to 100 rows.",
         |ui| {
-            let now = ui.input(|input| input.time);
-            let loading = lab.more_since.is_some_and(|since| now - since < 3.0);
-            if lab.more_since.is_some() && !loading {
-                lab.more_since = None;
+            if lab.more_due.take(ui).is_some() {
                 let start = lab.more_rows.len();
                 lab.more_rows
                     .extend(stock(100).into_iter().skip(start).take(20));
-            }
-            if loading {
-                ui.ctx().request_repaint();
             }
             let response = Table::new("Arriving stock", &lab.more_rows, columns, |row| {
                 row.id.clone()
@@ -1249,12 +1219,12 @@ fn loading_more(ui: &mut Ui, lab: &mut TableLab, columns: &[TableColumn<'_, Stoc
             .max_height(300.0)
             .sticky_header(true)
             .load_more(lab.more_rows.len() < 100)
-            .loading_more(loading)
+            .loading_more(lab.more_due.is_waiting())
             .loading_message("Loading more stock")
             .size(Size::Sm)
             .show(ui, &mut lab.more);
-            if response.load_more && lab.more_since.is_none() {
-                lab.more_since = Some(now);
+            if response.load_more && !lab.more_due.is_waiting() {
+                lab.more_due = Later::due_in(ui, 3.0, ());
             }
             caption(ui, &format!("{} rows loaded.", lab.more_rows.len()));
         },
@@ -1338,25 +1308,24 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
                                 )
                                 .clicked()
                             {
-                                lab.log.push(format!("{verb} {}", row.name).to_lowercase());
+                                log(ui, format!("{verb} {}", row.name).to_lowercase());
                             }
                         }
                     }
                 });
             if let Some(key) = response.row_action {
-                lab.log.push(format!("opened {key}"));
+                log(ui, format!("opened {key}"));
             }
             let selected: Vec<&str> = lab.selection.selected.iter().map(String::as_str).collect();
             caption(
                 ui,
                 &format!(
-                    "Selected: {}. Last: {}.",
+                    "Selected: {}.",
                     if selected.is_empty() {
                         "none".to_owned()
                     } else {
                         selected.join(", ")
-                    },
-                    lab.log.last().map_or("none", String::as_str)
+                    }
                 ),
             );
         },
@@ -1378,7 +1347,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
                 .error("The fruit could not be loaded.", true)
                 .show(ui, error);
             if response.retry {
-                lab.log.push("retried".to_owned());
+                log(ui, "retried".to_owned());
             }
         },
     );
@@ -1408,7 +1377,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             let response = Table::new("Sized fruit", fruit, &sized, |row| row.id.clone())
                 .show(ui, &mut lab.widths);
             if response.widths_changed {
-                lab.log.push("resized".to_owned());
+                log(ui, "resized".to_owned());
             }
             let kept: Vec<String> = lab
                 .widths
@@ -1510,6 +1479,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             .show(ui, &mut lab.large);
         },
     );
+    crate::option_labs::table(ui);
 }
 
 /// The table's rows lab: row groups, pinned rows and reveal (RC-TABLE-13, 18, 19).
@@ -1594,7 +1564,7 @@ fn row_groups(ui: &mut Ui, lab: &mut TableLab) {
                 .selection_mode(SelectionMode::Multiple)
                 .show(ui, &mut lab.grouped);
             if response.groups_changed {
-                lab.log.push("groups changed".to_owned());
+                log(ui, "groups changed".to_owned());
             }
             caption(
                 ui,
@@ -1663,7 +1633,7 @@ fn nested_rows(ui: &mut Ui, lab: &mut TableLab) {
                     }
                 });
             if response.expanded_changed {
-                lab.log.push("expanded changed".to_owned());
+                log(ui, "expanded changed".to_owned());
             }
             let expanded: Vec<&str> = lab.nested.expanded.iter().map(String::as_str).collect();
             caption(ui, &format!("Expanded: {}.", expanded.join(", ")));
@@ -1703,7 +1673,7 @@ fn column_filters(ui: &mut Ui, lab: &mut TableLab) {
                     }
                 });
             if response.filter_changed {
-                lab.log.push("filter changed".to_owned());
+                log(ui, "filter changed".to_owned());
             }
             let filtered: Vec<&str> = lab.filters.filters.keys().map(String::as_str).collect();
             caption(
@@ -1887,7 +1857,7 @@ fn column_layout(ui: &mut Ui, lab: &mut TableLab) {
                 .selection_mode(SelectionMode::Multiple)
                 .show(ui, &mut lab.layout);
             if response.layout_changed {
-                lab.log.push("layout changed".to_owned());
+                log(ui, "layout changed".to_owned());
             }
             let order = lab.layout.layout.order.join(", ");
             let hidden: Vec<&str> = lab

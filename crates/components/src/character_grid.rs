@@ -8,7 +8,7 @@ use egui::{
     Align2, Color32, EventFilter, FontFamily, FontId, Id, IdSalt, Key, Rect, Response, ScrollArea,
     Sense, Stroke, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Theme, Weight};
+use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{
@@ -18,7 +18,7 @@ use crate::common::{
 use crate::common::{focus_visible, memory};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::symbol_grid::{self, Vertical};
-use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
+use crate::text_match::text_filter;
 use crate::{SearchField, strings};
 
 /// A character a grid offers (`CharacterGridCharacter`).
@@ -113,12 +113,8 @@ pub fn filter_character_categories(
     if trimmed.is_empty() {
         return categories.to_vec();
     }
-    let options = MatchOptions {
-        ignore_accents: true,
-        ..MatchOptions::default()
-    };
     let code_point = query_code_point(trimmed);
-    let terms = split_match_terms(trimmed, options);
+    let filter = text_filter(trimmed);
     let matches = |character: &GridCharacter| {
         if character.char == trimmed {
             return true;
@@ -129,7 +125,7 @@ pub fn filter_character_categories(
         {
             return true;
         }
-        !terms.is_empty() && text_matches_terms(&character.name, &terms, options)
+        filter.as_ref().is_some_and(|holds| holds(&character.name))
     };
     categories
         .iter()
@@ -309,15 +305,8 @@ impl<'a> CharacterGrid<'a> {
         /// Keeps the grid's own recent list across runs in egui's persisted memory (`persistKey`;
         /// needs the `persistence` feature, else the list lasts as long as the app).
         persist(persist: bool) = persist;
-    }
-
-    /// Cells to a row; 8 by default (`columns`).
-    pub fn columns(mut self, columns: usize) -> Self {
-        self.columns = columns.max(1);
-        self
-    }
-
-    setters! {
+        /// Cells to a row; 8 by default (`columns`).
+        columns(columns: usize) = columns.max(1);
         /// The family the cells and the preview show the characters in (`fontFamily`,
         /// `fontWeight`), so they look as they will at the caret.
         font_family(family: FontFamily) = Some(family);
@@ -351,12 +340,18 @@ impl<'a> CharacterGrid<'a> {
         }
         .min(ui.available_width());
         let mut chosen = None;
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = PART_GAP;
-            chosen = self.contents(ui, id, &theme, &mut memory, &label);
+            // A locked form around the grid takes no character (RC-FORM-1.13).
+            let locked = crate::form::read_only(ui);
+            chosen = self
+                .contents(ui, id, &theme, &mut memory, &label)
+                .filter(|_| !locked);
         });
         let response = inner.response;
+        members.join(&response);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Group);
             node.set_label(label.clone());
@@ -387,7 +382,10 @@ impl<'a> CharacterGrid<'a> {
         let search = symbol_grid::search(
             ui,
             id,
-            SearchField::new(strings::SEARCH_CHARACTERS, &mut memory.query),
+            SearchField::new(strings::SEARCH_CHARACTERS, &mut memory.query)
+                .of_view()
+                .size(Size::Sm)
+                .placeholder(strings::SEARCH_CHARACTERS),
             self.auto_focus,
             &mut memory.focused_once,
         );
@@ -527,6 +525,7 @@ impl<'a> CharacterGrid<'a> {
         let max_height = HEADING_HEIGHT + 6.0 * (CELL_HEIGHT + CELL_GAP);
         let width = ui.available_width();
         let grid_id = id.with("grid");
+        let members = crate::common::access::Members::of(ui);
         let output = ScrollArea::vertical()
             .id_salt(grid_id)
             .max_height(max_height)
@@ -581,6 +580,7 @@ impl<'a> CharacterGrid<'a> {
                 }
             });
         let grid = ui.interact(output.inner_rect, grid_id, Sense::hover());
+        members.join(&grid);
         let name = label.to_owned();
         accesskit_node(ui.ctx(), grid.id, &mut |node| {
             node.set_role(Role::Grid);

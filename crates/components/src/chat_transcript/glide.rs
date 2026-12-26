@@ -86,9 +86,11 @@ impl Glide {
 
 /// The space kept below the feed once the anchor lets go: what the view still shows of it, never
 /// more than before, so scrolling back down stops at the conversation's end (`trimSpacer`).
-/// `view_bottom` and `feed_end` are in content points; `tail` is the padding after the space.
+/// `view_bottom` and `feed_end` are in content points; `tail` is the padding after the space. A
+/// message of endless height keeps none.
 pub(crate) fn trim(kept: f32, view_bottom: f32, feed_end: f32, tail: f32) -> f32 {
-    (view_bottom - tail - feed_end).clamp(0.0, kept)
+    let kept = if kept.is_finite() { kept } else { 0.0 };
+    (view_bottom - tail - feed_end).min(kept).max(0.0)
 }
 
 #[cfg(test)]
@@ -142,5 +144,16 @@ mod tests {
         assert!((trim(200.0, 900.0, 700.0, 12.0) - 188.0).abs() < 1e-6);
         assert!((trim(100.0, 900.0, 700.0, 12.0) - 100.0).abs() < 1e-6);
         assert!(trim(200.0, 600.0, 700.0, 12.0).abs() < 1e-6);
+    }
+
+    // RC-CHAT-TRANSCRIPT-1.5: content without a finite height leaves no space and stops nothing.
+    #[test]
+    fn trims_what_is_not_finite_to_nothing() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(trim(bad, 500.0, 100.0, 10.0).abs() < f32::EPSILON);
+            assert!(trim(bad, bad, bad, 10.0).abs() < f32::EPSILON);
+        }
+        assert!(trim(40.0, f32::NAN, 100.0, 10.0).is_finite());
+        assert!((trim(40.0, 130.0, 100.0, 10.0) - 20.0).abs() < 1e-6);
     }
 }

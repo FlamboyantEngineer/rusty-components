@@ -32,8 +32,10 @@ Reference: ui-components `specs/NAVIGATION-MENU.md`, `labs/reference/navigation-
   pointer opened pins it, as does focus moving into the panel; a pinned panel ignores the pointer
   leaving. Touch never opens by hover.
 - **2.4** Escape in a trigger or the panel closes it, not the overlay around the menu (RC-OVERLAY-2.1),
-  and focuses its trigger. A press outside the
-  menu, focus moving outside it and following a link close the open panel.
+  and focuses its trigger. A press outside the menu, focus moving outside it and following a link
+  close the open panel. A menu, list or popover opened from the panel counts as inside it while it
+  is open, for the press, the pointer and the focus, also where it reaches past the panel's edge.
 - **2.5** An open id naming no item leaves every panel closed.
 
-Not ported: the column layout of narrow containers.
+Not ported: the column layout of narrow containers, and `openDelay` and `closeDelay` as settings (the
+times are fixed, 2.3).

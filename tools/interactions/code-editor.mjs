@@ -7,6 +7,8 @@ const positions = {
   shadcn: { format: [73, 1670], notes: [300, 1420], completing: [200, 1012], problem: [310, 680] },
 };
 
+export const height = 1800;
+
 export default async function interact(page, lab) {
   if (lab !== 'code-editor') return;
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';

@@ -279,28 +279,14 @@ impl<'a> CodeField<'a> {
         size(size: Size) = size;
         /// The field's spacing.
         density(density: Density) = density;
-    }
-
-    /// The field's width; the room available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
-    setters! {
+        /// The field's width; the room available by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Spaces a level, for Enter and for formatting (2 by default, at most 10 when formatting).
         indent(indent: usize) = indent;
         /// `false` drops the gutter.
         line_numbers(on: bool) = on;
-    }
-
-    /// The number of the first line, for an excerpt.
-    pub fn first_line_number(mut self, number: usize) -> Self {
-        self.first_line_number = number.max(1);
-        self
-    }
-
-    setters! {
+        /// The number of the first line, for an excerpt.
+        first_line_number(number: usize) = number.max(1);
         /// How long lines show; they scroll sideways by default.
         wrap(wrap: CodeWrap) = wrap;
         /// Brackets and quotes close themselves.
@@ -321,19 +307,16 @@ impl<'a> CodeField<'a> {
         validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
         /// When the validation shows.
         validation_mode(mode: ValidationMode) = Some(mode);
-    }
-
-    /// Names the field's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the field's kept state; its label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> CodeFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> CodeFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let salt = self
             .id_salt
-            .unwrap_or_else(|| IdSalt::new(("code-field", &self.label)));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, ("code-field", &self.label)));
         let mut field = Field::new(self.label.clone())
             .label_layout(self.layout)
             .required(self.required)
@@ -346,12 +329,10 @@ impl<'a> CodeField<'a> {
             field = field.width(width);
         }
         let enabled = self.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .enabled(enabled)
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     fn control(

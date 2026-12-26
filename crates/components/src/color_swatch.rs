@@ -72,7 +72,7 @@ pub fn is_swatch_color(color: &str) -> bool {
 fn faded(ui: &Ui, disabled: bool, theme: &Theme) -> Painter {
     let mut painter = ui.painter().clone();
     if disabled {
-        painter.multiply_opacity(theme.tokens.disabled_opacity);
+        painter.multiply_opacity(theme.disabled_opacity());
     }
     painter
 }
@@ -311,10 +311,10 @@ impl<'a> ColorSwatchPicker<'a> {
     /// Draws the list.
     pub fn show(self, ui: &mut Ui) -> SwatchPickResponse {
         let theme = Theme::of(ui);
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let id = ui.make_persistent_id(
             self.id_salt
-                .unwrap_or_else(|| egui::IdSalt::new(&self.label)),
+                .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label)),
         );
         let items: Vec<(SwatchItem, Rgba)> = self
             .items
@@ -361,6 +361,7 @@ impl<'a> ColorSwatchPicker<'a> {
             });
         });
 
+        let members = crate::common::access::Members::of(ui);
         let focused = (0..items.len()).find(|index| ui.memory(|m| m.has_focus(item_id(*index))));
         // One tab stop: the focused swatch, else the first picked one, else the first usable.
         let stop = focused
@@ -434,6 +435,7 @@ impl<'a> ColorSwatchPicker<'a> {
                 true,
             );
         }
+        members.join(&response);
         if let Some(next) = move_to {
             ui.memory_mut(|memory| memory.request_focus(item_id(next)));
         }
@@ -525,13 +527,9 @@ impl ColorSwatchButton {
         }
     }
 
-    /// The color the bar shows; nothing or text a swatch cannot read shows an empty bar.
-    pub fn color(mut self, color: Option<&str>) -> Self {
-        self.color = color.map(str::to_owned);
-        self
-    }
-
     setters! {
+        /// The color the bar shows; nothing or text a swatch cannot read shows an empty bar.
+        color(color: Option<&str>) = color.map(str::to_owned);
         /// Names the color instead of its English name.
         color_name(name: impl Into<String>) = Some(name.into());
         /// How the button draws; ghost by default.

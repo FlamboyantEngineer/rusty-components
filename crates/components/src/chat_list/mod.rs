@@ -21,9 +21,9 @@ use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{access::accesskit_node, setters};
 use crate::common::{focus_visible, paint_focus_inset};
-use crate::fit::{Typeahead, TypeaheadFold};
+use crate::fit::{Arrows, Seat, Typeahead, hold_arrows_of, page_target, step_pressed, step_target};
 use crate::relative_time::Clock;
-use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
+use crate::text_match::{FILTER_MATCH, TextMatchQuery, text_filter};
 use crate::{
     EmptyState, Glyph, ListLoading, Menu, SearchField, Skeleton, SkeletonShape, Spinner, strings,
 };
@@ -70,6 +70,8 @@ struct State {
     active: Option<String>,
     /// A row to focus this frame.
     focus: Option<String>,
+    /// Where the focus stood, to hand it on (RC-FOCUS-1.5).
+    seat: Seat,
     /// Focus moved by keys, so its ring shows.
     keyboard: bool,
     typeahead: Typeahead,
@@ -181,26 +183,15 @@ impl<'a> ChatList<'a> {
         has_context_menu(has: impl Fn(&ChatConversation) -> bool + 'a) = Some(Box::new(has));
         /// Now, in seconds since 1970, that the times read against.
         now(now: f64) = now;
-    }
-
-    /// The reader's clock, this many minutes east of UTC.
-    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.clock = Clock::Fixed(i64::from(minutes) * 60);
-        self
-    }
-
-    /// The reader's time zone, in place of a fixed offset, so a time from the other half of the
-    /// year keeps its own hour and day.
-    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
-        self.clock = Clock::Zone(time_zone);
-        self
-    }
-
-    setters! {
+        /// The reader's clock, this many minutes east of UTC.
+        utc_offset_minutes(minutes: i32) => clock = Clock::Fixed(i64::from(minutes) * 60);
+        /// The reader's time zone, in place of a fixed offset, so a time from the other half of the
+        /// year keeps its own hour and day.
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
         /// Times older than this many days read as dates; 7 by default.
         fallback_after_days(days: u32) = days;
         /// The list's height; the space left by default.
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
     }
 
     fn has_menu(&self, conversation: &ChatConversation) -> bool {
@@ -213,42 +204,21 @@ impl<'a> ChatList<'a> {
 }
 
 /// The conversations the search keeps: all of them while the host searches or the text is
-/// blank; else those whose title or last message holds it, ignoring case and accents.
+/// blank; else those whose title and last message together hold every word of it, in any order and
+/// ignoring case and accents.
 fn shown<'c>(
     conversations: &'c [ChatConversation],
     query: &str,
     host: bool,
 ) -> Vec<&'c ChatConversation> {
-    let text = query.trim();
-    if host || text.is_empty() {
-        return conversations.iter().collect();
-    }
-    let options = MatchOptions {
-        match_words: false,
-        ignore_accents: true,
+    let filter = text_filter(query).filter(|_| !host);
+    let keeps = |conversation: &&ChatConversation| {
+        let message = conversation.last_message.as_deref().unwrap_or_default();
+        // The line break keeps a word from running from one into the other.
+        let text = || format!("{}\n{message}", conversation.title);
+        filter.as_ref().is_none_or(|keeps| keeps(&text()))
     };
-    let needle = normalize_match_text(text, options);
-    conversations
-        .iter()
-        .filter(|conversation| {
-            normalize_match_text(&conversation.title, options).contains(&needle)
-                || conversation
-                    .last_message
-                    .as_deref()
-                    .is_some_and(|message| normalize_match_text(message, options).contains(&needle))
-        })
-        .collect()
-}
-
-/// A key's move through the rows.
-#[derive(Clone, Copy)]
-enum Step {
-    Previous,
-    Next,
-    First,
-    Last,
-    PageUp,
-    PageDown,
+    conversations.iter().filter(keeps).collect()
 }
 
 impl ChatList<'_> {
@@ -306,6 +276,7 @@ impl ChatList<'_> {
                     list.add_space(HEADER_GAP);
                 }
                 let search = SearchField::new(strings::SEARCH_CONVERSATIONS, &mut state.query)
+                    .of_view()
                     .placeholder(strings::SEARCH_CONVERSATIONS)
                     .size(Size::Sm)
                     .width(rect.width())
@@ -323,7 +294,8 @@ impl ChatList<'_> {
         } else {
             String::new()
         };
-        let marks = (!query.trim().is_empty()).then(|| TextMatchQuery::new(&query));
+        let marks =
+            (!query.trim().is_empty()).then(|| TextMatchQuery::with_options(&query, FILTER_MATCH));
         let rows = shown(self.conversations, &query, self.host_search);
         let loading = self.loading == Some(ListLoading::Loading);
         let loading_more = self.loading == Some(ListLoading::LoadingMore);
@@ -339,38 +311,30 @@ impl ChatList<'_> {
             rows.iter().map(|c| c.id.as_str()).collect()
         };
 
+        if let Some(heir) = state.seat.heir(&list, &keys, |key| key, |_| true)
+            && let Some(key) = keys.get(heir)
+        {
+            state.focus = Some((*key).to_owned());
+        }
+        // The row that holds the focus, or whose menu does.
+        let mut held: Option<(&str, Id)> = None;
         // Keys on the focused row (RC-CHAT-LIST-5, RC-CHAT-LIST-3.2).
         let focused = list.memory(egui::Memory::focused);
         let focused_index = keys.iter().position(|key| Some(row_id(key)) == focused);
         let mut keyed_menu = None;
-        if let Some(index) = focused_index {
-            let step = list.input_mut(|input| {
-                // Alt+arrows belong to others.
-                if input.modifiers.alt {
-                    return None;
-                }
-                [
-                    (Key::ArrowUp, Step::Previous),
-                    (Key::ArrowDown, Step::Next),
-                    (Key::Home, Step::First),
-                    (Key::End, Step::Last),
-                    (Key::PageUp, Step::PageUp),
-                    (Key::PageDown, Step::PageDown),
-                ]
-                .into_iter()
-                .find(|(key, _)| input.consume_key(Modifiers::NONE, *key))
-                .map(|(_, step)| step)
-            });
-            let end = keys.len() - 1;
+        if let (Some(row), Some(index)) = (focused, focused_index) {
+            hold_arrows_of(&list, row);
             let page = state.page.max(1);
-            let target = step.map(|step| match step {
-                Step::Previous => index.saturating_sub(1),
-                Step::Next => (index + 1).min(end),
-                Step::First => 0,
-                Step::Last => end,
-                Step::PageUp => index.saturating_sub(page),
-                Step::PageDown => (index + page).min(end),
+            let [down, up] = list.input(|input| {
+                [Key::PageDown, Key::PageUp]
+                    .map(|key| !input.modifiers.any() && input.key_pressed(key))
             });
+            let target = if down || up {
+                page_target(down, index, page, keys.len(), |_| true)
+            } else {
+                step_pressed(&list, Arrows::Vertical, false)
+                    .and_then(|step| step_target(step, index, keys.len(), |_| true))
+            };
             // The space of a title being typed is a letter: the focused row takes no press.
             let pause = crate::fit::TYPEAHEAD_PAUSE;
             state.typeahead.hold_space(&list, pause);
@@ -379,16 +343,13 @@ impl ChatList<'_> {
                     || crate::common::press::take(input, Modifiers::NONE, Key::Space)
             });
             let title = |at: usize| rows.get(at).map(|row| row.title.as_str());
-            let fold = TypeaheadFold::Lowercase;
-            let found = (state.typeahead).step(&list, pause, fold, index, keys.len(), title);
+            let found = (state.typeahead).step(&list, pause, index, keys.len(), title);
             if choose && let Some(key) = keys.get(index) {
                 out.selected = Some((*key).to_owned());
             }
             if let Some(key) = target.or(found).and_then(|target| keys.get(target)) {
                 state.focus = Some((*key).to_owned());
                 state.keyboard = true;
-                // egui's own arrow navigation would move focus again.
-                list.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
             let has_menu = rows.get(index).is_some_and(|&row| self.has_menu(row));
             if crate::menu::context_menu_shortcut(list.ctx(), has_menu) {
@@ -453,7 +414,8 @@ impl ChatList<'_> {
                         theme.muted(),
                     );
                 }
-                ui.scope_builder(
+                crate::common::access::scope(
+                    ui,
                     UiBuilder::new()
                         .id_salt("grid")
                         .accessibility_role(Role::Grid)
@@ -483,6 +445,7 @@ impl ChatList<'_> {
                                 });
                         }
                         let count = rows.len();
+                        crate::common::access::set_size(ui.ctx(), ui.unique_id(), count);
                         let windowed = count > crate::list_view::AUTO_VIRTUALIZE_ROWS;
                         for (index, conversation) in rows.iter().enumerate() {
                             let key = conversation.id.as_str();
@@ -533,6 +496,7 @@ impl ChatList<'_> {
                             );
                             let label = row_label(conversation, time.as_deref());
                             crate::common::access::info_labeled(&response, Role::Row, true, &label);
+                            crate::common::access::place_in_set(ui.ctx(), response.id, index);
                             let description = conversation.last_message.clone();
                             accesskit_node(ui.ctx(), response.id, &mut |node| {
                                 node.set_selected(is_selected);
@@ -568,6 +532,9 @@ impl ChatList<'_> {
                                 )
                                 .is_some();
                             }
+                            if menu_open || response.has_focus() {
+                                held = Some((key, response.id));
+                            }
                             // `[data-hovered], [data-pressed], [data-menu-open]`: the hover fill;
                             // selected: between hover and pressed.
                             let fill = if is_selected {
@@ -595,6 +562,7 @@ impl ChatList<'_> {
                             }
                         }
                         if loading_more {
+                            ui.add_space(ROW_GAP);
                             skeleton_rows(ui, &theme, LOADING_MORE_ROWS, self.loading_rows);
                             status(ui, id.with("status"), strings::LOADING_MORE_CONVERSATIONS);
                         }
@@ -651,6 +619,7 @@ impl ChatList<'_> {
             }
         }
         state.load_focused = load_focused;
+        state.seat.note(&keys, |key| key, held);
 
         if let Some(key) = &out.selected
             && !self.controlled
@@ -699,7 +668,7 @@ fn row_button(
     if response.has_focus() && focus_visible(&response) {
         paint_focus_inset(ui.painter(), rect, corner, &theme);
     }
-    let icon = tokens.icon_size_md;
+    let icon = tokens.icon_size_lg;
     let glyph_rect = Rect::from_min_size(
         pos2(rect.min.x + BUTTON_PAD, rect.center().y - icon / 2.0),
         vec2(icon, icon),
@@ -744,6 +713,9 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
         } else {
             MIN_HEIGHT
         };
+        if row > 0 {
+            ui.add_space(ROW_GAP);
+        }
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let mut left = rect.min.x + PAD_X;
         let start = match shape {
@@ -754,7 +726,7 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
         if let Some((side, form)) = start {
             let at =
                 Rect::from_min_size(pos2(left, rect.center().y - side / 2.0), vec2(side, side));
-            ui.put(at, Skeleton::new().shape(form).size(vec2(side, side)));
+            Skeleton::new().shape(form).paint(ui, at);
             left += side + 10.0;
         }
         let text_width = rect.max.x - PAD_X - left;
@@ -764,34 +736,21 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
                 pos2(left, rect.center().y - line - 1.0),
                 vec2(text_width * 0.46, line),
             );
-            ui.put(
-                title,
-                Skeleton::new()
-                    .shape(SkeletonShape::Text)
-                    .size(title.size()),
-            );
+            Skeleton::new().shape(SkeletonShape::Text).paint(ui, title);
             let preview = Rect::from_min_size(
                 pos2(left, rect.center().y + 3.0),
                 vec2(text_width * 0.88, line * 0.8),
             );
-            ui.put(
-                preview,
-                Skeleton::new()
-                    .shape(SkeletonShape::Text)
-                    .size(preview.size()),
-            );
+            Skeleton::new()
+                .shape(SkeletonShape::Text)
+                .paint(ui, preview);
         } else {
             let length = lengths.get(row % lengths.len()).copied().unwrap_or(1.0);
             let title = Rect::from_min_size(
                 pos2(left, rect.center().y - line / 2.0),
                 vec2(text_width * length, line),
             );
-            ui.put(
-                title,
-                Skeleton::new()
-                    .shape(SkeletonShape::Text)
-                    .size(title.size()),
-            );
+            Skeleton::new().shape(SkeletonShape::Text).paint(ui, title);
         }
     }
 }

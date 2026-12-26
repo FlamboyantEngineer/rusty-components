@@ -14,8 +14,10 @@
 /// }
 /// ```
 ///
-/// The field is the one of the setter's name, or the one after `=>`. A setter that does more
-/// (checks its value, sets two fields, takes two arguments) is written out as a function.
+/// The field is the one of the setter's name, or the one after `=>`. The value is any expression
+/// of the argument, so a setter that converts or bounds it fits too. A setter that needs the old
+/// value of a field, sets two fields, takes two arguments or has a type parameter is written out as
+/// a function.
 macro_rules! setters {
     ($(
         $(#[$meta:meta])*

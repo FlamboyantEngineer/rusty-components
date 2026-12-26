@@ -79,6 +79,8 @@ pub fn tooltip_with(
         .shadow(rusty_theme::shadow(&theme));
     let font = theme.font(tokens.font_size_sm, weight);
     egui::Popup::from_response(&response)
+        // Its own id: a menu of the same trigger takes egui's.
+        .id(response.id.with("rusty-tooltip"))
         .kind(egui::PopupKind::Tooltip)
         .open(true)
         // `placement = 'top'` and `TOOLTIP_OFFSET` (8 px) in ui-components; egui flips the

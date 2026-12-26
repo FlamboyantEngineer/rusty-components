@@ -7,7 +7,8 @@ use std::sync::mpsc::TryRecvError;
 
 use super::transport::{UploadAttempt, UploadReport};
 use super::{ChatController, ChatFile, ChatUploadContext};
-use crate::{AttachmentData, AttachmentStatus};
+use crate::attachment::is_pasted;
+use crate::{AttachmentData, AttachmentStatus, ChatPart};
 
 /// A file the composer holds while its upload runs or after it failed, kept for Retry.
 pub(super) struct Upload {
@@ -27,7 +28,42 @@ pub(super) fn to_uploaded(file: &AttachmentData) -> AttachmentData {
     }
 }
 
+/// The address of the pasted picture `file` shows.
+fn pasted_picture(file: &AttachmentData) -> Option<&str> {
+    file.thumbnail_url.as_deref().filter(|url| is_pasted(url))
+}
+
+/// The addresses of the pasted pictures `files` show.
+pub(super) fn pasted_pictures<'a>(
+    files: impl IntoIterator<Item = &'a AttachmentData>,
+) -> impl Iterator<Item = String> {
+    files
+        .into_iter()
+        .filter_map(pasted_picture)
+        .map(str::to_owned)
+}
+
 impl ChatController {
+    /// Lets the loader free the released pictures that no file of the composer, the queue or the
+    /// conversation shows any more (RC-CHAT-CONTROLLER-3.7).
+    pub(super) fn forget_released_pictures(&mut self, ctx: &egui::Context) {
+        for uri in std::mem::take(&mut self.released) {
+            let sent = self.messages.iter().flat_map(|message| &message.parts);
+            let sent = sent.filter_map(|part| {
+                if let ChatPart::Files(part) = part {
+                    Some(&part.attachments)
+                } else {
+                    None
+                }
+            });
+            let queued = self.queue.iter().map(|message| &message.attachments);
+            let mut files = sent.chain(queued).flatten().chain(&self.attachments);
+            if !files.any(|file| pasted_picture(file) == Some(uri.as_str())) {
+                ctx.forget_image(&uri);
+            }
+        }
+    }
+
     fn patch_attachment(&mut self, id: &str, patch: impl FnOnce(&mut AttachmentData)) {
         if let Some(file) = self.attachments.iter_mut().find(|file| file.id == id) {
             patch(file);
@@ -86,7 +122,9 @@ impl ChatController {
         if let Some(upload) = self.uploads.remove(id) {
             upload.attempt.stop();
         }
-        self.attachments.retain(|file| file.id != id);
+        let removed = self.attachments.extract_if(.., |file| file.id == id);
+        let removed: Vec<AttachmentData> = removed.collect();
+        self.released.extend(pasted_pictures(&removed));
     }
 
     /// Uploads a failed file again (`onRetryAttachment`).
@@ -131,6 +169,8 @@ impl ChatController {
                 }
                 UploadReport::Complete(result) => {
                     self.uploads.remove(&id);
+                    let replaced = self.attachments.iter().filter(|file| file.id == id);
+                    self.released.extend(pasted_pictures(replaced));
                     self.patch_attachment(&id, |file| {
                         result.merge_into(file);
                         file.status = Some(AttachmentStatus::Complete);

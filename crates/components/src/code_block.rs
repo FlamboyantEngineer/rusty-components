@@ -4,8 +4,8 @@
 use std::{borrow::Cow, collections::BTreeMap, ops::Range, sync::Arc};
 
 use egui::{
-    Color32, CornerRadius, FontId, Galley, Id, IdSalt, Margin, Rect, Response, RichText, Sense,
-    Stroke, Ui, Vec2, WidgetInfo,
+    Color32, CornerRadius, FontId, Galley, Id, IdSalt, Margin, Rect, Response, Sense, Stroke, Ui,
+    Vec2, WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -122,13 +122,9 @@ impl<'a> CodeBlock<'a> {
         self
     }
 
-    /// Tells blocks with the same code apart.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
-
     setters! {
+        /// Tells blocks with the same code apart.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = IdSalt::new(id_salt);
         /// The header's title; the language, or "Code" or "Terminal", by default.
         title(title: impl Into<String>) = Some(title.into());
         /// The code's language, which also picks its highlighting (`json`, `ts`, `py`, `sh`…).
@@ -148,12 +144,8 @@ impl<'a> CodeBlock<'a> {
         /// The caller's tokens of the code, covering it exactly in order, in place of the language's
         /// highlighting (`tokenize`).
         tokens(tokens: &'a [CodeToken]) = Some(tokens);
-    }
-
-    /// Shows Apply, named `label` (or "Apply"), which reports the block's value in `applied`.
-    pub fn apply(mut self, label: Option<&str>) -> Self {
-        self.apply = Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
-        self
+        /// Shows Apply, named `label` (or "Apply"), which reports the block's value in `applied`.
+        apply(label: Option<&str>) = Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
     }
 
     /// Marks line `index` (from 0): added, removed or highlighted.
@@ -296,6 +288,7 @@ impl<'a> CodeBlock<'a> {
             .fill(theme.surface())
             .stroke(Stroke::new(1.0, border))
             .corner_radius(rusty_theme::radius(radius));
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -311,6 +304,8 @@ impl<'a> CodeBlock<'a> {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.set_min_height(Size::Sm.control_height(tokens_theme));
+                    // The line is as tall as its buttons, not as egui's least control.
+                    ui.spacing_mut().interact_size.y = 0.0;
                     crate::common::row_with_trail(
                         ui,
                         id.with("header"),
@@ -330,9 +325,11 @@ impl<'a> CodeBlock<'a> {
                                 (theme.mono(size), theme.muted())
                             };
                             ui.add(
-                                egui::Label::new(RichText::new(&title).font(font).color(color))
-                                    .truncate()
-                                    .selectable(false),
+                                egui::Label::new(
+                                    crate::common::rich(&theme, &title, font).color(color),
+                                )
+                                .truncate()
+                                .selectable(false),
                             );
                         },
                         |ui| {
@@ -385,8 +382,7 @@ impl<'a> CodeBlock<'a> {
                             tokens_theme.font_size_sm
                         };
                         ui.label(
-                            RichText::new(footer)
-                                .font(theme.font(size, Weight::Regular))
+                            crate::common::rich(&theme, footer, theme.font(size, Weight::Regular))
                                 .color(theme.muted()),
                         );
                     });
@@ -396,6 +392,7 @@ impl<'a> CodeBlock<'a> {
         // RC-CODE-BLOCK-1.1: a group named by its title.
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
         group.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
+        members.join(&group);
         CodeBlockResponse {
             response,
             applied,
@@ -424,7 +421,9 @@ impl<'a> CodeBlock<'a> {
         let font = theme.mono(tokens_theme.font_size_md * scale);
         let line_height = font.size * 1.45;
         let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        let last_number = self.first_line_number + lines.len().saturating_sub(1);
+        let last_number = self
+            .first_line_number
+            .saturating_add(lines.len().saturating_sub(1));
         let digits = last_number.to_string().len();
         // `--ref-code-block-gutter: digits * 1ch + 20px`, numbers `padding-inline: 8px 12px`.
         let gutter = if self.line_numbers {
@@ -511,7 +510,7 @@ impl<'a> CodeBlock<'a> {
             let galley = lay_out(line, tokens);
             code_painter.galley(pos2(view.left() - offset, y), galley, theme.text());
             if self.line_numbers {
-                let number = (self.first_line_number + index).to_string();
+                let number = self.first_line_number.saturating_add(index).to_string();
                 let number = painter.layout_no_wrap(number, font.clone(), theme.muted());
                 painter.galley(
                     pos2(area.left() + gutter - 12.0 - number.size().x, y),
@@ -546,7 +545,6 @@ impl<'a> CodeBlock<'a> {
         let plain = colors.format(None, font, line_height);
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap_width;
-        job.wrap.break_anywhere = true;
         // Pieces of the line, each with its format, before the query's marks split them.
         let mut pieces: Vec<(Range<usize>, TextFormat)> = Vec::new();
         match line.command {

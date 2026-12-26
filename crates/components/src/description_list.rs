@@ -45,14 +45,10 @@ impl DescriptionRow {
         secondary(secondary: impl Into<String>) = secondary.into();
         /// How many columns the row covers.
         span(span: RowSpan) = span;
-    }
-
-    /// Keeps the value on one line, cut with an ellipsis to the row's width, and shows the whole
-    /// value in a tooltip while it is cut, as ui-components' truncated `Label` does
-    /// (RC-DESCRIPTION-LIST-1.4). Off by default: a long value wraps.
-    pub fn truncate(mut self, truncate: bool) -> Self {
-        self.truncate = truncate;
-        self
+        /// Keeps the value on one line, cut with an ellipsis to the row's width, and shows the whole
+        /// value in a tooltip while it is cut, as ui-components' truncated `Label` does
+        /// (RC-DESCRIPTION-LIST-1.4). Off by default: a long value wraps.
+        truncate(truncate: bool) = truncate;
     }
 }
 
@@ -78,22 +74,13 @@ impl DescriptionList {
         }
     }
 
-    /// Values under their labels instead of beside them.
-    pub fn stacked(mut self, stacked: bool) -> Self {
-        self.stacked = stacked;
-        self
-    }
-
-    /// 1 (the default) to 4 columns; one below 44rem (704 px) of width.
-    pub fn columns(mut self, columns: usize) -> Self {
-        self.columns = columns.clamp(1, 4);
-        self
-    }
-
-    /// Names the list, as `aria-label` does.
-    pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.name = Some(name.into());
-        self
+    setters! {
+        /// Values under their labels instead of beside them.
+        stacked(stacked: bool) = stacked;
+        /// 1 (the default) to 4 columns; one below 44rem (704 px) of width.
+        columns(columns: usize) = columns.clamp(1, 4);
+        /// Names the list, as `aria-label` does.
+        name(name: impl Into<String>) = Some(name.into());
     }
 
     /// Places rows into lines of `columns`: each line's rows with their first column and span.
@@ -139,14 +126,15 @@ impl DescriptionList {
         let layout = |ui: &Ui, text: &str, font: egui::FontId, color, wrap: f32| {
             ui.fonts_mut(|fonts| fonts.layout(text.to_owned(), font, color, wrap.max(1.0)))
         };
-        let mut builder = UiBuilder::new();
+        // Two lists in one place are two lists: the rows' ids go by the list's own place.
+        let mut builder = UiBuilder::new().id_salt(("description-list", ui.next_auto_id()));
         if let Some(name) = &self.name {
             builder = builder
                 .accessibility_role(Role::List)
                 .accessibility_label(name.clone());
         }
         let lines = self.lines(columns);
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             let origin = ui.cursor().min;
             // Inline: gap 4px 8px, label tracks as wide as their widest label (max-content).
             // Stacked: gap 12px, value under label 4px apart.
@@ -176,7 +164,7 @@ impl DescriptionList {
                 }
             }
             let mut y = origin.y;
-            for line in &lines {
+            for (index, line) in lines.iter().enumerate() {
                 let mut bottom = y;
                 for (column, span, row) in line {
                     let left = origin.x + (track + column_gap) * *column as f32;
@@ -196,15 +184,10 @@ impl DescriptionList {
                     };
                     let value_width = left + cell - value_x;
                     let (value, cut) = if row.truncate {
-                        let mut job = egui::text::LayoutJob::simple_singleline(
-                            row.value.clone(),
-                            value_font.clone(),
-                            theme.text(),
-                        );
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(value_width);
-                        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                        let cut = galley.elided;
-                        (galley, cut)
+                        // `white-space: nowrap` joins the lines with a space.
+                        let line = row.value.lines().collect::<Vec<_>>().join(" ");
+                        let font = value_font.clone();
+                        crate::fit::one_line(ui, &line, font, theme.text(), value_width)
                     } else {
                         let galley = layout(
                             ui,
@@ -236,7 +219,7 @@ impl DescriptionList {
                     }
                     // One node per row: the label, then the definitions.
                     let rect = Rect::from_min_max(pos2(left, y), pos2(left + cell, end));
-                    let id = ui.scope_id().with(("description-row", &row.label, column));
+                    let id = ui.scope_id().with(("description-row", index, column));
                     let response = ui.interact(rect, id, Sense::hover());
                     let mut name = format!("{} {}", row.label, row.value);
                     if !row.secondary.is_empty() {
@@ -246,7 +229,7 @@ impl DescriptionList {
                         egui::WidgetInfo::labeled(Role::ListItem, true, name.trim())
                     });
                     if cut {
-                        let _ = response.on_hover_text(row.value.as_str());
+                        crate::tooltip(response, row.value.as_str());
                     }
                     bottom = bottom.max(end);
                 }

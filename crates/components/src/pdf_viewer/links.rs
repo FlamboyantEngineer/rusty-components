@@ -70,6 +70,8 @@ pub enum PdfPageTextRead {
 #[derive(Clone)]
 pub struct PdfDocument {
     shared: Shared,
+    /// Woken when a page's text is there.
+    ctx: egui::Context,
     lifetime: u64,
     page_count: usize,
 }
@@ -89,9 +91,10 @@ impl PartialEq for PdfDocument {
 }
 
 impl PdfDocument {
-    pub(super) fn new(shared: &Shared, inner: &Inner) -> Self {
+    pub(super) fn new(ctx: &egui::Context, shared: &Shared, inner: &Inner) -> Self {
         Self {
             shared: Arc::clone(shared),
+            ctx: ctx.clone(),
             lifetime: inner.lifetime,
             page_count: inner.sizes.len(),
         }
@@ -118,7 +121,7 @@ impl PdfDocument {
             return PdfPageTextRead::Failed;
         }
         if inner.text_requested.insert(page) {
-            inner.engine.read_text(page);
+            inner.engine.read_text(&self.ctx, page);
         }
         PdfPageTextRead::Pending
     }

@@ -1,5 +1,7 @@
 //! What assistive technology reads of an adjustable control, and moves it with (specs/FOCUS.md).
 
+use std::collections::BTreeSet;
+
 use egui::{
     Role, Ui,
     accesskit::{Action, ActionData, ActionRequest, AriaCurrent},
@@ -10,11 +12,18 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BooleanField, BooleanVariant, CardGrid, CardGridItem, ColorField, Combobox, DockPane,
-    DockPanel, ListView, ListViewEntry, ListViewItem, NavigationLink, NavigationMenu, Orientation,
-    Pane, PeoplePicker, PickerOption, ResizeHandle, SegmentedChoice, SelectionMode, SplitView,
-    Step, Steps, Tabs, ZoomControl,
+    ActionRow, BooleanField, BooleanVariant, Breadcrumb, Button, CardGrid, CardGridItem, Choice,
+    ChoiceGroup, ColorField, ColorSwatchPicker, Combobox, Crumb, DateTimeField, Disclosure,
+    DockPane, DockPanel, DropdownMenu, EmojiPicker, GridSizePicker, ListView, ListViewEntry,
+    ListViewItem, NavigationLink, NavigationMenu, Orientation, Outline, OutlineHeading, Pane,
+    PeoplePicker, PickerOption, PinInput, ProgressBar, RatingField, ResizeHandle, RowAction,
+    SegmentedChoice, SelectField, SelectionMode, SplitView, Step, Steps, SwatchItem, Tabs, Tag,
+    TagGroup, TagsInput, Tree, TreeNode, TreeState, ZoomControl,
 };
+#[cfg(feature = "data-views")]
+use rusty_components::{Board, BoardColumn, GroupBy, Table, TableColumn, TableSlot, TableState};
+#[cfg(feature = "conversation")]
+use rusty_components::{CommentComposer, MentionCandidate, MentionSearch};
 
 use super::support::Drive as _;
 
@@ -389,9 +398,637 @@ fn disabled_and_read_only_pickers_say_so() {
         ("Locked", false),
         ("Locked people", false),
     ] {
-        let input = harness.get_by_role_and_label(Role::ComboBox, label);
+        let input = harness.get_by_role_and_label(Role::EditableComboBox, label);
         let node = input.accesskit_node();
         assert_eq!(node.is_disabled(), disabled, "{label}");
         assert_eq!(node.data().is_read_only(), !disabled, "{label}");
+    }
+}
+
+/// The nodes around a control, from the nearest out, without the plain containers egui's layouts
+/// add: their role, name and place.
+fn around<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Vec<(Role, String, bool)> {
+    let mut chain = Vec::new();
+    let mut at = harness
+        .get_by_role_and_label(role, label)
+        .accesskit_node()
+        .parent();
+    while let Some(node) = at {
+        if !matches!(node.role(), Role::GenericContainer | Role::ScrollView) {
+            let placed = node.raw_bounds().is_some_and(|rect| {
+                [rect.x0, rect.y0, rect.x1, rect.y1]
+                    .iter()
+                    .all(|side| side.is_finite())
+                    && rect.x1 > rect.x0
+                    && rect.y1 > rect.y0
+            });
+            chain.push((node.role(), node.label().unwrap_or_default(), placed));
+        }
+        at = node.parent();
+    }
+    chain
+}
+
+/// The control is inside each of `containers`, from the nearest out, and each has a place.
+#[track_caller]
+fn assert_inside(
+    show: impl Fn(&mut Ui) + 'static,
+    (role, label): (Role, &str),
+    containers: &[(Role, &str)],
+) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 700.0))
+        .build_ui_state(move |ui, (): &mut ()| show(ui), ());
+    harness.run();
+    let chain = around(&harness, role, label);
+    let mut outward = chain.iter();
+    for (role, name) in containers {
+        let found = outward.find(|(found, label, _)| found == role && label == name);
+        assert!(
+            found.is_some_and(|(.., placed)| *placed),
+            "{label} is inside the placed {role:?} {name}: {chain:?}"
+        );
+    }
+}
+
+// RC-FOCUS-2.3: choices, ratings and code cells stand in their group.
+#[test]
+fn choices_are_inside_their_group() {
+    assert_inside(
+        |ui| {
+            ChoiceGroup::new("Plan", &mut Some("a".to_owned()))
+                .choices([
+                    Choice::new("a".to_owned(), "Basic"),
+                    Choice::new("b".to_owned(), "Plus"),
+                ])
+                .show(ui);
+        },
+        (Role::RadioButton, "Plus"),
+        &[(Role::RadioGroup, "Plan")],
+    );
+    assert_inside(
+        |ui| {
+            RatingField::new("Taste", &mut Some(2.0)).show(ui);
+        },
+        (Role::RadioButton, "3 out of 5"),
+        &[(Role::RadioGroup, "Taste")],
+    );
+    assert_inside(
+        |ui| {
+            PinInput::new("Code", &mut String::new(), 6).show(ui);
+        },
+        (Role::TextInput, "Character 2 of 6"),
+        &[(Role::Group, "Code")],
+    );
+    assert_inside(
+        |ui| {
+            GridSizePicker::new().show(ui);
+        },
+        (Role::Cell, "2 rows by 3 columns"),
+        &[(Role::Grid, "Table size")],
+    );
+    assert_inside(
+        |ui| {
+            ColorSwatchPicker::new(&mut None)
+                .item(SwatchItem::new("#ff0000"))
+                .show(ui);
+        },
+        (Role::ListBoxOption, "vibrant red"),
+        &[(Role::ListBox, "Color swatches")],
+    );
+}
+
+// RC-FOCUS-2.3: a table's rows are in the grid, its cells in their row, a cell's controls in it.
+#[cfg(feature = "data-views")]
+#[test]
+fn rows_and_cells_are_inside_their_table() {
+    let show = |ui: &mut Ui| {
+        let columns = [
+            TableColumn::new("name", "Name", |row: &&str| (*row).into()),
+            TableColumn::new("size", "Size", |row: &&str| {
+                format!("{row} size").as_str().into()
+            })
+            .footer(|_| "Sum".into()),
+        ];
+        Table::new("Fruit", &["Apples", "Pears"], &columns, |row| {
+            (*row).to_owned()
+        })
+        .row_controls(60.0)
+        .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+            if slot == TableSlot::Actions {
+                let _button = ui.button(format!("Open {row}"));
+            }
+        });
+    };
+    let row = [(Role::Row, "Pears"), (Role::Grid, "Fruit")];
+    assert_inside(show, (Role::RowHeader, "Pears"), &row);
+    assert_inside(show, (Role::Cell, "Pears size"), &row);
+    assert_inside(show, (Role::Button, "Open Pears"), &row);
+    assert_inside(show, (Role::ColumnHeader, "Size"), &row[1..]);
+    assert_inside(show, (Role::Cell, "Sum"), &[(Role::Row, "Summary"), row[1]]);
+}
+
+// RC-FOCUS-2.3: the rows and items of a list, a card grid, a tree and a board.
+#[test]
+fn items_are_inside_their_collection() {
+    assert_inside(
+        |ui| {
+            let entries: Vec<ListViewEntry> = ["Apples", "Pears"]
+                .map(|name| ListViewItem::new(name, name).into())
+                .into();
+            ListView::new("list").label("Fruit").show(
+                ui,
+                &entries,
+                &mut BTreeSet::new(),
+                |ui, item| {
+                    let _button = ui.button(format!("Eat {}", item.key()));
+                },
+            );
+        },
+        (Role::Button, "Eat Pears"),
+        &[(Role::Row, "Pears"), (Role::Grid, "Fruit")],
+    );
+    assert_inside(
+        |ui| {
+            let items = [CardGridItem::new("a", "Apples")];
+            CardGrid::new("cards").label("Fruit").show(
+                ui,
+                &items,
+                &mut BTreeSet::new(),
+                |ui, _, _| {
+                    let _button = ui.button("Eat");
+                },
+            );
+        },
+        (Role::Button, "Eat"),
+        &[(Role::Row, "Apples"), (Role::Grid, "Fruit")],
+    );
+    assert_inside(
+        |ui| {
+            let nodes = [TreeNode::new("a", "Apples"), TreeNode::new("b", "Pears")];
+            Tree::new("tree", "Fruit").show(ui, &nodes, &mut TreeState::default(), |ui, node| {
+                let _button = ui.button(format!("Eat {}", node.id));
+            });
+        },
+        (Role::Button, "Eat b"),
+        &[(Role::TreeItem, "Pears"), (Role::Tree, "Fruit")],
+    );
+    #[cfg(feature = "data-views")]
+    assert_inside(
+        |ui| {
+            let columns = [BoardColumn::new("todo", "To do")];
+            Board::new(
+                "Chores",
+                &columns,
+                &["sweep"],
+                |card: &&str| (*card).to_owned(),
+                |_: &&str| "todo".to_owned(),
+            )
+            .show(ui, |ui, card, _| {
+                let _button = ui.button(format!("Do {card}"));
+            });
+        },
+        (Role::Button, "Do sweep"),
+        &[
+            (Role::Row, "sweep"),
+            (Role::Grid, "To do"),
+            (Role::Group, "Chores"),
+        ],
+    );
+}
+
+// RC-FOCUS-2.3: a tag's remove button is in the tag, the tag in its group; the buttons of a
+// toolbar, the marks of a scale and the picker's emoji are in theirs.
+#[test]
+fn parts_are_inside_their_group() {
+    assert_inside(
+        |ui| {
+            let tags = [Tag::new("a", "Apples")];
+            TagGroup::new("Fruit")
+                .removable(true)
+                .show(ui, &tags, &mut BTreeSet::new());
+        },
+        (Role::Button, "Remove Apples"),
+        &[(Role::Row, "Apples"), (Role::Grid, "Fruit")],
+    );
+    assert_inside(
+        |ui| {
+            let mut tags = vec!["Apples".to_owned()];
+            TagsInput::new("Fruit", &mut tags).show(ui);
+        },
+        (Role::Button, "Remove Apples"),
+        &[(Role::Row, "Apples"), (Role::Grid, "Fruit selected values")],
+    );
+    assert_inside(
+        |ui| {
+            ActionRow::new("row")
+                .toolbar("Text")
+                .show(ui, &[RowAction::new("bold", "Bold")]);
+        },
+        (Role::Button, "Bold"),
+        &[(Role::Toolbar, "Text")],
+    );
+    assert_inside(
+        |ui| {
+            EmojiPicker::new("emoji").show(ui);
+        },
+        (Role::Tab, "Symbols"),
+        &[(Role::TabList, "Emoji categories")],
+    );
+}
+
+/// Asks the control to open, or to close where it is open, and back, as a screen reader on
+/// Windows does; nothing else changes hands.
+#[track_caller]
+fn assert_opens<S>(harness: &mut Harness<'_, S>, role: Role, label: &str) {
+    for _ in 0..2 {
+        let open = harness.is_expanded(role, label);
+        let action = if open == Some(true) {
+            Action::Collapse
+        } else {
+            Action::Expand
+        };
+        ask(harness, role, label, action, None);
+        assert_eq!(
+            harness.is_expanded(role, label),
+            open.map(|open| !open),
+            "{label} was {open:?} before {action:?}"
+        );
+    }
+}
+
+// RC-FOCUS-2.4: Windows offers Expand and Collapse in place of a click on what says whether it is
+// open: the control opens and closes, and a row is neither chosen nor followed.
+#[test]
+fn what_opens_answers_expand_and_collapse() {
+    let mut controls = page((None, None, String::new()), |ui, (fruit, due, _)| {
+        let _ = DropdownMenu::from_button(Button::new("More")).show(ui, |menu| {
+            let _ = menu.item("Rename");
+        });
+        Disclosure::new("details", "Details").show(ui, |ui| {
+            ui.label("Hidden at first");
+        });
+        let fruits = [
+            PickerOption::new("a", "Apple"),
+            PickerOption::new("p", "Pear"),
+        ];
+        SelectField::single("Basket", &mut None)
+            .options(fruits.clone())
+            .show(ui);
+        Combobox::single("Fruit", fruit)
+            .label("Fruit")
+            .items(fruits)
+            .show(ui);
+        DateTimeField::date("Due", due).show(ui);
+    });
+    assert_opens(&mut controls, Role::Button, "More");
+    assert_opens(&mut controls, Role::Button, "Details");
+    assert_opens(&mut controls, Role::EditableComboBox, "Fruit");
+    assert_opens(&mut controls, Role::Button, "Calendar, Due");
+    assert_eq!(controls.state().0, None);
+    assert_eq!(controls.state().1, None);
+}
+
+#[test]
+fn rows_answer_expand_and_collapse() {
+    let mut tree = page(TreeState::default(), |ui, state| {
+        let nodes = [TreeNode::new("a", "Fruit").children(vec![TreeNode::new("b", "Pears")])];
+        Tree::new("tree", "Food")
+            .selection_mode(SelectionMode::Single)
+            .show(ui, &nodes, state, |_, _| {});
+    });
+    assert_opens(&mut tree, Role::TreeItem, "Fruit");
+    assert!(tree.state().selected.is_empty());
+
+    let mut outline = page(None, |ui, followed| {
+        let headings = [
+            OutlineHeading::new("a", "Fruit", 1),
+            OutlineHeading::new("b", "Pears", 2),
+        ];
+        let shown = Outline::new("outline", &headings).show(ui);
+        *followed = shown.followed.or(followed.take());
+    });
+    assert_opens(&mut outline, Role::Link, "Fruit");
+    assert_eq!(*outline.state(), None);
+
+    let mut choice = page(None, |ui, value| {
+        let nodes = [TreeNode::new("a", "Fruit").children(vec![TreeNode::new("b", "Pears")])];
+        SelectField::single("Food", value)
+            .tree(nodes)
+            .selectable_branches(true)
+            .show(ui);
+    });
+    choice.click(Role::ComboBox, "Food").run();
+    assert_opens(&mut choice, Role::TreeItem, "Fruit");
+    assert_eq!(*choice.state(), None);
+}
+
+#[cfg(feature = "data-views")]
+#[test]
+fn table_rows_answer_expand_and_collapse() {
+    let mut table = page(TableState::default(), |ui, state| {
+        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+        Table::new("Nested", &["Fruit"], &columns, |row| (*row).to_owned())
+            .child_rows(|row| if *row == "Fruit" { &["Pears"] } else { &[] })
+            .selection_mode(SelectionMode::Single)
+            .show(ui, state);
+    });
+    assert_opens(&mut table, Role::Row, "Fruit");
+    assert!(table.state().selected.is_empty());
+
+    let mut groups = page(TableState::default(), |ui, state| {
+        let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+        Table::new("Grouped", &["Pears"], &columns, |row| (*row).to_owned())
+            .group_by(vec![GroupBy::column("name")])
+            .show(ui, state);
+    });
+    assert_opens(&mut groups, Role::Row, "Name: Pears 1 item");
+}
+
+#[cfg(feature = "conversation")]
+#[test]
+fn a_mention_list_answers_collapse() {
+    let mut composer = page((), |ui, ()| {
+        let mut search = |_: &str| MentionSearch::Ready(vec![MentionCandidate::new("1", "Ana")]);
+        CommentComposer::new("reply")
+            .label("Reply")
+            .mentions(&mut search)
+            .show(ui);
+    });
+    let (role, label) = (Role::MultilineTextInput, "Reply");
+    composer.get_by_role_and_label(role, label).focus();
+    composer.run();
+    composer.type_in(role, label, "@").run();
+    assert_eq!(composer.is_expanded(role, label), Some(true));
+    ask(&mut composer, role, label, Action::Collapse, None);
+    assert_eq!(composer.is_expanded(role, label), Some(false));
+    let text = composer.get_by_role_and_label(role, label).value();
+    assert_eq!(text.as_deref(), Some("@"));
+}
+
+// RC-BREADCRUMB-1.2: the last crumb is told as the current page, not as a pressed button.
+#[test]
+fn the_last_crumb_is_the_current_page() {
+    let mut harness = page((), |ui, ()| {
+        let _ = Breadcrumb::new(vec![Crumb::new("Orchard"), Crumb::new("Row four")]).show(ui);
+    });
+    harness.run();
+    let state = |label: &str| {
+        let crumb = harness.get_by_role_and_label(Role::Link, label);
+        let node = crumb.accesskit_node();
+        (node.toggled(), node.data().aria_current())
+    };
+    assert_eq!(state("Orchard"), (None, None));
+    assert_eq!(state("Row four"), (None, Some(AriaCurrent::Page)));
+}
+
+// RC-PROGRESS-2.4: a bar tells its percentage without a rounding error, the range it is in and
+// the text it draws.
+#[test]
+fn a_progress_bar_tells_its_range_and_its_text() {
+    for (value, percent, text) in [(0.62, 62.0, "62%"), (299.0 / 300.0, 99.7, "99%")] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(ProgressBar::new(value).label("Uploading"));
+        });
+        harness.run();
+        let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Uploading");
+        let node = bar.accesskit_node();
+        assert_eq!(node.numeric_value(), Some(percent));
+        assert_eq!(node.min_numeric_value(), Some(0.0));
+        assert_eq!(node.max_numeric_value(), Some(100.0));
+        assert_eq!(node.value().as_deref(), Some(text));
+    }
+}
+
+// RC-SELECT-FIELD-3.7: of a long list, whose options out of view are not there, each option tells
+// its place, from 0 as accesskit counts, and the list around them how many there are.
+#[test]
+fn an_option_of_a_long_list_tells_its_place() {
+    let mut harness = page(None, |ui, value| {
+        let options = (1..=300).map(|at| PickerOption::new(at.to_string(), format!("Row {at}")));
+        SelectField::single("Row", value).options(options).show(ui);
+    });
+    harness.click(Role::ComboBox, "Row").run();
+    let first = harness.get_by_role_and_label(Role::ListBoxOption, "Row 1");
+    assert_eq!(first.accesskit_node().position_in_set(), Some(0));
+    let list = harness.get_by_role(Role::ListBox);
+    assert_eq!(list.accesskit_node().data().size_of_set(), Some(300));
+    let option = around(&harness, Role::ListBoxOption, "Row 1");
+    assert!(option.iter().any(|(role, _, _)| *role == Role::ListBox));
+}
+
+/// Every node that means something tells where it is on the screen; `expected` are among them.
+#[track_caller]
+pub(super) fn assert_placed<S>(harness: &Harness<'_, S>, expected: &[Role]) {
+    let mut seen = Vec::new();
+    let mut lost = Vec::new();
+    for node in harness.query_all_by(|_| true) {
+        let node = node.accesskit_node();
+        let role = node.role();
+        // A live region is heard, not looked for.
+        if matches!(role, Role::GenericContainer | Role::Window | Role::Status) {
+            continue;
+        }
+        seen.push(role);
+        let placed = node
+            .raw_bounds()
+            .is_some_and(|at| (at.x0 + at.y0 + at.x1 + at.y1).is_finite());
+        if !placed {
+            lost.push((role, node.label()));
+        }
+    }
+    assert_eq!(lost, [], "without a place");
+    for role in expected {
+        assert!(seen.contains(role), "{role:?} in {seen:?}");
+    }
+}
+
+// RC-FOCUS-2.2: a tree, a table, a list, a group of radios, a rail, a section and the other
+// containers say where they are, as the rows and buttons in them do.
+#[test]
+fn containers_tell_their_place() {
+    let expect = |show: fn(&mut Ui, &mut ()), roles: &[Role]| {
+        assert_placed(&page((), show), roles);
+    };
+    expect(
+        |ui, ()| {
+            let nodes = [TreeNode::new("a", "Apples"), TreeNode::new("b", "Pears")];
+            Tree::new("tree", "Fruit").show(ui, &nodes, &mut TreeState::default(), |_, _| {});
+            RatingField::new("Taste", &mut Some(2.0)).show(ui);
+        },
+        &[Role::Tree, Role::RadioGroup],
+    );
+    expect(
+        |ui, ()| {
+            let entries = ["Apples", "Pears"].map(|name| ListViewItem::new(name, name).into());
+            ListView::new("list").label("Fruit").show(
+                ui,
+                &entries,
+                &mut BTreeSet::new(),
+                |_, _| {},
+            );
+        },
+        &[Role::Grid],
+    );
+    #[cfg(feature = "data-views")]
+    expect(
+        |ui, ()| {
+            let columns = [TableColumn::new("name", "Name", |row: &&str| (*row).into())];
+            Table::new("Fruit", &["Apples", "Pears"], &columns, |row| {
+                (*row).to_owned()
+            })
+            .show(ui, &mut TableState::default());
+        },
+        &[Role::Grid],
+    );
+    expect(
+        |ui, ()| {
+            let tags = [Tag::new("a", "Apples")];
+            TagGroup::new("Fruit").show(ui, &tags, &mut BTreeSet::new());
+            TagsInput::new("Kinds", &mut vec!["Pears".to_owned()]).show(ui);
+            PinInput::new("Code", &mut String::new(), 6).show(ui);
+        },
+        &[Role::Grid, Role::Group],
+    );
+    expect(
+        |ui, ()| {
+            Steps::new([Step::new("upload", "Upload"), Step::new("map", "Map")]).show(ui);
+            rusty_components::Section::new("Files")
+                .collapsible(true)
+                .show(
+                    ui,
+                    |_| {},
+                    |ui| {
+                        rusty_components::Pagination::new(&mut 1, 12)
+                            .label("Pages")
+                            .show(ui);
+                    },
+                );
+        },
+        &[Role::List, Role::Region, Role::Heading, Role::Navigation],
+    );
+    expect(
+        |ui, ()| {
+            let _ = rusty_components::NavigationRail::new("rail", "Main", &mut false).show(
+                ui,
+                |rail| {
+                    let _ = rail.item(rusty_components::RailItem::new("Inbox"));
+                },
+            );
+        },
+        &[Role::Navigation],
+    );
+}
+
+// RC-FOCUS-2.5: a row says which of how many it is, also in a long list that draws only the ones in
+// view: a list's among its rows and not its headers, a tree's among its siblings.
+#[test]
+fn rows_tell_their_place_among_all_of_them() {
+    use rusty_components::{ListViewSection, Tree, TreeNode, TreeState};
+    let harness = page((), |ui, ()| {
+        let mut entries: Vec<ListViewEntry<'_>> = vec![ListViewItem::new("first", "First").into()];
+        let rows = (0..400).map(|n| ListViewItem::new(format!("r{n}"), format!("Row {n}")));
+        entries.push(ListViewSection::new("rest", "Rest", rows.collect()).into());
+        let _ = ListView::new("rows").label("Rows").max_height(200.0).show(
+            ui,
+            &entries,
+            &mut std::collections::BTreeSet::new(),
+            |_, _| {},
+        );
+        let nodes = [
+            TreeNode::new("a", "Apples"),
+            TreeNode::new("b", "Beans").children(vec![
+                TreeNode::new("c", "Broad"),
+                TreeNode::new("d", "Runner"),
+                TreeNode::new("e", "Wax"),
+            ]),
+        ];
+        let mut state = TreeState {
+            expanded: ["b".to_owned()].into(),
+            ..TreeState::default()
+        };
+        let _ = Tree::new("tree", "Produce").show(ui, &nodes, &mut state, |_, _| {});
+    });
+    let place = |role, label: &str| {
+        let node = harness.get_by_role_and_label(role, label);
+        node.accesskit_node().data().position_in_set()
+    };
+    let size = |role, label: &str| {
+        let node = harness.get_by_role_and_label(role, label);
+        node.accesskit_node().data().size_of_set()
+    };
+    // The number on the closest node around it that counts a set, as a screen reader finds it.
+    let of = |role, label: &str| {
+        let mut around = harness
+            .get_by_role_and_label(role, label)
+            .accesskit_node()
+            .parent();
+        while let Some(node) = around {
+            if let Some(size) = node.data().size_of_set() {
+                return Some(size);
+            }
+            around = node.parent();
+        }
+        None
+    };
+    assert_eq!(size(Role::Grid, "Rows"), Some(401));
+    assert_eq!(of(Role::Row, "Row 1"), Some(401));
+    assert_eq!(place(Role::Row, "First"), Some(0));
+    assert_eq!(place(Role::Row, "Row 1"), Some(2));
+    assert!(!harness.shows(Role::Row, "Row 300"));
+    assert_eq!(size(Role::Tree, "Produce"), Some(2));
+    assert_eq!(size(Role::TreeItem, "Beans"), Some(3));
+    assert_eq!(of(Role::TreeItem, "Beans"), Some(2));
+    assert_eq!(of(Role::TreeItem, "Runner"), Some(3));
+    assert_eq!(place(Role::TreeItem, "Beans"), Some(1));
+    assert_eq!(place(Role::TreeItem, "Runner"), Some(1));
+}
+
+// RC-MENU-2.6, RC-TREE-1.2, RC-LIST-ROW-2.11, RC-SEGMENTED-BAR-1.5: what a row or a group paints
+// beside its name is told to assistive technology too.
+#[test]
+fn texts_beside_a_name_are_told() {
+    let mut harness = page((), |ui, ()| {
+        ui.add(rusty_components::MenuItem::new("Cut").shortcut("Ctrl+X"));
+        ui.add(
+            rusty_components::MenuItem::new("Drafts")
+                .description("Not sent yet")
+                .trailing("12"),
+        );
+        let _ = rusty_components::List::new("beds").show(ui, |list| {
+            list.row(
+                rusty_components::ListRow::new("one", "Greenhouse")
+                    .action()
+                    .header("Indoors")
+                    .footer("Checked every morning"),
+            )
+        });
+        let nodes = [rusty_components::TreeNode::new("main", "main.rs").meta("14 KB")];
+        let mut state = rusty_components::TreeState::default();
+        let _ =
+            rusty_components::Tree::new("files", "Files").show(ui, &nodes, &mut state, |_, _| {});
+        ui.add(
+            rusty_components::SegmentedBar::new([rusty_components::Segment::new("Passed", 30.0)])
+                .label("Checks"),
+        );
+    });
+    harness.run();
+    let node = |role, label| {
+        let node = harness.get_by_role_and_label(role, label).accesskit_node();
+        (
+            node.description(),
+            node.data().keyboard_shortcut().map(str::to_owned),
+        )
+    };
+    let text = |text: &str| Some(text.to_owned());
+    assert_eq!(node(Role::MenuItem, "Cut"), (None, text("Ctrl+X")));
+    assert_eq!(
+        node(Role::MenuItem, "Drafts"),
+        (text("Not sent yet 12"), None)
+    );
+    assert_eq!(node(Role::TreeItem, "main.rs"), (text("14 KB"), None));
+    assert_eq!(node(Role::Group, "Checks"), (text("30 total"), None));
+    for line in ["Indoors", "Checked every morning"] {
+        assert!(harness.shows(Role::Label, line), "{line}");
     }
 }

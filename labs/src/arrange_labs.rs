@@ -139,6 +139,18 @@ pub fn transfer_list(ui: &mut Ui, state: &mut ArrangeState) {
             caption(ui, "The value stays as it was.");
         },
     );
+    section(
+        ui,
+        "Read-only",
+        "Both sides scroll, filter and take focus; nothing is selected or moved.",
+        |ui| {
+            let items = topping_items();
+            let _ = TransferList::new("read", "Read only", &items)
+                .read_only(true)
+                .reordering(true)
+                .show(ui, &mut state.toppings);
+        },
+    );
 }
 
 const CITY_NAMES: [&str; 12] = [

@@ -5,7 +5,7 @@ use egui::{Event, Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{CommentComposer, FileUpload, FileUploadVariant, MessageComposer};
 
-use super::support::{Drive as _, drop_file};
+use super::support::{Drive as _, drop_file, wheel_event};
 
 #[derive(Default)]
 struct Page {
@@ -329,4 +329,145 @@ fn a_drop_zone_shows_a_drag_and_a_disabled_one_takes_nothing() {
     harness.run();
     drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().1, 1);
+}
+
+/// What stands in the panel that takes files.
+#[derive(Clone, Copy)]
+enum Inside {
+    Composer,
+    Upload,
+    Zone,
+    /// Text above the composer, as in a chat panel.
+    TextAndComposer,
+    /// A zone longer than the window, in a scroll area around both.
+    LongZone,
+}
+
+/// The files the panel took and those the place in it took.
+fn nested(inside: Inside) -> Harness<'static, (usize, usize)> {
+    let composer = |ui: &mut egui::Ui| {
+        MessageComposer::new("message")
+            .label("Message")
+            .accepts_files(true)
+            .show(ui)
+            .dropped
+            .len()
+    };
+    let around = move |ui: &mut egui::Ui| match inside {
+        Inside::Composer => composer(ui),
+        Inside::Upload => zone(ui, "Contract"),
+        Inside::Zone => panel(ui, "Inner").dropped.len(),
+        Inside::TextAndComposer => {
+            ui.add_space(200.0);
+            composer(ui)
+        }
+        Inside::LongZone => rusty_components::FileDropZone::new("inner")
+            .label("Inner")
+            .show(ui, |ui| ui.allocate_space(vec2(300.0, 2000.0)))
+            .dropped
+            .len(),
+    };
+    Harness::builder()
+        .with_size(vec2(400.0, 500.0))
+        .build_ui_state(
+            move |ui, (outer, inner): &mut (usize, usize)| {
+                let mut show = |ui: &mut egui::Ui| {
+                    let panel = rusty_components::FileDropZone::new("panel")
+                        .label("Panel")
+                        .show(ui, around);
+                    *outer += panel.dropped.len();
+                    *inner += panel.inner;
+                };
+                if matches!(inside, Inside::LongZone) {
+                    egui::ScrollArea::vertical().show(ui, show);
+                } else {
+                    show(ui);
+                }
+            },
+            (0, 0),
+        )
+}
+
+/// RC-FILE-UPLOAD-2.9, RC-FILE-UPLOAD-4.1: of a panel and a place in it that cover the same
+/// area, the inner one takes the drop.
+#[test]
+fn the_inner_of_two_places_alike_takes_the_drop() {
+    for (inside, role, label) in [
+        (Inside::Composer, Role::MultilineTextInput, "Message"),
+        (Inside::Upload, Role::Button, "Browse"),
+        (Inside::Zone, Role::Group, "Inner"),
+    ] {
+        let mut harness = nested(inside);
+        harness.run();
+        let place = harness.get_by_role_and_label(role, label).rect().center();
+        harness.event(Event::PointerMoved(place));
+        harness.run();
+        drop_file(&mut harness, "/tmp/a.png");
+        assert_eq!(*harness.state(), (0, 1), "dropped on {label}");
+    }
+}
+
+/// RC-FILE-UPLOAD-2.9: two nested places longer than the window show the same part of
+/// themselves; the inner one takes the drop, scrolled or not.
+#[test]
+fn a_place_longer_than_the_window_takes_a_drop_once_scrolled() {
+    let mut harness = nested(Inside::LongZone);
+    let place = egui::pos2(100.0, 250.0);
+    harness.event(Event::PointerMoved(place));
+    harness.run();
+    drop_file(&mut harness, "/tmp/a.png");
+    assert_eq!(*harness.state(), (0, 1));
+    harness.event(wheel_event(vec2(0.0, -600.0)));
+    harness.run();
+    drop_file(&mut harness, "/tmp/a.png");
+    assert_eq!(*harness.state(), (0, 2));
+}
+
+/// RC-FILE-UPLOAD-2.9: without a pointer the composer that holds focus takes the drop, not the
+/// panel around it.
+#[test]
+fn a_drop_without_a_pointer_goes_to_the_focused_composer_in_a_panel() {
+    let mut harness = nested(Inside::TextAndComposer);
+    harness.run();
+    harness.event(Event::PointerGone);
+    harness.focus(Role::MultilineTextInput, "Message").run();
+    drop_file(&mut harness, "/tmp/a.png");
+    assert_eq!(*harness.state(), (0, 1));
+}
+
+/// RC-FILE-UPLOAD-4.2: a zone in a disabled part of the page takes nothing and draws nothing, and
+/// reads as unavailable.
+#[test]
+fn a_drop_zone_in_a_disabled_region_takes_nothing() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, taken: &mut usize| {
+                ui.add_enabled_ui(false, |ui| {
+                    *taken += rusty_components::FileDropZone::new("panel")
+                        .label("Panel")
+                        .show(ui, |ui| {
+                            ui.allocate_space(vec2(300.0, 100.0));
+                        })
+                        .dropped
+                        .len();
+                });
+            },
+            0,
+        );
+    harness.run();
+    assert!(harness.is_disabled(Role::Group, "Panel"));
+    let rect = harness.get_by_role_and_label(Role::Group, "Panel").rect();
+    harness.event(Event::PointerMoved(rect.center()));
+    harness
+        .input_mut()
+        .hovered_files
+        .push(egui::HoveredFile::default());
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let rings = crate::drawing::rings_in(&harness.output().shapes, theme.tokens.success.color());
+    assert_eq!(rings, Vec::new(), "no border");
+    harness.input_mut().hovered_files.clear();
+    drop_file(&mut harness, "/tmp/a.png");
+    assert_eq!(*harness.state(), 0);
 }

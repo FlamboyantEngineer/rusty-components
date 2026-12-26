@@ -939,4 +939,5 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
             });
         });
     });
+    crate::option_labs::tree(ui);
 }

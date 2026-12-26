@@ -14,7 +14,7 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
   end keeps its focus. `index` controls the first shown slide;
   `changed` reports a move (`carousel_step`).
 - **1.3** Below the viewport, a group named "Choose a slide" of pickers named "Slide N", centered
-  8 px apart: 10 px dots (accent when current, a `border_strong` ring otherwise, hover fill) or,
+  8 px apart, the current one marked current: 10 px dots (accent when current, a `border_strong` ring otherwise, hover fill) or,
   with `thumbnails`, 64 × 36 pictures at 0.7 opacity (1 when current or hovered),
   the current one over a 2 px accent bar as wide as it, 3 px below. `CarouselPagination::None` draws none.
 - **1.4** With no more slides than a page shows, no controls, pickers or rotation.
@@ -37,7 +37,8 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
 ## RC-CAROUSEL-3 Rotation
 
 - **3.1** `autoplay` shows the next page every `interval` (5 s by default), wrapping to the first;
-  while rotating the viewport's live region is off, otherwise polite.
+  while rotating the viewport's live region is off, otherwise polite. The slides stand inside it,
+  each slide's content inside its group.
 - **3.2** Rotation pauses while the pointer rests on the carousel or focus is inside it, except on
   the rotation button; every slide gets a whole interval.
 - **3.3** The controls start with a rotation button: "Stop automatic slide show" (pause) and, once

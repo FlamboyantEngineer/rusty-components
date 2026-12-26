@@ -27,8 +27,8 @@ egui's loaders read).
   title and description. Either one reports `browse_requested` when pressed.
 - **1.2** Without a description of its own, the command is described by the accepted types as
   kinds (`.pdf` and `application/pdf` read `PDF`, `image/*` reads `images`, known office and
-  text types by their short names), the size limit (`Up to 10.0 MB`) and the count limit
-  (`Up to 5 files`, `One file`) on one meta line.
+  text types by their short names; none when `*/*` accepts any file), the size limit
+  (`Up to 10.0 MB`) and the count limit (`Up to 5 files`, `One file`) on one meta line.
 - **1.4** A disabled upload disables its buttons and the drop zone, which takes no drops.
 - **1.5** With `accept_directory`, a dropped folder is read through its subfolders, in name order,
   for its files; without it a dropped folder is ignored. A folder that cannot be read abandons the
@@ -42,8 +42,8 @@ egui's loaders read).
 ## RC-FILE-UPLOAD-2 Checking files
 
 - **2.1** A file passes when it matches one of the accepted types by extension, exact MIME type or
-  MIME family, ignoring case, or always without types. A dropped file has the type of its
-  extension: every type the description names by a short name comes from its extension, as do the
+  MIME family, ignoring case, or always without types or when one of them is `*/*`.
+  A dropped file has the type of its extension: every type the description names by a short name comes from its extension, as do the
   common image, audio, video, text, office and archive types; for another extension the type the
   drag told counts. Two names of one type match (`application/x-zip-compressed` and
   `application/zip`). A single-file upload considers only the
@@ -80,7 +80,7 @@ egui's loaders read).
 
 ## RC-FILE-UPLOAD-3 Listed files
 
-- **3.1** The files are listed in a list named `Attachments` (or `files_label`), one bordered row
+- **3.1** The files are listed in a list named `Attachments`, one bordered row
   per file with its name cut with an ellipsis and its size (`format_bytes`: `512 B`, `1.5 KB`).
   A complete upload's name ends with a success check; a failed one's border is the danger color.
 - **3.2** An uploading file shows a small progress bar named by the file name.

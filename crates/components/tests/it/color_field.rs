@@ -134,6 +134,8 @@ fn clears_an_optional_color() {
     harness.focus(Role::Button, "Accent").run();
     harness.press(Key::Delete).run();
     assert_eq!(harness.state().value, None);
+    assert_eq!(harness.state().seen.changes, 1);
+    assert_eq!(harness.state().seen.commits, 1);
 
     let mut harness = field(Some("#3366ff"), |field| field.required(true));
     harness.focus(Role::Button, "Accent").run();
@@ -354,4 +356,62 @@ fn an_empty_field_holds_nothing_and_clear_returns_to_it() {
         "No color",
         "Clear returns to the empty field"
     );
+}
+
+/// RC-COLOR-FIELD-1.3: Shift with an arrow moves the area's thumb ten steps, not one.
+#[test]
+fn shift_takes_ten_steps_in_the_area() {
+    let mut harness = field(Some("#808080"), |field| field);
+    open(&mut harness);
+    let area = |harness: &Harness<'_, State>| {
+        let node = harness.get_by_role_and_label(Role::Slider, "Saturation and brightness");
+        node.accesskit_node()
+            .numeric_value()
+            .unwrap_or_default()
+            .round() as i32
+    };
+    assert_eq!(area(&harness), 0);
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(area(&harness), 1);
+    harness
+        .press_with(egui::Modifiers::SHIFT, Key::ArrowRight)
+        .run();
+    assert_eq!(area(&harness), 11);
+    harness
+        .press_with(egui::Modifiers::SHIFT, Key::ArrowLeft)
+        .run();
+    assert_eq!(area(&harness), 1);
+}
+
+// RC-COLOR-FIELD-4.1: a line sets the swatch button apart from the text, and the group is as wide
+// as ui-components'.
+#[test]
+fn a_line_stands_between_the_swatch_and_the_text() {
+    let mut harness = field(Some("#336699"), |field| field.allows_typing(true));
+    harness.run();
+    let button = harness
+        .get_by_role_and_label(Role::Button, "Accent picker")
+        .rect();
+    let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
+    let shapes = &harness.output().shapes;
+    let line = shapes.iter().find_map(|clipped| {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+            && stroke.color == border
+            && points[0].x.to_bits() == points[1].x.to_bits()
+        {
+            Some(points[0].x)
+        } else {
+            None
+        }
+    });
+    let line = line.expect("a line after the swatch");
+    assert!((line - button.right()).abs() < 1.0, "{line} {button}");
+    let input = harness
+        .get_by_role_and_label(Role::TextInput, "Accent")
+        .rect();
+    let text = crate::drawing::assert_painted(&harness, "#336699");
+    assert!((text.left() - button.right() - 8.0).abs() < 1.0, "{text}");
+    // The text ends 9 px before the group does, 126 px after its start.
+    let width = input.right() + 9.0 - button.left();
+    assert!((width - 126.0).abs() < 1.5, "{input} {button}");
 }

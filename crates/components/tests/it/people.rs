@@ -74,6 +74,14 @@ fn avatar_group_counts_the_hidden_people() {
     );
     harness.get_by_role_and_label(Role::Image, "2 more people: Alan Turing, Edsger Dijkstra");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 3);
+    // Without a maximum everyone shows.
+    let mut everyone = Harness::new_ui(|ui| {
+        let people = (1..=7).map(|at| Avatar::new(format!("Person {at}")));
+        ui.add(AvatarGroup::new(people));
+    });
+    everyone.run();
+    assert_eq!(everyone.query_all_by_role(Role::Image).count(), 7);
+    assert!(everyone.query_by_label_contains("more people").is_none());
 }
 
 // RC-USER-IDENTITY-1.5, RC-USER-IDENTITY-1.7: the name identifies the person, the avatar is
@@ -207,6 +215,8 @@ fn relative_words() {
     assert_eq!(describe_relative_time("soon", NOON, 0, 7), None);
     let past = describe_relative_time("2026-12-13", NOON, 0, 7).map(|d| d.relation);
     assert_eq!(past, Some(Relation::Past));
+    let long = describe_relative_time("2023-02-07", NOON, 0, 5_000).map(|d| d.text);
+    assert_eq!(long.as_deref(), Some("1,406 days ago"));
 }
 
 // RC-RELATIVE-TIME-1.4, RC-RELATIVE-TIME-3.1: the words are read, the absolute date describes
@@ -327,7 +337,8 @@ fn next_change_tells_when_the_words_change() {
     }
 }
 
-// RC-RELATIVE-TIME-1.3: an absolute date still ahead asks for the frame that turns it into words.
+// RC-RELATIVE-TIME-1.3: an absolute date still ahead asks for the frame that turns it into words,
+// and looks at the clock once a minute until then, as a sleep moves that moment.
 #[test]
 fn a_coming_absolute_date_asks_for_a_frame() {
     let ctx = egui::Context::default();
@@ -339,8 +350,7 @@ fn a_coming_absolute_date_asks_for_a_frame() {
         out.textures_delta.clear();
         delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
     }
-    assert!(delay <= std::time::Duration::from_hours(12), "{delay:?}");
-    assert!(delay > std::time::Duration::from_hours(1), "{delay:?}");
+    assert_eq!(delay, std::time::Duration::from_mins(1));
 }
 
 // RC-RELATIVE-TIME-1.1: an offset is `Z`, `±HH`, `±HHMM` or `±HH:MM`, a clock part has two
@@ -607,7 +617,7 @@ fn avatar_variants_and_group() {
     assert_eq!(outlined.strokes.len(), 1);
     assert_eq!(outlined.fills.len(), 0);
     let mut harness = Harness::new_ui(|ui| {
-        ui.add(Avatar::new("Team").kind(AvatarKind::Group));
+        ui.add(Avatar::new("Team").initials("TM").kind(AvatarKind::Group));
     });
     harness.run();
     assert_eq!(drawn(&harness).text, Vec::<(String, egui::Color32)>::new());
@@ -747,7 +757,7 @@ fn step_markers_draw_each_status() {
         .map(|circle| {
             (
                 circle.center.x.round() as i32,
-                (circle.radius * 2.0 + circle.stroke.width).round() as i32,
+                ((circle.radius + circle.stroke.width) * 2.0).round() as i32,
                 circle.stroke,
             )
         })
@@ -802,27 +812,16 @@ fn step_markers_draw_each_status() {
     let upcoming = painted_text(&harness, "3");
     assert_eq!(upcoming.color, theme.muted(), "the upcoming number");
     // The skipped marker: a dashed ring of short strokes around its centre.
-    let dashes: Vec<_> = shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
-                && stroke.color == theme.border_strong()
-                && points.iter().all(|point| {
-                    ((point.x - (left + 900) as f32).powi(2)
-                        + (point.y - rings_y(&circles)).powi(2))
-                    .sqrt()
-                    .round()
-                        <= 10.0
-                })
-            {
-                Some(points[0].distance(points[1]))
-            } else {
-                None
-            }
+    let middle = egui::pos2((left + 900) as f32, rings_y(&circles));
+    let dashes: Vec<_> = crate::widgets::lines_in(&harness, theme.border_strong())
+        .into_iter()
+        .filter(|dash| {
+            dash.iter()
+                .all(|at| (at.distance(middle) - 9.5).abs() < 1.0)
         })
         .collect();
-    assert!(dashes.len() >= 8, "the skipped ring is dashed: {dashes:?}");
-    assert!(dashes.iter().all(|length| *length <= 3.5), "{dashes:?}");
+    // 3 px on 3 px round a ring 19 px across.
+    assert_eq!(dashes.len(), 10, "the skipped ring is dashed: {dashes:?}");
     let connectors: Vec<_> = painted_hlines(&shapes)
         .into_iter()
         .map(|(_, stroke)| stroke)
@@ -894,6 +893,13 @@ fn description_columns_split_rows_and_spans_take_room() {
         narrow.iter().all(|place| place.1 == narrow[0].1),
         "{narrow:?}"
     );
+    // The width at which the columns start, whatever margin the page has around the list.
+    let margin = 1000.0 - list_width(1000.0);
+    let lines = |width: f32| {
+        let places = description_places(width + margin, rows(), &values);
+        places.iter().filter(|place| place.0 == places[0].0).count()
+    };
+    assert_eq!((lines(703.0), lines(704.0)), (1, 4));
     let spans = description_places(
         1000.0,
         vec![
@@ -944,4 +950,232 @@ fn a_truncated_value_shows_whole_in_a_tooltip() {
         harness.query_by_label("Northfield").is_none(),
         "a value that fits shows no tooltip"
     );
+}
+
+// RC-RELATIVE-TIME-3.3: words with an exact date in their tooltip show it by a dotted line, and the
+// keyboard reaches the tooltip; words without one are plain text and no tab stop.
+#[test]
+fn relative_time_shows_that_it_tells_more() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add_space(60.0);
+        ui.add(RelativeTime::new("2026-12-14T11:55:00Z", NOON));
+        ui.add(RelativeTime::new("2026-10-02", NOON));
+        ui.add(RelativeTime::new("", NOON).placeholder("Never"));
+    });
+    harness.run();
+    let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
+    let dots = |under: &str| {
+        let words = harness.rect_of_label(under);
+        let shapes = harness.output().shapes.iter();
+        shapes
+            .filter(|clipped| {
+                let at = clipped.shape.visual_bounding_rect();
+                matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == muted)
+                    && words.expand(1.0).contains_rect(at)
+            })
+            .count()
+    };
+    assert!(dots("5 minutes ago") > 10, "{}", dots("5 minutes ago"));
+    assert_eq!(dots("Oct 2, 2026"), 0);
+    assert_eq!(dots("Never"), 0);
+    assert_eq!(painted_text(&harness, "Never").color, muted);
+    harness.press(egui::Key::Tab).run();
+    assert!(harness.has_focus(Role::Label, "5 minutes ago"));
+    harness.run_steps(6);
+    assert!(harness.shows_label("Dec 14, 2026, 11:55 AM"));
+    harness.press(egui::Key::Tab).run();
+    assert!(
+        harness.has_focus(Role::Label, "5 minutes ago"),
+        "the only tab stop, Tab comes round to it"
+    );
+}
+
+// RC-DESCRIPTION-LIST-1.2: two lists in one place keep a row of the same label each.
+#[test]
+fn two_description_lists_keep_their_rows() {
+    let mut harness = Harness::new_ui(|ui| {
+        for owner in ["Ada", "Grace"] {
+            ui.add(DescriptionList::new([DescriptionRow::new("Owner", owner)]));
+        }
+    });
+    harness.run();
+    for row in ["Owner Ada", "Owner Grace"] {
+        harness.get_by_role_and_label(Role::ListItem, row);
+    }
+}
+
+/// How far below the middle of the texts `first` to `last` the picture showing `initials` stands.
+fn picture_offset(harness: &Harness<'_>, initials: &str, first: &str, last: &str) -> f32 {
+    let painted = |text| crate::drawing::assert_painted(harness, text);
+    let texts = painted(first).union(painted(last));
+    painted(initials).center().y - texts.center().y
+}
+
+// RC-USER-IDENTITY-1.1, RC-COMMENT-THREAD-1.1: the avatar stands at the middle of the text
+// beside it, one line or two, taller or shorter than the avatar.
+#[test]
+fn an_avatar_stands_at_the_middle_of_its_text() {
+    for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+        for described in [false, true] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let mut identity = UserIdentity::new(Avatar::new("Ada Lovelace")).size(size);
+                if described {
+                    identity = identity.description("Analyst");
+                }
+                ui.add(identity);
+            });
+            harness.run();
+            let last = if described { "Analyst" } else { "Ada Lovelace" };
+            let offset = picture_offset(&harness, "AL", "Ada Lovelace", last);
+            assert!(offset.abs() < 1.6, "{size:?} {described}: {offset}");
+        }
+    }
+}
+
+// RC-DESCRIPTION-LIST-1.4: the lines of a truncated value read as one, joined by spaces, and the
+// tooltip shows the value whole.
+#[test]
+fn a_truncated_value_joins_its_lines() {
+    const ADDRESS: &str = "Flat 4\n221 Long Meadow Road\nNorthfield, a long way out";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(320.0, 200.0))
+        .build_ui(|ui| {
+            ui.add(DescriptionList::new([DescriptionRow::new(
+                "Address", ADDRESS,
+            )
+            .truncate(true)]));
+        });
+    harness.run();
+    let painted = painted_text(&harness, &ADDRESS.replace('\n', " "));
+    assert!(painted.shown.ends_with('…'), "{}", painted.shown);
+    assert!(!painted.shown.contains('\n'));
+    let name = format!("Address {ADDRESS}");
+    let row = harness.get_by_role_and_label(Role::ListItem, &name);
+    assert!(row.rect().height() < 24.0, "the value stays on one line");
+    row.hover();
+    harness.run_steps(8);
+    harness.get_by_label(ADDRESS);
+}
+
+// RC-DESCRIPTION-LIST-1.2, RC-DESCRIPTION-LIST-1.4: two rows with one label are two items, each with its own tooltip.
+#[test]
+fn rows_with_one_label_stay_apart() {
+    const FIRST: &str = "Flat 4, 221 Long Meadow Road, Riverside Business Park";
+    const SECOND: &str = "Unit 9, 14 Short Orchard Lane, Hillside Industrial Estate";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(320.0, 400.0))
+        .build_ui(|ui| {
+            ui.add(DescriptionList::new([FIRST, SECOND].map(|address| {
+                DescriptionRow::new("Address", address).truncate(true)
+            })));
+        });
+    harness.run();
+    for (value, other) in [(FIRST, SECOND), (SECOND, FIRST)] {
+        harness
+            .get_by_role_and_label(Role::ListItem, &format!("Address {value}"))
+            .hover();
+        harness.run_steps(8);
+        assert!(harness.shows_label(value), "{value}");
+        assert!(!harness.shows_label(other), "{other}");
+    }
+}
+
+// RC-AVATAR-11.1: active is a success dot, away a warning one, busy a danger one, idle a hollow one
+// ringed in the muted color.
+#[test]
+fn each_status_draws_its_own_dot() {
+    let theme = |harness: &Harness<'_>| rusty_components::Theme::of_ctx(&harness.ctx);
+    for status in PresenceStatus::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Avatar::new("Ada Lovelace").status(status));
+        });
+        harness.run();
+        let theme = theme(&harness);
+        let expected = match status {
+            PresenceStatus::Active => (theme.canvas(), theme.tokens.success.color()),
+            PresenceStatus::Away => (theme.canvas(), theme.tokens.warning_fill.color()),
+            PresenceStatus::Busy => (theme.canvas(), theme.tokens.danger.color()),
+            PresenceStatus::Idle => (theme.muted(), theme.canvas()),
+        };
+        let circles = drawn(&harness).circles;
+        let [.., (_, _, ring), (_, _, fill)] = circles[..] else {
+            panic!("{status:?}: a ring and a dot, {circles:?}");
+        };
+        assert_eq!((ring, fill), expected, "{status:?}");
+    }
+}
+
+// RC-AVATAR-2.1: the initials grow with the avatar.
+#[test]
+fn initials_grow_with_the_avatar() {
+    for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Avatar::new("Ada Lovelace").size(size));
+        });
+        harness.run();
+        let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+        let expected = match size {
+            Size::Xs | Size::Sm => tokens.font_size_2xs,
+            Size::Md => tokens.font_size_md,
+            Size::Lg => tokens.font_size_lg,
+        };
+        let drawn = painted_text(&harness, "AL").format.font_id.size;
+        assert!((drawn - expected).abs() < 0.01, "{size:?}: {drawn}");
+    }
+}
+
+// RC-AVATAR-GROUP-1.1: grouped avatars overlap by 6, 6, 10 and 12 px by size, each with a 2 px ring
+// in the canvas color around it.
+#[test]
+fn grouped_avatars_overlap_by_their_size() {
+    for (size, overlap) in [
+        (Size::Xs, 6.0),
+        (Size::Sm, 6.0),
+        (Size::Md, 10.0),
+        (Size::Lg, 12.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(AvatarGroup::new(["Ada Lovelace", "Grace Hopper"].map(Avatar::new)).size(size));
+        });
+        harness.run();
+        let ada = harness.rect_of(Role::Image, "Ada Lovelace");
+        let grace = harness.rect_of(Role::Image, "Grace Hopper");
+        let apart = grace.left() - ada.right();
+        assert!((apart + overlap).abs() < 0.5, "{size:?}: {apart}");
+        let canvas = rusty_components::Theme::of_ctx(&harness.ctx).canvas();
+        let rings = super::drawing::fills_in(&harness, canvas);
+        for avatar in [ada, grace] {
+            assert!(rings.contains(&avatar.expand(2.0)), "{avatar:?} {rings:?}");
+        }
+    }
+}
+
+// RC-STEPS-1.1: compact steps say "Completed" once all are done, side by side; stacked they show
+// the current step's text beside its marker.
+#[test]
+fn compact_steps_say_where_they_are() {
+    let words = |build: fn(Steps) -> Steps| {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _ = build(Steps::new(import_steps()).compact(true)).show(ui);
+        });
+        harness.run();
+        let texts = super::drawing::painted_texts(&harness);
+        texts.into_iter().map(|text| text.text).collect::<Vec<_>>()
+    };
+    let done = words(|steps| steps.complete(true));
+    assert!(done.contains(&"Completed".to_owned()), "{done:?}");
+    let down = words(|steps| steps.current("prepare").vertical(true));
+    for text in ["Prepare", "Match the columns"] {
+        assert!(down.contains(&text.to_owned()), "{down:?}");
+    }
+    assert!(!down.contains(&"Review".to_owned()), "{down:?}");
+}
+
+/// The width a widget has on a page `page` wide.
+fn list_width(page: f32) -> f32 {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(page, 400.0))
+        .build_ui_state(|ui, width: &mut f32| *width = ui.available_width(), 0.0);
+    harness.run();
+    *harness.state()
 }

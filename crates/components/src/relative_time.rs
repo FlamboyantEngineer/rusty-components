@@ -1,11 +1,15 @@
 //! Relative times: a timestamp read relative to now, with the absolute date in a tooltip
 //! (`specs/RELATIVE-TIME.md`).
 
-use egui::{Response, Role, Sense, Ui, Widget, WidgetInfo};
+use egui::{CursorIcon, Response, Role, Sense, Shape, Stroke, Ui, Widget, WidgetInfo, pos2};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::{part::str_part, setters};
-use crate::{Date, TooltipExt as _, common::galley};
+use crate::date::two_digits;
+use crate::{
+    Date, TooltipExt as _,
+    common::{focus_visible, galley, paint_focus_halo},
+};
 
 /// A parsed ISO 8601 value: a calendar date, or a date and time on the local clock or at an
 /// exact instant.
@@ -18,13 +22,6 @@ enum Value {
     DateTime { seconds: i64, offset: Option<i64> },
 }
 
-/// A clock part of exactly two digits.
-fn two_digits(text: &str) -> Option<i64> {
-    (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| text.parse().ok())
-        .flatten()
-}
-
 /// `HH`, `HHMM` or `HH:MM` after an offset's sign, in seconds.
 fn parse_offset(text: &str) -> Option<i64> {
     let (hours, minutes) = match text.len() {
@@ -32,15 +29,15 @@ fn parse_offset(text: &str) -> Option<i64> {
         4 => text.split_at_checked(2)?,
         _ => text.split_once(':')?,
     };
-    let (hours, minutes) = (two_digits(hours)?, two_digits(minutes)?);
+    let (hours, minutes) = (two_digits::<i64>(hours)?, two_digits::<i64>(minutes)?);
     (hours <= 23 && minutes <= 59).then_some(hours * 3600 + minutes * 60)
 }
 
 /// `HH:MM`, `HH:MM:SS` or `HH:MM:SS.fff`, in whole seconds.
 fn parse_clock(text: &str) -> Option<i64> {
     let mut parts = text.split(':');
-    let hours = two_digits(parts.next()?)?;
-    let minutes = two_digits(parts.next()?)?;
+    let hours = two_digits::<i64>(parts.next()?)?;
+    let minutes = two_digits::<i64>(parts.next()?)?;
     let seconds = match parts.next() {
         Some(seconds) => {
             let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, "0"));
@@ -120,11 +117,7 @@ fn clock(seconds: i64) -> String {
 }
 
 fn unit(count: i64, singular: &str) -> String {
-    if count == 1 {
-        format!("1 {singular}")
-    } else {
-        format!("{count} {singular}s")
-    }
+    crate::strings::counted(count, singular, &format!("{singular}s"))
 }
 
 /// Just past the moment the words change, in seconds: a coming moment's count falls once less
@@ -387,21 +380,13 @@ impl RelativeTime {
         self
     }
 
-    /// The reader's time zone, in place of a fixed offset, such as
-    /// `jiff::tz::TimeZone::system()` (RC-RELATIVE-TIME-1.1).
-    #[cfg(any(feature = "conversation", feature = "data-views"))]
-    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
-        self.clock = Clock::Zone(time_zone);
-        self
-    }
-
-    /// Calendar days within which the words read in days; 7 by default.
-    pub fn fallback_after_days(mut self, days: u32) -> Self {
-        self.fallback_after_days = i64::from(days);
-        self
-    }
-
     setters! {
+        /// The reader's time zone, in place of a fixed offset, such as
+        /// `jiff::tz::TimeZone::system()` (RC-RELATIVE-TIME-1.1).
+        #[cfg(any(feature = "conversation", feature = "data-views"))]
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
+        /// Calendar days within which the words read in days; 7 by default.
+        fallback_after_days(days: u32) = i64::from(days);
         /// What a missing or unreadable value shows; nothing by default (RC-RELATIVE-TIME-1.4).
         placeholder(placeholder: impl Into<String>) = placeholder.into();
         /// `true` (the default) upper-cases the first letter of relative words and the placeholder,
@@ -411,12 +396,8 @@ impl RelativeTime {
         /// `false` drops the absolute-date tooltip, where a surrounding control already shows the
         /// time (RC-RELATIVE-TIME-3.2).
         show_tooltip(show: bool) => tooltip = show;
-    }
-
-    /// The type size; the body size by default.
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
-        self
+        /// The type size; the body size by default.
+        font_size(size: f32) = Some(size).filter(|size| size.is_finite() && *size > 0.0);
     }
 }
 
@@ -427,11 +408,15 @@ impl Widget for RelativeTime {
             self.font_size.unwrap_or(theme.tokens.font_size),
             Weight::Regular,
         );
-        let color = ui
-            .visuals()
-            .override_text_color
-            .unwrap_or_else(|| theme.text());
         let description = describe_on(&self.value, self.now, &self.clock, self.fallback_after_days);
+        let color = (ui.visuals().override_text_color).unwrap_or_else(|| {
+            // `.ui-relative-time[data-empty] { color: var(--ref-muted) }`.
+            if description.is_some() {
+                theme.text()
+            } else {
+                theme.muted()
+            }
+        });
         let words = match &description {
             Some(description) if description.relative => recase(&description.text, self.capitalize),
             Some(description) => description.text.clone(),
@@ -439,19 +424,45 @@ impl Widget for RelativeTime {
             None => self.placeholder.clone(),
         };
         let text = galley(ui, words.as_str(), font);
-        let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
+        // Words with more to tell are a tab stop, so the keyboard reaches the date in the tooltip
+        // (RC-RELATIVE-TIME-3.3).
+        let tells = self.tooltip && description.as_ref().is_some_and(|told| told.relative);
+        let sense = if tells {
+            Sense::focusable_noninteractive()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(text.size(), sense);
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::Label, true, &words)
         });
+        if tells {
+            // `text-decoration: underline dotted var(--ref-muted); text-underline-offset: 3px`.
+            let baseline = (text.rows.first())
+                .and_then(|row| Some(row.pos.y + row.glyphs.first()?.pos.y))
+                .unwrap_or(rect.height());
+            let y = rect.top() + baseline + 3.5;
+            ui.painter().extend(Shape::dashed_line(
+                &[pos2(rect.left(), y), pos2(rect.right(), y)],
+                Stroke::new(1.0, theme.muted()),
+                1.0,
+                2.0,
+            ));
+        }
         ui.painter().galley(rect.min, text, color);
+        if focus_visible(&response) {
+            let corner = rusty_theme::radius(theme.tokens.radius_xs);
+            paint_focus_halo(ui.painter(), rect, corner, &theme);
+        }
         let Some(description) = description else {
             return response;
         };
         // Keep the words current: ask for a frame when they may change. A date ahead turns into
-        // words; one behind stays a date.
+        // words; one behind stays a date. Once a minute at least: a timer stands still while the
+        // computer sleeps and knows nothing of a corrected clock (RC-RELATIVE-TIME-1.3).
         if description.relative || description.relation == Relation::Future {
             ui.ctx()
-                .request_repaint_after_secs(description.next_change.max(1.0) as f32);
+                .request_repaint_after_secs(description.next_change.clamp(1.0, 60.0) as f32);
         }
         if !description.relative {
             return response;
@@ -460,7 +471,9 @@ impl Widget for RelativeTime {
             node.set_description(description.absolute.clone());
         });
         if self.tooltip {
-            response.tooltip(description.absolute)
+            response
+                .on_hover_cursor(CursorIcon::Help)
+                .tooltip(description.absolute)
         } else {
             response
         }

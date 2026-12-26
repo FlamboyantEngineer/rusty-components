@@ -23,7 +23,7 @@ pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
     ChatQueuedMessage, ParticipantKind, ThinkingUntil, chat_prompts,
 };
-use model::{complete_files, editable_text, has_written_text, read_message_text, to_excerpt};
+use model::{complete_files, editable_text, has_written_text, message_excerpt, read_message_text};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;
@@ -758,7 +758,7 @@ impl<'a> Chat<'a> {
         /// The reader's time zone, whose days the date separators follow; UTC by default.
         time_zone(zone: jiff::tz::TimeZone) = zone;
         /// The chat's height; the space left by default.
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
         /// Draws only the messages near the view, as by default (`virtualized`, RC-CHAT-1.8); off,
         /// every message draws every frame, at a cost that grows with the conversation.
         virtualized(virtualized: bool) = virtualized;
@@ -862,13 +862,10 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// Apply on code blocks, labelled `label` ("Apply" by default) (`onApplyCode`).
-    pub fn apply_code(mut self, label: Option<&str>) -> Self {
-        self.apply_code = Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
-        self
-    }
-
     setters! {
+        /// Apply on code blocks, labelled `label` ("Apply" by default) (`onApplyCode`).
+        apply_code(label: Option<&str>) =
+            Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
         /// How text parts read (`textFormat`).
         text_format(format: ChatTextFormat) = format;
         /// What Markdown images in messages draw
@@ -932,17 +929,11 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// The composer's placeholder from what a send would do now and its keys (`placeholder` as
-    /// a function of the [`ChatComposerHint`], RC-CHAT-4.10).
-    pub fn placeholder_with(
-        mut self,
-        placeholder: impl Fn(&ChatComposerHint) -> String + 'a,
-    ) -> Self {
-        self.placeholder = Some(Placeholder::Hint(Box::new(placeholder)));
-        self
-    }
-
     setters! {
+        /// The composer's placeholder from what a send would do now and its keys (`placeholder` as
+        /// a function of the [`ChatComposerHint`], RC-CHAT-4.10).
+        placeholder_with(placeholder: impl Fn(&ChatComposerHint) -> String + 'a) => placeholder =
+            Some(Placeholder::Hint(Box::new(placeholder)));
         /// The longest pause, in seconds, between two messages of one author's burst
         /// (`groupGap`, in milliseconds there): a longer one starts a new group with the author's name
         /// and avatar again, and the time shows on the last message of each burst. Five minutes by
@@ -986,8 +977,8 @@ impl<'a> Chat<'a> {
     /// author and excerpt.
     fn banner(
         &self,
-        editing_queued: bool,
-        editing: bool,
+        ctx: &egui::Context,
+        (editing_queued, editing): (bool, bool),
         replied: Option<&ChatMessageData>,
     ) -> Option<(&'static str, Option<(String, String)>)> {
         if editing_queued {
@@ -1003,7 +994,7 @@ impl<'a> Chat<'a> {
                     .unwrap_or_default();
                 (
                     strings::CHAT_REPLYING_TO,
-                    Some((author, to_excerpt(&read_message_text(message)))),
+                    Some((author, message_excerpt(ctx, message, self.text_format))),
                 )
             })
         }
@@ -1203,12 +1194,9 @@ impl<'a> Chat<'a> {
         /// (`composerEndControls`).
         composer_end_controls(controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a)
             => end_controls = Some(Box::new(controls));
-    }
-
-    /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
-    pub fn disclaimer(mut self, disclaimer: impl Into<String>) -> Self {
-        self.disclaimer = Some(disclaimer.into()).filter(|text| !text.trim().is_empty());
-        self
+        /// A quiet line under the composer, such as "AI can make mistakes." (`disclaimer`).
+        disclaimer(disclaimer: impl Into<String>) =
+            Some(disclaimer.into()).filter(|text| !text.trim().is_empty());
     }
 
     /// Whether the chat drives an assistant: the preset's, else the host's, else whether an
@@ -1337,12 +1325,9 @@ impl<'a> Chat<'a> {
                     self.participants
                         .iter()
                         .filter(|p| p.id != self.current_user)
-                        .map(|p| {
-                            let avatar = crate::Avatar::new(p.name.clone()).color_key(p.id.clone());
-                            match p.status {
-                                Some(status) => avatar.status(status),
-                                None => avatar,
-                            }
+                        .map(|p| match p.status {
+                            Some(status) => p.avatar().status(status),
+                            None => p.avatar(),
                         }),
                 );
             if let Some(title) = &self.title {
@@ -1383,10 +1368,12 @@ impl<'a> Chat<'a> {
         let used = column.min_rect().height();
         let transcript_height = (total - used - state.bottom_height - gap - state.excess).max(80.0);
         // The open search's terms are marked wherever the messages show text (RC-CHAT-5.3).
-        let query = state
-            .search
-            .open
-            .then(|| crate::TextMatchQuery::with_options(&state.search.query, search::OPTIONS));
+        let query = state.search.open.then(|| {
+            crate::TextMatchQuery::with_options(
+                &state.search.query,
+                crate::text_match::FILTER_MATCH,
+            )
+        });
         let mut transcript = |ui: &mut Ui| {
             self.transcript(
                 ui,
@@ -1449,13 +1436,15 @@ impl<'a> Chat<'a> {
         }
         let bottom = column.min_rect().max.y - top;
         let excess = (state.excess + column.min_rect().max.y - rect.max.y).max(0.0);
-        if (excess - state.excess).abs() > 0.5 {
+        // What stands over the edge while the log's room is not known says nothing yet.
+        let first = state.bottom_height <= 0.0;
+        if !first && (excess - state.excess).abs() > 0.5 {
             state.excess = excess;
             ui.ctx().request_repaint();
         }
         if (bottom - state.bottom_height).abs() > 0.5 {
             state.bottom_height = bottom;
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), first, "a chat's composer");
         }
         if state.editing_queued != queued_edit_before {
             out.queued_edit_changed = Some(state.editing_queued.clone());
@@ -1836,7 +1825,11 @@ impl<'a> Chat<'a> {
         if let Some((key, text)) = edit_session(editing_queued, editing) {
             composer = composer.edit(key, text);
         }
-        let banner = self.banner(editing_queued.is_some(), editing.is_some(), replied);
+        let banner = self.banner(
+            ui.ctx(),
+            (editing_queued.is_some(), editing.is_some()),
+            replied,
+        );
         if let Some((label, quote)) = banner {
             let cancel = &mut cancel_reply;
             composer = composer.banner(move |ui| banner_view(ui, label, quote.as_ref(), cancel));
@@ -2031,9 +2024,12 @@ fn banner_view(ui: &mut Ui, label: &str, quote: Option<&(String, String)>, cance
                 // .ui-chat__banner { gap: 2px }
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(
-                    egui::RichText::new(label)
-                        .font(theme.font(tokens.font_size_xs, Weight::Regular))
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        &theme,
+                        label,
+                        theme.font(tokens.font_size_xs, Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
                 if let Some((author, excerpt)) = quote {
                     ChatQuote::new(author.clone(), excerpt.clone()).show(ui);
@@ -2087,9 +2083,12 @@ fn progress_line(
             crate::Glyph::Clock.paint(ui.painter(), rect, theme.muted());
         }
         let label = ui.label(
-            egui::RichText::new(text)
-                .font(theme.font(tokens.font_size_xs, Weight::Regular))
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                text,
+                theme.font(tokens.font_size_xs, Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         crate::common::live_region(
             ui,

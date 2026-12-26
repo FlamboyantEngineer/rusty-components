@@ -1,12 +1,16 @@
 //! The find: every occurrence of a query in the pages' text, in page order, as ui-components'
 //! `pdf-search.ts` finds it (RC-PDF-VIEWER-5.1, 5.7).
 
+use std::ops::Range;
+use std::sync::OnceLock;
+
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::is_combining_mark;
 
 use super::text::PageText;
 use crate::common::letters::is_mark;
-use crate::common::part::slice_part;
+use crate::common::part::str_part;
+use crate::text_match::Folded;
 
 /// How the find matches the query (RC-PDF-VIEWER-5.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,59 +54,37 @@ pub(crate) struct PdfMatch {
     pub end: usize,
 }
 
-/// A character as its base letter when it decomposes to one letter and marks, else itself, so an
-/// offset in a folded text is the same offset in the text.
-pub(crate) fn fold(character: char) -> char {
-    let mut base = std::iter::once(character)
-        .nfd()
-        .filter(|c| !is_combining_mark(*c));
-    match (base.next(), base.next()) {
-        (Some(letter), None) => letter,
-        _ => character,
-    }
+/// A page's text folded for each way of comparing it, by [`fold_index`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Folds([OnceLock<Folded>; 4]);
+
+const fn fold_index(options: PdfSearchOptions) -> usize {
+    (options.match_case as usize) * 2 + (options.ignore_accents as usize)
 }
 
-/// A piece of the query.
-#[derive(Debug)]
-enum Atom {
-    /// One character, then any combining marks when accents are ignored.
-    Char(char),
-    /// A composed character (such as a Hangul syllable) or its decomposed letters.
-    Either { composed: char, letters: Vec<char> },
-    /// Any run of whitespace, line breaks included.
-    Space,
-}
-
-fn compile(query: &str, ignore_accents: bool) -> Vec<Atom> {
-    let text: String = if ignore_accents {
-        query.nfc().filter(|c| !is_combining_mark(*c)).collect()
-    } else {
-        query.to_owned()
+/// Appends a letter and its marks composed, or as its base letter alone when accents are ignored,
+/// in lower case unless the case counts.
+fn fold(cluster: &str, options: PdfSearchOptions, out: &mut String) {
+    let mut push = |c: char| match c {
+        _ if options.match_case => out.push(c),
+        'ς' => out.push('σ'),
+        _ => out.extend(c.to_lowercase()),
     };
-    let mut atoms = Vec::new();
-    for word in text.split_whitespace() {
-        if !atoms.is_empty() {
-            atoms.push(Atom::Space);
-        }
-        for character in word.chars() {
-            if !ignore_accents || character.is_ascii() {
-                atoms.push(Atom::Char(character));
-                continue;
-            }
-            let letters: Vec<char> = std::iter::once(character)
-                .nfd()
-                .filter(|c| !is_combining_mark(*c))
-                .collect();
-            match letters.as_slice() {
-                [letter] => atoms.push(Atom::Char(*letter)),
-                _ => atoms.push(Atom::Either {
-                    composed: character,
-                    letters,
-                }),
-            }
-        }
+    if let [byte] = cluster.as_bytes() {
+        push(char::from(*byte));
+    } else if options.ignore_accents {
+        let letters = cluster.nfd().filter(|c| !is_combining_mark(*c));
+        letters
+            .nfc()
+            .map(|c| if c == 'ı' { 'i' } else { c })
+            .for_each(push);
+    } else {
+        cluster.nfc().for_each(push);
     }
-    atoms
+}
+
+fn folded(text: &str, options: PdfSearchOptions) -> Folded {
+    Folded::by(text, |cluster, out| fold(cluster, options, out))
 }
 
 /// A letter, mark, digit or underscore: on either side of a match it makes the match part of a
@@ -111,84 +93,24 @@ fn is_word(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || is_mark(character)
 }
 
-struct Matcher<'q> {
-    atoms: &'q [Atom],
-    options: PdfSearchOptions,
-}
-
-impl Matcher<'_> {
-    fn same(&self, a: char, b: char) -> bool {
-        if a == b {
-            return true;
-        }
-        if self.options.match_case {
-            return false;
-        }
-        if a.is_ascii() && b.is_ascii() {
-            return a.eq_ignore_ascii_case(&b);
-        }
-        let mut lower_a = a.to_lowercase();
-        let mut lower_b = b.to_lowercase();
-        loop {
-            match (lower_a.next(), lower_b.next()) {
-                (None, None) => return true,
-                (Some(x), Some(y)) if x == y => {}
-                _ => return false,
-            }
-        }
-    }
-
-    /// Steps past one character equal to `wanted`, and its marks when accents are ignored.
-    fn take(&self, hay: &[char], at: usize, wanted: char) -> Option<usize> {
-        let found = hay.get(at).is_some_and(|c| self.same(*c, wanted));
-        found.then(|| self.skip_marks(hay, at + 1))
-    }
-
-    fn skip_marks(&self, hay: &[char], mut at: usize) -> usize {
-        if self.options.ignore_accents {
-            while hay.get(at).is_some_and(|c| is_combining_mark(*c)) {
-                at += 1;
-            }
-        }
-        at
-    }
-
-    /// Where a match starting at `start` ends, if one starts there.
-    fn match_at(&self, hay: &[char], start: usize) -> Option<usize> {
-        let mut at = start;
-        for atom in self.atoms {
-            at = match atom {
-                Atom::Char(wanted) => self.take(hay, at, *wanted)?,
-                Atom::Either { composed, letters } => {
-                    self.take(hay, at, *composed).or_else(|| {
-                        letters
-                            .iter()
-                            .try_fold(at, |at, letter| self.take(hay, at, *letter))
-                    })?
-                }
-                Atom::Space => {
-                    let spaces = slice_part(hay, at.min(hay.len())..)
-                        .iter()
-                        .take_while(|c| c.is_whitespace())
-                        .count();
-                    if spaces == 0 {
-                        return None;
-                    }
-                    at + spaces
-                }
-            };
-        }
-        if self.options.whole_words {
-            let before = start.checked_sub(1).and_then(|at| hay.get(at));
-            if before.is_some_and(|c| is_word(*c)) || hay.get(at).is_some_and(|c| is_word(*c)) {
+/// Where the words from the byte `start` of `text` end, any white space between them.
+fn words_end(text: &str, start: usize, words: &[&str]) -> Option<usize> {
+    let mut rest = str_part(text, start..);
+    for (at, word) in words.iter().enumerate() {
+        if at > 0 {
+            let next = rest.trim_start();
+            if next.len() == rest.len() {
                 return None;
             }
+            rest = next;
         }
-        Some(at)
+        rest = rest.strip_prefix(word)?;
     }
+    Some(text.len() - rest.len())
 }
 
-/// Every occurrence of `query` in `pages`, in page order, ignoring case unless `match_case`.
+/// Every occurrence of `query` in `pages`, in page order, ignoring case unless `match_case`,
+/// whatever the composition of either text; a match covers whole letters with their marks.
 /// Whitespace in the query matches any run of whitespace, a line break included, so a phrase is
 /// found across lines (RC-PDF-VIEWER-5.1).
 pub(crate) fn find_matches<'p>(
@@ -196,30 +118,45 @@ pub(crate) fn find_matches<'p>(
     query: &str,
     options: PdfSearchOptions,
 ) -> Vec<PdfMatch> {
-    let atoms = compile(query, options.ignore_accents);
-    if atoms.is_empty() {
+    let query = folded(query, options).text;
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let Some(first) = words.first() else {
         return Vec::new();
-    }
-    let finder = Matcher {
-        atoms: &atoms,
-        options,
     };
     let mut matches = Vec::new();
     for (page, text) in pages {
-        let hay = if options.ignore_accents {
-            &text.folded
-        } else {
-            &text.chars
+        let original: String = text.chars.iter().collect();
+        let Some(fold) = text.folds.0.get(fold_index(options)) else {
+            continue;
         };
-        let mut start = 0;
-        while start < hay.len() {
-            match finder.match_at(hay, start) {
-                Some(end) if end > start => {
-                    matches.push(PdfMatch { page, start, end });
-                    start = end;
-                }
-                _ => start += 1,
-            }
+        let fold = fold.get_or_init(|| folded(&original, options));
+        let whole = |found: &Range<usize>| {
+            let before = str_part(&original, ..found.start).chars().next_back();
+            let after = str_part(&original, found.end..).chars().next();
+            !options.whole_words || !(before.is_some_and(is_word) || after.is_some_and(is_word))
+        };
+        // The characters before the byte the last match ended at.
+        let (mut byte, mut character) = (0, 0);
+        let mut from = 0;
+        while let Some(offset) = str_part(&fold.text, from..).find(first) {
+            let start = from + offset;
+            let found = words_end(&fold.text, start, &words)
+                .and_then(|end| Some((end, fold.original(start, end)?)))
+                .filter(|(_, found)| whole(found));
+            let Some((end, found)) = found else {
+                let letter = str_part(&fold.text, start..).chars().next();
+                from = start + letter.map_or(1, char::len_utf8);
+                continue;
+            };
+            let start = character + str_part(&original, byte..found.start).chars().count();
+            character = start + str_part(&original, found.clone()).chars().count();
+            byte = found.end;
+            matches.push(PdfMatch {
+                page,
+                start,
+                end: character,
+            });
+            from = end;
         }
     }
     matches
@@ -303,6 +240,35 @@ mod tests {
         assert_eq!(found(&decomposed, "café", accents).len(), 1);
         let hangul = [page(&["한", "\u{1112}\u{1161}\u{11ab}"])];
         assert_eq!(found(&hangul, "한", accents).len(), 2);
+    }
+
+    // RC-PDF-VIEWER-5.1: whatever the composition of either text, a match covers whole letters with
+    // their marks.
+    #[test]
+    fn rc_pdf_viewer_5_1_letters_match_in_any_composition() {
+        let options = PdfSearchOptions::default();
+        for (text, query, expected) in [
+            ("Le cafe\u{301} noir", "café", Some("cafe\u{301}")),
+            ("Le café noir", "cafe\u{301}", Some("café")),
+            ("Le cafe\u{301} noir", "cafe", None),
+            ("skc\u{327}", "c", None),
+            ("Aς", "Σ", Some("ς")),
+            ("ein x\u{301} mal", "x", None),
+        ] {
+            let matches = found(&[page(&[text])], query, options);
+            let expected: Vec<_> = expected
+                .map(|part| (0, part.to_owned()))
+                .into_iter()
+                .collect();
+            assert_eq!(matches, expected, "{query} in {text}");
+        }
+        let accents = PdfSearchOptions {
+            ignore_accents: true,
+            ..options
+        };
+        let decomposed = [page(&["un cafe\u{301} et un cafe"])];
+        let whole = [(0, "cafe\u{301}".to_owned()), (0, "cafe".to_owned())];
+        assert_eq!(found(&decomposed, "cafe", accents), whole);
     }
 
     #[test]

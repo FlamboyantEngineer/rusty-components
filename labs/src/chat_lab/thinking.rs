@@ -11,12 +11,12 @@ use super::{
     ChatLab, LAB_NOW, PLANNER, READER, assistant_people, cells, reasoning_part, text_message,
     tool_part,
 };
-use crate::section::{caption, cycled, section};
+use crate::section::{Later, caption, cycled, section};
 
 /// The thinking styles' replays: the phase each shows and when it moves on.
 #[derive(Debug, Default)]
 pub(crate) struct ThinkingState {
-    replays: [(usize, Option<f64>); 2],
+    replays: [(usize, Later<()>); 2],
 }
 
 const QUESTION: &str = "Which day is best for the castle?";
@@ -233,15 +233,13 @@ fn style_chat(ui: &mut Ui, style: &str, phase: &str, key: &str) {
 
 /// The Thinking styles section.
 pub(crate) fn thinking_styles(ui: &mut Ui, lab: &mut ChatLab) {
-    let now = ui.input(|input| input.time);
     let replays = &mut lab.thinking.replays;
     for (index, next) in replays.iter_mut() {
-        if let Some(at) = *next {
-            if now >= at {
-                *index += 1;
-                *next = (*index < PHASES.len() - 1).then_some(at + TICK);
+        if next.take(ui).is_some() {
+            *index += 1;
+            if *index < PHASES.len() - 1 {
+                *next = Later::due_in(ui, TICK, ());
             }
-            ui.ctx().request_repaint();
         }
     }
     section(
@@ -256,11 +254,14 @@ pub(crate) fn thinking_styles(ui: &mut Ui, lab: &mut ChatLab) {
             cells(ui, 320.0, items, |ui, (style, (index, next))| {
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(next.is_none(), Button::new(format!("Play {style} style")))
+                        .add_enabled(
+                            !next.is_waiting(),
+                            Button::new(format!("Play {style} style")),
+                        )
                         .clicked()
                     {
                         *index = 0;
-                        *next = Some(now + TICK);
+                        *next = Later::due_in(ui, TICK, ());
                     }
                     caption(ui, &format!("Phase: {}", cycled(&PHASES, *index)));
                 });

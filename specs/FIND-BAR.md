@@ -18,7 +18,7 @@ instead), and tabular figures in the count (egui's fonts have no font features).
   results" for none, "2 of 5" with a current match, else "5 matches". With nothing to read it
   takes no room.
 - **1.3** Previous match (arrow up) and Next match (arrow down) are small icon buttons, 4 pixels
-  apart, disabled while there is no match, or left out with `EmptyNavigation::Hidden`. Enter in
+  apart, disabled while there is no match. Enter in
   the find box reports `next` and Shift+Enter `previous` while there are matches; neither while
   an input method composes.
 

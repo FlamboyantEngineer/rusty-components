@@ -33,25 +33,15 @@ impl<'a> ChatHeader<'a> {
         }
     }
 
-    /// The title; a blank one draws no heading.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into()).filter(|title| !title.trim().is_empty());
-        self
-    }
-
-    /// The line under the title, such as who is typing.
-    pub fn status(mut self, status: Option<impl Into<String>>) -> Self {
-        self.status = status.map(Into::into).filter(|status| !status.is_empty());
-        self
-    }
-
-    /// The participants shown: one as a small avatar, several as a group of three and a count.
-    pub fn people(mut self, people: impl IntoIterator<Item = Avatar>) -> Self {
-        self.people = people.into_iter().collect();
-        self
-    }
-
     setters! {
+        /// The title; a blank one draws no heading.
+        title(title: impl Into<String>) =
+            Some(title.into()).filter(|title| !title.trim().is_empty());
+        /// The line under the title, such as who is typing.
+        status(status: Option<impl Into<String>>) =
+            status.map(Into::into).filter(|status| !status.is_empty());
+        /// The participants shown: one as a small avatar, several as a group of three and a count.
+        people(people: impl IntoIterator<Item = Avatar>) = people.into_iter().collect();
         /// Whether the participants show (`showIdentity`, true by default).
         show_identity(show: bool) = show;
         /// The actions at the end, such as a search button.
@@ -75,7 +65,7 @@ impl<'a> ChatHeader<'a> {
         let shown = |line: bool, height: f32| if line { height } else { 0.0 };
         let text_height =
             shown(self.title.is_some(), title_height) + shown(self.status.is_some(), status_height);
-        let control = Size::Md.control_height(tokens);
+        let control = Size::Sm.control_height(tokens);
         // An avatar of size sm is 24 px.
         let avatar = 24.0;
         let height = pad_top + text_height.max(control).max(avatar) + pad_bottom;
@@ -120,7 +110,9 @@ impl<'a> ChatHeader<'a> {
             let heading = ui.interact(title_rect, id.with("title"), Sense::hover());
             crate::common::access::info_labeled(&heading, Role::Heading, true, title);
             let level = usize::from(next_level(ui));
-            accesskit_node(ui.ctx(), heading.id, &mut |node| node.set_level(level));
+            accesskit_node(ui.ctx(), heading.id, &mut |node| {
+                crate::common::access::set_level(node, level);
+            });
         }
         if let Some(status) = &self.status {
             // The status line is shown but kept from assistive technology (RC-CHAT-5.2).
@@ -138,7 +130,8 @@ impl<'a> ChatHeader<'a> {
                 pos2(actions_left, inner.min.y),
                 pos2(inner.max.x + remembered, inner.max.y),
             );
-            trail.show(ui, rect, ui.spacing().item_spacing.x, actions);
+            // `.ui-chat-header__actions { gap: 4px }`.
+            trail.show(ui, rect, 4.0, actions);
         }
         response
     }
@@ -174,6 +167,7 @@ impl HeaderButtons {
                 ui.add(
                     crate::Button::icon(glyph, label)
                         .variant(crate::Variant::Ghost)
+                        .size(Size::Sm)
                         .selected(selected),
                 )
             })

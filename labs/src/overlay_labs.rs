@@ -7,11 +7,11 @@ use rusty_components::{
     DialogActionKind, DialogSize, Disclosure, Drawer, DrawerSize, Edge, Glyph, HoverCard,
     IndicatorPosition, LeaveCheck, LeaveDecision, Link, LoadingCard, LoadingPresentation,
     LoadingRegion, Placement, PlacementAlign, Popover, SegmentedChoice, Side, Size, Switch, Theme,
-    ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep,
-    TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
+    ToastContent, ToastOptions, ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget,
+    UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
 };
 
-use crate::section::{caption, cycled, log, row, section};
+use crate::section::{Later, caption, cycled, log, row, section};
 
 /// What the overlay samples keep between frames.
 #[derive(Debug)]
@@ -24,7 +24,7 @@ pub struct OverlayState {
     dialog_open: bool,
     dialog_size: usize,
     form_dialog: bool,
-    saving_until: Option<f64>,
+    saving: Later<()>,
     sheet_open: bool,
     non_modal_open: bool,
     confirm_open: bool,
@@ -35,8 +35,7 @@ pub struct OverlayState {
     drawer_side: usize,
     drawer_size: usize,
     queue: ToastQueue,
-    preview: ToastQueue,
-    pending_toast: Option<(rusty_components::ToastKey, f64)>,
+    pending_toast: Later<rusty_components::ToastKey>,
     loading: bool,
     loading_started: f64,
     scrim: bool,
@@ -47,31 +46,6 @@ pub struct OverlayState {
 
 impl Default for OverlayState {
     fn default() -> Self {
-        let preview = ToastQueue::new().default_timeout(0);
-        preview.add(
-            ToastContent::new("Report exported")
-                .description("The file is in your downloads.")
-                .tone(Tone::Success)
-                .action("Open"),
-            ToastOptions::default(),
-        );
-        preview.add(
-            ToastContent::new("Sync paused")
-                .description("Changes will upload when the connection returns.")
-                .tone(Tone::Warning),
-            ToastOptions::default(),
-        );
-        preview.add(
-            ToastContent::new("Could not delete the folder")
-                .description("It is shared with other people.")
-                .tone(Tone::Danger)
-                .action("Retry"),
-            ToastOptions::default(),
-        );
-        preview.add(
-            ToastContent::new("Uploading 3 files").pending(true),
-            ToastOptions::default(),
-        );
         Self {
             expanded: true,
             accordion: vec!["shipping".to_owned()],
@@ -81,7 +55,7 @@ impl Default for OverlayState {
             dialog_open: false,
             dialog_size: 1,
             form_dialog: false,
-            saving_until: None,
+            saving: Later::default(),
             sheet_open: false,
             non_modal_open: false,
             confirm_open: false,
@@ -92,8 +66,7 @@ impl Default for OverlayState {
             drawer_side: 1,
             drawer_size: 1,
             queue: ToastQueue::new().max_visible(4),
-            preview,
-            pending_toast: None,
+            pending_toast: Later::default(),
             loading: true,
             loading_started: 0.0,
             scrim: false,
@@ -297,6 +270,7 @@ pub fn popover(ui: &mut Ui, state: &mut OverlayState) {
             ui.add_space(120.0);
         },
     );
+    crate::option_labs::popover(ui);
 }
 
 /// Hover cards.
@@ -346,12 +320,12 @@ pub fn hover_card(ui: &mut Ui, state: &OverlayState) {
             ui.add_space(140.0);
         },
     );
+    crate::option_labs::hover_card(ui);
 }
 
 /// Dialogs, confirmations and the unsaved-changes guard.
 pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
     let ctx = ui.ctx().clone();
-    let now = ctx.input(|input| input.time);
     section(
         ui,
         "Dialog",
@@ -408,23 +382,16 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
     if let Some(reason) = response.closed {
         log(ui, format!("Invite dialog closed: {reason:?}"));
     }
-    let saving = state.saving_until.is_some_and(|until| now < until);
-    if let Some(until) = state.saving_until
-        && now >= until
-    {
-        state.saving_until = None;
+    if state.saving.take(ui).is_some() {
         state.form_dialog = false;
         log(ui, "Profile saved");
-    }
-    if saving {
-        ctx.request_repaint();
     }
     let response = Dialog::new("profile")
         .title("Edit profile")
         .size(DialogSize::Sm)
         .outside_dismiss_disabled(true)
         .status("Changes apply to every workspace.")
-        .primary_action(DialogAction::new("Save").pending(saving))
+        .primary_action(DialogAction::new("Save").pending(state.saving.is_waiting()))
         .secondary_action(DialogAction::new("Preview"))
         .show(&ctx, &mut state.form_dialog, |ui, _| {
             let _ = ui.add(Switch::new(
@@ -438,7 +405,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
             );
         });
     match response.action {
-        Some(DialogActionKind::Primary) => state.saving_until = Some(now + 1.0),
+        Some(DialogActionKind::Primary) => state.saving = Later::due_in(ui, 1.0, ()),
         Some(DialogActionKind::Secondary) => log(ui, "Preview"),
         _ => {}
     }
@@ -560,6 +527,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
         }
         log(ui, format!("Leave: {decision:?}"));
     }
+    crate::option_labs::dialog(ui);
 }
 
 /// Drawers.
@@ -630,15 +598,13 @@ pub fn drawer(ui: &mut Ui, state: &mut OverlayState) {
     if let Some(reason) = response.closed {
         log(ui, format!("Drawer closed: {reason:?}"));
     }
+    crate::option_labs::drawer(ui);
 }
 
 /// Toasts.
 pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
     let ctx = ui.ctx().clone();
-    let now = ctx.input(|input| input.time);
-    if let Some((key, until)) = state.pending_toast
-        && now >= until
-    {
+    if let Some(key) = state.pending_toast.take(ui) {
         state.queue.update(
             key,
             ToastContent::new("Upload finished")
@@ -646,10 +612,6 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
                 .tone(Tone::Success),
             None,
         );
-        state.pending_toast = None;
-    }
-    if state.pending_toast.is_some() {
-        ctx.request_repaint();
     }
     section(
         ui,
@@ -683,7 +645,7 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
                         ToastContent::new("Uploading 3 files").pending(true),
                         ToastOptions::default(),
                     );
-                    state.pending_toast = Some((key, now + 2.0));
+                    state.pending_toast = Later::due_in(ui, 2.0, key);
                 }
                 if ui
                     .add(Button::new("Clear").variant(Variant::Ghost))
@@ -701,15 +663,7 @@ pub fn toast(ui: &mut Ui, state: &mut OverlayState) {
     for key in state.queue.take_closed() {
         log(ui, format!("Toast closed: {key:?}"));
     }
-    section(
-        ui,
-        "In place",
-        "A list draws a queue where it is, newest first, for previews: every tone, an action and a pending toast.",
-        |ui| {
-            ui.set_max_width(420.0);
-            let _ = ToastList::new(&state.preview).show(ui);
-        },
-    );
+    crate::option_labs::toast(ui, &state.queue);
 }
 
 /// Loading cards, overlays and regions.
@@ -791,6 +745,7 @@ pub fn loading_overlay(ui: &mut Ui, state: &mut OverlayState) {
                 .show(ui, stock_list);
         },
     );
+    crate::option_labs::loading_region(ui);
 }
 
 /// A dense list of captions: 240 painted texts, above the 200 shapes where the blur thins out.

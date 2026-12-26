@@ -321,7 +321,8 @@ impl Bar {
     /// The control the pressed key moves to from the one `at`.
     fn target(&self, ctx: &Context, count: usize, at: usize) -> Option<usize> {
         let last = count - 1;
-        let consume = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let consume =
+            |key| ctx.input_mut(|input| super::keys::take_exact(input, Modifiers::NONE, key));
         let target = if consume(Key::ArrowRight) {
             match at {
                 at if at < last => at + 1,
