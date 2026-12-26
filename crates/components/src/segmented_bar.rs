@@ -297,7 +297,7 @@ impl SegmentedBar {
     }
 }
 
-/// A segment's color in the track and the legend.
+/// A segment's color in the track, the ring and the legend.
 fn segment_fill(tone: Tone, theme: &Theme) -> Color32 {
     match tone {
         Tone::Neutral => theme.border_strong(),
@@ -541,12 +541,7 @@ impl SegmentedBar {
                     if reached <= 0.0 {
                         continue;
                     }
-                    let color = match tone {
-                        Tone::Neutral => theme.border_strong(),
-                        tone @ (Tone::Info | Tone::Success | Tone::Warning | Tone::Danger) => {
-                            tone.color(&theme)
-                        }
-                    };
+                    let color = segment_fill(*tone, &theme);
                     painter.add(arc(
                         ring.center(),
                         radius * scale,

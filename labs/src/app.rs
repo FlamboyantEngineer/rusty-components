@@ -22,6 +22,8 @@ const OUTLINE_MIN_WIDTH: f32 = 960.0;
 const PAGE_MAX_WIDTH: f32 = 980.0;
 /// The outline column's width.
 const OUTLINE_WIDTH: f32 = 240.0;
+/// The narrowest bar that holds its title and controls on one line, in the wider stylesheet.
+const BAR_LINE_WIDTH: f32 = 800.0;
 /// The lab picker's width: enough for the longest title, so picking never resizes the bar.
 const PICKER_WIDTH: f32 = 260.0;
 /// How far below the page's top a followed section's title lands.
@@ -141,6 +143,16 @@ fn lab_picker(ui: &mut Ui, lab: &mut Lab) {
     }
 }
 
+/// The name of these labs at the bar's start.
+fn bar_title(ui: &mut Ui, theme: &Theme) {
+    ui.label(
+        RichText::new("rusty-components")
+            .font(theme.font(theme.tokens.font_size, Weight::Strong))
+            .color(theme.text()),
+    );
+    ui.label(RichText::new("labs").color(theme.muted()));
+}
+
 /// How the labs open: which lab, theme and stylesheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -252,60 +264,72 @@ impl LabApp {
         crate::web_address::follow(&self.options);
     }
 
+    /// The bar: its title and picker at the start and its switches at the end of one line, or, in
+    /// a window too narrow for that, the switches under them, each over as many lines as they
+    /// take (RC-LABS-1.2).
     fn bar(&mut self, ui: &mut Ui) {
         let theme = Theme::of(ui);
         // As tall as its controls from the start: a row that grows when it meets the first of them
         // leaves the title above their middle.
         let size = vec2(ui.available_width(), Size::Sm.control_height(theme.tokens));
-        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-            ui.label(
-                RichText::new("rusty-components")
-                    .font(theme.font(theme.tokens.font_size, Weight::Strong))
-                    .color(theme.text()),
-            );
-            ui.label(RichText::new("labs").color(theme.muted()));
-            ui.add_space(12.0);
-            // A field takes its height as it draws, so the row centres a box of the known height.
-            ui.allocate_ui_with_layout(
-                vec2(PICKER_WIDTH, size.y),
-                Layout::top_down(Align::Min),
-                |ui| lab_picker(ui, &mut self.options.lab),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let mut preference = self.options.theme;
-                if ui
-                    .add(
-                        SegmentedChoice::new(
-                            &mut preference,
-                            [
-                                (ThemePreference::Light, "Light"),
-                                (ThemePreference::Dark, "Dark"),
-                                (ThemePreference::System, "System"),
-                            ],
-                        )
-                        .size(Size::Sm),
-                    )
-                    .changed()
-                {
-                    self.options.theme = preference;
-                    ui.ctx().set_theme(preference);
-                }
-                let mut flavor = self.options.flavor;
-                if ui
-                    .add(
-                        SegmentedChoice::new(
-                            &mut flavor,
-                            Flavor::ALL.map(|flavor| (flavor, flavor.name())),
-                        )
-                        .size(Size::Sm),
-                    )
-                    .changed()
-                {
-                    self.options.flavor = flavor;
-                    rusty_components::theme::set_flavor(ui.ctx(), flavor);
-                }
+        let line = Layout::left_to_right(Align::Center);
+        if size.x >= BAR_LINE_WIDTH {
+            ui.allocate_ui_with_layout(size, line, |ui| {
+                bar_title(ui, &theme);
+                ui.add_space(12.0);
+                self.bar_picker(ui, size.y);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.theme_choice(ui);
+                    self.flavor_choice(ui);
+                });
             });
-        });
+        } else {
+            ui.allocate_ui_with_layout(size, line.with_main_wrap(true), |ui| {
+                ui.allocate_ui_with_layout(vec2(0.0, size.y), line, |ui| bar_title(ui, &theme));
+                self.bar_picker(ui, size.y);
+                ui.end_row();
+                self.flavor_choice(ui);
+                self.theme_choice(ui);
+            });
+        }
+    }
+
+    /// The lab picker in a bar whose lines are `height` tall.
+    fn bar_picker(&mut self, ui: &mut Ui, height: f32) {
+        // A field takes its height as it draws, so the row centres a box of the known height.
+        ui.allocate_ui_with_layout(
+            vec2(PICKER_WIDTH, height),
+            Layout::top_down(Align::Min),
+            |ui| lab_picker(ui, &mut self.options.lab),
+        );
+    }
+
+    fn theme_choice(&mut self, ui: &mut Ui) {
+        let mut preference = self.options.theme;
+        let choice = SegmentedChoice::new(
+            &mut preference,
+            [
+                (ThemePreference::Light, "Light"),
+                (ThemePreference::Dark, "Dark"),
+                (ThemePreference::System, "System"),
+            ],
+        );
+        if ui.add(choice.size(Size::Sm)).changed() {
+            self.options.theme = preference;
+            ui.ctx().set_theme(preference);
+        }
+    }
+
+    fn flavor_choice(&mut self, ui: &mut Ui) {
+        let mut flavor = self.options.flavor;
+        let choice = SegmentedChoice::new(
+            &mut flavor,
+            Flavor::ALL.map(|flavor| (flavor, flavor.name())),
+        );
+        if ui.add(choice.size(Size::Sm)).changed() {
+            self.options.flavor = flavor;
+            rusty_components::theme::set_flavor(ui.ctx(), flavor);
+        }
     }
 }
 
@@ -493,6 +517,67 @@ mod tests {
         .map(|rect| rect.center().y)
         {
             assert!((middle - title).abs() <= 1.0, "{middle} beside {title}");
+        }
+    }
+
+    // RC-LABS-1.2: from 360 px on the bar's title and controls never lie on each other or leave the
+    // window, in both stylesheets; a bar too narrow for one line takes more of them, above the page.
+    #[test]
+    fn the_bar_wraps_in_a_narrow_window() {
+        use egui::Role;
+        use egui_kittest::kittest::Queryable as _;
+
+        for flavor in Flavor::ALL {
+            for width in (360..=1100_u16).step_by(20) {
+                let window = vec2(f32::from(width), 500.0);
+                let mut harness = labs(Lab::Link, window);
+                if let Some(app) = harness.state_mut() {
+                    app.options.flavor = flavor;
+                }
+                rusty_components::theme::set_flavor(&harness.ctx, flavor);
+                harness.run_steps(4);
+                let parts: Vec<(&str, egui::Rect)> = vec![
+                    (
+                        "title",
+                        harness
+                            .get_by_label("rusty-components")
+                            .rect()
+                            .union(harness.get_by_label("labs").rect()),
+                    ),
+                    (
+                        "picker",
+                        harness.get_by_role_and_label(Role::ComboBox, "Lab").rect(),
+                    ),
+                    (
+                        "stylesheets",
+                        harness
+                            .get_by_label("Reference")
+                            .rect()
+                            .union(harness.get_by_label("shadcn/ui").rect()),
+                    ),
+                    (
+                        "themes",
+                        harness
+                            .get_by_label("Light")
+                            .rect()
+                            .union(harness.get_by_label("System").rect()),
+                    ),
+                ];
+                let inside = egui::Rect::from_min_size(egui::Pos2::ZERO, window);
+                let page = harness.get_by_label(Lab::Link.description()).rect().top();
+                for (index, (name, rect)) in parts.iter().enumerate() {
+                    assert!(
+                        inside.contains_rect(*rect) && rect.bottom() < page,
+                        "{flavor:?} {width}: the {name} at {rect:?}, the page from {page}"
+                    );
+                    for (other, beside) in parts.iter().skip(index + 1) {
+                        assert!(
+                            !rect.intersects(*beside),
+                            "{flavor:?} {width}: the {name} at {rect:?} and the {other} at {beside:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 

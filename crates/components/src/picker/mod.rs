@@ -96,6 +96,13 @@ impl PickerOption {
         #[must_use]
         disabled(disabled: bool) = disabled;
     }
+
+    /// The description its row draws and its name holds: none when blank (`isEmptyNode`).
+    pub(crate) fn described(&self) -> Option<&str> {
+        self.description
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+    }
 }
 
 /// A group of options under an optional heading (`PickerSection`, RC-COMBOBOX-2.1).
@@ -472,9 +479,9 @@ pub(crate) fn option_row(
         job.wrap.max_width = text_width;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
-    let description = option.description.as_ref().map(|text| {
+    let description = option.described().map(|text| {
         let mut job = egui::text::LayoutJob::simple(
-            text.clone(),
+            text.to_owned(),
             theme.font(tokens.font_size_sm, Weight::Regular),
             fade(if look.highlighted && look.level.is_none() {
                 theme.text()
@@ -667,12 +674,7 @@ fn describe_row(
         );
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             let opens = level.branch.then_some(strings::CASCADER_OPENS_LEVEL);
-            let described: Vec<&str> = option
-                .description
-                .as_deref()
-                .into_iter()
-                .chain(opens)
-                .collect();
+            let described: Vec<&str> = option.described().into_iter().chain(opens).collect();
             if !described.is_empty() {
                 node.set_description(described.join(". "));
             }
@@ -685,7 +687,7 @@ fn describe_row(
             name.push(' ');
             name.push_str(suffix);
         }
-        if let Some(description) = &option.description {
+        if let Some(description) = option.described() {
             name.push(' ');
             name.push_str(description);
         }

@@ -311,3 +311,32 @@ fn a_searched_person_shows_the_newest_name() {
     assert!(harness.query_all_by_label_contains("New name").count() > 1);
     assert_eq!(harness.query_all_by_label_contains("Old name").count(), 0);
 }
+
+// RC-PEOPLE-PICKER-2.1, RC-PEOPLE-PICKER-2.3: a person without a description, or with a blank
+// one, is one line tall; a blank reason leaves a disabled person their description.
+#[test]
+fn a_person_without_a_description_is_one_line_tall() {
+    let mut harness = Harness::new_ui_state(
+        |ui, chosen: &mut Option<String>| {
+            PeoplePicker::single("Owner", chosen)
+                .recent([
+                    PickerPerson::new("u1", "Ada Park").description("Design"),
+                    PickerPerson::new("u2", "Ben Ortiz"),
+                    PickerPerson::new("u3", "Chloe Ng").description(" "),
+                    PickerPerson::new("u4", "Dev Raman")
+                        .description("Support")
+                        .disabled(true, Some("")),
+                ])
+                .show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness.click(Role::Button, "Show suggestions").run();
+    harness.run();
+    let height = |name: &str| harness.rect_of(Role::ListBoxOption, name).height();
+    let line = height("Ben Ortiz");
+    assert_eq!(height("Chloe Ng"), line);
+    assert!(height("Ada Park Design") > line);
+    assert_eq!(height("Dev Raman Support"), height("Ada Park Design"));
+}
