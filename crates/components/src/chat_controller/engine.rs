@@ -44,7 +44,7 @@ impl ChatController {
             };
             self.respond(&target, response, false);
         }
-        if self.run.as_ref().is_none_or(|run| run.reply_id != id) {
+        if self.run.as_ref().is_none_or(|run| !run.holds(id)) {
             self.call_starts.remove(id);
             if let Some(message) = self.message_mut(id) {
                 cancel_unfinished_calls(message);
@@ -122,27 +122,32 @@ impl ChatController {
         }
     }
 
-    fn interrupt_and_send(&mut self, outgoing: ChatQueuedMessage) {
-        if let Some(serial) = self.run_serial() {
-            self.end_run(serial, &ChatReplyOutcome::Cancelled);
-        } else {
-            self.dismiss_waiting();
-        }
-        if self.run.is_none() {
-            self.start_turn(outgoing);
+    /// Sends the reader's message at once without stopping anything (RC-CHAT-CONTROLLER-1.9):
+    /// into the running reply when its host takes steers, else first in the queue, which goes
+    /// out as soon as the reply ends; with no reply running, it goes out now.
+    fn steer_with(&mut self, outgoing: ChatQueuedMessage) {
+        match &self.run {
+            Some(run) if run.shared.takes_steers() => self.insert_steer(outgoing),
+            Some(_) => self.queue.insert(0, outgoing),
+            None => {
+                self.dismiss_waiting();
+                if self.run.is_none() {
+                    self.start_turn(outgoing);
+                }
+            }
         }
     }
 
-    /// Stops the running reply, keeping what it streamed, and sends the reader's message at
-    /// once, ahead of the queue (`sendNow`, RC-CHAT-CONTROLLER-1.5).
+    /// Sends the reader's message at once, ahead of the queue, as a steer: the running reply goes
+    /// on (`sendNow`, RC-CHAT-CONTROLLER-1.5, RC-CHAT-CONTROLLER-1.9).
     pub fn send_now(&mut self, message: ChatOutgoingMessage, options: ChatSendOptions) {
         self.drain();
         if let Some(outgoing) = self.take_outgoing(message, options) {
-            self.interrupt_and_send(outgoing);
+            self.steer_with(outgoing);
         }
     }
 
-    /// Takes the queued message `id` out of the queue and sends it as
+    /// Takes the queued message `id` out of the queue and steers with it as
     /// [`ChatController::send_now`] does; the message the reader edits does not steer
     /// (RC-CHAT-CONTROLLER-1.5).
     pub fn steer(&mut self, id: &str) {
@@ -154,7 +159,7 @@ impl ChatController {
             return;
         };
         let outgoing = self.queue.remove(at);
-        self.interrupt_and_send(outgoing);
+        self.steer_with(outgoing);
     }
 
     /// Stops the running reply, keeping what it streamed (RC-CHAT-CONTROLLER-1.3).
@@ -254,7 +259,7 @@ impl ChatController {
             let running = self
                 .run
                 .as_ref()
-                .filter(|run| run.reply_id == changed)
+                .filter(|run| run.holds(&changed))
                 .and(self.run_serial());
             if let Some(serial) = running {
                 self.end_run(serial, &outcome);

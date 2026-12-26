@@ -112,7 +112,7 @@ impl Room {
 pub(crate) struct QueueState {
     echo: Option<ScriptedAgent>,
     keys: Option<Keys>,
-    /// Send now does not stop the reply (the checkbox is on by default).
+    /// Send now does not steer (the checkbox is on by default).
     queues_now: bool,
     pasted: usize,
     slow: Option<ScriptedAgent>,
@@ -214,14 +214,7 @@ fn key_hints(keys: Keys, pending: bool, queued: bool, sends_now: bool) -> String
     let mut hints = if pending {
         vec![
             format!("{queue} queue"),
-            format!(
-                "{now} {}",
-                if sends_now {
-                    "stop the reply and send now"
-                } else {
-                    "queue"
-                }
-            ),
+            format!("{now} {}", if sends_now { "steer now" } else { "queue" }),
         ]
     } else {
         vec![format!("{send} send")]
@@ -250,7 +243,7 @@ pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Shortcuts and queue",
-        "A slow assistant that echoes each message, to try the send keys and the queue. Attach a picture (Attach a sample image, or drop one on the composer): it uploads in a second and a half and goes out with the next message, or waits with it in the queue. Pick the keys: by default Enter sends (Shift+Enter breaks the line) and, while a reply runs, Enter queues and Ctrl+Enter stops the reply and sends at once; or Enter sends while idle and Ctrl+Enter queues while a reply runs (Ctrl+Shift+Enter sends now); or Ctrl+Enter always. In that last preset, queueing takes Ctrl+Enter, so the placeholder shows the next available shortcut for sending now. Without Send now stops the reply, the send-now chord queues too. Queued messages wait above the composer in order; Up in the empty composer edits the newest one (Escape cancels, Save keeps the change), Steer stops the reply and sends that message at once, Edit and Remove act on any one, and once the reply ends the first goes out, then the next. The send button is Send while there is text and Stop while the composer is empty. The legend shows the keys for the current state.",
+        "A slow assistant that echoes each message, to try the send keys and the queue. Attach a picture (Attach a sample image, or drop one on the composer): it uploads in a second and a half and goes out with the next message, or waits with it in the queue. Pick the keys: by default Enter sends (Shift+Enter breaks the line) and, while a reply runs, Enter queues and Ctrl+Enter steers with the message at once; or Enter sends while idle and Ctrl+Enter queues while a reply runs (Ctrl+Shift+Enter sends now); or Ctrl+Enter always. In that last preset, queueing takes Ctrl+Enter, so the placeholder shows the next available shortcut for sending now. Without Send now steers, the send-now chord queues too. Queued messages wait above the composer in order; Up in the empty composer edits the newest one (Escape cancels, Save keeps the change), Steer hands that message to the running reply at once without stopping it (the assistant notes it in a new reply below it and goes on; with the assistant not taking steers, it waits first in the queue), Edit and Remove act on any one, and once the reply ends the first goes out, then the next. The send button is Send while there is text and Stop while the composer is empty. The legend shows the keys for the current state.",
         |ui| {
             let keys = *state.keys.get_or_insert(Keys::Default);
             let _ = ChoiceGroup::new("Keys", &mut state.keys)
@@ -263,8 +256,14 @@ pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
                 .show(ui);
             ui.horizontal(|ui| {
                 let mut sends_now = !state.queues_now;
-                ui.add(Checkbox::new(&mut sends_now, "Send now stops the reply"));
+                ui.add(Checkbox::new(&mut sends_now, "Send now steers"));
                 state.queues_now = !sends_now;
+                let mut takes = agent.takes_steers.get();
+                ui.add(Checkbox::new(
+                    &mut takes,
+                    "The assistant takes steers while it runs",
+                ));
+                agent.takes_steers.set(takes);
                 if ui
                     .add(Button::new("Attach a sample image").size(Size::Sm))
                     .clicked()

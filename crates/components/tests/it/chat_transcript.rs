@@ -25,6 +25,7 @@ struct Item {
     origin: ChatOrigin,
     text: String,
     status: ChatStatus,
+    steer: bool,
 }
 
 fn item(id: &str, author: &'static str, text: &str) -> Item {
@@ -38,6 +39,7 @@ fn item(id: &str, author: &'static str, text: &str) -> Item {
         },
         text: text.to_owned(),
         status: ChatStatus::Complete,
+        steer: false,
     }
 }
 
@@ -95,7 +97,8 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                             i.id.clone(),
                             TranscriptMessage::new(i.origin, i.text.clone())
                                 .author(i.author)
-                                .status(i.status),
+                                .status(i.status)
+                                .steer(i.steer),
                         )
                     })
                     .collect();
@@ -572,6 +575,32 @@ fn a_steer_stays_and_a_queued_message_glides() {
     state.items.push(item("queued", "Ana", "Queued question"));
     harness.run_steps(45);
     assert!(top_of(&harness, "Queued question") < 60.0);
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a steer the running reply takes, which goes on after it, keeps the
+// view too, though the reply before it completed.
+#[test]
+fn a_steer_into_the_running_reply_stays() {
+    let mut harness = sent_question(20);
+    let mut reply = item("reply", "Ben", "Half a reply");
+    reply.status = ChatStatus::Streaming;
+    harness.state_mut().items.push(reply);
+    harness.state_mut().replying = true;
+    harness.run_steps(45);
+    let held = top_of(&harness, "My question");
+    let state = harness.state_mut();
+    if let Some(reply) = state.items.last_mut() {
+        reply.status = ChatStatus::Complete;
+    }
+    let mut steer = item("steer", "Ana", "Also check tomorrow");
+    steer.steer = true;
+    state.items.push(steer);
+    let mut next = item("next", "Ben", "Going on");
+    next.status = ChatStatus::Streaming;
+    state.items.push(next);
+    harness.run_steps(45);
+    assert!((top_of(&harness, "My question") - held).abs() < 0.5);
+    assert!(top_of(&harness, "Also check tomorrow") > held + 40.0);
 }
 
 // RC-CHAT-TRANSCRIPT-2.13: the caret of a streaming message is painted, so it needs no font that holds

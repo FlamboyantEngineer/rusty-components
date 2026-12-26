@@ -97,7 +97,7 @@ attributes.
   `persist_key` empties only that stored draft, if it still holds the message.
 - **3.10** Queueing and sending now: while pending, the `queue` chords (Enter) send through
   `submitted` for the host to queue (with `allows_pending_submit`), and the `send_now` chords
-  (Ctrl+Enter) report `submitted_now` with `submit_now`, for a host that stops the reply and sends
+  (Ctrl+Enter) report `submitted_now` with `submit_now`, for a host that steers with the message
   at once; without `submit_now` they act as `queue`.
 - **3.11** Pasting files requires `accepts_files` and focus in the enabled text box. The
   composer reports `pasted_files` once per paste, in order, without changing the draft. While

@@ -37,8 +37,8 @@ use crate::{
 pub use grouping::{ChatToolGroup, ChatToolGroupLabels, ToolGroupLabelsFn};
 pub(crate) use grouping::{PartsItem, group_chat_parts};
 use grouping::{
-    count_undone, describe_tool_group, is_awaiting_approval, is_step_active, steps_title,
-    summarize_steps,
+    count_undone, describe_tool_group, is_awaiting_approval, is_call_running, is_step_active,
+    steps_title, summarize_steps,
 };
 
 /// A question or approval within its conversation: the message and the part.
@@ -383,9 +383,12 @@ impl<'a> ChatParts<'a> {
                                     awaiting.insert(call);
                                 }
                             }
-                            let running = running_message
+                            // A call that runs keeps its group running after a steer ended the
+                            // message's streaming (RC-CHAT-PARTS-5.2).
+                            let running = (running_message
                                 && (position + 1 == count
-                                    || steps.iter().any(|(_, step)| is_step_active(step)));
+                                    || steps.iter().any(|(_, step)| is_step_active(step))))
+                                || steps.iter().any(|(_, step)| is_call_running(step));
                             ui.push_id(("steps", *id), |ui| {
                                 drawer.steps(ui, id, steps, running);
                             });
