@@ -114,7 +114,8 @@ ui-components `DockPanelUserMenu` and `DockPanelUserAppearance` (UIC-DOCK-PANEL-
 - **5.2** A press opens a menu of the caller's rows by growing the foot upward inside the panel:
   above the whole foot at its start, with no gap, as wide as the foot, on the panel's surface
   with no corners or shadow, the foot's border line moved up to the menu's top edge. It never
-  opens below the foot and never above the panel: shorter room makes its rows scroll. It rises
+  opens below the foot, above the panel or over the half of the separator inside the panel
+  (nor the line on the inner edge without one): shorter room makes its rows scroll. It rises
   out of the foot while fading in over `--ref-duration` (ease-out), and sinks back into it while
   fading out (ease-in), clipped at the foot's edge so it never covers the button; without motion
   it opens and closes at once. Escape, a press outside or a row closes it. In a side rail the
