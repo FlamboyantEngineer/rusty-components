@@ -591,3 +591,35 @@ fn shift_tab_goes_back_from_an_open_list() {
     assert_eq!(harness.state(), "@");
     assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 0);
 }
+
+// RC-COMMENT-COMPOSER-1.1: the text box keeps its border while it has focus, without the focus
+// color or ring, plain or with mentions.
+#[test]
+fn rc_comment_composer_1_1_no_focus_frame() {
+    for mentions in [false, true] {
+        let mut harness = harness(Host {
+            mentions,
+            ..Host::default()
+        });
+        type_reply(&mut harness, "Hello");
+        assert!(harness.has_focus(Role::MultilineTextInput, "Reply"));
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let field = harness.rect_of(Role::MultilineTextInput, "Reply");
+        let frames: Vec<_> = crate::drawing::painted_rects(&harness.output().shapes)
+            .into_iter()
+            .filter(|frame| frame.rect.contains_rect(field) && frame.stroke.width > 0.0)
+            .collect();
+        assert!(
+            frames
+                .iter()
+                .any(|frame| frame.stroke.color == theme.tokens.field_border.color()),
+            "the rest border: {frames:?}"
+        );
+        assert!(
+            frames
+                .iter()
+                .all(|frame| frame.stroke.color != theme.focus()),
+            "no focus color or ring: {frames:?}"
+        );
+    }
+}

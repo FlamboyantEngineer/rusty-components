@@ -1549,3 +1549,34 @@ fn a_narrow_row_is_compact_from_the_first_frame() {
     harness.run_steps(3);
     assert_eq!(harness.rect_of(Role::Button, "Send"), first);
 }
+
+// RC-MESSAGE-COMPOSER-1.1: the composer keeps its border while its text box has focus, without
+// the focus color or ring.
+#[test]
+fn rc_message_composer_1_1_no_focus_frame() {
+    let mut harness = harness(host());
+    type_message(&mut harness, "Hello");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .is_focused()
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let input = harness.rect_of(Role::MultilineTextInput, "Message");
+    let frames: Vec<_> = crate::drawing::painted_rects(&harness.output().shapes)
+        .into_iter()
+        .filter(|frame| frame.rect.contains_rect(input) && frame.stroke.width > 0.0)
+        .collect();
+    assert!(
+        frames
+            .iter()
+            .any(|frame| frame.stroke.color == theme.tokens.field_border.color()),
+        "the rest border: {frames:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .all(|frame| frame.stroke.color != theme.focus()),
+        "no focus color or ring: {frames:?}"
+    );
+}
