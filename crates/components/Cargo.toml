@@ -26,12 +26,15 @@ unicode-segmentation = "1"
 jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform", "tz-system", "js"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 # The emoji picker draws the color Twemoji images (graphics CC-BY 4.0, Twitter and contributors),
-# decoded from PNG.
+# decoded from PNG with `png` and scaled by this crate.
 twemoji-assets = { version = "1.5", default-features = false, features = ["png"], optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
-# A code block highlights its language's syntax with ui-components' preset rules, read one token
-# at a time with anchored matches.
-# Without the lazy and full DFAs: the patterns are short and matched anchored, one token at a time.
+png = { version = "0.18", optional = true }
+# The picture loader decodes PNG, JPEG, GIF, BMP and WebP pictures.
+image = { version = "0.25", default-features = false, optional = true }
+# A code block's custom syntax rules and a JSON schema's `pattern` are the caller's regular
+# expressions, with Unicode classes as in ui-components, matched anchored where a token starts; the
+# preset rules are matched by hand.
+# Without the lazy and full DFAs: the patterns are matched anchored, one token at a time.
 regex-automata = { version = "0.4", default-features = false, features = [
   "std", "syntax", "meta", "nfa-pikevm", "nfa-backtrack", "dfa-onepass", "perf-inline",
   "perf-literal-substring", "unicode",
@@ -54,10 +57,14 @@ canvist = { version = "=0.3.0", default-features = false, features = ["starter-k
 serde_json = { version = "1", optional = true }
 
 # The emoji picker draws emoji from the system's color emoji font, as ui-components does in the
-# browser: found with fontdb and drawn with swash natively, drawn on a canvas on the web.
+# browser: natively found with fontdb, shaped with harfrust, read with skrifa and filled with
+# vello_cpu (egui's own text crates, at the versions epaint pins), its bitmaps decoded with `png`;
+# drawn on a canvas on the web.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap", "fontconfig"], optional = true }
-swash = { version = "0.2", default-features = false, features = ["std", "scale", "render"], optional = true }
+harfrust = { version = "0.15", default-features = false, features = ["std"], optional = true }
+skrifa = { version = "0.49", default-features = false, features = ["std"], optional = true }
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # A dropped file's size comes from the browser's own file, which eframe turns on too.
@@ -131,10 +138,13 @@ pdf = ["dep:hayro"]
 pdf-cmaps = ["pdf", "hayro/embed-cmaps"]
 # Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
 # draws the font's monochrome glyphs.
-color-emoji = ["dep:twemoji-assets", "dep:image"]
+color-emoji = ["dep:twemoji-assets", "dep:png"]
 # Draws emoji from the system's color emoji font when there is one, as ui-components does, falling
 # back to the bundled images (`color-emoji`) for an emoji the font lacks.
-system-emoji = ["dep:fontdb", "dep:swash", "dep:web-sys", "dep:wasm-bindgen"]
+system-emoji = [
+  "dep:fontdb", "dep:harfrust", "dep:skrifa", "dep:vello_cpu", "dep:png", "dep:web-sys",
+  "dep:wasm-bindgen",
+]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
 persistence = ["egui/persistence", "dep:serde"]
 # A picture loader hosts install (`install_picture_loader`): PNG, JPEG, GIF, BMP and WebP decoded

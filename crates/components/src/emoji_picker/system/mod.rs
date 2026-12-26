@@ -1,6 +1,6 @@
 //! Emoji drawn by the system's color emoji font, as ui-components draws them in the browser
-//! (RC-EMOJI-PICKER-5.1): natively the first installed color emoji font, drawn with swash; on the
-//! web the browser's own emoji fonts, drawn on a canvas.
+//! (RC-EMOJI-PICKER-5.1): natively the first installed color emoji font, shaped with harfrust and
+//! drawn with skrifa and `vello_cpu`; on the web the browser's own emoji fonts, drawn on a canvas.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

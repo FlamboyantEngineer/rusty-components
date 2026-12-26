@@ -192,8 +192,9 @@ impl JsonSchema {
         /// `maxLength`, in characters.
         #[must_use]
         max_length(length: usize) = Some(length);
-        /// `pattern`: a regular expression a string must match somewhere. A pattern that is not a
-        /// valid expression is ignored.
+        /// `pattern`: a regular expression in the `regex` crate's syntax (Unicode classes
+        /// included) a string must match somewhere. A pattern that is not a valid expression is
+        /// ignored.
         #[must_use]
         pattern(pattern: &str) = Regex::new(pattern)
             .ok()
@@ -545,6 +546,15 @@ mod tests {
         assert_eq!(
             problems("\"x\"", &JsonSchema::string().pattern("(")),
             Vec::<(String, String)>::new()
+        );
+        // The pattern's classes are Unicode ones, as in ui-components' `u` patterns.
+        assert_eq!(
+            problems("\"é\"", &JsonSchema::string().pattern(r"^\w+$")),
+            Vec::<(String, String)>::new()
+        );
+        assert_eq!(
+            problems("\"1\"", &JsonSchema::string().pattern(r"\p{L}")),
+            [pair("\"1\"", "Enter a value in the expected format.")]
         );
     }
 

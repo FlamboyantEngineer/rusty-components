@@ -168,8 +168,8 @@ fn capture(ui: &mut egui::Ui, wave: &[(f64, f64)]) {
 
 Enable the `persistence` feature to keep split view and dock panel sizes, drafts and recent emoji in
 egui's persisted memory, which eframe saves between runs. The emoji picker draws emoji in the system's color
-emoji font, as ui-components does (`system-emoji`: fontdb and swash natively, a canvas on the
-web), and falls back to the bundled color Twemoji images (`color-emoji`).
+emoji font, as ui-components does (`system-emoji`: fontdb and egui's own text crates natively, a canvas
+on the web), and falls back to the bundled color Twemoji images (`color-emoji`).
 
 With `conversation`, a focused `MessageComposer` or `Chat` that accepts files reports pasted
 images in `pasted_files` when the integration sends `egui::Event::PasteImage`. Supply
@@ -228,15 +228,15 @@ Measured with a minimal eframe app (release, stripped, x86-64 Linux; the app wit
 are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
 
 "Crates" counts what a feature alone adds on Linux to the 65 crates of a build without features,
-egui's included; features share crates, and `full` comes to 174.
+egui's included; features share crates, and `full` comes to 171.
 
 | Feature | What it adds | Dependencies | Crates | Size |
 | --- | --- | --- | ---: | --- |
 | `geist` (default) | Geist and Geist Mono, installed by `theme::install` |  | 0 | 0.56 MB |
 | `fallback-fonts` (default) | egui's Hack and Ubuntu Light behind Geist, for the glyphs it lacks |  | 1 | 0.7 MB in apps without egui's `default_fonts` |
 | `monochrome-emoji` | egui's emoji fonts, for the monochrome emoji drawing |  | 1 | 0.74 MB |
-| `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, image | 13 | 4.9 MB once emoji are drawn |
-| `system-emoji` | emoji drawn with the system's color emoji font | fontdb, swash | 9 |  |
+| `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, png | 9 | 4.9 MB once emoji are drawn |
+| `system-emoji` | emoji drawn with the system's color emoji font | fontdb, png | 14 |  |
 | `picture-loader` | `install_picture_loader`, which decodes the PNG, JPEG, GIF, BMP and WebP pictures of images, avatars and comments; without it the host installs a loader of its own | image | 19 |  |
 | `charts` | the charts, sparklines, heatmap and linked line charts |  | 0 |  |
 | `data-views` | table, pivot table, timeline, calendar, board, dashboard grid, filter bar, condition builder, facet and transfer lists, relation matrix and columns, time zone field | jiff | 2 |  |
