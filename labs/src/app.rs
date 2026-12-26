@@ -265,8 +265,8 @@ impl LabApp {
     }
 
     /// The bar: its title and picker at the start and its switches at the end of one line, or, in
-    /// a window too narrow for that, one after another over as many lines as they take
-    /// (RC-LABS-1.2).
+    /// a window too narrow for that, the switches under them, each over as many lines as they
+    /// take (RC-LABS-1.2).
     fn bar(&mut self, ui: &mut Ui) {
         let theme = Theme::of(ui);
         // As tall as its controls from the start: a row that grows when it meets the first of them
@@ -287,6 +287,7 @@ impl LabApp {
             ui.allocate_ui_with_layout(size, line.with_main_wrap(true), |ui| {
                 ui.allocate_ui_with_layout(vec2(0.0, size.y), line, |ui| bar_title(ui, &theme));
                 self.bar_picker(ui, size.y);
+                ui.end_row();
                 self.flavor_choice(ui);
                 self.theme_choice(ui);
             });
