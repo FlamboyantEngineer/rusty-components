@@ -220,6 +220,8 @@ fn garden() -> Vec<PickerEntry> {
                 PickerOption::new("fig", "Fig").description("Two crops a year"),
                 PickerOption::new("plum", "Plum").description("Wants a sunny wall"),
                 PickerOption::new("quince", "Quince").disabled(true),
+                // A record whose note is empty is one line tall.
+                PickerOption::new("medlar", "Medlar").description(""),
             ],
         )
         .label("Fruit trees")
@@ -1291,7 +1293,7 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
 }
 
 /// The lab's directory of people and groups.
-fn directory() -> [PickerPerson; 9] {
+fn directory() -> [PickerPerson; 10] {
     [
         PickerPerson::new("u1", "Ada Park").description("ada@example.com"),
         PickerPerson::new("u2", "Ben Ortiz").description("Design"),
@@ -1302,6 +1304,8 @@ fn directory() -> [PickerPerson; 9] {
         PickerPerson::new("u7", "Gus Lindqvist").description("Operations"),
         PickerPerson::group("g1", "Design team").description("6 members"),
         PickerPerson::group("g2", "Research guild").description("12 members"),
+        // A record without a role is one line tall.
+        PickerPerson::new("u8", "Hana Brooks").description(""),
     ]
 }
 
@@ -1319,6 +1323,7 @@ pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
     let recent = vec![
         directory()[2].clone(),
         directory()[7].clone(),
+        directory()[9].clone(),
         directory()[0].clone(),
     ];
     let loading = state.people_asked.is_waiting();
