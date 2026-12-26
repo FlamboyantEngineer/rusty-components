@@ -25,7 +25,7 @@ use crate::{
     field::FrameState,
     picker::{PickerAvatar, PickerOption},
     strings,
-    text_field::{TextBox, TokenBox, text_box},
+    text_field::{FocusRing, TextBox, TokenBox, text_box},
     token_text::{Token, TokenLook, repair_announced, snap_caret, unquoted_runs},
 };
 
@@ -430,6 +430,8 @@ impl<'a> CommentComposer<'a> {
                         multiline: true,
                         min_rows: self.min_rows,
                         autosize: true,
+                        // No focus frame on a composer (RC-COMMENT-COMPOSER-1.1).
+                        focus_ring: FocusRing::Never,
                         tokens: tokens_on.then_some(TokenBox {
                             tokens: &tokens,
                             look: &look,

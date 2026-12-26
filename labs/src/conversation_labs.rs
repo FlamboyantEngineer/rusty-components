@@ -4463,6 +4463,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     crate::chat_lab::between_two(ui, lab);
     crate::chat_lab::group(ui, lab);
     crate::chat_lab::chrome(ui, lab);
+    crate::chat_lab::search_marks(ui, lab);
     crate::chat_lab::surfaces(ui, lab);
     crate::chat_lab::starting(ui, lab);
     crate::chat_lab::states(ui, lab);
