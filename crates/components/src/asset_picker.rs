@@ -91,7 +91,8 @@ pub struct AssetPickerResponse {
     pub search: Option<String>,
     /// Load the next page of the running search (RC-ASSET-PICKER-1.1).
     pub load_more: bool,
-    /// The key of the chosen result, if any.
+    /// The key of the chosen result, in every frame while a result is chosen; to act once, read
+    /// [`Self::inserted`].
     pub chosen: Option<String>,
     /// Insert was pressed: the chosen asset, with the details of the current results
     /// (RC-ASSET-PICKER-1.2).
@@ -161,13 +162,9 @@ impl<'a> AssetPicker<'a> {
         }
     }
 
-    /// Keeps this picker's memory apart from another's with the same label.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
-    }
-
     setters! {
+        /// Keeps this picker's memory apart from another's with the same label.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(egui::IdSalt::new(id_salt));
         /// The assets the running search found so far, its pages in order.
         results(results: &'a [AssetPickerItem]) = results;
         /// Where the search stands.
@@ -181,26 +178,18 @@ impl<'a> AssetPicker<'a> {
         /// Names what the owner searches, such as a folder: a new key searches the shown query again
         /// and clears the choice (RC-ASSET-PICKER-1.3, 1.4).
         search_key(key: impl Into<String>) = Some(key.into());
-    }
-
-    /// The pause after the last keystroke before a search, in seconds; 0.24 by default. Infinity
-    /// never searches what is typed.
-    pub fn search_delay(mut self, seconds: f64) -> Self {
-        self.search_delay = seconds.max(0.0);
-        self
-    }
-
-    /// Offers Cancel before Insert (`onCancel`).
-    pub fn cancellable(mut self, cancellable: bool) -> Self {
-        self.cancellable = cancellable;
-        self
+        /// The pause after the last keystroke before a search, in seconds; 0.24 by default. Infinity
+        /// never searches what is typed.
+        search_delay(seconds: f64) = seconds.max(0.0);
+        /// Offers Cancel before Insert (`onCancel`).
+        cancellable(cancellable: bool) = cancellable;
     }
 
     /// Draws the picker.
     pub fn show(self, ui: &mut Ui) -> AssetPickerResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(salt),
-            None => ui.make_persistent_id(("asset picker", &self.label)),
+            None => memory::own_id(ui, ("asset picker", &self.label)),
         };
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let now = ui.input(|input| input.time);
@@ -250,6 +239,7 @@ impl<'a> AssetPicker<'a> {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 let mut query = memory.query.clone();
                 let field = SearchField::new(strings::ASSET_SEARCH, &mut query)
+                    .of_view()
                     .id_salt(id.with("search"))
                     // `.ui-asset-picker__search { max-width: 320px }`.
                     .width(ui.available_width().min(320.0))
@@ -275,9 +265,12 @@ impl<'a> AssetPicker<'a> {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let theme = Theme::of(ui);
                         let status = ui.label(
-                            egui::RichText::new(strings::SEARCH_FAILED)
-                                .font(theme.font(theme.tokens.font_size, Weight::Regular))
-                                .color(theme.muted()),
+                            crate::common::rich(
+                                &theme,
+                                strings::SEARCH_FAILED,
+                                theme.font(theme.tokens.font_size, Weight::Regular),
+                            )
+                            .color(theme.muted()),
                         );
                         status.describe(&|| {
                             WidgetInfo::labeled(Role::Status, true, strings::SEARCH_FAILED)
@@ -392,6 +385,8 @@ impl<'a> AssetPicker<'a> {
                     // `grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px`.
                     .min_item_width(120.0)
                     .gap(8.0)
+                    // Every result keeps its place and name; those out of view draw nothing.
+                    .virtualized(Some(false))
                     .show(ui, &items, &mut selection, |ui, item, slot| {
                         let Some(asset) = assets.get(item.key()) else {
                             return;

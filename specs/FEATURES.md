@@ -53,6 +53,9 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
   bundle the database in any case.
 - **2.5** `persistence` keeps kept widget state (split view and dock panel sizes,
   drafts, finished tours) in egui's persisted memory, which eframe saves between runs.
+- **2.6** `picture-loader` adds `install_picture_loader` and `decode_picture`
+  (RC-PICTURE-LOADER-1). Without it a host that shows pictures installs a loader of its own; with no
+  loader at all images, avatars and comment pictures draw none.
 
 ## RC-FEATURES-3 Defaults
 
@@ -63,5 +66,6 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **3.4** `rusty-labs` has `a11y`, off by default (specs/LABS.md, Tools and process).
 
 The lint gate compiles the crate with `full`, with the defaults, without them and with each feature
-that changes its source alone; the test gate runs the tests with `full` and with no feature (`crates/components/tests/it/main.rs` names the
+that changes its source alone; the test gate runs the tests with `full` and with no feature, and
+those of saved state with `full` and `persistence` (`crates/components/tests/it/main.rs` names the
 feature of each test module).

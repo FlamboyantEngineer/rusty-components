@@ -5,8 +5,8 @@
 
 use std::fmt;
 
-use egui::{Id, Key, Modifiers, Response, RichText, Ui, WidgetInfo, vec2};
-use rusty_theme::Theme;
+use egui::{Id, Key, Modifiers, Response, Ui, WidgetInfo, vec2};
+use rusty_theme::{Theme, Weight};
 
 use crate::common::memory;
 use crate::common::{
@@ -172,21 +172,11 @@ impl<'a> ExpressionField<'a> {
         result(result: &'a ExpressionResult) = Some(result);
         /// The expression language: splits the source into tokens for highlighting.
         tokenize(tokenize: CodeTokenizer<'a>) = Some(tokenize);
-    }
-
-    /// Names, constants or references to complete at the caret.
-    pub fn completions(mut self, completions: &'a [Completion]) -> Self {
-        self.completions = Completions::Vocabulary(completions);
-        self
-    }
-
-    /// A source that completes at the caret.
-    pub fn completion_source(mut self, source: CodeCompletionSource<'a>) -> Self {
-        self.completions = Completions::Source(source);
-        self
-    }
-
-    setters! {
+        /// Names, constants or references to complete at the caret.
+        completions(completions: &'a [Completion]) = Completions::Vocabulary(completions);
+        /// A source that completes at the caret.
+        completion_source(source: CodeCompletionSource<'a>) => completions =
+            Completions::Source(source);
         /// Problems the host found in the source, marked where they are; they never change the
         /// field's validity.
         diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;
@@ -201,16 +191,13 @@ impl<'a> ExpressionField<'a> {
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> ExpressionFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> ExpressionFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let salt = egui::IdSalt::new(("expression-field", salt));
         let enabled = self.options.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| {
-            field
-                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
-                .inner
-        })
-        .inner
+        field
+            .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+            .inner
     }
 
     fn control(
@@ -254,6 +241,7 @@ impl<'a> ExpressionField<'a> {
                     .label(options.label.clone())
                     .size(options.size)
                     .multiline(false)
+                    .of_control_height()
                     .line_numbers(false)
                     .submits(true)
                     .read_only(options.read_only)
@@ -272,7 +260,8 @@ impl<'a> ExpressionField<'a> {
                 let start = ui.cursor().min.x;
                 if let Some(unit) = &unit {
                     // `.ui-expression-field__unit`: muted.
-                    ui.label(RichText::new(unit).color(theme.muted()));
+                    let font = theme.control_font(options.size, Weight::Regular);
+                    ui.label(crate::common::rich(&theme, unit, font).color(theme.muted()));
                 }
                 if let Some(actions) = actions {
                     // `.ui-expression-field__actions`: `gap: 4px`.
@@ -327,6 +316,8 @@ impl<'a> ExpressionField<'a> {
         );
 
         if let Some(result) = result {
+            // `.ui-expression-field .ui-field__control { gap: 4px 6px }`.
+            ui.add_space(4.0);
             // The result describes the editor.
             let shown = show_result(ui, &theme, context.id, result, value);
             accesskit_node(ui.ctx(), context.control_id, &mut |node| {
@@ -394,9 +385,8 @@ fn show_result(
     };
     let text = result.text();
     // `.ui-expression-field__result`: monospace, `--ref-font-size-sm`, wrapping anywhere.
-    let mut rich = RichText::new(text)
-        .font(theme.mono(theme.tokens.font_size_sm))
-        .color(color);
+    let mut rich =
+        crate::common::rich(theme, text, theme.mono(theme.tokens.font_size_sm)).color(color);
     if stale {
         rich = rich.strikethrough();
     }

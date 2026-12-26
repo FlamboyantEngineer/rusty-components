@@ -53,8 +53,8 @@ fn single(build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static) -> Harness<'st
 }
 
 fn type_into(harness: &mut Harness<'_, Picks>, text: &str) {
-    harness.focus(Role::ComboBox, "Fruit").run();
-    harness.type_in(Role::ComboBox, "Fruit", text).run();
+    harness.focus(Role::EditableComboBox, "Fruit").run();
+    harness.type_in(Role::EditableComboBox, "Fruit", text).run();
 }
 
 // RC-COMBOBOX-1.1, RC-COMBOBOX-2.2: the input is a combobox named by its label; typing opens a
@@ -62,14 +62,14 @@ fn type_into(harness: &mut Harness<'_, Picks>, text: &str) {
 #[test]
 fn typing_filters_the_options() {
     let mut harness = single(|combobox| combobox);
-    let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
+    let input = harness.get_by_role_and_label(Role::EditableComboBox, "Fruit");
     assert_eq!(input.accesskit_node().data().is_expanded(), Some(false));
     type_into(&mut harness, "AP");
     assert_eq!(
         names_of(&harness, Role::ListBoxOption),
         ["Apple", "Apricot"]
     );
-    let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
+    let input = harness.get_by_role_and_label(Role::EditableComboBox, "Fruit");
     assert_eq!(input.accesskit_node().data().is_expanded(), Some(true));
     assert_eq!(
         harness.state().opens,
@@ -246,6 +246,7 @@ fn multiple_combobox_shows_chips() {
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().values, ["pear", "cherry"]);
     assert!(harness.state().open);
+    assert_eq!(harness.state().changes, [ComboboxChangeReason::Select]);
     harness.click(Role::Button, "Remove Pear").run();
     assert_eq!(harness.state().values, ["cherry"]);
     assert_eq!(
@@ -356,7 +357,7 @@ fn inline_completion_follows_every_key() {
 #[test]
 fn inline_completion_waits_for_a_composition() {
     let mut harness = completing(&["kiwi"]);
-    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.focus(Role::EditableComboBox, "Fruit").run();
     for composed in ["k", "ki", "kiw"] {
         harness.event(preedit(composed));
         harness.run();
@@ -447,7 +448,7 @@ fn holding(
 
 /// Replaces the input's text by `text`.
 fn retype(harness: &mut Harness<'_, Picks>, text: &str) {
-    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.focus(Role::EditableComboBox, "Fruit").run();
     harness.press_with(Modifiers::COMMAND, Key::A).run();
     type_into(harness, text);
 }
@@ -492,7 +493,7 @@ fn opening_shows_the_chosen_option() {
     harness.click(Role::Button, "Show suggestions").run();
     harness.run();
     assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
-    let input = harness.rect_of(Role::ComboBox, "Fruit");
+    let input = harness.rect_of(Role::EditableComboBox, "Fruit");
     let row = harness.rect_of(Role::ListBoxOption, "Item 30");
     // The list scrolls within 320 px below the field.
     assert!(row.top() > input.bottom(), "{row:?} below {input:?}");
@@ -504,7 +505,7 @@ fn opening_shows_the_chosen_option() {
     assert_eq!(highlighted(&harness).as_deref(), Some("Item 31"));
 
     let mut harness = holding("o30", build);
-    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.focus(Role::EditableComboBox, "Fruit").run();
     harness.press(Key::ArrowDown).run();
     assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
 }
@@ -558,7 +559,7 @@ fn the_list_floats_under_the_field_in_a_raised_panel() {
     harness.click(Role::Button, "Show suggestions").run();
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let input = harness.rect_of(Role::ComboBox, "Fruit");
+    let input = harness.rect_of(Role::EditableComboBox, "Fruit");
     let rects = painted_rects(&harness.output().shapes);
     let field = rects
         .iter()
@@ -678,8 +679,8 @@ fn a_read_only_combobox_takes_focus_and_keeps_its_text() {
     let mut harness = single(|combobox| combobox.read_only(true));
     harness.state_mut().value = Some("pear".to_owned());
     harness.run();
-    harness.focus(Role::ComboBox, "Fruit").run();
-    let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
+    harness.focus(Role::EditableComboBox, "Fruit").run();
+    let input = harness.get_by_role_and_label(Role::EditableComboBox, "Fruit");
     assert!(input.is_focused());
     harness.press_with(Modifiers::COMMAND, Key::A).run();
     harness.event(Event::Copy);
@@ -763,7 +764,7 @@ fn rc_combobox_1_2_size_and_width() {
         );
         harness.run();
         let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
-        let input = harness.rect_of(Role::ComboBox, "Fruit");
+        let input = harness.rect_of(Role::EditableComboBox, "Fruit");
         (frame_around(&harness, input), tokens)
     };
     let (md, tokens) = frame(None, None);
@@ -783,9 +784,9 @@ fn rc_combobox_1_2_size_and_width() {
 // RC-COMBOBOX-4.3: `highlight_matches` marks the typed terms in the labels.
 #[test]
 fn rc_combobox_4_3_typed_terms_are_marked() {
-    let marks = |highlight: bool| {
+    let marks = |highlight: bool, typed: &str| {
         let mut harness = single(move |combobox| combobox.highlight_matches(highlight));
-        type_into(&mut harness, "ap");
+        type_into(&mut harness, typed);
         harness
             .output()
             .shapes
@@ -815,8 +816,10 @@ fn rc_combobox_4_3_typed_terms_are_marked() {
             })
             .collect::<Vec<String>>()
     };
-    assert_eq!(marks(true), ["Ap"]);
-    assert_eq!(marks(false), Vec::<String>::new());
+    assert_eq!(marks(true, "ap"), ["Ap"]);
+    assert_eq!(marks(false, "ap"), Vec::<String>::new());
+    // Accents count no more than in the filter that kept the option.
+    assert_eq!(marks(true, "äp"), ["Ap"]);
 }
 
 // RC-COMBOBOX-5.5: `list_header` draws controls above the list, above a rule.
@@ -881,7 +884,7 @@ fn rc_combobox_5_6_locking_closes_the_list_once() {
 #[test]
 fn rc_combobox_6_1_open_reasons_include_focus_and_dismiss() {
     let mut harness = lockable(rusty_components::MenuTrigger::Focus);
-    harness.focus(Role::ComboBox, "Fruit").run();
+    harness.focus(Role::EditableComboBox, "Fruit").run();
     harness.press(Key::Escape).run();
     assert_eq!(
         harness.state().picks.opens,
@@ -947,4 +950,132 @@ fn a_held_remove_button_draws_its_disc() {
     harness.event(press(false));
     harness.run();
     assert!(harness.state().values.is_empty(), "letting go removes it");
+}
+
+// RC-COMBOBOX-1.1: the input is a combobox one types into, whose text, caret and selection
+// assistive technology reads as a text field's.
+#[test]
+fn assistive_technology_reads_the_typed_text() {
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "pe");
+    let input = harness.get_by_role_and_label(Role::EditableComboBox, "Fruit");
+    let node = input.accesskit_node();
+    assert!(node.is_text_input());
+    assert!(node.supports_text_ranges());
+    assert_eq!(node.value().as_deref(), Some("pe"));
+}
+
+// RC-COMBOBOX-2.5: custom text the host brings in stays when the reader only passes through the
+// field, also when it is read-only.
+#[test]
+fn custom_text_of_the_host_stays_when_the_reader_passes_through() {
+    for read_only in [false, true] {
+        for key in [Key::Tab, Key::Escape] {
+            let mut harness = Harness::new_ui_state(
+                move |ui, picks: &mut Picks| {
+                    let mut text = std::mem::take(&mut picks.text);
+                    let response = Combobox::single("fruit", &mut picks.value)
+                        .label("Fruit")
+                        .default_items(fruits())
+                        .allows_custom_value(true)
+                        .read_only(read_only)
+                        .input_value(&mut text)
+                        .show(ui);
+                    record(picks, &response);
+                },
+                Picks {
+                    text: "Custom words".to_owned(),
+                    ..Picks::default()
+                },
+            );
+            harness.focus(Role::EditableComboBox, "Fruit").run();
+            harness.press(key).run();
+            let picks = harness.state();
+            assert_eq!(picks.text, "Custom words", "{key:?}, {read_only}");
+            assert_eq!(picks.inputs, [], "{key:?}, {read_only}");
+        }
+    }
+}
+
+// RC-COMBOBOX-3.7: a value that came from the host keeps its name once its option was listed, as
+// a pick does, when a search no longer lists it.
+#[test]
+fn a_value_of_the_host_keeps_its_name_through_a_search() {
+    let list = |text: &str| {
+        let text = text.to_lowercase();
+        let mut listed = fruits();
+        listed.retain(|option| option.label.to_lowercase().contains(&text));
+        listed
+    };
+    let mut harness = Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response = Combobox::single("fruit", &mut picks.value)
+                .label("Fruit")
+                .items(list(&picks.text))
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            value: Some("pear".to_owned()),
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    assert_eq!(harness.state().text, "Pear");
+    retype(&mut harness, "ma");
+    assert_eq!(names_of(&harness, Role::ListBoxOption), ["Mango"]);
+    harness.press(Key::Escape).run();
+    assert_eq!(harness.state().text, "Pear");
+    assert_eq!(harness.state().value.as_deref(), Some("pear"));
+
+    let mut harness = Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response = Combobox::multiple("fruit", &mut picks.values)
+                .label("Fruit")
+                .items(list(&picks.text))
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: vec!["pear".to_owned()],
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    type_into(&mut harness, "ma");
+    assert_eq!(names_of(&harness, Role::ListBoxOption), ["Mango"]);
+    assert!(harness.shows(Role::Button, "Remove Pear"));
+}
+
+// RC-COMBOBOX-2.5: a value the host sets after the reader left custom text shows its label, and
+// stays when the reader passes through the field.
+#[test]
+fn a_value_the_host_sets_takes_the_place_of_custom_text() {
+    let mut harness = single(|combobox| combobox.allows_custom_value(true));
+    type_into(&mut harness, "zz");
+    harness.press(Key::Tab).run();
+    assert_eq!(harness.state().text, "zz");
+    harness.state_mut().value = Some("pear".to_owned());
+    harness.run();
+    assert_eq!(harness.state().text, "Pear");
+    harness.focus(Role::EditableComboBox, "Fruit").run();
+    harness.press(Key::Tab).run();
+    assert_eq!(harness.state().text, "Pear");
+    assert_eq!(harness.state().value.as_deref(), Some("pear"));
+    assert_eq!(harness.state().changes, []);
+}
+
+// RC-COMBOBOX-2.2, RC-COMBOBOX-6.1: deleting the whole text of a single combobox clears its
+// choice, once.
+#[test]
+fn deleting_the_text_clears_the_choice() {
+    let mut harness = holding("pear", |combobox| combobox);
+    harness.focus(Role::EditableComboBox, "Fruit").run();
+    harness.press(Key::End).run();
+    for left in [Some("pear"), Some("pear"), Some("pear"), None] {
+        harness.press(Key::Backspace).run();
+        assert_eq!(harness.state().value.as_deref(), left);
+    }
+    assert_eq!(harness.state().text, "");
+    assert_eq!(harness.state().changes, [ComboboxChangeReason::Clear]);
 }

@@ -2,12 +2,13 @@
 //! quick actions (RC-DATE-TIME-FIELD-2, RC-DATE-TIME-FIELD-3; `labs/reference/date-time-field.css`).
 
 use egui::{
-    Context, Id, Key, Modifiers, Order, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    Context, Id, Key, Modifiers, Order, Rect, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo,
+    accesskit::Role, layers::ShapeIdx, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
+use crate::common::keys::take_exact;
 use crate::common::part::str_part;
 use crate::{
     Button, Date, Glyph, Placement, Variant,
@@ -87,6 +88,20 @@ pub(crate) fn page_header(
     .inner
 }
 
+/// `repeating-linear-gradient(135deg, transparent 0 4px, <color> 4px 5px)` over a square day: a
+/// 1 px line every 5 px along the diagonal. The last one, in the rounded corner, is left out.
+fn hatch(day: Rect, stroke: Stroke) -> impl Iterator<Item = Shape> {
+    let side = day.width();
+    (0_u8..)
+        .map(|line| (f32::from(line) * 5.0 + 4.5) * std::f32::consts::SQRT_2)
+        .take_while(move |along| *along < 2.0 * side - 3.0)
+        .map(move |along| {
+            let (far, near) = (along.min(side), (along - side).max(0.0));
+            let ends = [vec2(near, far), vec2(far, near)];
+            Shape::line_segment(ends.map(|end| day.min + end), stroke)
+        })
+}
+
 /// What the calendar is given.
 pub(crate) struct Calendar<'a> {
     pub id: Id,
@@ -111,6 +126,8 @@ pub(crate) struct Calendar<'a> {
     pub disabled: bool,
     /// Whether a day can be picked. A day within the bounds that cannot still takes focus.
     pub allowed: &'a dyn Fn(Date) -> bool,
+    /// The days the application refuses, such as weekends, which are faded and hatched.
+    pub unavailable: Option<&'a dyn Fn(Date) -> bool>,
     /// While a range is being chosen: its first day and the span the other end can reach.
     pub picking: Option<(Date, Date, Date)>,
     /// Days chosen one by one (a multi date field's set).
@@ -204,11 +221,9 @@ impl Calendar<'_> {
 
     /// The presets, the header, the grid and the actions.
     fn body(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
-        ui.horizontal_top(|ui| {
+        let row = ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            if !self.presets.is_empty() {
-                self.presets_column(ui, theme, shown);
-            }
+            let presets = (!self.presets.is_empty()).then(|| self.presets_column(ui, theme, shown));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 self.header(ui, theme, shown);
@@ -232,11 +247,22 @@ impl Calendar<'_> {
                     });
                 }
             });
+            presets
         });
+        if let Some((rule, presets)) = row.inner {
+            // `padding-inline-end: 8px; border-inline-end: 1px`, both rows of the grid high.
+            let shape = Shape::vline(
+                presets.right() + 4.0,
+                presets.top()..=row.response.rect.bottom(),
+                Stroke::new(1.0, theme.border()),
+            );
+            ui.painter().set(rule, shape);
+        }
     }
 
-    /// `.ui-date-time-field__presets`: a column of ghost buttons with a rule after it.
-    fn presets_column(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
+    /// `.ui-date-time-field__presets`: a column of ghost buttons. Answers the slot for the rule
+    /// after it, which is as high as the calendar beside it, and the column's place.
+    fn presets_column(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) -> (ShapeIdx, Rect) {
         // As wide as the longest label with a small button's padding.
         let font = theme.control_font(Size::Sm, Weight::Regular);
         let width = self
@@ -266,14 +292,9 @@ impl Calendar<'_> {
                 }
             },
         );
-        let rect = column.response.rect;
-        // `padding-inline-end: 8px; border-inline-end: 1px`.
-        ui.painter().vline(
-            rect.right() + 4.0,
-            rect.top()..=ui.max_rect().bottom().max(rect.bottom()),
-            Stroke::new(1.0, theme.border()),
-        );
+        let rule = ui.painter().add(Shape::Noop);
         ui.add_space(1.0);
+        (rule, column.response.rect)
     }
 
     /// `.ui-date-time-field__calendar-header`: previous, the month heading, next. A page
@@ -342,6 +363,9 @@ impl Calendar<'_> {
             let outside = date.month_start(0) != first;
             let reachable = first_day <= date && date <= last_day;
             let enabled = (self.allowed)(date) && reachable;
+            let refused = reachable
+                && !self.disabled
+                && self.unavailable.is_some_and(|refuses| refuses(date));
             let id = day_id(self.id, date);
             let sense = match (enabled, date == shown.focus && !self.disabled) {
                 (true, true) => Sense::click(),
@@ -383,14 +407,14 @@ impl Calendar<'_> {
                         (Key::ArrowUp, -7),
                         (Key::ArrowDown, 7),
                     ] {
-                        if input.consume_key(Modifiers::NONE, key) {
+                        if take_exact(input, Modifiers::NONE, key) {
                             step = Some(date.add_days(days));
                         }
                     }
-                    if input.consume_key(Modifiers::NONE, Key::PageUp) {
+                    if take_exact(input, Modifiers::NONE, Key::PageUp) {
                         step = Some(date.add_months(-1));
                     }
-                    if input.consume_key(Modifiers::NONE, Key::PageDown) {
+                    if take_exact(input, Modifiers::NONE, Key::PageDown) {
                         step = Some(date.add_months(1));
                     }
                     step
@@ -405,12 +429,18 @@ impl Calendar<'_> {
             let painter = ui.painter();
             let corner = rusty_theme::radius(tokens.radius_sm);
             let ends_filled = selected && (!self.range || end);
+            // `[data-outside-month], [data-unavailable] { opacity: var(--ref-disabled-opacity) }`;
+            // a day a range cannot reach is muted alone.
+            let fade = |color| theme.faded(color, !outside && !refused);
             if ends_filled {
-                painter.rect_filled(rect, corner, theme.accent());
+                painter.rect_filled(rect, corner, fade(theme.accent()));
             } else if selected {
-                painter.rect_filled(rect, corner, theme.selected());
+                painter.rect_filled(rect, corner, fade(theme.selected()));
             } else if response.hovered() && enabled {
-                painter.rect_filled(rect, corner, theme.hover());
+                painter.rect_filled(rect, corner, fade(theme.hover()));
+            }
+            if refused && !outside {
+                painter.extend(hatch(rect, Stroke::new(1.0, fade(theme.border()))));
             }
             let today = self.today == Some(date);
             let color = if ends_filled {
@@ -420,6 +450,7 @@ impl Calendar<'_> {
             } else {
                 theme.text()
             };
+            let color = fade(color);
             let text = galley(
                 ui,
                 date.ymd().2.to_string(),

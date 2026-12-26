@@ -7,7 +7,6 @@ mod body;
 mod format;
 
 use crate::common::access::accesskit_node;
-use crate::common::focus_within;
 use crate::common::memory;
 use crate::{chat_activity::Choice, common::setters};
 use egui::{
@@ -18,7 +17,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     AnimatedGlyph, Badge, ChatToolKind, Glyph, Size, Spinner, Tone,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, paint_focus_inset},
     glyph::animated::is_reduced_motion,
     strings,
 };
@@ -57,15 +56,6 @@ impl ToolCallStatus {
             Self::Denied => "denied",
             Self::Cancelled => "cancelled",
         }
-    }
-
-    /// The call is still at work or waits: pending, running or asking.
-    #[must_use]
-    pub fn is_active(self) -> bool {
-        matches!(
-            self,
-            Self::Pending | Self::Running | Self::ApprovalRequested
-        )
     }
 }
 
@@ -286,12 +276,11 @@ impl<'a> ChatToolCall<'a> {
         let mut own = kept.choice;
         let choice = own.follow(self.choice, self.default_expanded);
         let pending = data.approval_pending();
-        let ctx = ui.ctx().clone();
         // egui drops focus on Escape before the pass: read it against last frame's focus too.
-        let focus_in_card = kept.focus_inside || focus_within(&ctx, kept.rect);
+        let focus_in_card = kept.focus_inside || crate::focus::inside(ui, kept.rect);
         let mut keys = approval::Keys::default();
         if pending && focus_in_card {
-            keys = approval::Keys::read(ui, self.approve, self.deny, kept.reason.is_some());
+            keys = approval::Keys::read(ui, id, (self.approve, self.deny), kept.reason.is_some());
         }
         if !pending {
             kept.reason = None;
@@ -361,7 +350,7 @@ impl<'a> ChatToolCall<'a> {
                     };
                     // The approval keeps its own colors inside a muted trace panel.
                     ui.visuals_mut().override_text_color = None;
-                    let held = kept.held && focus_within(&ctx, kept.approval);
+                    let held = kept.held && crate::focus::inside(ui, kept.approval);
                     let shown = approval::show(
                         ui, id, data, &label, approval, actions, &mut kept, keys, held,
                     );
@@ -377,7 +366,7 @@ impl<'a> ChatToolCall<'a> {
             })
         });
         kept.rect = Some(shown.inner.response.rect);
-        kept.focus_inside = focus_within(&ctx, kept.rect);
+        kept.focus_inside = crate::focus::inside(ui, kept.rect);
         let toggled = (open != before).then_some(open);
         if let Some(open) = toggled {
             *choice = Some(open);
@@ -430,7 +419,7 @@ fn accessible_name(data: &ToolCallData, label: &str) -> String {
 /// The status glyph's look: a glyph or the spinner, in a color.
 enum StatusMark {
     Glyph(Glyph),
-    Letter(char),
+    Letter(String),
     Spinner,
     Animated(AnimatedGlyph),
     /// The first frame of an animated glyph: a succeeded call's kind glyph (RC-GLYPH-3.5).
@@ -450,11 +439,8 @@ fn status_mark(data: &ToolCallData, glyph: Option<Glyph>, animates: bool) -> Sta
             (Some(glyph), _) => StatusMark::Glyph(glyph),
             (None, ChatToolKind::Other) => {
                 let from = data.source.as_deref().unwrap_or(&data.name);
-                from.chars()
-                    .find(|ch| ch.is_alphanumeric())
-                    .map_or(StatusMark::Still(AnimatedGlyph::Wrench), |ch| {
-                        StatusMark::Letter(ch.to_uppercase().next().unwrap_or(ch))
-                    })
+                crate::people::leading_letter(from)
+                    .map_or(StatusMark::Still(AnimatedGlyph::Wrench), StatusMark::Letter)
             }
             (None, kind) => StatusMark::Still(kind.animated_glyph()),
         },
@@ -489,11 +475,28 @@ fn paint_mark(ui: &Ui, mark: &StatusMark, rect: Rect, color: Color32) {
             ui.painter().text(
                 boxed.center(),
                 Align2::CENTER_CENTER,
-                letter.to_string(),
+                letter,
                 theme.font(13.0 * unit, Weight::Strong),
                 color,
             );
         }
+    }
+}
+
+/// The color of a trigger's label.
+fn trigger_color(theme: &Theme, status: ToolCallStatus, row: bool, hovered: bool) -> Color32 {
+    if row {
+        return if hovered { theme.text() } else { theme.muted() };
+    }
+    // `.ui-trace__line { color: var(--ref-muted) }`; the step under way and a failed one read in
+    // the card's own color.
+    match status {
+        ToolCallStatus::Running | ToolCallStatus::Failed => theme.text(),
+        ToolCallStatus::Pending
+        | ToolCallStatus::ApprovalRequested
+        | ToolCallStatus::Succeeded
+        | ToolCallStatus::Denied
+        | ToolCallStatus::Cancelled => theme.muted(),
     }
 }
 
@@ -518,17 +521,14 @@ fn trigger(
     let tokens = theme.tokens;
     let id = ui.scope_id().with("trigger");
     let hovered = ui.ctx().read_response(id).is_some_and(|r| r.hovered());
-    let text_color = if row && !hovered {
-        theme.muted()
+    let text_color = trigger_color(&theme, data.status, row, hovered);
+    // A card's trigger is a disclosure's heading: the page's size, strong.
+    let (size, label_weight, gap_before) = if row {
+        (tokens.font_size_sm, Weight::Regular, 0.0)
     } else {
-        theme.text()
+        // `.ui-chat-tool-call__summary > * + * { margin-inline-start: 4px }`, beside the space.
+        (tokens.font_size, Weight::Strong, 4.0)
     };
-    let size = if row {
-        tokens.font_size_sm
-    } else {
-        tokens.font_size_md
-    };
-    let label_weight = if row { Weight::Regular } else { Weight::Medium };
     let quiet = theme.font(tokens.font_size_sm, Weight::Medium);
     let finished = matches!(
         data.status,
@@ -537,7 +537,11 @@ fn trigger(
     let mut job = LayoutJob::default();
     let append = |job: &mut LayoutJob, text: &str, font: FontId, color: Color32| {
         if !job.text.is_empty() {
-            job.append(" ", 0.0, egui::TextFormat::simple(font.clone(), color));
+            job.append(
+                " ",
+                gap_before,
+                egui::TextFormat::simple(font.clone(), color),
+            );
         }
         job.append(text, 0.0, egui::TextFormat::simple(font, color));
     };
@@ -665,13 +669,13 @@ fn trigger(
         );
     }
     if focus_visible(&response) {
-        let halo = if row { rect } else { rect.shrink(2.0) };
-        paint_focus_halo(
-            ui.painter(),
-            halo,
-            rusty_theme::radius(tokens.radius_sm),
-            &theme,
-        );
+        let paint = if row {
+            paint_focus_halo
+        } else {
+            paint_focus_inset
+        };
+        let corner = rusty_theme::radius(tokens.radius_sm);
+        paint(ui.painter(), rect, corner, &theme);
     }
     ui.allocate_rect(
         Rect::from_min_max(
@@ -768,7 +772,7 @@ mod glyph_tests {
         );
         assert!(matches!(
             status_mark(&succeeded(ChatToolKind::Other), None, true),
-            StatusMark::Letter('T')
+            StatusMark::Letter(letter) if letter == "T"
         ));
         let nameless = ToolCallData {
             kind: ChatToolKind::Other,

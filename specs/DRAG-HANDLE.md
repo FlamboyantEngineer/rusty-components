@@ -16,3 +16,7 @@ Reference: ui-components `specs/DRAG-HANDLE.md`, `labs/reference/drag-handle.css
   what scrolls, or past it, scrolls it that way, faster the nearer it is: rows up and down, a
   board sideways. A list or table row, or a card or column held at the top or bottom of a scroll area around it
   scrolls that area up or down the same way. It stops at the end of the content.
+
+ui-components' rule for text controls and column edges inside draggable rows (UIC-DRAG-HANDLE-2.3)
+has no counterpart: egui gives a press to the control under it, so dragging in a text box or on a
+column's edge never moves the row.

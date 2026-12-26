@@ -6,8 +6,9 @@ use crate::common::{
     setters,
 };
 use egui::{
-    Align2, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior,
-    Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
+    Align2, Color32, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup,
+    PopupCloseBehavior, Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget,
+    WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, MenuState, SubMenu},
     pos2,
     text::LayoutJob,
@@ -18,7 +19,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, Glyph, Tone, Variant,
     common::{focus_visible, galley, overlay_frame, paint_focus_inset, rove},
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    fit::{TYPEAHEAD_PAUSE, Typeahead},
     overlay::keeper,
     overlay::{focus_moved_out, out_of_sight},
 };
@@ -34,6 +35,8 @@ pub struct MenuItem {
     glyph: Option<Glyph>,
     shortcut: Option<String>,
     checked: Option<bool>,
+    /// An option of a list one is chosen from, whose check says which: not a checkbox of a menu.
+    option: bool,
     tone: Tone,
     submenu: bool,
     inset: bool,
@@ -67,6 +70,7 @@ impl MenuItem {
             end_badge: None,
             focusable_disabled: false,
             check_at_end: false,
+            option: false,
         }
     }
 
@@ -125,6 +129,12 @@ impl MenuItem {
     fn submenu(mut self) -> Self {
         self.submenu = true;
         self
+    }
+
+    /// The row of a [`Select`]'s list, whose current one is `chosen`.
+    fn option(mut self, chosen: bool) -> Self {
+        self.option = true;
+        self.checked(chosen)
     }
 }
 
@@ -194,18 +204,18 @@ impl MenuItem {
                 theme.font(tokens.font_size_sm, Weight::Regular),
             )
         });
-        let end_text = self
+        let shortcut = self
             .shortcut
             .as_ref()
-            .map(|written| crate::common::chord::chord_text(ui.ctx(), written))
-            .or_else(|| self.trailing.clone())
-            .map(|text| {
-                galley(
-                    ui,
-                    text.as_str(),
-                    theme.font(tokens.font_size_xs, Weight::Regular),
-                )
-            });
+            .map(|written| crate::common::chord::chord_text(ui.ctx(), written));
+        let trailing = self.trailing.as_ref().filter(|_| shortcut.is_none());
+        let end_text = shortcut.as_ref().or(trailing).map(|text| {
+            galley(
+                ui,
+                text.as_str(),
+                theme.font(tokens.font_size_xs, Weight::Regular),
+            )
+        });
         // A checkable row with a glyph keeps both: the check, then the glyph (RC-MENU-2.4).
         let lead_check = self.checked.is_some() && !self.check_at_end;
         let both = self.glyph.is_some() && lead_check;
@@ -242,16 +252,33 @@ impl MenuItem {
         let rect = response.rect;
         widget_info(&response, &|| {
             let role = match self.checked {
+                Some(_) if self.option => Role::ListBoxOption,
                 Some(_) => Role::MenuItemCheckBox,
                 None => Role::MenuItem,
             };
             let mut info = WidgetInfo::labeled(role, enabled, self.label.text());
-            info.selected = self.checked;
+            info.selected = self.checked.filter(|_| !self.option);
             info
         });
-        if let Some(description) = &self.description {
+        if self.option {
             accesskit_node(ui.ctx(), response.id, &mut |node| {
-                node.set_description(description.clone());
+                node.set_selected(self.checked == Some(true));
+            });
+        }
+        let described: Vec<&str> = self
+            .description
+            .iter()
+            .chain(trailing)
+            .map(String::as_str)
+            .collect();
+        if shortcut.is_some() || !described.is_empty() {
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                if let Some(shortcut) = &shortcut {
+                    node.set_keyboard_shortcut(shortcut.as_str());
+                }
+                if !described.is_empty() {
+                    node.set_description(described.join(" "));
+                }
             });
         }
         let level = Level::of(ui);
@@ -662,7 +689,6 @@ impl Level {
         typeahead.step(
             ui,
             TYPEAHEAD_PAUSE,
-            TypeaheadFold::Lowercase,
             at.or(hovered).unwrap_or(count - 1),
             count,
             |index| rows.get(index).map(|row| row.label.as_str()),
@@ -1283,7 +1309,11 @@ fn show_context_dyn(
     show_popup(trigger, true, popup, &mut |ui| {
         ui.set_min_width(180.0);
         ui.set_max_height(room);
-        scrolling_rows(ui, (room, 180.0), Some(level), Size::Md, content);
+        scrolling_rows(ui, (room, 180.0), Some(level), Size::Md, &mut |menu| {
+            // Until its rows' owner names it.
+            name_menu(menu, crate::strings::CONTEXT_MENU);
+            content(menu);
+        });
     })
 }
 
@@ -1392,12 +1422,15 @@ pub(crate) fn pointer_context_menu<R>(
 }
 
 /// Names a menu for assistive technology; called while its rows are drawn.
-#[cfg(feature = "conversation")]
 pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
+    describe_menu(menu, &mut |node| node.set_label(label));
+}
+
+/// Writes on a menu's own node: the popup's, around the frame and the scroll area its rows are in.
+fn describe_menu(menu: &mut Menu<'_>, write: &mut dyn FnMut(&mut egui::accesskit::Node)) {
     let ui = menu.ui();
-    // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
     if let Some(menu) = ui.stack().iter().find(|ui| ui.kind() == Some(UiKind::Menu)) {
-        accesskit_node(ui.ctx(), menu.unique_id, &mut |node| node.set_label(label));
+        accesskit_node(ui.ctx(), menu.unique_id, write);
     }
 }
 
@@ -1492,6 +1525,9 @@ impl Menubar {
         let bar_id = ui.next_auto_id().with("menubar");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                node.set_role(Role::MenuBar);
+            });
             let roves = rove::begin(ui, bar_id, rove::Rove { wraps: true });
             let mut bar = MenubarUi {
                 ui,
@@ -1584,6 +1620,9 @@ impl MenubarUi<'_> {
         }
         let inner = show_menu(ui, trigger, popup, Size::Md, 180.0, content);
         trigger.describe(popup_id);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_role(Role::MenuItem);
+        });
         if inner.is_some() {
             memory::store(ui.ctx(), self.bar_id, popup_id);
         }
@@ -1601,7 +1640,7 @@ pub struct Select<'a, T: PartialEq + Clone> {
     width: Option<f32>,
     placeholder: String,
     label: Option<String>,
-    invalid: bool,
+    edge: Option<Color32>,
     read_only: bool,
 }
 
@@ -1621,7 +1660,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             width: None,
             placeholder: "Select…".to_owned(),
             label: None,
-            invalid: false,
+            edge: None,
             read_only: false,
         }
     }
@@ -1630,7 +1669,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         /// The control size.
         size(size: Size) = size;
         /// The button's width; the widest option's by default, so picking never resizes it.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Names the dropdown for assistive technology, which reads the current option as its value; by
         /// default the option is the name too (RC-SELECT-1.5).
         label(label: impl Into<String>) = Some(label.into());
@@ -1638,9 +1677,9 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         placeholder(placeholder: impl Into<String>) = placeholder.into();
     }
 
-    /// Borders the button in danger, as the field around it shows an error.
-    pub(crate) fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
+    /// Borders the button in the tone of the field around it, instead of its own.
+    pub(crate) fn edge(mut self, edge: Option<Color32>) -> Self {
+        self.edge = edge;
         self
     }
 
@@ -1652,7 +1691,8 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
 }
 
 impl<T: PartialEq + Clone> Widget for Select<'_, T> {
-    fn ui(self, ui: &mut Ui) -> Response {
+    fn ui(mut self, ui: &mut Ui) -> Response {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let popup_id = ui.next_auto_id().with("popup");
@@ -1695,8 +1735,8 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
                 theme.surface()
             };
             let fade = |color| theme.faded(color, enabled);
-            let border = if self.invalid {
-                tokens.danger.color()
+            let border = if let Some(edge) = self.edge {
+                edge
             } else if open {
                 theme.focus()
             } else {
@@ -1740,8 +1780,12 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
         let popup = Popup::menu(&response);
         let picked = show_menu(ui, trigger, popup, size, rect.width(), |menu| {
             let mut picked = None;
+            describe_menu(menu, &mut |node| {
+                node.set_role(Role::ListBox);
+                node.set_label(self.label.as_deref().unwrap_or(shown));
+            });
             for (value, label) in &self.options {
-                let row = menu.add(MenuItem::new(label.as_str()).checked(value == self.current));
+                let row = menu.add(MenuItem::new(label.as_str()).option(value == self.current));
                 if row.clicked() {
                     picked = Some(value.clone());
                 }
@@ -1750,6 +1794,9 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
         })
         .and_then(|inner| inner.inner);
         trigger.describe(popup_id);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_has_popup(egui::accesskit::HasPopup::Listbox);
+        });
         if let Some(value) = picked
             && *self.current != value
         {

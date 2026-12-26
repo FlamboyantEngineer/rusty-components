@@ -12,7 +12,7 @@ use super::{
     ColumnFilterValue, SortDescriptor, Table, TableColumn, TableState,
     filter::column_filter_matches, rows::sort_order, tree::Forest,
 };
-use crate::{MatchOptions, TextMatchQuery};
+use crate::text_match::text_filter;
 
 /// Everything the order depends on besides the rows themselves.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,29 +92,23 @@ fn order_afresh<'a, T>(
     forest
         .roots
         .retain(|at| !pinned_top.contains(at) && !pinned_bottom.contains(at));
-    if table.filterable && !table.owner_filters {
-        let query = TextMatchQuery::with_options(
-            &state.query,
-            MatchOptions {
-                match_words: false,
-                ignore_accents: true,
-            },
-        );
-        if !query.terms().is_empty() {
-            forest.retain(|row| {
-                let parts: Vec<String> = table
-                    .columns
-                    .iter()
-                    .filter_map(|column| column.text_of(row))
-                    .collect();
-                let text = if parts.is_empty() {
-                    (table.key)(row)
-                } else {
-                    parts.join(" ")
-                };
-                query.matches(&text)
-            });
-        }
+    if table.filterable
+        && !table.owner_filters
+        && let Some(holds) = text_filter(&state.query)
+    {
+        forest.retain(|row| {
+            let parts: Vec<String> = table
+                .columns
+                .iter()
+                .filter_map(|column| column.text_of(row))
+                .collect();
+            let text = if parts.is_empty() {
+                (table.key)(row)
+            } else {
+                parts.join(" ")
+            };
+            holds(&text)
+        });
     }
     if !table.owner_filters && !state.filters.is_empty() {
         // Column filters apply while their column is in the table (RC-TABLE-2.8).

@@ -14,10 +14,10 @@ use crate::{
         focus_visible, galley,
         layer::{in_layer, on_screen},
         paint_focus_halo,
-        press::{pressed_on, pressed_within},
+        press::pressed_on,
         setters,
     },
-    overlay::{stack_touch, take_escape, within},
+    overlay::{over, pressed_beyond, stack_touch, take_escape, within},
 };
 
 /// How long a mouse rests on an item before its panel opens, in seconds (`openDelay`).
@@ -171,26 +171,34 @@ impl NavigationMenu {
                 followed: None,
                 items: Vec::new(),
                 trigger_ids: Vec::new(),
+                panels: Vec::new(),
             };
             content(&mut nav);
             let NavigationMenuUi {
                 followed,
                 items,
                 trigger_ids,
+                panels,
                 ..
             } = nav;
+            // A later trigger opened its panel after this one's was drawn: draw the row again, as
+            // at most one panel is open (RC-NAVIGATION-MENU-2.1).
+            if panels.iter().any(|key| state.open.as_ref() != Some(key)) {
+                ui.ctx().request_discard("another navigation panel opened");
+            }
             (followed, items, trigger_ids)
         });
         let (followed, items, trigger_ids) = inner.inner;
         let list_rect = inner.response.rect;
         // An open key naming no item leaves every panel closed; the key stays the caller's.
         let shown = state.open.clone().filter(|key| items.contains(key));
-        if shown.is_some() {
-            let on_panel = state
-                .panel_rect
-                .is_some_and(|rect| pressed_within(ui.ctx(), rect));
-            let pressed_outside =
-                !on_panel && pressed_on(ui.ctx(), ui.layer_id(), &[list_rect]) == Some(false);
+        let panel = shown
+            .as_ref()
+            .map(|key| LayerId::new(Order::Foreground, panel_id(id, key)));
+        if let Some(panel) = panel {
+            // A menu or list opened from the panel counts as inside it (RC-NAVIGATION-MENU-2.4).
+            let pressed_outside = pressed_beyond(ui.ctx(), panel)
+                && pressed_on(ui.ctx(), ui.layer_id(), &[list_rect]) == Some(false);
             if pressed_outside || followed.is_some() {
                 state.open = None;
             }
@@ -210,7 +218,6 @@ impl NavigationMenu {
         // Focus moving to an element outside the menu closes the open panel.
         let focused = ui.memory(egui::Memory::focused);
         let holder = focused.and_then(|focused| ui.ctx().read_response(focused));
-        let panel = shown.map(|key| LayerId::new(Order::Foreground, panel_id(id, &key)));
         let in_panel = holder
             .as_ref()
             .zip(panel)
@@ -265,6 +272,8 @@ pub struct NavigationMenuUi<'u> {
     followed: Option<String>,
     items: Vec<String>,
     trigger_ids: Vec<(String, Id)>,
+    /// The items whose panels were drawn this pass.
+    panels: Vec<String>,
 }
 
 /// The area of the item `key`'s panel in the menu `id`.
@@ -416,6 +425,7 @@ impl NavigationMenuUi<'_> {
         });
         if is_open_now {
             self.panel(&key, &label, rect, panel);
+            self.panels.push(key);
         }
         if enabled {
             response.on_hover_cursor(CursorIcon::PointingHand)
@@ -472,6 +482,10 @@ impl NavigationMenuUi<'_> {
                         .panel_rect
                         .is_some_and(|rect| rect.expand(8.0).contains(pos))
                         || response.rect.contains(at)
+                        || self.ui.ctx().layer_id_at(pos).is_some_and(|at| {
+                            let panel = LayerId::new(Order::Foreground, panel_id(self.id, key));
+                            over(self.ui.ctx(), at, panel)
+                        })
                 });
             if over {
                 state.left_at = None;

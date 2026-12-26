@@ -65,12 +65,14 @@ fn with_context<R>(
 impl ChatController {
     /// Folds every event the running reply streamed since the last poll into it, ends it when
     /// it finished or failed, and applies what the uploads reported (RC-CHAT-CONTROLLER-1.1);
-    /// from now on, every event and upload report wakes `ctx`, from any thread. Call it once a
+    /// from now on, every event and upload report wakes `ctx`, from any thread. It also frees the
+    /// pasted pictures no file shows any more (RC-CHAT-CONTROLLER-3.7). Call it once a
     /// frame, before drawing the chat. Returns whether anything arrived.
     pub fn poll(&mut self, ctx: &egui::Context) -> bool {
         self.wake.set(ctx);
         let streamed = self.drain();
         let uploaded = self.drain_uploads();
+        self.forget_released_pictures(ctx);
         streamed || uploaded
     }
 

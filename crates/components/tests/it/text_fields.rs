@@ -262,7 +262,7 @@ fn read_only_field_refuses_edits() {
 fn disabled_field_cannot_submit() {
     let mut harness = field_harness("idle", |field| field.enabled(false));
     harness.focus(Role::TextInput, "Host").run();
-    harness.type_in(Role::TextInput, "Host", "x");
+    harness.event(egui::Event::Text("x".to_owned()));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, "idle");
     assert_eq!(harness.state().commits, Vec::<String>::new());
@@ -844,7 +844,7 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
     harness.run();
     harness.focus(Role::TextInput, "Name").run();
     harness.press(Key::Backspace).run();
-    harness.focus(Role::TextInput, "Count").run();
+    harness.focus(Role::SpinButton, "Count").run();
     harness.event(Event::Text("12x".to_owned()));
     harness.run();
     harness.focus(Role::TextInput, "Name").run();
@@ -857,7 +857,7 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
     harness.run();
     assert_eq!(harness.state().message, message);
     assert_eq!(
-        harness.value_of(Role::TextInput, "Count").as_deref(),
+        harness.value_of(Role::SpinButton, "Count").as_deref(),
         Some("12x")
     );
 }
@@ -1013,6 +1013,8 @@ fn multiline_fields_size_by_their_rows() {
 struct Parts {
     label: Option<egui::Rect>,
     input: egui::Rect,
+    /// The words painted in the text box.
+    words: Option<egui::Rect>,
     description: Option<egui::Rect>,
     field: egui::Rect,
 }
@@ -1042,7 +1044,7 @@ fn painted_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
 fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
     let mut harness = Harness::new_ui_state(
         move |ui, field: &mut egui::Rect| {
-            let mut value = String::new();
+            let mut value = "Rye".to_owned();
             *field = ui
                 .scope(|ui| {
                     let _ = TextField::new("Name", &mut value)
@@ -1062,6 +1064,7 @@ fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
             .or_else(|| harness.query_by_role_and_label(Role::Label, "Name:"))
             .map(|label| label.rect()),
         input: harness.rect_of(Role::TextInput, "Name"),
+        words: painted_at(&harness, "Rye"),
         description: painted_at(&harness, "As on the card."),
         field: *harness.state(),
     }
@@ -1083,12 +1086,16 @@ fn label_layouts_place_the_label() {
 
     let colon = laid_out(LabelLayout::LabelColonControl);
     let label = colon.label.expect("a label before");
+    let colon_words = colon.words.expect("the value");
     assert!(
         label.right() <= colon.input.left(),
         "{label:?} {:?}",
         colon.input
     );
-    assert!(label.top() < colon.input.bottom() && colon.input.top() < label.bottom());
+    assert!(
+        (label.center().y - colon_words.center().y).abs() <= 1.0,
+        "{label:?} beside {colon_words:?}"
+    );
     assert!(label.width() <= colon.field.width() / 2.0 + 0.5);
     let description = colon.description.expect("a description");
     assert!(
@@ -1102,10 +1109,15 @@ fn label_layouts_place_the_label() {
 
     let after = laid_out(LabelLayout::ControlLabel);
     let label = after.label.expect("a label after");
+    let after_words = after.words.expect("the value");
     assert!(
         label.left() >= after.input.right(),
         "{label:?} {:?}",
         after.input
+    );
+    assert!(
+        (label.center().y - after_words.center().y).abs() <= 1.0,
+        "{label:?} beside {after_words:?}"
     );
 
     let none = laid_out(LabelLayout::ControlOnly);
@@ -1338,5 +1350,224 @@ fn a_press_in_a_zoomed_field_keeps_its_focus() {
         assert_eq!(name(&harness).0, stays, "pressed at {at}");
         harness.event(primary(at, false));
         harness.run();
+    }
+}
+
+// RC-FIELD-3.5: a key that edits nothing is no change, so a field that shows its validation once
+// its value changes stays quiet.
+#[test]
+fn a_key_that_edits_nothing_is_no_change() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, changes, invalid): &mut (String, usize, bool)| {
+            let shown = TextField::new("Host", value)
+                .required(true)
+                .validation_mode(ValidationMode::Change)
+                .show(ui);
+            *changes += usize::from(shown.changed || shown.response.changed());
+            *invalid = shown.validation.is_invalid();
+        },
+        (String::new(), 0, false),
+    );
+    harness.run();
+    harness.focus(Role::TextInput, "Host").run();
+    for key in [Key::Backspace, Key::Delete, Key::ArrowLeft] {
+        harness.press(key).run();
+        assert_eq!(harness.state(), &(String::new(), 0, false), "{key:?}");
+    }
+    harness.type_in(Role::TextInput, "Host", "a").run();
+    harness.press(Key::Backspace).run();
+    assert_eq!(
+        harness.state(),
+        &(String::new(), 2, true),
+        "real edits count"
+    );
+}
+
+// RC-FIELD-2.1: an invalid control that takes the keyboard shows it in both flavors: its border
+// keeps the danger color and the focus ring stands outside it.
+#[test]
+fn an_invalid_control_shows_the_focus() {
+    use rusty_components::{FrameState, control_frame_shapes};
+    use rusty_theme::{Flavor, Theme};
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(100.0, 28.0));
+    for flavor in [Flavor::Reference, Flavor::Shadcn] {
+        for dark in [false, true] {
+            let theme = Theme::new(flavor, dark);
+            let strokes = |focused, status| -> Vec<(egui::Rect, egui::Color32)> {
+                let state = FrameState {
+                    focused,
+                    status,
+                    ..FrameState::default()
+                };
+                control_frame_shapes(rect, &theme, state)
+                    .into_iter()
+                    .filter_map(|shape| {
+                        let egui::Shape::Rect(shape) = shape else {
+                            return None;
+                        };
+                        (shape.stroke.width > 0.0).then_some((shape.rect, shape.stroke.color))
+                    })
+                    .collect()
+            };
+            let invalid = strokes(false, ValidationStatus::Invalid);
+            let both = strokes(true, ValidationStatus::Invalid);
+            let focused = strokes(true, ValidationStatus::Valid);
+            assert_eq!(both.last(), invalid.last(), "{flavor:?} the danger border");
+            assert_eq!(
+                both[..both.len() - 1],
+                focused[..focused.len() - 1],
+                "{flavor:?} the focus ring"
+            );
+        }
+    }
+}
+
+// RC-TEXT-FIELD-2.4, 3.2: Tab goes from the text to the buttons after it, the restore button too,
+// and commits once it leaves the field.
+#[test]
+fn tab_reaches_the_buttons_after_the_text() {
+    let mut harness = field_harness("first", |field| {
+        field
+            .show_restore_button(true)
+            .kind(TextFieldType::Password)
+            .allows_reveal(true)
+    });
+    harness.focus(Role::PasswordInput, "Host").run();
+    harness.type_in(Role::PasswordInput, "Host", "!").run();
+    for name in ["Show Host", "Restore Host"] {
+        harness.press(Key::Tab).run();
+        assert!(harness.has_focus(Role::Button, name), "{name}");
+        assert_eq!(harness.state().commits, Vec::<String>::new());
+    }
+    harness.press_with(egui::Modifiers::SHIFT, Key::Tab).run();
+    harness.press_with(egui::Modifiers::SHIFT, Key::Tab).run();
+    assert!(harness.has_focus(Role::PasswordInput, "Host"));
+    let text = harness.rect_of(Role::PasswordInput, "Host");
+    for name in ["Restore Host", "Show Host"] {
+        assert!(harness.rect_of(Role::Button, name).left() >= text.right());
+    }
+}
+
+/// The fields that pass their density to the field around them (RC-FIELD-1.5).
+const DENSE_FIELDS: [&str; 7] = [
+    "text", "number", "select", "combobox", "date", "time", "people",
+];
+
+/// How tall the field of `kind` stands in `flavor`, and where the next widget would start.
+fn dense_height(
+    kind: &'static str,
+    flavor: rusty_theme::Flavor,
+    size: rusty_components::Size,
+    (density, message): (rusty_components::Density, Option<&'static str>),
+) -> f32 {
+    use rusty_components::{Combobox, ComboboxField, DateTimeField, PeoplePicker, SelectField};
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui_state(
+            move |ui, height: &mut f32| {
+                rusty_theme::install(ui.ctx(), flavor);
+                let top = ui.cursor().top();
+                let (mut text, mut number) = (String::new(), None);
+                let (mut choice, mut date) = (None, None);
+                match kind {
+                    "text" => drop(
+                        TextField::new("Name", &mut text)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "number" => drop(
+                        NumberField::new("Name", &mut number)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "select" => drop(
+                        SelectField::single("Name", &mut choice)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "combobox" => drop(
+                        ComboboxField::new("Name", Combobox::single("name", &mut choice))
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    "people" => drop(
+                        PeoplePicker::single("Name", &mut choice)
+                            .size(size)
+                            .density(density)
+                            .error(message)
+                            .show(ui),
+                    ),
+                    _ => {
+                        let field = if kind == "time" {
+                            DateTimeField::time("Name", &mut date)
+                        } else {
+                            DateTimeField::date("Name", &mut date)
+                        };
+                        drop(field.size(size).density(density).error(message).show(ui));
+                    }
+                }
+                *height = ui.cursor().top() - top;
+            },
+            0.0,
+        );
+    harness.run();
+    *harness.state()
+}
+
+// RC-FIELD-1.5, RC-FIELD-1.2: the text, number, select, combobox, date and time and people
+// fields each pass their density on, so that at one density and size all stand equally tall.
+#[test]
+fn every_dense_field_is_as_tall_as_a_text_field() {
+    use rusty_components::{Density, Size};
+    use rusty_theme::Flavor;
+    for flavor in [Flavor::Reference, Flavor::Shadcn] {
+        for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+            for state in [
+                (Density::Default, None),
+                (Density::Compact, None),
+                (Density::Compact, Some("Required.")),
+            ] {
+                let heights = DENSE_FIELDS.map(|kind| dense_height(kind, flavor, size, state));
+                for (kind, height) in DENSE_FIELDS.iter().zip(heights) {
+                    assert!(
+                        (height - heights[0]).abs() < 0.5,
+                        "{kind} {flavor:?} {size:?} {state:?}: {height} for {}",
+                        heights[0]
+                    );
+                }
+            }
+        }
+    }
+}
+
+// RC-FIELD-1.2: the control starts 4 px under its label, 8 px in the shadcn flavor.
+#[test]
+fn a_label_keeps_its_distance_from_the_control() {
+    use rusty_theme::Flavor;
+    for (flavor, gap) in [(Flavor::Reference, 4.0), (Flavor::Shadcn, 8.0)] {
+        let mut harness = Harness::new_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), flavor);
+            let mut value = String::new();
+            let _ = TextField::new("Name", &mut value).show(ui);
+        });
+        harness.run();
+        let label = harness.rect_of(Role::Label, "Name");
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let frames = crate::drawing::painted_rects(&harness.output().shapes);
+        let height = rusty_components::Size::Md.control_height(theme.tokens);
+        let frame = frames
+            .iter()
+            .find(|frame| (frame.rect.height() - height).abs() < 0.5)
+            .map_or(egui::Rect::NOTHING, |frame| frame.rect);
+        let apart = frame.top() - label.bottom();
+        assert!((apart - gap).abs() < 0.5, "{flavor:?}: {apart}");
     }
 }

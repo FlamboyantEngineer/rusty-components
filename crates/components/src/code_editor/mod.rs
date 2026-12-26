@@ -116,6 +116,7 @@ pub struct CodeEditor<'a> {
     indent_with_tab: bool,
     auto_close_brackets: bool,
     submits: bool,
+    control_height: bool,
     width: Option<f32>,
     toolbar: Option<Toolbar<'a>>,
     diagnostics: &'a [CodeDiagnostic],
@@ -163,6 +164,7 @@ impl<'a> CodeEditor<'a> {
             indent_with_tab: false,
             auto_close_brackets: false,
             submits: false,
+            control_height: false,
             width: None,
             toolbar: None,
             diagnostics: &[],
@@ -181,13 +183,9 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
-    /// Names the editor's kept state (caret, scroll, size); its label, else its place, by default.
-    pub fn id_salt(mut self, id_salt: impl Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
     setters! {
+        /// Names the editor's kept state (caret, scroll, size); its label, else its place, by default.
+        id_salt(id_salt: impl Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
         /// The name assistive technology reads for the text area (`aria-label`).
         label(label: impl Into<String>) = Some(label.into());
         /// Muted text shown while the source is empty.
@@ -219,15 +217,8 @@ impl<'a> CodeEditor<'a> {
         enabled(enabled: bool) = enabled;
         /// Marks the editor invalid (RC-CODE-EDITOR-3.2).
         invalid(invalid: bool) = invalid;
-    }
-
-    /// Spaces per indentation level, 2 by default (RC-CODE-EDITOR-6.2).
-    pub fn indent(mut self, spaces: usize) -> Self {
-        self.indent = spaces.clamp(1, 10);
-        self
-    }
-
-    setters! {
+        /// Spaces per indentation level, 2 by default (RC-CODE-EDITOR-6.2).
+        indent(spaces: usize) = spaces.clamp(1, 10);
         /// Tab and Shift+Tab indent rather than move focus (RC-CODE-EDITOR-6.3).
         indent_with_tab(on: bool) = on;
         /// Typed brackets and quotes get their partner (RC-CODE-EDITOR-6.4).
@@ -237,13 +228,22 @@ impl<'a> CodeEditor<'a> {
         submits(on: bool) = on;
     }
 
-    /// The width; the available width, at most 420 points, by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
+    /// One line as high as a control of its size, in the size's type, as in an expression field.
+    pub(crate) fn of_control_height(mut self) -> Self {
+        self.control_height = true;
         self
     }
 
+    fn metrics(&self, theme: &Theme) -> Metrics {
+        if self.control_height {
+            Metrics::of_control(theme, self.size)
+        } else {
+            Metrics::of(theme, self.size)
+        }
+    }
     setters! {
+        /// The width; the available width, at most 420 points, by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Problems to mark in the source, list below it and step through with F8
         /// (RC-CODE-EDITOR-3).
         diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;
@@ -254,20 +254,13 @@ impl<'a> CodeEditor<'a> {
         hover(hover: CodeHover<'a>) = Some(hover);
         /// Ctrl+F opens a find and replace row (RC-CODE-EDITOR-7).
         allows_search(on: bool) = on;
-    }
-
-    /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
-    /// caret moves open the list of matches, Ctrl+Space every completion.
-    pub fn completions(mut self, completions: &'a [Completion]) -> Self {
-        self.completions = Completions::Vocabulary(completions);
-        self
-    }
-
-    /// Completes from a source called on each edit, caret move and Ctrl+Space
-    /// (RC-CODE-EDITOR-4.6).
-    pub fn completion_source(mut self, source: CodeCompletionSource<'a>) -> Self {
-        self.completions = Completions::Source(source);
-        self
+        /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
+        /// caret moves open the list of matches, Ctrl+Space every completion.
+        completions(completions: &'a [Completion]) = Completions::Vocabulary(completions);
+        /// Completes from a source called on each edit, caret move and Ctrl+Space
+        /// (RC-CODE-EDITOR-4.6).
+        completion_source(source: CodeCompletionSource<'a>) => completions =
+            Completions::Source(source);
     }
 
     /// Completes from what another field was given.
@@ -285,28 +278,38 @@ impl<'a> CodeEditor<'a> {
     }
 
     /// Shows the editor.
-    pub fn show(self, ui: &mut Ui) -> CodeEditorResponse {
+    pub fn show(mut self, ui: &mut Ui) -> CodeEditorResponse {
+        self.read_only |= crate::form::read_only(ui);
         let enabled = self.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| self.show_inner(ui, enabled))
-            .inner
+        crate::common::wrap_for(ui, self.width.unwrap_or_else(|| ui.available_width()));
+        crate::common::enabled_ui(ui, enabled, |ui| {
+            if !enabled {
+                crate::common::undim(ui);
+            }
+            self.show_inner(ui, enabled)
+        })
+        .inner
     }
 
     fn show_inner(self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
         crate::common::upright(ui, |ui| self.show_inner_upright(ui, enabled))
     }
 
+    /// The ids of the editor and its text, for one no field gave them.
+    fn own_ids(&self, ui: &Ui) -> (Id, Id) {
+        let id = match (&self.id_salt, &self.label) {
+            (Some(salt), _) => ui.make_persistent_id(salt),
+            (None, Some(label)) => crate::common::memory::own_id(ui, ("code-editor", label)),
+            (None, None) => ui.next_auto_id(),
+        };
+        (id, id.with("input"))
+    }
+
     /// [`Self::show_inner`] in a layout that runs down from the top left.
     fn show_inner_upright(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
         let theme = Theme::of(ui);
-        let (id, text_id) = self.ids.unwrap_or_else(|| {
-            let id = match (&self.id_salt, &self.label) {
-                (Some(salt), _) => ui.make_persistent_id(salt),
-                (None, Some(label)) => ui.make_persistent_id(("code-editor", label)),
-                (None, None) => ui.next_auto_id(),
-            };
-            (id, id.with("input"))
-        });
-        let metrics = Metrics::of(&theme, self.size);
+        let (id, text_id) = self.ids.unwrap_or_else(|| self.own_ids(ui));
+        let metrics = self.metrics(&theme);
         let editable = enabled && !self.read_only;
 
         // RC-CODE-EDITOR-1.1: imported CRLF and CR read as LF; that alone reports no edit.
@@ -378,7 +381,8 @@ impl<'a> CodeEditor<'a> {
         };
         let surface = Rect::from_min_size(pos2(top_left.x, y), vec2(width, surface_height));
         let gutter_width = if self.line_numbers && self.multiline {
-            metrics.gutter_width(self.first_line_number + self.value.matches('\n').count())
+            let breaks = self.value.matches('\n').count();
+            metrics.gutter_width(self.first_line_number.saturating_add(breaks))
         } else {
             0.0
         };
@@ -406,11 +410,11 @@ impl<'a> CodeEditor<'a> {
         );
         let galley = output.galley.clone();
         let galley_pos = output.galley_pos;
-        let mut response = self.reported(output.response.response.clone());
+        let mut response = output.response.response.clone();
         if outcome.changed || search_replaced {
             response.mark_changed();
         }
-        self.fold_line_breaks(&mut response);
+        self.keep_lines(&mut response);
 
         // RC-CODE-EDITOR-1.11: after an edit the problems mark the text drawn, not the one before.
         if response.changed() {
@@ -602,33 +606,30 @@ impl<'a> CodeEditor<'a> {
         outcome
     }
 
-    /// The text area's response; read-only text never changes (RC-CODE-EDITOR-1.6).
-    fn reported(&self, response: egui::Response) -> egui::Response {
-        if self.read_only {
-            crate::input_group::unchanged(response)
-        } else {
-            response
-        }
-    }
-
     /// RC-CODE-EDITOR-1.7: in a single line, line breaks that arrived another way become spaces in
-    /// place.
-    fn fold_line_breaks(&mut self, response: &mut egui::Response) {
-        if !self.multiline && self.value.contains('\n') {
+    /// place. A text of several lines keeps Control+Enter from a dialog around it (RC-DIALOG-6.1).
+    fn keep_lines(&mut self, response: &mut egui::Response) {
+        if self.multiline {
+            crate::common::keys::note_lines(response);
+        } else if self.value.contains('\n') {
             *self.value = self.value.replace('\n', " ");
             response.mark_changed();
         }
     }
 
     /// The editor's width: the one asked for or the room up to 420, at least 120; a multiline
-    /// editor that resizes both ways keeps the width it was dragged to, at least 200.
+    /// editor that resizes both ways keeps the width it was dragged to, at least 200 and at most
+    /// the room, which gives it back when it grows (RC-CODE-EDITOR-1.8).
     fn frame_width(&self, ui: &Ui, memory: &Memory) -> f32 {
         let width = self
             .width
             .unwrap_or_else(|| ui.available_width().min(420.0))
             .max(120.0);
         match self.resize {
-            CodeResize::Both if self.multiline => memory.width.unwrap_or(width).max(200.0),
+            CodeResize::Both if self.multiline => {
+                let kept = memory.width.unwrap_or(width);
+                kept.min(ui.available_width()).max(200.0)
+            }
             CodeResize::Vertical | CodeResize::Both | CodeResize::None => width,
         }
     }
@@ -652,12 +653,18 @@ impl<'a> CodeEditor<'a> {
             CursorIcon::ResizeVertical
         };
         let handle = handle.on_hover_cursor(icon);
-        if handle.dragged() {
-            let delta = handle.drag_delta();
-            memory.height = Some((surface.height() + delta.y).max(72.0));
+        if handle.drag_started() {
+            memory.grip_from = vec2(width, surface.height());
+        }
+        // From where the drag began, so past a limit and back the grip meets the pointer again.
+        if handle.dragged()
+            && let Some(travel) = crate::common::drag::travel(&handle)
+        {
+            let size = memory.grip_from + travel;
+            memory.height = Some(size.y.max(72.0));
             if self.resize == CodeResize::Both {
                 let room = ui.available_rect_before_wrap().right() - left;
-                memory.width = Some((width + delta.x).clamp(200.0, room.max(200.0)));
+                memory.width = Some(size.x.clamp(200.0, room.max(200.0)));
             }
         }
         let painter = ui.painter();
@@ -748,8 +755,7 @@ impl<'a> CodeEditor<'a> {
             reveal,
         } = plan;
         let font = theme.mono(metrics.font_size);
-        let color = theme.faded(theme.text(), ui.is_enabled());
-        let colors = TokenColors::in_editor(theme, color);
+        let colors = TokenColors::in_editor(theme, theme.text());
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;
         let tokens = tokens.clone();
@@ -762,18 +768,16 @@ impl<'a> CodeEditor<'a> {
             let job = paint::job(text, &tokens, window.clone(), &font, line, &colors, width);
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
-        let pad = metrics.pad as i8;
+        let (pad, pad_inline) = (metrics.pad as i8, metrics.pad_inline as i8);
         // `padding: var(--ref-code-editor-pad) var(--ref-code-editor-pad-inline)`.
         let margin = Margin {
-            left: pad,
-            right: pad,
+            left: pad_inline,
+            right: pad_inline,
             top: pad,
             bottom: pad,
         };
         let placeholder = self.placeholder.clone().map(|text| {
-            egui::RichText::new(text)
-                .font(theme.mono(metrics.font_size))
-                .color(theme.muted())
+            crate::common::rich(theme, text, theme.mono(metrics.font_size)).color(theme.muted())
         });
         let filter = egui::EventFilter {
             tab: false,
@@ -796,9 +800,13 @@ impl<'a> CodeEditor<'a> {
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        crate::common::typing::before_edit(ui, text_id, self.value);
+        if !ui.is_enabled() {
+            // `.ui-code-editor[data-disabled] .ui-code-editor__highlight { opacity }`.
+            child.multiply_opacity(theme.disabled_opacity());
+        }
+        let before = crate::common::typing::before_edit(ui, text_id, self.value);
         if !self.multiline {
-            let output = if self.read_only {
+            let mut output = if self.read_only {
                 let mut view = self.value.as_str();
                 look.apply(TextEdit::singleline(&mut view))
                     .return_key(None)
@@ -810,6 +818,7 @@ impl<'a> CodeEditor<'a> {
                     .layouter(&mut layouter)
                     .show(&mut child)
             };
+            before.settle(&mut output.response.response, self.value);
             return (output, rect);
         }
         let scroll = if wrap {
@@ -872,7 +881,9 @@ impl<'a> CodeEditor<'a> {
             });
             crate::finger::drag(ui, &area, room);
         }
-        (shown.inner, shown.inner_rect)
+        let mut output = shown.inner;
+        before.settle(&mut output.response.response, self.value);
+        (output, shown.inner_rect)
     }
 }
 
@@ -908,6 +919,7 @@ impl EditLook {
 pub(crate) struct Metrics {
     font_size: f32,
     pad: f32,
+    pad_inline: f32,
     line: f32,
     char_width: f32,
     surface_height: f32,
@@ -934,9 +946,27 @@ impl Metrics {
         Self {
             font_size,
             pad,
+            pad_inline: pad,
             line,
             char_width,
             surface_height,
+        }
+    }
+
+    /// `.ui-expression-field .ui-code-editor[data-single-line]`: the size's type at `1.4em`,
+    /// `padding: calc((var(--ref-control-height) - 2px - 1.4em) / 2) 8px` inside a 1 px border,
+    /// in whole pixels.
+    fn of_control(theme: &Theme, size: Size) -> Self {
+        let height = size.control_height(theme.tokens);
+        let font_size = size.font_size(theme.tokens);
+        let pad = ((height - 1.4 * font_size) / 2.0).round();
+        Self {
+            font_size,
+            pad,
+            pad_inline: 8.0,
+            line: height - 2.0 * pad,
+            char_width: font_size * 0.6,
+            surface_height: height,
         }
     }
 }
@@ -1043,6 +1073,8 @@ pub(crate) struct Memory {
     /// The reader's resized height and width.
     height: Option<f32>,
     width: Option<f32>,
+    /// The surface's size when the drag of its grip began.
+    grip_from: egui::Vec2,
 }
 
 impl Memory {
@@ -1193,6 +1225,8 @@ fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) ->
     row.spacing_mut().item_spacing.x = 8.0;
     row.style_mut().override_text_style = None;
     row.visuals_mut().override_text_color = Some(theme.muted());
+    let small = theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular);
+    row.style_mut().override_font_id = Some(small);
     toolbar(&mut row);
     (row.min_rect().height() + 4.0).max(28.0)
 }

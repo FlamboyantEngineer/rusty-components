@@ -63,10 +63,11 @@ swash = { version = "0.2", default-features = false, features = ["std", "scale",
 # A dropped file's size comes from the browser's own file, which eframe turns on too.
 egui = { workspace = true, features = ["web_file"] }
 # A composer that accepts files decodes pictures pasted in the page, which eframe hands egui no
-# pixels of, with the browser's own image decoder (RC-MESSAGE-COMPOSER-3.12).
+# pixels of, with the browser's own image decoder (RC-MESSAGE-COMPOSER-3.12); so does the picture
+# loader (RC-PICTURE-LOADER-1.3).
 web-sys = { version = "0.3", features = [
   "ContextAttributes2d", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ImageData", "TextMetrics",
-  "AddEventListenerOptions", "Blob", "ClipboardEvent", "DataTransfer", "EventTarget", "File", "FileList",
+  "AddEventListenerOptions", "Blob", "BlobPropertyBag", "ClipboardEvent", "DataTransfer", "EventTarget", "File", "FileList",
   "ImageBitmap", "Window",
 ], optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
@@ -137,8 +138,11 @@ system-emoji = ["dep:fontdb", "dep:swash", "dep:web-sys", "dep:wasm-bindgen"]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
 persistence = ["egui/persistence", "dep:serde"]
 # A picture loader hosts install (`install_picture_loader`): PNG, JPEG, GIF, BMP and WebP decoded
-# from bytes, off the UI thread on the desktop.
-picture-loader = ["dep:image", "image/png", "image/jpeg", "image/gif", "image/bmp", "image/webp"]
+# from bytes, off the UI thread on the desktop and by the browser in a web page.
+picture-loader = [
+  "dep:image", "image/png", "image/jpeg", "image/gif", "image/bmp", "image/webp", "dep:web-sys",
+  "dep:wasm-bindgen", "dep:wasm-bindgen-futures",
+]
 
 [dev-dependencies]
 # The test harness is the host when the components supply no fonts.

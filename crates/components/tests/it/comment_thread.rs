@@ -927,3 +927,288 @@ fn every_reply_shows_when_the_limit_is_the_largest() {
         assert_eq!(articles(&harness), 6, "{limit}");
     }
 }
+
+// RC-COMMENT-THREAD-2.5: controls of the same name in two comments are two controls.
+#[test]
+fn a_reaction_is_recorded_on_its_own_comment() {
+    let comments = two_comments();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            move |ui, presses: &mut Vec<String>| {
+                let mut pressed = Vec::new();
+                let _ = CommentThread::new("thread", &comments)
+                    .now(1_765_800_000.0)
+                    .reactions(|ui, comment| {
+                        let id = ui.scope_id().with("like");
+                        let (_, rect) = ui.allocate_space(egui::vec2(60.0, 20.0));
+                        let like = ui.interact(rect, id, egui::Sense::click());
+                        let label = format!("Like {}", comment.id);
+                        like.widget_info(|| {
+                            egui::WidgetInfo::labeled(Role::Button, true, label.as_str())
+                        });
+                        if like.clicked() {
+                            pressed.push(comment.id.clone());
+                        }
+                    })
+                    .show(ui);
+                presses.extend(pressed);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    harness.click(Role::Button, "Like 1").run();
+    harness.click(Role::Button, "Like 2").run();
+    assert_eq!(*harness.state(), ["1", "2"]);
+}
+
+/// A thread of two comments the reader may change until `locked`, by the thread or by comment.
+struct Rights {
+    read_only: bool,
+    refused: bool,
+    changes: Vec<String>,
+}
+
+fn rights_harness() -> Harness<'static, Rights> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            |ui, rights: &mut Rights| {
+                let allowed = !rights.refused;
+                let comments = [
+                    comment("1", "Ben Okafor", "Move the bake time?"),
+                    comment("2", "Ana Lopez", "Yes, moving it.").editable(allowed, allowed),
+                ];
+                ui.button("Before").clicked();
+                let out = CommentThread::new("thread", &comments)
+                    .now(1_765_800_000.0)
+                    .read_only(rights.read_only)
+                    .reply(ReplyOptions::default())
+                    .show(ui);
+                rights.changes.extend(out.edited.map(|(id, _)| id));
+                rights.changes.extend(out.deleted);
+            },
+            Rights {
+                read_only: false,
+                refused: false,
+                changes: Vec::new(),
+            },
+        )
+}
+
+// RC-COMMENT-THREAD-2.6: an editor and a delete confirmation go with the right to them, and the
+// keyboard stays near.
+#[test]
+fn withdrawn_rights_close_the_editor_and_the_confirmation() {
+    for by_thread in [true, false] {
+        for action in ["Edit", "Delete"] {
+            let mut harness = rights_harness();
+            harness.run();
+            harness.click(Role::Button, "Comment actions").run();
+            harness.click_label(action).run_steps(8);
+            let rights = harness.state_mut();
+            rights.read_only = by_thread;
+            rights.refused = !by_thread;
+            harness.run_steps(8);
+            assert!(!harness.shows(Role::MultilineTextInput, "Edit comment"));
+            assert!(!harness.shows(Role::AlertDialog, "Delete comment"));
+            assert!(harness.query_by_role(Role::AlertDialog).is_none());
+            assert_eq!(harness.state().changes, Vec::<String>::new());
+            // A read-only thread has no control left to hold it.
+            assert!(
+                by_thread || harness.ctx.memory(egui::Memory::focused).is_some(),
+                "{action}"
+            );
+        }
+    }
+}
+
+// RC-COMMENT-THREAD-2.1: the time stands on the line below the name, as close as its text.
+#[test]
+fn the_time_follows_the_name_closely() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    let texts = crate::drawing::painted_texts(&harness);
+    let name = texts
+        .iter()
+        .position(|painted| painted.text == "Ben Okafor");
+    let mut from_name = texts.iter().skip(name.expect("the author"));
+    let (name, time) = (from_name.next(), from_name.next());
+    let (name, time) = (name.expect("a name"), time.expect("a time"));
+    assert!(
+        time.rect.top() - name.rect.bottom() < 1.5 && time.rect.top() > name.rect.top(),
+        "{} at {:?} under {:?}",
+        time.text,
+        time.rect,
+        name.rect
+    );
+}
+
+// RC-COMMENT-THREAD-1.5, RC-COMMENT-THREAD-2.1: the button for hidden replies is in the accent ink,
+// a comment's text has the page's size, and its time is muted.
+#[test]
+fn a_threads_parts_draw_in_their_own_ink() {
+    let mut harness = harness(Host {
+        comments: (0..5)
+            .map(|at| comment(&at.to_string(), "Ben Okafor", &format!("Comment {at}")))
+            .collect(),
+        visible_replies: Some(1),
+        ..Host::default()
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let more = crate::drawing::painted_text(&harness, "Show 3 more replies");
+    assert_eq!(more.color, theme.accent_ink());
+    let texts = crate::drawing::painted_texts(&harness);
+    let body = texts.iter().find(|painted| painted.text == "Comment 0");
+    assert_eq!(
+        body.map(|body| body.format.font_id.size),
+        Some(theme.tokens.font_size)
+    );
+    let name = texts
+        .iter()
+        .position(|painted| painted.text == "Ben Okafor");
+    let time = name.and_then(|name| texts.get(name + 1));
+    assert_eq!(time.map(|time| time.color), Some(theme.muted()));
+}
+
+// RC-COMMENT-THREAD-1.11: the Resolved chip without its word is round, the check in its middle.
+#[test]
+fn a_resolved_check_is_round() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(|ui| {
+            let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
+            let _ = CommentThread::new("round", &comments)
+                .resolvable(true)
+                .resolved(true)
+                .status_icon_only(true)
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run();
+    let chip = harness.rect_of(Role::Image, "Resolved");
+    assert_eq!(chip.size(), egui::vec2(18.0, 18.0));
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let mark = crate::drawing::points_in(&harness.output().shapes, theme.text())
+        .into_iter()
+        .filter(|at| chip.contains(*at));
+    let mark = egui::Rect::from_points(&mark.collect::<Vec<_>>());
+    assert!(
+        (mark.center() - chip.center()).length() < 1.0,
+        "{mark:?} in {chip:?}"
+    );
+}
+
+// RC-COMMENT-THREAD-3.4, RC-FOCUS-1.1: a mention with a card shows that it has the focus.
+#[test]
+fn a_focused_mention_chip_draws_a_ring() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(|ui| {
+            let comments = [comment("1", "Ben Okafor", "Ask @[Ana Lopez](1) today")];
+            let _ = CommentThread::new("ring", &comments)
+                .mention_card(|ui, _| {
+                    if let Some(ui) = ui {
+                        ui.label("Designer");
+                    }
+                    true
+                })
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run();
+    for _ in 0..12 {
+        if harness.has_focus(Role::Button, "Ana Lopez") {
+            break;
+        }
+        harness.press(egui::Key::Tab).run_steps(3);
+    }
+    assert!(harness.has_focus(Role::Button, "Ana Lopez"));
+    let chip = harness.rect_of(Role::Button, "Ana Lopez");
+    let focus = rusty_theme::Theme::of_ctx(&harness.ctx).focus();
+    let rings = super::drawing::rings_in(&harness.output().shapes, focus);
+    assert!(
+        rings.iter().any(|(ring, _)| ring.contains_rect(chip)),
+        "{chip:?}: {rings:?}"
+    );
+}
+
+// RC-COMMENT-THREAD-1.1: the avatar stands at the middle of the name, with or without the time
+// under it.
+#[test]
+fn a_comments_avatar_stands_at_the_middle_of_its_header() {
+    for time in [None, Some("2026-03-03T02:30:00Z")] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let mut note = ThreadComment::new("1", CommentAuthor::new("Ben Okafor"), "Note");
+            if let Some(time) = time {
+                note = note.time(time);
+            }
+            let _ = CommentThread::new("thread", &[note])
+                .now(1_775_000_000.0)
+                .show(ui);
+        });
+        harness.run_steps(3);
+        let mut texts = crate::drawing::assert_painted(&harness, "Ben Okafor");
+        for painted in crate::drawing::painted_texts(&harness) {
+            if painted.text.contains("2026") {
+                texts = texts.union(painted.rect);
+            }
+        }
+        // Two lines with a time under the name, one without.
+        assert_eq!(texts.height() > 24.0, time.is_some(), "{texts:?}");
+        let avatar = crate::drawing::assert_painted(&harness, "BO");
+        let offset = avatar.center().y - texts.center().y;
+        assert!(offset.abs() < 1.6, "{time:?}: {offset}");
+    }
+}
+
+// RC-COMMENT-THREAD-1.11: resting on the status icon shows its name.
+#[test]
+fn the_status_icon_has_a_tooltip() {
+    let mut harness = built(two_comments(), |thread| {
+        thread.resolved(true).status_icon_only(true)
+    });
+    let icon = harness.rect_of(Role::Image, "Resolved").center();
+    let shown = |harness: &Harness<'_, Reported>| {
+        let texts = super::drawing::painted_texts(harness);
+        texts.iter().any(|text| text.text == "Resolved")
+    };
+    assert!(!shown(&harness), "the icon alone");
+    harness.event(egui::Event::PointerMoved(icon));
+    harness.run_steps(10);
+    assert!(shown(&harness));
+}
+
+// RC-COMMENT-THREAD-3.1: `mentions` lets `@` mention people in a comment's editor too.
+#[test]
+fn a_comment_editor_mentions_people() {
+    let comments = vec![comment("1", "Ben Okafor", "Move the bake time?").editable(true, false)];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(move |ui| {
+            let mut search = |query: &str| {
+                rusty_components::MentionSearch::Ready(
+                    [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
+                        .into_iter()
+                        .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
+                        .collect(),
+                )
+            };
+            let _ = CommentThread::new("thread", &comments)
+                .mentions(&mut search)
+                .width(480.0)
+                .show(ui);
+        });
+    harness.run();
+    harness.click(Role::Button, "Comment actions").run();
+    harness.click_label("Edit").run();
+    let (role, name) = (Role::MultilineTextInput, "Edit comment");
+    harness.focus(role, name).run();
+    harness.type_in(role, name, " Ask @an").run();
+    harness.run();
+    assert!(
+        harness.query_by_label_contains("Ana Lopez").is_some(),
+        "the suggestion shows"
+    );
+}

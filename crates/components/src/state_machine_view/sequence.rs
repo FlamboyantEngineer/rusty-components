@@ -3,15 +3,17 @@
 //! RC-STATE-MACHINE-VIEW-4 to 6).
 
 use crate::common::memory;
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::sort::OrderOnce as _;
-use crate::common::{access, setters};
+use crate::common::{access, rove::Group, setters};
+use crate::fit::Arrows;
 use std::collections::HashMap;
 
 use egui::accesskit::{AriaCurrent, Toggled};
 use egui::epaint::{Mesh, PathShape, PathStroke};
 use egui::{
-    Color32, CursorIcon, Id, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
-    Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -20,10 +22,7 @@ use super::sequence_layout::{
     layout_sequence,
 };
 use super::{StateCount, StateMachineState, StateMachineTransition, describe_state};
-use crate::{
-    Badge, BadgeVariant, Glyph, Size, Tone, common::paint_focus_halo, menu::context_menu_shortcut,
-    strings,
-};
+use crate::{Badge, Glyph, common::paint_focus_halo, menu::context_menu_shortcut, strings};
 
 /// `clip-path: polygon(… calc(100% - 12px) 0, 100% 50% …, 12px 50%)`: the chevron's point and
 /// notch.
@@ -178,15 +177,8 @@ impl<'a> StateMachineSequence<'a> {
         label(label: impl Into<String>) = label.into();
         /// The state the machine starts in (`initialKey`); the first state by default.
         initial(key: impl Into<String>) = Some(key.into());
-    }
-
-    /// The state the machine is in (`currentKey`).
-    pub fn current(mut self, key: Option<&str>) -> Self {
-        self.current = key.map(str::to_owned);
-        self
-    }
-
-    setters! {
+        /// The state the machine is in (`currentKey`).
+        current(key: Option<&str>) = key.map(str::to_owned);
         /// The state size, `xs` to `xl` (`size`, medium by default).
         size(size: SequenceSize) = size;
         /// The density (`density`).
@@ -227,7 +219,7 @@ impl<'a> StateMachineSequence<'a> {
         reason = "one pass: measure, lay out, interact, paint"
     )]
     pub fn show(self, ui: &mut Ui) -> StateMachineSequenceResponse {
-        let id = ui.make_persistent_id(("state-machine-sequence", &self.label));
+        let id = memory::own_id(ui, ("state-machine-sequence", &self.label));
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let mut result = StateMachineSequenceResponse {
@@ -347,7 +339,7 @@ impl<'a> StateMachineSequence<'a> {
         });
 
         let group = egui::UiBuilder::new()
-            .id_salt(("state-machine-sequence", &self.label))
+            .id_salt(("state-machine-sequence", id))
             .layout(egui::Layout::top_down(egui::Align::Min))
             .accessibility_role(Role::Group)
             .accessibility_label(self.label.clone());
@@ -365,7 +357,7 @@ impl<'a> StateMachineSequence<'a> {
                 egui::ScrollArea::horizontal()
                     .id_salt(id.with("viewport"))
                     .max_width(viewport_width)
-                    .show(ui, |ui| {
+                    .show_revealing(ui, |ui| {
                         let (content, background) =
                             ui.allocate_exact_size(vec2(layout.width, layout.height), Sense::CLICK);
                         if background.secondary_clicked() {
@@ -537,21 +529,7 @@ fn content(
         .as_ref()
         .and_then(|adornment| adornment(state))
         .map(|glyph| (glyph, fonts.state.size));
-    let badge = StateCount::of(state).map(|count| {
-        let notification = matches!(count, StateCount::Notification(_));
-        Badge::new(count.text())
-            .tone(if notification {
-                Tone::Danger
-            } else {
-                Tone::Neutral
-            })
-            .variant(if notification {
-                BadgeVariant::Solid
-            } else {
-                BadgeVariant::Subtle
-            })
-            .size(Size::Sm)
-    });
+    let badge = StateCount::of(state).map(StateCount::badge);
     let badge_size = badge
         .as_ref()
         .map_or(Vec2::ZERO, |badge| badge.desired_size(ui));
@@ -642,13 +620,7 @@ fn state_row(
     result: &mut StateMachineSequenceResponse,
 ) -> Vec<(usize, Response)> {
     let sequence = pass.sequence;
-    let enabled: Vec<usize> = sequence
-        .states
-        .iter()
-        .enumerate()
-        .filter(|(_, state)| !state.disabled)
-        .map(|(index, _)| index)
-        .collect();
+    let usable = |at: usize| sequence.states.get(at).is_some_and(|state| !state.disabled);
     let mut responses = Vec::new();
     let mut moved: Option<String> = None;
     for (index, state) in sequence.states.iter().enumerate() {
@@ -702,33 +674,10 @@ fn state_row(
         }
         if response.has_focus() {
             memory.focused = Some(state.id.clone());
-            if let Some(at) = enabled.iter().position(|&i| i == index) {
-                let next = ui.input_mut(|input| {
-                    let mut step = None;
-                    if !input.modifiers.is_none() {
-                        return step;
-                    }
-                    for (key, to) in [
-                        (Key::ArrowRight, Some(at + 1)),
-                        (Key::ArrowDown, Some(at + 1)),
-                        (Key::ArrowLeft, at.checked_sub(1)),
-                        (Key::ArrowUp, at.checked_sub(1)),
-                        (Key::Home, Some(0)),
-                        (Key::End, Some(enabled.len() - 1)),
-                    ] {
-                        if input.consume_key(Modifiers::NONE, key) {
-                            // No wrapping: past an end, focus stays.
-                            step = Some(to.unwrap_or(0).min(enabled.len() - 1));
-                        }
-                    }
-                    step
-                });
-                if let Some(state) = next
-                    .and_then(|next| enabled.get(next))
-                    .and_then(|at| sequence.states.get(*at))
-                {
-                    moved = Some(state.id.clone());
-                }
+            let keys = Group::line(Arrows::Both);
+            let target = keys.target(ui, widget, index, sequence.states.len(), usable);
+            if let Some(state) = target.and_then(|target| sequence.states.get(target)) {
+                moved = Some(state.id.clone());
             }
         }
         if response.clicked() && !state.disabled {
@@ -749,9 +698,7 @@ fn state_row(
         responses.push((index, response));
     }
     if let Some(next) = moved {
-        // The arrow's target becomes the tab stop and takes focus next pass; egui's own
-        // directional focus is turned away.
-        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        // The arrow's target becomes the tab stop and takes focus next pass.
         memory.focused = Some(next.clone());
         memory.pending = Some(next);
         memory.pointer_focus = false;

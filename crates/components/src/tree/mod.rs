@@ -3,10 +3,11 @@
 
 mod model;
 
+use crate::common::keys::take_exact;
 use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{memory, setters};
-use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
+use crate::fit::{Step, Typeahead, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -219,12 +220,16 @@ struct TreeMemory {
     order: Arc<Vec<String>>,
     range: Range,
     rename: Option<Rename>,
+    /// The height of the tallest trailing controls that a line of text has no room for.
+    actions_height: f32,
 }
 
 #[derive(Clone, Debug)]
 struct Rename {
     id: String,
     draft: String,
+    /// The row's name when the reader last had not typed: a draft that equals it follows the name.
+    from: String,
     focused: bool,
 }
 
@@ -277,6 +282,7 @@ pub struct Tree<'a> {
     selected_mark: SelectedMark,
     expand_glyph: ExpandGlyph,
     size: Size,
+    label_size: Option<f32>,
     picker: bool,
     loading: bool,
     empty: Option<String>,
@@ -309,6 +315,7 @@ impl<'a> Tree<'a> {
             selected_mark: SelectedMark::Tint,
             expand_glyph: ExpandGlyph::Chevron,
             size: Size::Sm,
+            label_size: None,
             picker: false,
             loading: false,
             empty: None,
@@ -338,12 +345,8 @@ impl<'a> Tree<'a> {
         selection_propagation(propagation: bool) => propagation = propagation;
         /// Rows report activation in `action` (RC-TREE-3.3); otherwise pressing a branch toggles it.
         actions(actions: bool) = actions;
-    }
-
-    /// Marks the current row (RC-TREE-3.5).
-    pub fn current(mut self, id: Option<&str>) -> Self {
-        self.current = id.map(str::to_owned);
-        self
+        /// Marks the current row (RC-TREE-3.5).
+        current(id: Option<&str>) = id.map(str::to_owned);
     }
 
     /// How the current and selected rows are marked (RC-TREE-3.7).
@@ -356,7 +359,7 @@ impl<'a> Tree<'a> {
     setters! {
         /// Chevrons (the default) or plus and minus (RC-TREE-1.3).
         expand_glyph(glyph: ExpandGlyph) = glyph;
-        /// `Sm` (the default, 28 px rows), `Md` (32) or `Lg` (40) (RC-TREE-4.3).
+        /// `Sm` (the default, 23 px rows), `Md` (29) or `Lg` (35) (RC-TREE-4.3).
         size(size: Size) = size;
         /// A tree the reader picks one row from: unavailable rows grey out (RC-TREE-4.3).
         picker(picker: bool) = picker;
@@ -390,7 +393,7 @@ impl<'a> Tree<'a> {
         /// Forces virtualizing on or off; by default past 100 items (RC-TREE-4.5).
         virtualized(virtualized: Option<bool>) = virtualized;
         /// Bounds the tree's height; it scrolls inside.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
     }
 
     /// Scrolls the row `id` into view, and focuses it with `focus` (RC-TREE-9.1).
@@ -419,13 +422,9 @@ impl<'a> Tree<'a> {
         /// branch; on by default, `false` leaves the menu to [`Tree::item_menu_entries`]
         /// (RC-TREE-3.10).
         expansion_menu(on: bool) = on;
-    }
-
-    /// The indent of one level; the `indent` token by default, also for one that is negative or
-    /// not finite.
-    pub fn indent(mut self, indent: f32) -> Self {
-        self.indent = (indent.is_finite() && indent >= 0.0).then_some(indent);
-        self
+        /// The indent of one level; the `indent` token by default, also for one that is negative or
+        /// not finite.
+        indent(indent: f32) = (indent.is_finite() && indent >= 0.0).then_some(indent);
     }
 
     /// Draws each row's label (`renderLabel`): the painter gets the whole row and draws under
@@ -540,16 +539,34 @@ impl<'a> Tree<'a> {
         if x > at.x { x - at.x + 2.0 } else { 0.0 }
     }
 
+    /// Sets the labels at `size`, as a panel whose text the tree inherits (`font-size: inherit`).
+    pub(crate) fn inherit_size(mut self, size: f32) -> Self {
+        self.label_size = Some(size);
+        self
+    }
+
     fn indent_of(&self, theme: &Theme) -> f32 {
         self.indent.unwrap_or(theme.tokens.indent)
     }
 
-    fn row_height(&self) -> f32 {
-        match self.size {
-            Size::Xs | Size::Sm => 28.0,
-            Size::Md => 32.0,
-            Size::Lg => 40.0,
-        }
+    /// The size of the labels: `--ref-font-size`, unless what holds the tree sets another.
+    fn label_size(&self, theme: &Theme) -> f32 {
+        self.label_size.unwrap_or(theme.tokens.font_size)
+    }
+
+    /// A line of text, or the 20 px expand button where that is taller, between the padding of
+    /// `.ui-tree__item { padding-block: 1px }`, 4 and 7 px at md and lg (RC-TREE-1.2).
+    fn row_height(&self, theme: &Theme, actions: f32) -> f32 {
+        let padding = match self.size {
+            Size::Xs | Size::Sm => 1.0,
+            Size::Md => 4.0,
+            Size::Lg => 7.0,
+        };
+        theme
+            .line_height(self.label_size(theme))
+            .max(20.0)
+            .max(actions)
+            + padding * 2.0
     }
 
     fn selects(&self) -> bool {
@@ -650,7 +667,8 @@ impl<'a> Tree<'a> {
         } else {
             BTreeSet::new()
         };
-        let row_height = self.row_height();
+        let theme = Theme::of(ui);
+        let row_height = self.row_height(&theme, memory.actions_height);
         let virtualized = self
             .virtualized
             .unwrap_or(visits.len() > TREE_AUTO_VIRTUALIZE && !self.renamable);
@@ -679,7 +697,6 @@ impl<'a> Tree<'a> {
         {
             memory.typeahead.hold_space(ui, crate::fit::TYPEAHEAD_PAUSE);
         }
-        let theme = Theme::of(ui);
         let mut focused_row: Option<usize> = None;
         let mut pass = Pass {
             id,
@@ -687,6 +704,7 @@ impl<'a> Tree<'a> {
             state,
             response: &mut response,
             focused: &mut focused_row,
+            tallest: None,
             stop: stop.as_deref(),
             mixed: &mixed,
             shown,
@@ -706,6 +724,9 @@ impl<'a> Tree<'a> {
             let (area, _) =
                 ui.allocate_exact_size(vec2(width, row_height * total as f32), Sense::hover());
             let clip = ui.clip_rect().expand(row_height * 4.0);
+            let row_id = |node: &TreeNode| id.with(("row", &node.id));
+            let mut drawn = BTreeSet::new();
+            let mut nested = Vec::new();
             for (index, line) in lines.iter().enumerate() {
                 let rect = Rect::from_min_size(
                     pos2(area.min.x, area.min.y + row_height * index as f32),
@@ -722,7 +743,19 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
+                        let members = crate::common::access::Members::of(ui);
                         self.row(ui, pass, visit, expanded, rect, &theme, actions);
+                        drawn.insert(visit);
+                        if let Some(visit) = visits.get(visit) {
+                            let item = row_id(visit.node);
+                            members.join_id(ui.ctx(), item);
+                            let parent = visit.parent.filter(|parent| drawn.contains(parent));
+                            nested.extend(
+                                parent
+                                    .and_then(|parent| visits.get(parent))
+                                    .map(|parent| (item, row_id(parent.node))),
+                            );
+                        }
                     }
                     Line::Loader { visit } => {
                         if let Some(visit) = visits.get(visit) {
@@ -731,15 +764,21 @@ impl<'a> Tree<'a> {
                     }
                 }
             }
+            crate::common::access::nest(ui, &nested);
         };
         // Bounded by its own height or its container's, the tree scrolls (RC-TREE-4.5).
-        let mut area = ScrollArea::vertical()
+        let max_height = self.max_height.unwrap_or(f32::INFINITY);
+        let area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
+            .max_height(max_height)
             .auto_shrink([false, true]);
-        if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
-            area = area.max_height(height);
+        let mut area = crate::common::sized_in_page(ui, area, max_height);
+        if !max_height.is_finite() {
+            area = crate::scroll_region::grow_in_row(ui, area);
         }
+        let members = crate::common::access::Members::of(ui);
         let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
+        let tallest = pass.tallest;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
         if let Some(focused) = *pass.focused {
             let view = outer.intersect(ui.clip_rect()).height();
@@ -757,6 +796,17 @@ impl<'a> Tree<'a> {
         {
             memory.pending_focus = None;
         }
+        // Every row is as tall as the tallest controls need; a tree without any more is not.
+        let actions_height = match tallest {
+            Some(tall) if tall > row_height + 0.5 => tall,
+            None if !virtualized => 0.0,
+            Some(_) | None => memory.actions_height,
+        };
+        if (actions_height - memory.actions_height).abs() > 0.5 {
+            let first = memory.actions_height <= 0.0;
+            memory.actions_height = actions_height;
+            crate::common::lay_out_again(ui.ctx(), first, "the height of a tree row's controls");
+        }
         response.focused.clone_from(&memory.focused);
         if focused_row.is_some() && memory.pending_focus.is_none() {
             memory.stop.clone_from(&memory.focused);
@@ -764,11 +814,13 @@ impl<'a> Tree<'a> {
             memory.stop.clone_from(&stop);
         }
         response.response = ui.interact(outer, id, Sense::hover());
+        members.join(&response.response);
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading && !empty;
         crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(Role::Tree);
+            node.set_size_of_set(nodes.len());
             node.set_label(label.as_str());
             if multiple {
                 node.set_multiselectable();
@@ -874,9 +926,8 @@ impl<'a> Tree<'a> {
         let indent = (visit.level as f32 - 1.0) * self.indent_of(&Theme::of(ui)) + 24.0; // .ui-tree__loader
         let inner = Rect::from_min_max(pos2(rect.min.x + indent, rect.min.y), rect.max);
         let mut child = ui.new_child(
-            UiBuilder::new()
+            crate::common::keyed(ui, ("loader", &visit.node.id))
                 .max_rect(inner)
-                .id_salt(("loader", &visit.node.id))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         let id = &visit.node.id;
@@ -921,7 +972,14 @@ impl<'a> Tree<'a> {
         };
         let row = ui.interact(rect, row_id, sense);
         pass.follow_row_focus(ui, &row, node, is_stop, index);
-        let selected = pass.state.selected.contains(&node.id);
+        if let Some(open) = crate::common::access::asked_open(ui.ctx(), row_id)
+            && node.expandable()
+            && !node.disabled
+            && open != expanded
+        {
+            pass.toggle_expanded(&node.id, open);
+        }
+        let selected = self.selection_mode.holds(&pass.state.selected, &node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();
         let name = node.text();
@@ -930,10 +988,20 @@ impl<'a> Tree<'a> {
             WidgetInfo::labeled(Role::TreeItem, !node.disabled, name)
         });
         let level = visit.level;
-        let is_new = node.new;
+        let described: Vec<&str> = node
+            .new
+            .then_some("New")
+            .into_iter()
+            .chain(node.meta.as_deref().filter(|meta| !meta.is_empty()))
+            .collect();
         let link = node.link;
         crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
-            builder.set_level(level);
+            crate::common::access::set_level(builder, level);
+            // Its place among its siblings, and how many children it holds itself (RC-FOCUS-2.5).
+            builder.set_position_in_set(visit.place);
+            if !node.children.is_empty() {
+                builder.set_size_of_set(node.children.len());
+            }
             if selects {
                 builder.set_selected(selected);
             }
@@ -947,15 +1015,15 @@ impl<'a> Tree<'a> {
                     egui::accesskit::AriaCurrent::True
                 });
             }
-            if is_new {
-                builder.set_description("New");
+            if !described.is_empty() {
+                builder.set_description(described.join(", "));
             }
         });
         // Paint the row's surface.
         let corner = CornerRadius::from(tokens.radius);
         let painter = ui.painter().clone();
         let opacity = if node.disabled && self.picker {
-            tokens.disabled_opacity
+            theme.disabled_opacity()
         } else {
             1.0
         };
@@ -1010,7 +1078,7 @@ impl<'a> Tree<'a> {
         if let Some(icon) = node.icon
             && custom.is_none()
         {
-            let side = tokens.icon_size_sm;
+            let side = tokens.icon_size_lg;
             icon.paint(
                 &painter,
                 Rect::from_min_size(pos2(x, center - side / 2.0), vec2(side, side)),
@@ -1028,8 +1096,7 @@ impl<'a> Tree<'a> {
         );
         // The controls lay out from where they ended last frame; the first frame measures them.
         let mut trail = ui.new_child(
-            UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(ui, trail_key)
                 .max_rect(Rect::from_min_max(
                     pos2(trail_rect.min.x, rect.min.y),
                     pos2(trail_rect.min.x + 1000.0, rect.max.y),
@@ -1040,6 +1107,11 @@ impl<'a> Tree<'a> {
         actions(&mut trail, node);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
+        if used > 0.5 {
+            // As tall as the row at least: the layout centres in it.
+            let tall = trail.min_rect().height();
+            pass.tallest = Some(pass.tallest.map_or(tall, |tallest| tallest.max(tall)));
+        }
         let reason = "a tree row's trailing width";
         crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         if custom.is_none() {
@@ -1073,13 +1145,13 @@ impl<'a> Tree<'a> {
                     ui,
                     Some(TextWrapMode::Truncate),
                     label_rect.width(),
-                    FontSelection::FontId(theme.font(tokens.font_size_md, weight)),
+                    FontSelection::FontId(theme.font(self.label_size(theme), weight)),
                 );
                 let top = center - text.size().y / 2.0;
                 let width = text.size().x;
                 painter.galley(pos2(x, top), text, text_color);
                 if current && self.current_mark == CurrentMark::Underline {
-                    let y = top + theme.tokens.font_size_md + 3.0; // text-underline-offset: 3px
+                    let y = top + self.label_size(theme) + 3.0; // text-underline-offset: 3px
                     painter.hline(x..=x + width, y, Stroke::new(1.0, text_color));
                 }
                 x + width
@@ -1175,7 +1247,10 @@ impl<'a> Tree<'a> {
         }
         // Read first: the menu takes the key that closes it.
         let escape = ui.input(|input| input.key_pressed(Key::Escape));
-        let content = |menu: &mut crate::Menu<'_>| show_entries(menu, &entries);
+        let content = |menu: &mut crate::Menu<'_>| {
+            crate::menu::name_menu(menu, strings::ROW_MENU);
+            show_entries(menu, &entries)
+        };
         let chosen = if keyed {
             keyed_context_menu(row, open_keys, content)
         } else {
@@ -1278,19 +1353,30 @@ impl<'a> Tree<'a> {
             return;
         };
         let field_rect =
-            Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height() - 6.0));
+            // `.ui-tree__rename-input { padding: 1px 4px; border: 1px }` round a line of text.
+            Rect::from_center_size(
+                rect.center(),
+                vec2(rect.width(), (rect.height() - 2.0).min(25.0)),
+            );
         let edit_id = row_id.with("rename");
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
+        // An untouched field follows the owner's name, and leaving it renames nothing.
+        let follows = rename.draft == rename.from && node.text() != rename.from;
+        if follows {
+            node.text().clone_into(&mut rename.draft);
+            node.text().clone_into(&mut rename.from);
+        }
         crate::common::typing::settle_composition(ui.ctx(), edit_id);
         crate::common::typing::before_edit(ui, edit_id, &rename.draft);
-        let output = egui::TextEdit::singleline(&mut rename.draft)
+        let edit = egui::TextEdit::singleline(&mut rename.draft)
             .id(edit_id)
             .interactive(ui.is_enabled())
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))
             .background_color(theme.canvas())
             .desired_width(field_rect.width())
-            .return_key(None)
-            .show(&mut child);
+            .min_size(field_rect.size())
+            .return_key(None);
+        let output = crate::common::text_edit::show_unfloored(&mut child, edit);
         ui.painter().rect_stroke(
             field_rect,
             CornerRadius::from(theme.tokens.radius_sm),
@@ -1300,9 +1386,11 @@ impl<'a> Tree<'a> {
         crate::common::access::widget_info(&output.response, &|| {
             WidgetInfo::labeled(Role::TextInput, true, "Rename")
         });
-        if !rename.focused {
-            rename.focused = true;
-            ui.memory_mut(|m| m.request_focus(edit_id));
+        if !rename.focused || (follows && output.response.has_focus()) {
+            if !rename.focused {
+                rename.focused = true;
+                ui.memory_mut(|m| m.request_focus(edit_id));
+            }
             // The name opens selected, so typing replaces it (RC-TREE-7.1).
             let mut edit = egui::text_edit::TextEditState::default();
             edit.cursor.set_char_range(Some(CCursorRange::two(
@@ -1344,12 +1432,19 @@ impl<'a> Tree<'a> {
         let clears = self.selects() && !pass.state.selected.is_empty();
         crate::fit::hold_row_keys(ui, row_id, clears);
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
-        let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let pressed = |key| ui.input_mut(|input| take_exact(input, Modifiers::NONE, key));
         let press = |key| ui.input_mut(|input| press::take(input, Modifiers::NONE, key));
 
-        // With Ctrl or Cmd they move focus alone (RC-TREE-3.2).
-        let moves =
-            |key| pressed(key) || ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));
+        // With Ctrl or Cmd they move focus alone, with Shift they extend the selection
+        // (RC-TREE-3.2).
+        let moves = |key| {
+            ui.input_mut(|input| {
+                let (plain, command) = (Modifiers::NONE, Modifiers::COMMAND);
+                [plain, Modifiers::SHIFT, command, command | Modifiers::SHIFT]
+                    .into_iter()
+                    .any(|held| take_exact(input, held, key))
+            })
+        };
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
         let usable = |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);
@@ -1410,6 +1505,7 @@ impl<'a> Tree<'a> {
             pass.memory.rename = Some(Rename {
                 id: node.id.clone(),
                 draft: node.text().to_owned(),
+                from: node.text().to_owned(),
                 focused: false,
             });
         } else if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A))
@@ -1456,7 +1552,6 @@ impl<'a> Tree<'a> {
             .step(
                 ui,
                 crate::fit::TYPEAHEAD_PAUSE,
-                TypeaheadFold::Lowercase,
                 place,
                 rows.len(),
                 |index| {
@@ -1516,6 +1611,8 @@ struct Pass<'p, 'n> {
     state: &'p mut TreeState,
     response: &'p mut TreeResponse,
     focused: &'p mut Option<usize>,
+    /// The height the tallest trailing controls drawn took.
+    tallest: Option<f32>,
     stop: Option<&'p str>,
     mixed: &'p BTreeSet<String>,
     /// The visits the filter shows, while there is one.
@@ -1568,6 +1665,22 @@ impl TreeMemory {
             .filter_map(|row| visits.get(*row))
             .map(|visit| &visit.node.id)
             .collect();
+        let usable = |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);
+        // A row disabled while it is renamed keeps its name, and takes no focus (RC-TREE-7.1).
+        let refused = self.rename.take_if(|rename| {
+            let row = shown.iter().position(|id| **id == rename.id);
+            row.is_some_and(|row| !usable(row))
+        });
+        if let Some(Rename { id, .. }) = refused
+            && focus_is_free(ui, tree.with(("row", &id)).with("rename"))
+        {
+            let place = |id: &String| shown.iter().position(|shown| *shown == id);
+            let next = nearest_remaining_by(&self.order, &id, shown.len(), place, usable)
+                .and_then(|place| shown.get(place))
+                .map(|id| (*id).clone());
+            self.pending_focus.clone_from(&next);
+            self.stop = next;
+        }
         let lost = self.stop.take_if(|stop| !shown.contains(&&*stop));
         if let Some(lost) = lost {
             let places: HashMap<&str, usize> = shown
@@ -1576,8 +1689,6 @@ impl TreeMemory {
                 .map(|(place, id)| (id.as_str(), place))
                 .collect();
             let place = |id: &String| places.get(id.as_str()).copied();
-            let usable =
-                |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);
             let hidden = visits.iter().find(|visit| visit.node.id == lost);
             let parent = |at: usize| visits.get(at).and_then(|visit| visit.parent);
             let next = hidden
@@ -1590,7 +1701,9 @@ impl TreeMemory {
                 .and_then(|place| shown.get(place))
                 .map(|id| (*id).clone());
             let row_id = tree.with(("row", &lost));
-            let had_focus = (self.focused.as_ref() == Some(&lost) && focus_is_free(ui, row_id))
+            // A menu entry asked for the focus of the row it hid or removed (RC-TREE-3.9).
+            let had_focus = self.pending_focus.as_ref() == Some(&lost)
+                || (self.focused.as_ref() == Some(&lost) && focus_is_free(ui, row_id))
                 || (self.rename.as_ref().is_some_and(|rename| rename.id == lost)
                     && focus_is_free(ui, row_id.with("rename")));
             if had_focus {

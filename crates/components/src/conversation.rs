@@ -1,8 +1,8 @@
 //! Bubbles and messages: the parts of a conversation (`specs/CONVERSATION.md`).
 
 use egui::{
-    Align, Color32, Frame, InnerResponse, Layout, Margin, Rect, Role, Stroke, Ui, UiBuilder, Vec2,
-    pos2, vec2,
+    Align, Color32, Frame, InnerResponse, Layout, Margin, Rect, Role, Stroke, Ui, UiBuilder,
+    UiStackInfo, Vec2, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -95,6 +95,17 @@ impl BubbleVariant {
     }
 }
 
+/// Marks a bubble's `Ui` for what draws inside it.
+const BUBBLE_TAG: &str = "rusty-components/bubble";
+
+/// Whether `ui` draws in a bubble, which is as wide as its content: running text there takes the
+/// room of its words, not the whole line.
+#[cfg(feature = "conversation")]
+pub(crate) fn in_bubble(ui: &Ui) -> bool {
+    let mut around = ui.stack().iter();
+    around.any(|part| part.tags().contains(BUBBLE_TAG))
+}
+
 /// The edge of a bubble its reactions overlap (`data-side`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ReactionSide {
@@ -179,6 +190,7 @@ impl Bubble {
         let rect = Rect::from_min_size(pos2(x, row.min.y), vec2(max_width, f32::INFINITY));
         let builder = UiBuilder::new()
             .max_rect(rect)
+            .ui_stack_info(UiStackInfo::default().with_tag(BUBBLE_TAG))
             .layout(Layout::top_down(Align::Min));
         let response = ui.scope_builder(builder, |ui| {
             Frame::new()
@@ -352,7 +364,7 @@ impl<'a> Message<'a> {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Article)
             .accessibility_label(self.name.clone());
-        ui.scope_builder(builder, |ui| {
+        crate::common::access::scope(ui, builder, |ui| {
             if self.streaming {
                 crate::common::access::accesskit_node(
                     ui.ctx(),
@@ -393,9 +405,12 @@ impl<'a> Message<'a> {
                     }
                     if let Some(header) = &self.header {
                         ui.label(
-                            egui::RichText::new(header)
-                                .font(theme.font(tokens.font_size_sm, Weight::Medium))
-                                .color(theme.muted()),
+                            crate::common::rich(
+                                &theme,
+                                header,
+                                theme.font(tokens.font_size_sm, Weight::Medium),
+                            )
+                            .color(theme.muted()),
                         );
                     }
                     let inner = body(ui);
@@ -408,8 +423,8 @@ impl<'a> Message<'a> {
                         let room = ui.available_width();
                         let last: Option<f32> =
                             crate::common::memory::recall_drawn(ui.ctx(), width_id);
-                        // Items that fit on one line are laid out on it, measured exactly; only
-                        // a footer wider than the message wraps (between items).
+                        // Items that fit on one line are laid out on it, measured exactly; a
+                        // footer wider than the message wraps, its texts too.
                         let fits = last.is_none_or(|last| last <= room);
                         let spare = match last {
                             Some(last) if end && fits => room - last,
@@ -422,7 +437,9 @@ impl<'a> Message<'a> {
                         };
                         ui.allocate_ui_with_layout(vec2(room, 0.0), layout, |ui| {
                             ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            if fits {
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            }
                             // An end footer not measured yet stays hidden for its first frame,
                             // rather than flash at the start edge; discarding the pass instead
                             // would replay its input, and run a press in the footer twice.
@@ -433,13 +450,20 @@ impl<'a> Message<'a> {
                             let start = ui.cursor().min.x;
                             footer(ui);
                             // A wrapping row claims its whole width, so it keeps the width the
-                            // footer took on one line: it wraps until the message is that wide.
+                            // footer took on one line: it wraps until the message is that wide,
+                            // or its items came out on one line again, a point within the room.
+                            let line = ui.cursor().min.x - 4.0 - start;
+                            let one_line = ui.min_rect().height() <= ui.cursor().height() + 0.5;
                             let used = match last {
+                                Some(_) if !fits && one_line && line + 1.0 <= room => line,
                                 Some(last) if !fits => last,
                                 Some(_) | None => ui.min_rect().right() - start,
                             };
                             crate::common::memory::keep_drawn(ui.ctx(), width_id, used);
-                            if end && last.is_none_or(|last| (last - used).abs() > 0.5) {
+                            // The next frame places an end footer, and wraps one that ran past
+                            // the message.
+                            let moved = last.is_none_or(|last| (last - used).abs() > 0.5);
+                            if moved && (end || used > room) {
                                 ui.ctx().request_repaint();
                             }
                         });

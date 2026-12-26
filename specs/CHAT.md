@@ -12,12 +12,11 @@ reacted, deleted, rated, approved…) and the host applies it, answering sends w
 `.submission(…)`, or hands it to a [Chat Controller](CHAT-CONTROLLER.md), which sets the chat up
 with `ChatController::chat` and applies the response with `ChatController::apply`.
 
-Not ported yet: the built-in model picker (a host places
-`ChatModelPicker` with `composer_end_controls`). Not ported: dragging queued messages (Move up
-and Move down reorder them), marking the search terms inside messages (the current match is
-tinted), storing the sending options through a storage adapter (the host keeps them), the composer handle and range API, host promises (sends settle through
-`Submission`), a controlled rating of `None` (an absent rating keeps the chat's own),
-`messageMenuIcons`, custom emoji, the transcript overlay, hook classes and caller attributes.
+Not ported: dragging queued messages (Move up and Move down reorder them), marking the search terms
+inside messages (the current match is tinted), storing the sending options through a storage adapter
+(the host keeps them), the composer handle and range API, host promises (sends settle through
+`Submission`), a controlled rating of `None` (an absent rating keeps the chat's own), custom emoji,
+the transcript overlay, hook classes and caller attributes.
 
 ## RC-CHAT-1 Conversation
 
@@ -79,6 +78,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   sending messages show their delivery as a label, or faded with the words only in the message's
   name (`delivery_presentation`, `Fade`).
 - **1.12** The chat draws at any width, down to none, as in a panel dragged or animated closed.
+- **1.13** An assistant's avatar is a rounded square (`AvatarShape::Rounded`), a person's a circle,
+  in the messages, the header and the read receipts. The name picks its color, as everywhere else
+  a person is drawn.
 
 ## RC-CHAT-2 Message commands
 
@@ -93,6 +95,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   `set_message_reaction`. A rating, an open menu and the copied mark belong to the message of
   this chat and conversation, even where another holds the same message id.
 - **2.3** Reply shows a banner above the input: "Replying to", the quote and Cancel reply.
+  A quote gives the message's words, Markdown without its marks and plain text and code as written,
+  else the names of its files.
   Sending reports `sent` with `reply_to`; the reply ends once the host accepts the send (not
   `Pending`, not `Failed`). Cancel reply, or Escape in the composer, ends it; so does the
   message leaving or being deleted. Reply moves focus to the composer, also from a menu that

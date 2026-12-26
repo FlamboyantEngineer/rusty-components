@@ -5,6 +5,7 @@ mod codewords;
 mod matrix;
 mod penalty;
 
+use crate::common::setters;
 use std::sync::Arc;
 
 use egui::{Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
@@ -125,16 +126,11 @@ impl QrCode {
         }
     }
 
-    /// How much damage the code survives; medium by default.
-    pub fn error_correction(mut self, level: QrErrorCorrection) -> Self {
-        self.error_correction = level;
-        self
-    }
-
-    /// The light margin around the symbol, in modules; 4 by default, 1000 at most.
-    pub fn quiet_zone(mut self, modules: usize) -> Self {
-        self.quiet_zone = modules.min(MAX_QUIET_ZONE);
-        self
+    setters! {
+        /// How much damage the code survives; medium by default.
+        error_correction(level: QrErrorCorrection) = level;
+        /// The light margin around the symbol, in modules; 4 by default, 1000 at most.
+        quiet_zone(modules: usize) = modules.min(MAX_QUIET_ZONE);
     }
 
     /// The drawn size of one module, in points; 4 by default. Other sizes keep the default.

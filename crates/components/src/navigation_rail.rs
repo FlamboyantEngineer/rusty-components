@@ -88,6 +88,8 @@ pub struct RailUi<'u> {
     order: Vec<Id>,
     response: NavigationRailResponse,
     expand_rail: bool,
+    /// The counts of a collapsed rail, drawn over the icons after the last entry.
+    badges: Vec<(Rect, Badge)>,
 }
 
 impl RailUi<'_> {
@@ -175,15 +177,34 @@ impl RailUi<'_> {
                         order: std::mem::take(&mut self.order),
                         response: std::mem::take(&mut self.response),
                         expand_rail: self.expand_rail,
+                        badges: std::mem::take(&mut self.badges),
                     };
                     add(&mut nested);
                     self.order = nested.order;
                     self.response = nested.response;
                     self.expand_rail = nested.expand_rail;
+                    self.badges = nested.badges;
                 });
             });
         }
         response
+    }
+
+    /// Draws the counts of a collapsed rail over its entries, inside `clip`.
+    fn paint_badges(&mut self, clip: Rect) {
+        if self.badges.is_empty() {
+            return;
+        }
+        let theme = Theme::of(self.ui);
+        let mut over = self.ui.new_child(UiBuilder::new());
+        over.set_clip_rect(clip);
+        for (rect, badge) in &self.badges {
+            // `box-shadow: 0 0 0 2px var(--ref-canvas)`.
+            let ring = rect.expand(2.0);
+            let round = rusty_theme::radius(ring.height() / 2.0);
+            over.painter().rect_filled(ring, round, theme.canvas());
+            badge.paint(&over, *rect);
+        }
     }
 
     /// The id of the entry `label` of the group or the rail being built: entries of one label are
@@ -217,6 +238,11 @@ impl RailUi<'_> {
         let response = crate::common::press::once(self.ui.interact(rect, id, Sense::click()));
         self.order.push(id);
         let count_text = count.and_then(rail_count_text);
+        // `.ui-badge[data-count][data-size='sm']`, "99+" past 99 (RC-NAVIGATION-RAIL-2.3).
+        let badge = count
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|count| *count > 0)
+            .map(|count| Badge::count(count).max(99).size(Size::Sm));
         let name = match &count_text {
             Some(count) => format!("{label} {count}"),
             None => label.to_owned(),
@@ -260,14 +286,16 @@ impl RailUi<'_> {
                 painter.galley(lead_center - letters.size() / 2.0, letters, theme.text());
             }
             if self.collapsed {
-                if let Some(count) = &count_text {
-                    let badge = Badge::new(count.as_str()).size(Size::Sm);
+                if let Some(badge) = badge {
                     let size = badge.desired_size(self.ui);
                     let badge_rect = Rect::from_min_size(
                         pos2(rect.max.x - 2.0 - size.x, rect.min.y), // inset-inline-end: 2px
                         size,
                     );
-                    badge.paint(self.ui, badge_rect);
+                    // `.ui-badge[data-placement='overlay'] { transform: translate(40%, -40%) }`:
+                    // off the icon's corner, which stays readable.
+                    let out = vec2(0.4 * size.x, -0.4 * size.y);
+                    self.badges.push((badge_rect.translate(out), badge));
                 }
             } else {
                 let mut x = rect.min.x + 8.0;
@@ -288,8 +316,7 @@ impl RailUi<'_> {
                     glyph.paint(painter, indicator, theme.muted());
                     right -= 14.0 + 8.0;
                 }
-                if let Some(count) = &count_text {
-                    let badge = Badge::new(count.as_str()).size(Size::Sm);
+                if let Some(badge) = &badge {
                     let size = badge.desired_size(self.ui);
                     let badge_rect = Rect::from_min_size(
                         pos2(right - size.x, rect.center().y - size.y / 2.0),
@@ -327,10 +354,15 @@ impl RailUi<'_> {
     }
 }
 
+/// The least height of a footer's content: 48 px with its padding.
+const FOOTER_HEIGHT: f32 = 32.0;
+
 /// What the rail keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct RailMemory {
     order: Vec<Id>,
+    /// How high the footer's content was.
+    footer: Option<f32>,
 }
 
 /// Content after the collapse button.
@@ -412,6 +444,7 @@ impl<'a> NavigationRail<'a> {
         let memory: RailMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         arrow_keys(ui, &memory.order);
         let mut toggled = false;
+        let members = crate::common::access::Members::of(ui);
         let mut rail = ui
             .scope_builder(
                 UiBuilder::new()
@@ -453,7 +486,9 @@ impl<'a> NavigationRail<'a> {
                             }
                         },
                     );
-                    let footer_height = if self.footer.is_some() { 48.0 } else { 0.0 };
+                    let mut footer_held = memory.footer.unwrap_or(FOOTER_HEIGHT);
+                    // `padding: 8px` above and below what the footer held last frame.
+                    let footer_height = self.footer.as_ref().map_or(0.0, |_| footer_held + 16.0);
                     let body_rect = Rect::from_min_max(
                         pos2(rect.min.x + 8.0, ui.cursor().min.y + 4.0), // padding: 4px 8px 12px
                         pos2(rect.max.x - 8.0, rect.max.y - footer_height - 12.0),
@@ -478,8 +513,12 @@ impl<'a> NavigationRail<'a> {
                                         order: Vec::new(),
                                         response: NavigationRailResponse::default(),
                                         expand_rail: false,
+                                        badges: Vec::new(),
                                     };
                                     body(&mut rail_ui);
+                                    // The body's padding, where a badge hangs over its entry.
+                                    let clip = body_rect.expand2(vec2(8.0, 4.0));
+                                    rail_ui.paint_badges(clip.intersect(rect));
                                     order = rail_ui.order;
                                     response = rail_ui.response;
                                     expand_rail = rail_ui.expand_rail;
@@ -496,12 +535,14 @@ impl<'a> NavigationRail<'a> {
                             footer_rect.min.y + 0.5,
                             Stroke::new(1.0, theme.border()),
                         );
-                        let inner = if collapsed {
+                        let mut inner = if collapsed {
                             footer_rect.shrink2(vec2(4.0, 8.0)) // padding-inline: 4px
                         } else {
                             footer_rect.shrink2(vec2(12.0, 8.0)) // padding: 8px 12px
                         };
-                        ui.scope_builder(
+                        inner.set_height(FOOTER_HEIGHT);
+                        inner = inner.translate(vec2(0.0, footer_rect.min.y + 8.0 - inner.min.y));
+                        let held = ui.scope_builder(
                             UiBuilder::new().max_rect(inner).layout(if collapsed {
                                 egui::Layout::left_to_right(egui::Align::Center)
                                     .with_main_align(egui::Align::Center)
@@ -510,8 +551,13 @@ impl<'a> NavigationRail<'a> {
                             }),
                             |ui| footer(ui, collapsed),
                         );
+                        let height = held.response.rect.height().max(FOOTER_HEIGHT);
+                        if (height - footer_held).abs() > 0.5 {
+                            ui.ctx().request_discard("navigation rail footer measured");
+                        }
+                        footer_held = height;
                     }
-                    (response, order, expand_rail)
+                    (response, order, expand_rail, footer_held)
                 },
             )
             .inner;
@@ -541,11 +587,13 @@ impl<'a> NavigationRail<'a> {
                 id,
                 RailMemory {
                     order: rail.1.clone(),
+                    footer: Some(rail.3),
                 },
             )
         });
         let label = self.label;
         let landmark = ui.interact(rect, id, Sense::hover());
+        members.join(&landmark);
         crate::common::access::accesskit_node(ui.ctx(), landmark.id, &mut |node| {
             node.set_role(Role::Navigation);
             node.set_label(label.as_str());

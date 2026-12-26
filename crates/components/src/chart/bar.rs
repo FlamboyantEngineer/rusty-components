@@ -295,10 +295,8 @@ impl BarChart {
             .collect();
         if vertical {
             frame::paint_axis(ui, plot, Side::Left, &value_ticks, true);
-            frame::paint_axis(ui, plot, Side::Bottom, &category_ticks, false);
         } else {
             frame::paint_axis(ui, plot, Side::Bottom, &value_ticks, true);
-            frame::paint_axis(ui, plot, Side::Left, &category_ticks, false);
         }
         let axis = if vertical {
             RefAxis::Up
@@ -396,6 +394,9 @@ impl BarChart {
             };
             painter.rect(bar, CornerRadius::ZERO, fill, stroke, StrokeKind::Middle);
         }
+        // Over the bars, whose outline would cut its line to pieces.
+        let side = if vertical { Side::Bottom } else { Side::Left };
+        frame::paint_axis(ui, plot, side, &category_ticks, false);
         marks::active_ref(&marks, state)
     }
 }

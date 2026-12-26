@@ -189,7 +189,7 @@ impl Label {
         /// The text and glyph color; the text color by default.
         color(color: egui::Color32) = Some(color);
         /// The type size; the body size by default.
-        font_size(size: f32) = Some(size);
+        font_size(size: f32) = Some(size).filter(|size| size.is_finite() && *size > 0.0);
         /// The type weight; regular by default.
         weight(weight: Weight) = weight;
     }
@@ -331,7 +331,7 @@ impl MetaLine {
         /// Names the line, which makes it a group (RC-META-LINE-1.6).
         name(name: impl Into<String>) = Some(name.into());
         /// The type size; the small size by default.
-        font_size(size: f32) = Some(size);
+        font_size(size: f32) = Some(size).filter(|size| size.is_finite() && *size > 0.0);
     }
 }
 
@@ -365,7 +365,8 @@ impl Widget for MetaLine {
                 .accessibility_role(Role::Group)
                 .accessibility_label(name.clone());
         }
-        row_scope(ui, builder, Align::Center, |ui| {
+        let height = ui.spacing().interact_size.y;
+        row_scope(ui, builder, (height, Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             for (index, item) in items.into_iter().enumerate() {
                 if index > 0 {

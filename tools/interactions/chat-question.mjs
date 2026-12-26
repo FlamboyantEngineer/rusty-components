@@ -5,6 +5,8 @@ const positions = {
   shadcn: { wheat: [150, 500] },
 };
 
+export const height = 1500;
+
 export default async function interact(page, lab) {
   if (lab !== 'chat-question') return;
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';

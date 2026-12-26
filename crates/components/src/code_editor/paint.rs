@@ -127,12 +127,14 @@ pub(crate) fn gutter(
         },
         theme.surface(),
     );
-    painter.line_segment(
-        [rect.right_top(), rect.right_bottom()],
+    // `border-inline-end`: inside the gutter, whose clip would cut a line on its edge away.
+    painter.vline(
+        rect.right() - 0.5,
+        rect.y_range(),
         Stroke::new(1.0, theme.border()),
     );
     let font = theme.mono(metrics.font_size);
-    let mut number = first_line_number;
+    let mut line = 0;
     let mut starts_line = true;
     for placed in &galley.rows {
         let top = galley_pos.y + placed.pos.y;
@@ -142,13 +144,13 @@ pub(crate) fn gutter(
             painter.text(
                 pos2(rect.right() - metrics.pad, top + metrics.line / 2.0),
                 Align2::RIGHT_CENTER,
-                number.to_string(),
+                first_line_number.saturating_add(line).to_string(),
                 font.clone(),
-                severity(number - first_line_number).unwrap_or_else(|| theme.muted()),
+                severity(line).unwrap_or_else(|| theme.muted()),
             );
         }
         if placed.ends_with_newline {
-            number += 1;
+            line += 1;
             starts_line = true;
         } else {
             starts_line = false;

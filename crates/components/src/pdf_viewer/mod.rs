@@ -28,6 +28,7 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::common::access::accesskit_node;
+use crate::common::keys::take_exact;
 use crate::common::part::slice_part;
 use crate::common::{access::Describe as _, setters};
 use crate::common::{focus_visible, overlay_frame, paint_focus_inset, rove};
@@ -596,7 +597,7 @@ impl<'a> PdfViewer<'a> {
             data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::default())))
                 .clone()
         });
-        release::mark_shown(ui.ctx(), id, &shared);
+        crate::common::hidden::release_when_hidden(ui.ctx(), id, release::release);
         let mut inner = shared.lock().unwrap_or_else(PoisonError::into_inner);
         let mut out = Report::default();
         if !inner.sidebar.seeded {
@@ -703,7 +704,7 @@ impl<'a> PdfViewer<'a> {
             link_followed: out.link_followed,
             outline: Arc::clone(&inner.outline),
             page_viewports: std::mem::take(&mut out.page_viewports),
-            document: ready.then(|| PdfDocument::new(&shared, &inner)),
+            document: ready.then(|| PdfDocument::new(ui.ctx(), &shared, &inner)),
         }
     }
 
@@ -835,6 +836,7 @@ impl<'a> PdfViewer<'a> {
     ) {
         let theme = Theme::of(ui);
         let ready = inner.phase == Phase::Open;
+        let members = crate::common::access::Members::of(ui);
         let toolbar = Frame::new()
             .inner_margin(Margin::symmetric(8, 4))
             .show(ui, |ui| {
@@ -881,6 +883,7 @@ impl<'a> PdfViewer<'a> {
                 strings::controls_for(&self.label),
             )
         });
+        members.join(&toolbar.response);
         let bottom = toolbar.response.rect.bottom();
         let line = Rect::from_x_y_ranges(toolbar.response.rect.x_range(), bottom - 1.0..=bottom);
         ui.painter().rect_filled(line, 0.0, theme.border());
@@ -936,9 +939,12 @@ impl<'a> PdfViewer<'a> {
         // `.ui-pdf-viewer__page-field { gap: 6px }`
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.label(
-            egui::RichText::new(strings::PAGE)
-                .color(theme.muted())
-                .size(theme.tokens.font_size_sm),
+            crate::common::rich(
+                &theme,
+                strings::PAGE,
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         let shown = Decimal::from(u32::try_from(current + 1).unwrap_or(u32::MAX));
         let field_id = ui.make_persistent_id("pdf-page-field");
@@ -977,9 +983,12 @@ impl<'a> PdfViewer<'a> {
             inner.target = Some(Target::Page(page.clamp(1, count.max(1)) - 1));
         }
         ui.label(
-            egui::RichText::new(strings::of_total(count))
-                .color(theme.muted())
-                .size(theme.tokens.font_size_sm),
+            crate::common::rich(
+                &theme,
+                strings::of_total(count),
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         );
         ui.spacing_mut().item_spacing.x = 8.0;
         let next = Button::icon(Glyph::ChevronDown, strings::NEXT_PAGE)
@@ -1216,6 +1225,7 @@ impl<'a> PdfViewer<'a> {
             scroll = scroll.scroll_offset(offset.max(Vec2::ZERO));
         }
         let pixels_per_point = ui.ctx().pixels_per_point();
+        let pages = crate::common::access::Members::of(ui);
         let output = scroll.show_viewport(ui, |ui, viewport| {
             ui.set_min_size(column.size);
             let origin = ui.min_rect().min;
@@ -1225,6 +1235,8 @@ impl<'a> PdfViewer<'a> {
                     continue;
                 };
                 let page = page.translate(origin.to_vec2());
+                let region = Self::page_region(ui, id, inner, index, page, column.scale);
+                let members = crate::common::access::Members::of(ui);
                 Self::draw_page(ui, inner, index, page, pixels_per_point);
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
@@ -1235,6 +1247,7 @@ impl<'a> PdfViewer<'a> {
                     scale: column.scale,
                 };
                 self.draw_overlay(ui, viewport);
+                members.join(&region);
                 out.page_viewports.push(viewport);
             }
             let painter = ui.painter();
@@ -1249,6 +1262,7 @@ impl<'a> PdfViewer<'a> {
             }
             (near, origin)
         });
+        pages.join(&scroller);
         let (near, origin) = output.inner;
         // Pages away from the view give back their bitmaps and drawings in flight.
         inner.textures.retain(|page, _| near.contains(page));
@@ -1282,7 +1296,7 @@ impl<'a> PdfViewer<'a> {
             }
         }
         let near_pages: Vec<usize> = near.clone().collect();
-        self.update_search(inner, &near_pages, out);
+        self.update_search(ui.ctx(), inner, &near_pages, out);
         if ready {
             Self::pointer(inner, &scroller, origin, out);
             self.context_menu(inner, &scroller, origin, out);
@@ -1297,6 +1311,10 @@ impl<'a> PdfViewer<'a> {
                 node.set_busy();
             }
         });
+        // RC-FOCUS-1.5: a followed link's page goes out of view, and its link with it.
+        let pages = id.with("pages");
+        crate::focus::recover(ui, pages, output.inner_rect, Some(scroller.id));
+        crate::focus::watch_area(ui, output.inner_rect, pages);
         if focus_visible(&scroller) {
             paint_focus_inset(
                 ui.painter(),
@@ -1305,6 +1323,41 @@ impl<'a> PdfViewer<'a> {
                 &theme,
             );
         }
+    }
+
+    /// The region assistive technology reads a drawn page in: named by the page, with a label for
+    /// each line of its text once the engine has read it (RC-PDF-VIEWER-2.8).
+    fn page_region(
+        ui: &Ui,
+        id: Id,
+        inner: &Inner,
+        index: usize,
+        page: Rect,
+        scale: f32,
+    ) -> Response {
+        let region = ui.interact(page, id.with(("page", index)), Sense::hover());
+        let mut read = false;
+        accesskit_node(ui.ctx(), region.id, &mut |node| {
+            node.set_role(egui::accesskit::Role::Region);
+            node.set_label(strings::page_number(index + 1));
+            read = true;
+        });
+        crate::common::access::placed(&region);
+        // Without assistive technology there are no nodes, and nothing is read out.
+        if read && let Some(text) = inner.texts.get(&index) {
+            let members = crate::common::access::Members::of(ui);
+            for (at, (line, rect)) in text.lines.iter().enumerate() {
+                let place = inner.on_page(index, *rect, page, scale);
+                let shown = ui.interact(place, region.id.with(("line", at)), Sense::hover());
+                accesskit_node(ui.ctx(), shown.id, &mut |node| {
+                    node.set_role(egui::accesskit::Role::Label);
+                    node.set_value(text.slice(line.clone()));
+                });
+                crate::common::access::placed(&shown);
+            }
+            members.join(&region);
+        }
+        region
     }
 
     /// One page: white paper, its bitmap once drawn, its error if drawing failed; asks for a
@@ -1354,7 +1407,7 @@ impl<'a> PdfViewer<'a> {
             inner
                 .requested
                 .retain(|other| other.thumbnail || other.page != index || *other == key);
-            inner.engine.render(key);
+            inner.engine.render(ui.ctx(), key);
         }
     }
 
@@ -1371,11 +1424,7 @@ impl<'a> PdfViewer<'a> {
         }
         let ctx = ui.ctx().clone();
         let applied = inner.applied.unwrap_or(100.0);
-        let focus_inside = ctx
-            .memory(egui::Memory::focused)
-            .and_then(|focused| ctx.read_response(focused))
-            .is_some_and(|focused| rect.contains_rect(focused.rect));
-        if focus_inside {
+        if crate::focus::inside(ui, Some(rect)) {
             let step = |up: bool| find_next_zoom_level(levels, applied, up);
             let (zoom, reset) = ctx.input_mut(|input| {
                 let command = egui::Modifiers::COMMAND;
@@ -1407,33 +1456,33 @@ impl<'a> PdfViewer<'a> {
             let mut scroll = Vec2::ZERO;
             ctx.input_mut(|input| {
                 let none = egui::Modifiers::NONE;
-                if input.consume_key(none, Key::Home) {
+                if take_exact(input, none, Key::Home) {
                     inner.target = Some(Target::Page(0));
-                } else if input.consume_key(none, Key::End) {
+                } else if take_exact(input, none, Key::End) {
                     inner.target = Some(Target::Page(count.saturating_sub(1)));
-                } else if input.consume_key(none, Key::PageDown) {
+                } else if take_exact(input, none, Key::PageDown) {
                     if fits_page {
                         inner.target = Some(Target::Page((inner.current_page + 1).min(count - 1)));
                     } else {
                         scroll.y += view;
                     }
-                } else if input.consume_key(none, Key::PageUp) {
+                } else if take_exact(input, none, Key::PageUp) {
                     if fits_page {
                         inner.target = Some(Target::Page(inner.current_page.saturating_sub(1)));
                     } else {
                         scroll.y -= view;
                     }
-                } else if input.consume_key(none, Key::Space) {
+                } else if take_exact(input, none, Key::Space) {
                     scroll.y += view;
-                } else if input.consume_key(egui::Modifiers::SHIFT, Key::Space) {
+                } else if take_exact(input, egui::Modifiers::SHIFT, Key::Space) {
                     scroll.y -= view;
-                } else if input.consume_key(none, Key::ArrowDown) {
+                } else if take_exact(input, none, Key::ArrowDown) {
                     scroll.y += ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowUp) {
+                } else if take_exact(input, none, Key::ArrowUp) {
                     scroll.y -= ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowRight) {
+                } else if take_exact(input, none, Key::ArrowRight) {
                     scroll.x += ARROW_STEP;
-                } else if input.consume_key(none, Key::ArrowLeft) {
+                } else if take_exact(input, none, Key::ArrowLeft) {
                     scroll.x -= ARROW_STEP;
                 }
             });

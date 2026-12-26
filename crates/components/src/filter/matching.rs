@@ -3,8 +3,8 @@
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use super::{FilterCondition, FilterField, FilterOperator, FilterValue, ValueKind, value_kind};
-use crate::Date;
 use crate::common::part::str_part;
+use crate::{Date, Decimal};
 
 /// A record's value for one field (`FilterRecordValue`).
 #[derive(Clone, Debug, PartialEq)]
@@ -46,10 +46,13 @@ impl From<bool> for FilterRecordValue {
     }
 }
 
-/// Text without case or accents: decomposed, combining marks dropped, upper- then lower-cased.
+/// Text without case or accents: decomposed, combining marks dropped, upper- then lower-cased; `ß`
+/// as `ss` and a final sigma as a sigma.
 fn fold(text: &str) -> String {
     let bare: String = text.nfd().filter(|c| !is_combining_mark(*c)).collect();
-    bare.to_uppercase().to_lowercase()
+    (bare.to_uppercase().to_lowercase())
+        .replace('ß', "ss")
+        .replace('ς', "σ")
 }
 
 /// A plainly written finite number: `300`, `-4.5`, `2.5e2`; not `1,000`, `0x10` or `Infinity`.
@@ -74,16 +77,10 @@ fn plain_number(text: &str) -> Option<f64> {
     text.parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
-/// A real day in years 1 to 9999.
-fn real_day(text: &str) -> Option<Date> {
-    let date = Date::parse(text)?;
-    (date.ymd().0 >= 1).then_some(date)
-}
-
 /// The day a record's text falls on: an instant's day in `zone`, else the written day.
 fn record_day(text: &str, zone: &jiff::tz::TimeZone) -> Option<Date> {
     let text = text.trim();
-    let day = real_day(text.get(..10)?)?;
+    let day = Date::real(text.get(..10)?)?;
     if text.len() == 10 {
         return Some(day);
     }
@@ -97,10 +94,6 @@ fn record_day(text: &str, zone: &jiff::tz::TimeZone) -> Option<Date> {
     };
     let seconds = instant.as_second() + i64::from(zone.to_offset(instant).seconds());
     Some(Date::of_seconds(seconds))
-}
-
-fn decimal(value: crate::Decimal) -> f64 {
-    value.to_string().parse().unwrap_or(f64::NAN)
 }
 
 /// What a number or a day is held against.
@@ -160,16 +153,19 @@ impl ScalarTest {
             (ValueKind::List, FilterValue::List(values)) => Self::List(values.clone()),
             (ValueKind::Boolean, FilterValue::Boolean(value)) => Self::Boolean(*value),
             (ValueKind::Number, FilterValue::Number(value)) => {
-                Self::Number(Bounds::Compare(operator, decimal(*value)))
+                Self::Number(Bounds::Compare(operator, value.to_f64()))
             }
-            (ValueKind::NumberRange, FilterValue::NumberRange(bounds)) => Self::Number(
-                Bounds::Within(bounds.min.map(decimal), bounds.max.map(decimal)),
-            ),
+            (ValueKind::NumberRange, FilterValue::NumberRange(bounds)) => {
+                Self::Number(Bounds::Within(
+                    bounds.min.map(Decimal::to_f64),
+                    bounds.max.map(Decimal::to_f64),
+                ))
+            }
             (ValueKind::Date, FilterValue::Date(day)) => {
-                Self::Date(real_day(day).map(|day| Bounds::Compare(operator, day)))
+                Self::Date(Date::real(day).map(|day| Bounds::Compare(operator, day)))
             }
             (ValueKind::DateRange, FilterValue::DateRange(range)) => {
-                let ends = real_day(&range.start).zip(real_day(&range.end));
+                let ends = Date::real(&range.start).zip(Date::real(&range.end));
                 Self::Date(ends.map(|(start, end)| Bounds::Within(Some(start), Some(end))))
             }
             (ValueKind::Text, FilterValue::Text(text)) => Self::Text {
@@ -351,6 +347,15 @@ pub fn matches_filter_condition(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-FILTER-BAR-3.1: capitals, a sigma at a word's end and either sharp s make no difference.
+    #[test]
+    fn text_folds_a_final_sigma_and_a_sharp_s() {
+        assert!(fold("Κωνσταντινος").contains(&fold("ΚΩΝΣ")));
+        assert!(fold("Κωνσταντινος").contains(&fold("κωνς")));
+        assert_eq!(fold("STRAẞE"), fold("STRASSE"));
+        assert_eq!(fold("Straße"), fold("strasse"));
+    }
 
     #[test]
     fn plain_numbers_only() {

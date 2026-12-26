@@ -25,6 +25,8 @@ pub struct PageSection {
 struct PageSections {
     sections: Vec<PageSection>,
     depth: u8,
+    /// The width of the page's own content, which a wide sample does not stretch.
+    width: Option<f32>,
     layout: Option<Id>,
     stages: Vec<Option<Stage>>,
     active: [Option<Pos2>; 2],
@@ -90,6 +92,7 @@ pub fn begin_page_sections(ui: &Ui, lab: Lab) {
         page.active = active;
         page.sections.clear();
         page.depth = 0;
+        page.width = Some(ui.available_width());
     });
 }
 
@@ -112,12 +115,18 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     ui.add_space(12.0);
-    let heading = ui.label(
+    // RC-LABS-1.10: a sample wider than the page leaves the sections after it their width.
+    let outer = with_page(ui, |page| page.width);
+    let width = outer.map_or(ui.available_width(), |outer| {
+        outer.min(ui.available_width())
+    });
+    let heading = text_line(
+        ui,
+        width,
         RichText::new(title)
             .font(theme.font(tokens.font_size_lg, Weight::Strong))
             .color(theme.text()),
     );
-    let width = ui.available_width();
     let (index, key, previous) = ui.data_mut(|data| {
         let page = data.get_temp_mut_or_default::<PageSections>(page_sections_id());
         let index = page.sections.len();
@@ -144,20 +153,22 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
         (index, key, previous)
     });
     if !note.is_empty() {
-        ui.label(
-            RichText::new(note)
-                .font(theme.font(tokens.font_size_md, Weight::Regular))
-                .color(theme.muted()),
-        );
+        let note = RichText::new(note)
+            .font(theme.font(tokens.font_size_md, Weight::Regular))
+            .color(theme.muted());
+        text_line(ui, width, note);
     }
     ui.add_space(4.0);
-    let stage = Frame::new()
+    let frame = Frame::new()
         .fill(theme.canvas())
         .stroke(Stroke::new(1.0, theme.border()))
         .corner_radius(rusty_components::theme::radius(tokens.radius_lg))
-        .inner_margin(Margin::same(16))
+        .inner_margin(Margin::same(16));
+    let inside = (width - frame.total_margin().sum().x).max(0.0);
+    let stage = frame
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(inside);
+            with_page(ui, |page| page.width = Some(inside));
             if let Some(stage) = previous {
                 // Keep the frame in the layout so scrolling and the following widget ids
                 // stay stable. Test the bounds at this pass's position, after scrolling.
@@ -179,7 +190,21 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
             *slot = entered.then_some(Stage { key, rect: stage });
         }
         page.depth = page.depth.saturating_sub(1);
+        page.width = outer;
     });
+}
+
+fn with_page<R>(ui: &Ui, act: impl FnOnce(&mut PageSections) -> R) -> R {
+    ui.data_mut(|data| act(data.get_temp_mut_or_default(page_sections_id())))
+}
+
+/// A text that wraps at `width`.
+fn text_line(ui: &mut Ui, width: f32, text: RichText) -> egui::Response {
+    ui.scope(|ui| {
+        ui.set_max_width(width);
+        ui.label(text)
+    })
+    .inner
 }
 
 /// What the samples of the open lab reported, newest last.
@@ -303,6 +328,46 @@ pub fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
         content(ui);
     });
+}
+
+/// A value the lab's host answers with after a while: a save, more rows, a message accepted.
+#[derive(Clone, Debug)]
+pub struct Later<T>(Option<(f64, T)>);
+
+impl<T> Default for Later<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T> Later<T> {
+    /// `value`, due in `seconds`.
+    pub fn due_in(ui: &Ui, seconds: f64, value: T) -> Self {
+        ui.ctx().request_repaint();
+        Self(Some((ui.input(|input| input.time) + seconds, value)))
+    }
+
+    /// The value, once, when it is due; until then the page draws again at that time.
+    pub fn take(&mut self, ui: &Ui) -> Option<T> {
+        let now = ui.input(|input| input.time);
+        let left = self.0.as_ref()?.0 - now;
+        if left > 0.0 {
+            let left = std::time::Duration::from_secs_f64(left);
+            ui.ctx().request_repaint_after(left);
+            return None;
+        }
+        self.0.take().map(|(_, value)| value)
+    }
+
+    /// The value while it is still to come.
+    pub fn waiting(&self) -> Option<&T> {
+        self.0.as_ref().map(|(_, value)| value)
+    }
+
+    /// Whether the value is still to come.
+    pub fn is_waiting(&self) -> bool {
+        self.0.is_some()
+    }
 }
 
 #[cfg(test)]

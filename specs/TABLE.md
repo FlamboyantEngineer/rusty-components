@@ -75,9 +75,11 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **2.8** A column with `filter(ColumnFilter)` draws a funnel button after its header label, named
   `Filter <header>`, in accent ink while its column filters rows. It opens a dialog titled the
   same under the button with the field of the filter's type: `Text` a `Contains` text field,
-  `Number` `From` and `To` number fields, `Date` a date range field, `Set` a checkbox group of its
-  options or, without any, the column's distinct values in the table's order; then a Clear filter
-  button. With `now`, the clock, a date filter's calendar opens on today's month and offers
+  `Number` `From` and `To` number fields, `Date` a date range field, `Set` a
+  [facet list](FACET-LIST.md) of its options or, without any, the column's distinct values in the
+  table's order; then a Clear filter button. The list shows 10 values; more than 10 fold behind its
+  "Show more" button, which reveals 100 more at a press, with the ticked values first and a search
+  over all of them, and it starts folded without a search each time the dialog opens. With `now`, the clock, a date filter's calendar opens on today's month and offers
   today. Each change filters the rows at once and an emptied filter is dropped. The button is
   reached from its header with the right arrow while the header keeps Enter for sorting; closing
   the dialog returns focus to the button. A disabled table closes it, and one left open with its
@@ -95,7 +97,9 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   select rows into `TableState::selected`, reported in `selection_changed` (and every selection
   press in `selection_pressed`). Multiple selection adds a 44 point checkbox column: a row's box
   toggles it, and the header's box (checked, mixed or clear) selects every enabled row the table
-  presents, on every page and under closed rows, or clears them. Space toggles the focused row; Ctrl+A selects every
+  presents, on every page and under closed rows, or clears them. The header's box is unavailable, and
+  Ctrl+A selects nothing, while a loading, empty or error notice stands for the rows or no row is
+  enabled, so rows are never selected unseen. Space toggles the focused row; Ctrl+A selects every
   enabled row. In replace mode a press replaces the selection and Ctrl adds a row. In both modes Shift with a
   press selects a range from the row last pressed, in place of the last such range and beside the
   other selected rows (with no row pressed yet, from the first row reached): the rows
@@ -117,9 +121,12 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   cells, Home and End to the row's first and last cell, and Ctrl+Home and Ctrl+End to the first
   and last row. Typed letters move focus to the next row of the page whose row header starts with
   them, selecting nothing; a space typed while a search runs belongs to it. Up from the first row reaches the header row, where Left and Right move between
-  headers and resizers. A pointer press focuses its row. The focused row or cell is drawn with
+  headers and resizers. A pointer press focuses its row, and a row, cell, header or resizer focused
+  by assistive technology takes focus and becomes the tab stop. The focused row or cell is drawn with
   the inset focus ring when the keyboard moved there, follows its row through sorts and pages, and
   the row now at its place takes over when it goes.
+- **3.5** Assistive technology meets the headings first, in a row of their own (row 0), then the rows,
+  and reads a row's checkbox as `Select <row>`, the row by its row header.
 
 ## RC-TABLE-4 Column sizing
 
@@ -182,7 +189,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   in a bordered canvas frame with a surface header row; cells have 8 point side padding and a
   1 point bottom border.
 - **7.2** `max_height` bounds the scroll area, which scrolls both ways once the column minimums no
-  longer fit; `sticky_header` keeps the header row in view over the rows scrolled under it.
+  longer fit. On a page that scrolls, a table takes its full height up to what shows of the page,
+  wherever it starts, and scrolls past that. `sticky_header` keeps the header row in view over the rows scrolled under it.
 - **7.3** Only the rows in view of the scroll area, three past each edge, and the focused row are
   drawn and in the accessibility tree; the scroll area keeps the full height, so scrolling reaches
   the last row and a moved-to row scrolls into view clear of the header.

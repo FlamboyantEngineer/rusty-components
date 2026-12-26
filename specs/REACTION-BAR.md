@@ -26,6 +26,6 @@ Reference: ui-components `specs/REACTION-BAR.md`, `labs/reference/reaction-bar.c
 - **1.8** Emoji draw in color, as ui-components' chips do in the browser: the bar installs
   `install_color_emoji` (RC-EMOJI-PICKER-5.5).
 - **1.9** A chip is known by its emoji, not its place: when the chip that has focus leaves, focus
-  goes to the add button.
+  goes to the next chip, else the previous one, else the add button.
 
 Not ported: custom emoji images (a `:shortcode:` is drawn as its text).

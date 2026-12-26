@@ -179,11 +179,15 @@ pub(crate) struct CellAt {
 /// (a Markdown table's formatting, links and chips).
 pub(crate) trait TableCells {
     /// Changes whenever what a cell shows does: the measures are kept while it stays the same.
-    fn key(&self) -> u64;
+    fn key(&self, ui: &Ui) -> u64;
     /// The cell's text, as assistive technology reads it.
     fn plain(&self, at: CellAt) -> String;
     /// The cell's text laid out in the table's type, `strong` in a heading, wrapping at `wrap`.
     fn job(&self, ui: &Ui, at: CellAt, strong: bool, wrap: f32) -> LayoutJob;
+    /// Whether the cell holds something Tab stops at, so that it is there out of view too.
+    fn has_stops(&self, _ui: &Ui, _at: CellAt) -> bool {
+        false
+    }
     /// Draws the laid-out cell at `origin`.
     fn paint(&mut self, ui: &mut Ui, at: CellAt, galley: Arc<Galley>, origin: Pos2);
 }
@@ -196,7 +200,7 @@ struct PlainCells<'t> {
 }
 
 impl TableCells for PlainCells<'_> {
-    fn key(&self) -> u64 {
+    fn key(&self, _ui: &Ui) -> u64 {
         let cells = |row: &ProseRow| egui::util::hash(&row.cells);
         let body: Vec<u64> = self.table.rows.iter().map(cells).collect();
         let foot: Vec<u64> = self.table.footer.iter().map(cells).collect();
@@ -252,7 +256,8 @@ const PAD_Y: f32 = 4.0;
 const BORDER: f32 = 1.0;
 
 /// Up to this many cells a table draws whole, so assistive technology reads all of it; a longer
-/// one draws the rows and columns in view (RC-PROSE-TABLE-1.6).
+/// one draws the rows and columns in view, and the cells with links next to them
+/// (RC-PROSE-TABLE-1.6).
 const DRAWN_WHOLE: usize = 1_000;
 
 /// A table's column widths and row heights, with what their key only points to.
@@ -261,6 +266,8 @@ struct Measures {
     head: f32,
     body: Vec<f32>,
     foot: Vec<f32>,
+    /// The cells Tab stops in, in reading order.
+    stops: Vec<CellAt>,
     _probe: Arc<Galley>,
 }
 
@@ -301,6 +308,14 @@ fn column_widths(natural: &[f32], least: &[f32], width: f32) -> Vec<f32> {
         .collect()
 }
 
+/// Whether the widget with keyboard focus is among those drawn so far.
+fn holds_focus(ui: &Ui) -> bool {
+    ui.memory(egui::Memory::focused).is_some_and(|id| {
+        ui.ctx()
+            .viewport(|view| view.this_pass.widgets.contains(id))
+    })
+}
+
 impl egui::Widget for ProseTable {
     fn ui(self, ui: &mut Ui) -> Response {
         let size = self.size(ui);
@@ -315,10 +330,11 @@ impl egui::Widget for ProseTable {
 }
 
 impl ProseTable {
-    /// The size of its text: the medium text size unless the table sets its own.
+    /// The size of its text: that of the text around it (`.ui-prose-table { font: inherit }`)
+    /// unless the table sets its own.
     fn size(&self, ui: &Ui) -> f32 {
         self.text_size
-            .unwrap_or_else(|| Theme::of(ui).tokens.font_size_md)
+            .unwrap_or_else(|| egui::FontSelection::Default.resolve(ui.style()).size)
     }
 
     /// Draws the table with `cells` in place of its rows' plain text: its rows give their number
@@ -364,7 +380,7 @@ impl ProseTable {
                 .iter()
                 .map(|column| (&column.label, column.row_header))
                 .collect::<Vec<_>>(),
-            (cells.key(), self.rows.len(), self.footer.len()),
+            (cells.key(ui), self.rows.len(), self.footer.len()),
             (&regular, &strong),
             [width, line_height, ui.ctx().pixels_per_point()].map(f32::to_bits),
             Arc::as_ptr(&probe).addr(),
@@ -383,7 +399,11 @@ impl ProseTable {
             // Natural and least widths per column, over every row.
             let mut natural = vec![0.0_f32; count];
             let mut least = vec![0.0_f32; count];
+            let mut stops = Vec::new();
             let mut measure = |at: CellAt| {
+                if cells.has_stops(ui, at) {
+                    stops.push(at);
+                }
                 let line = layout(ui, &*cells, at, f32::INFINITY).size().x;
                 let font = font_of(at.part, at.column);
                 let word = cells
@@ -433,6 +453,7 @@ impl ProseTable {
                     .map(|row| height(Part::Foot, row))
                     .collect(),
                 widths,
+                stops,
                 _probe: Arc::clone(&probe),
             })
         });
@@ -451,7 +472,14 @@ impl ProseTable {
         }
         let columns = &self.columns;
         let sticky = self.sticky_header;
-        ui.scope_builder(builder, |ui| {
+        let focused_id = measures_id.with("focused");
+        let was_focused: Option<CellAt> = if long {
+            crate::common::memory::load::<Option<CellAt>>(ui.ctx(), focused_id).flatten()
+        } else {
+            None
+        };
+        let mut focused = None;
+        crate::common::access::scope(ui, builder, |ui| {
             // .ui-prose-table { margin-block: 8px }; sticky tables drop the top margin.
             let top = ui.cursor().min.y + if sticky { 0.0 } else { 8.0 };
             let edge = ui.cursor().min.x;
@@ -465,21 +493,60 @@ impl ProseTable {
             }
             y += BORDER / 2.0;
             let border = theme.border();
-            let row_ui = |ui: &mut Ui,
-                          cells: &mut dyn TableCells,
-                          (y, height): (f32, f32),
-                          (part, row): (Part, usize),
-                          current: bool,
-                          paint: bool| {
+            // The cells out of view whose links Tab reaches: all of them, or in a long table the
+            // focused one and the nearest before and after it and the view.
+            let mut near = Vec::new();
+            if long && !measures.stops.is_empty() {
+                let mut row_top = y + measures.head;
+                let mut place = |part: Part, heights: &[f32]| -> Vec<(CellAt, f32, f32)> {
+                    let from = |height: &f32| {
+                        let top = row_top;
+                        row_top += height;
+                        (top, row_top)
+                    };
+                    let rows: Vec<(f32, f32)> = heights.iter().map(from).collect();
+                    let stops = measures.stops.iter().filter(|at| at.part == part);
+                    stops
+                        .filter_map(|at| rows.get(at.row).map(|(top, end)| (*at, *top, *end)))
+                        .collect()
+                };
+                let mut stops = place(Part::Body, &measures.body);
+                stops.extend(place(Part::Foot, &measures.foot));
+                let view = ui.clip_rect().y_range();
+                let at_focus = stops.iter().position(|stop| Some(stop.0) == was_focused);
+                let before = stops.iter().rposition(|(_, _, end)| *end <= view.min);
+                let after = stops.iter().position(|(_, top, _)| *top >= view.max);
+                let beside = at_focus.map(|at| [at.checked_sub(1), Some(at), Some(at + 1)]);
+                near = [before, after]
+                    .into_iter()
+                    .chain(beside.into_iter().flatten())
+                    .flatten()
+                    .filter_map(|at| stops.get(at).map(|stop| stop.0))
+                    .collect();
+            }
+            let kept = |at: CellAt| {
+                if long {
+                    near.contains(&at)
+                } else {
+                    measures.stops.contains(&at)
+                }
+            };
+            let mut row_ui = |ui: &mut Ui,
+                              cells: &mut dyn TableCells,
+                              (y, height): (f32, f32),
+                              (part, row): (Part, usize),
+                              current: bool,
+                              paint: bool| {
                 let rect = Rect::from_min_size(pos2(left, y), vec2(table_width, height));
-                if long && part != Part::Head && !ui.is_rect_visible(rect) {
+                let near = near.iter().any(|at| (at.part, at.row) == (part, row));
+                if long && part != Part::Head && !near && !ui.is_rect_visible(rect) {
                     return;
                 }
                 let row_builder = UiBuilder::new()
                     .max_rect(rect)
                     .accessibility_role(Role::Row)
                     .layout(egui::Layout::left_to_right(Align::Min));
-                ui.scope_builder(row_builder, |ui| {
+                crate::common::access::scope(ui, row_builder, |ui| {
                     if current {
                         crate::common::access::accesskit_node(
                             ui.ctx(),
@@ -493,10 +560,11 @@ impl ProseTable {
                     for (column, width) in widths.iter().enumerate() {
                         let cell = Rect::from_min_size(pos2(x, y), vec2(*width, height));
                         x += width;
-                        if long && !ui.is_rect_visible(cell) {
+                        let at = CellAt { part, row, column };
+                        let kept = kept(at);
+                        if long && !kept && !ui.is_rect_visible(cell) {
                             continue;
                         }
-                        let at = CellAt { part, row, column };
                         let galley = layout(ui, &*cells, at, width - PAD_X * 2.0);
                         let row_header =
                             part != Part::Head && columns.get(column).is_some_and(|c| c.row_header);
@@ -510,7 +578,7 @@ impl ProseTable {
                         crate::common::access::widget_info(&response, &|| {
                             WidgetInfo::labeled(role, true, &text)
                         });
-                        if paint && ui.is_rect_visible(cell) {
+                        if paint && (kept || ui.is_rect_visible(cell)) {
                             let painter = ui.painter();
                             if part == Part::Head {
                                 painter.rect_filled(cell, 0.0, theme.surface());
@@ -533,7 +601,11 @@ impl ProseTable {
                             let align = columns.get(column).map(|c| c.align).unwrap_or_default();
                             let inner = cell.shrink2(vec2(PAD_X, PAD_Y));
                             let gx = align.left(inner, galley.size().x);
+                            let had_focus = long && holds_focus(ui);
                             cells.paint(ui, at, galley, pos2(gx, inner.top()));
+                            if long && !had_focus && holds_focus(ui) {
+                                focused = Some(at);
+                            }
                         }
                     }
                 });
@@ -587,6 +659,9 @@ impl ProseTable {
                     cells.paint(ui, at, galley, pos2(gx, inner.top()));
                     x += *width;
                 }
+            }
+            if long {
+                crate::common::memory::store_if_changed(ui.ctx(), focused_id, focused);
             }
             let bottom = y + BORDER / 2.0 + 8.0;
             ui.allocate_rect(

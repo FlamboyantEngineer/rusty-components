@@ -248,7 +248,18 @@ impl Breadcrumb {
         let mut action = None;
         let mut focus_to = None;
         let layout = Layout::left_to_right(Align::Center);
-        let row = ui.allocate_ui_with_layout(vec2(available, line), layout, |ui| {
+        // As tall as its tallest part from the start: egui centres each part in the row as it is
+        // when the part comes.
+        let has_menu = parts.iter().any(|part| match *part {
+            Part::Crumb(index) => places(index) > 0.0,
+            Part::Overflow => true,
+        });
+        let height = if has_menu {
+            line.max(menu_button)
+        } else {
+            line
+        };
+        let row = ui.allocate_ui_with_layout(vec2(available, height), layout, |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             for part in &parts {
                 match *part {
@@ -370,12 +381,13 @@ impl Breadcrumb {
         let response = crate::common::press::once(ui.interact(rect, id, sense));
         let text = crumb.label.clone();
         crate::common::access::widget_info(&response, &|| {
-            let mut info = WidgetInfo::labeled(Role::Link, active, &text);
-            if current {
-                info.selected = Some(true);
-            }
-            info
+            WidgetInfo::labeled(Role::Link, active, &text)
         });
+        if current {
+            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_aria_current(egui::accesskit::AriaCurrent::Page);
+            });
+        }
         let painter = ui.painter();
         let text_pos = pos2(rect.min.x, rect.center().y - label.size().y / 2.0);
         let underline = active && response.hovered();

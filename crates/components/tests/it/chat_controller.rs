@@ -1098,3 +1098,61 @@ fn a_dropped_context_wakes_the_interface() {
     f.controller.poll(&f.ctx);
     assert!(!f.controller.is_pending());
 }
+
+/// Whether the pasted picture at `url` still has its pixels.
+fn loads(ctx: &egui::Context, url: &str) -> bool {
+    ctx.try_load_image(url, egui::load::SizeHint::default())
+        .is_ok()
+}
+
+// RC-CHAT-CONTROLLER-3.7: a pasted picture's pixels go once its file is removed, its upload brings
+// a thumbnail of its own or the conversation is replaced; a sent message keeps them.
+#[test]
+fn rc_chat_controller_3_7_pasted_pictures_are_freed_with_their_file() {
+    let mut harness = harness();
+    harness.run_steps(2);
+    harness
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    let paste = |harness: &mut Harness<'static, Host>| {
+        let pixels = Arc::new(egui::ColorImage::filled([40, 30], egui::Color32::RED));
+        harness.event(egui::Event::PasteImage(pixels));
+        harness.run_steps(3);
+        let files = harness.state().fixture.controller.attachments();
+        let file = files.last().expect("the pasted file").clone();
+        let url = file.thumbnail_url.expect("its address");
+        assert!(loads(&harness.ctx, &url), "{url} shows");
+        (file.id, url)
+    };
+    let (removed, removed_url) = paste(&mut harness);
+    let (_, replaced_url) = paste(&mut harness);
+    let (_, sent_url) = paste(&mut harness);
+    harness
+        .state_mut()
+        .fixture
+        .controller
+        .remove_attachment(&removed);
+    let uploads: Vec<_> = {
+        let uploads = harness.state().fixture.uploads.borrow();
+        uploads.iter().map(|(_, upload)| upload.clone()).collect()
+    };
+    uploads[1].complete(ChatUploadResult {
+        thumbnail_url: Some("https://files.example/1.png".to_owned()),
+        ..ChatUploadResult::default()
+    });
+    uploads[2].complete(ChatUploadResult::default());
+    harness.run_steps(3);
+    assert!(!loads(&harness.ctx, &removed_url), "removed");
+    assert!(!loads(&harness.ctx, &replaced_url), "replaced");
+    assert!(loads(&harness.ctx, &sent_url), "still attached");
+    harness.press(egui::Key::Enter).run_steps(3);
+    let (_, unsent_url) = paste(&mut harness);
+    harness
+        .state_mut()
+        .fixture
+        .controller
+        .reset_conversation(Vec::new());
+    harness.run_steps(3);
+    assert!(!loads(&harness.ctx, &unsent_url), "dropped unsent");
+    assert!(loads(&harness.ctx, &sent_url), "sent");
+}

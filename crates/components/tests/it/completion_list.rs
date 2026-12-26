@@ -194,3 +194,172 @@ fn rc_completion_list_1_1_floats_at_the_caret() {
     // Kept on its side, it is cut to its least height and covers the caret rather than flip.
     assert!(list.bottom() > low.bottom(), "kept below: {list:?}");
 }
+
+// RC-FOCUS-2.5: an option says which of how many it is.
+#[test]
+fn options_tell_their_place() {
+    let harness = harness(Shown {
+        items: sample(),
+        ..Shown::default()
+    });
+    let option = harness.get_by_role_and_label(Role::ListBoxOption, "count");
+    let list = harness.get_by_role_and_label(Role::ListBox, "Suggestions");
+    assert_eq!(option.accesskit_node().data().position_in_set(), Some(3));
+    assert_eq!(list.accesskit_node().data().size_of_set(), Some(4));
+}
+
+// RC-COMPLETION-LIST-1.1: the list is as wide as its widest option, at least 120 and at most 420 px.
+#[test]
+fn a_completion_list_is_as_wide_as_its_options() {
+    let width = |label: String| {
+        let items = [Completion::new(label)];
+        let anchor = Rect::from_min_size(pos2(40.0, 30.0), vec2(1.0, 18.0));
+        let mut harness = Harness::builder()
+            .with_size(vec2(900.0, 400.0))
+            .build_ui(move |ui| {
+                let shown: Vec<&Completion> = items.iter().collect();
+                let id = egui::Id::unique("widths");
+                let _ = CompletionList::new(id, anchor, &shown).show(ui.ctx());
+            });
+        harness.run_steps(3);
+        // The panel's 4 px padding and 1 px border stand on both sides of an option.
+        options_box(&harness).width()
+    };
+    let least = width("a".to_owned());
+    let most = width("a much longer suggestion ".repeat(8));
+    let between = width("a suggestion of a middling length".to_owned());
+    assert!((110.0..=120.0).contains(&least), "{least}");
+    assert!((410.0..=420.0).contains(&most), "{most}");
+    assert!(between > least + 40.0 && between < most - 40.0, "{between}");
+}
+
+/// `count` completions: the longest is the last, and every fiftieth starts a group.
+fn many(count: usize) -> Vec<Completion> {
+    (0..count)
+        .map(|n| {
+            let label = if n + 1 == count {
+                format!("a much longer name {n}")
+            } else {
+                format!("name {n}")
+            };
+            Completion::new(label)
+                .kind("field")
+                .group(format!("Group {}", n / 50))
+        })
+        .collect()
+}
+
+// RC-COMPLETION-LIST-1.7: past 100 items only the options near the view are drawn, with the place
+// of each among all, at the width all of them need; a shorter list draws each.
+#[test]
+fn a_long_list_draws_the_options_near_the_view() {
+    let shown = |count: usize| {
+        let mut harness = harness(Shown {
+            items: many(count),
+            active: Some(0),
+            ..Shown::default()
+        });
+        harness.run();
+        harness
+    };
+    assert_eq!(names_of(&shown(100), Role::ListBoxOption).len(), 100);
+    let long = shown(5000);
+    let names = names_of(&long, Role::ListBoxOption);
+    assert!((10..60).contains(&names.len()), "{} drawn", names.len());
+    assert_eq!(names.first().map(String::as_str), Some("name 0"));
+    let list = long.get_by_role_and_label(Role::ListBox, "Suggestions");
+    assert_eq!(list.accesskit_node().data().size_of_set(), Some(5000));
+    let third = long.get_by_role_and_label(Role::ListBoxOption, "name 3");
+    assert_eq!(third.accesskit_node().data().position_in_set(), Some(3));
+    let short = harness(Shown {
+        items: vec![Completion::new("a much longer name 4999").kind("field")],
+        ..Shown::default()
+    });
+    let width = |harness: &Harness<'_, Shown>| harness.get_by_role(Role::ListBox).rect().width();
+    assert!(
+        (width(&long) - width(&short)).abs() < 1.0,
+        "as wide as the longest item, which is not drawn"
+    );
+}
+
+// RC-COMPLETION-LIST-1.7: the active option is drawn wherever it is, and `scroll_to_active` brings
+// one far from the view into it.
+#[test]
+fn the_active_option_of_a_long_list_scrolls_into_view() {
+    let items = many(5000);
+    let mut harness = Harness::builder().with_max_steps(12).build_ui_state(
+        move |ui, (active, scroll): &mut (usize, bool)| {
+            let shown: Vec<&Completion> = items.iter().collect();
+            let anchor = Rect::from_min_size(pos2(20.0, 20.0), vec2(1.0, 18.0));
+            let _ = CompletionList::new(egui::Id::unique("long"), anchor, &shown)
+                .active(Some(*active))
+                .scroll_to_active(std::mem::take(scroll))
+                .show(ui.ctx());
+        },
+        (0, false),
+    );
+    harness.run();
+    for (active, name) in [
+        (4999, "a much longer name 4999"),
+        (0, "name 0"),
+        (2500, "name 2500"),
+    ] {
+        *harness.state_mut() = (active, true);
+        harness.run();
+        let option = harness.get_by_role_and_label(Role::ListBoxOption, name);
+        assert_eq!(option.accesskit_node().is_selected(), Some(true));
+        let view = harness.get_by_role(Role::ListBox).rect();
+        assert!(
+            view.expand(1.0).contains_rect(option.rect()),
+            "{name} at {:?} in {view:?}",
+            option.rect()
+        );
+        let drawn = names_of(&harness, Role::ListBoxOption).len();
+        assert!(drawn < 60, "{drawn} drawn");
+    }
+}
+
+// RC-COMPLETION-LIST-1.2: a kind reads in the text color on the tint of its category, in every look.
+#[test]
+fn kinds_read_on_their_tint() {
+    use rusty_theme::{Flavor, Theme};
+    for flavor in [Flavor::Reference, Flavor::Shadcn] {
+        for mode in [egui::Theme::Light, egui::Theme::Dark] {
+            let mut harness = Harness::new_ui(|ui| {
+                let items = [
+                    "keyword", "function", "field", "variable", "person", "other",
+                ]
+                .map(|kind| Completion::new("Pear").kind(kind));
+                let shown: Vec<&Completion> = items.iter().collect();
+                let anchor =
+                    egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(2.0, 16.0));
+                let _ =
+                    CompletionList::new(egui::Id::unique("kinds"), anchor, &shown).show(ui.ctx());
+            });
+            rusty_theme::install(&harness.ctx, flavor);
+            harness.ctx.set_theme(mode);
+            harness.run_steps(3);
+            let theme = Theme::of_ctx(&harness.ctx);
+            let tokens = theme.tokens;
+            for (kind, color) in [
+                ("keyword", tokens.category_0.color()),
+                ("function", tokens.category_2.color()),
+                ("field", tokens.category_5.color()),
+                ("variable", tokens.category_3.color()),
+                ("person", tokens.category_6.color()),
+                ("other", theme.muted()),
+            ] {
+                let word = crate::drawing::painted_text(&harness, kind);
+                assert_eq!(word.color, theme.text(), "{flavor:?} {mode:?} {kind}");
+                let tint = theme.tint(color, tokens.tint);
+                let tags = crate::drawing::fills_in(&harness, tint);
+                assert!(
+                    tags.iter().any(|tag| tag.contains_rect(word.rect)),
+                    "{flavor:?} {mode:?} {kind}: no tint behind the word"
+                );
+                let seen = crate::widget_drawing::contrast(word.color, tint);
+                assert!(seen >= 4.5, "{flavor:?} {mode:?} {kind}: {seen}");
+            }
+        }
+    }
+}

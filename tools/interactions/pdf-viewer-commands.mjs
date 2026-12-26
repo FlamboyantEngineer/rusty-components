@@ -1,5 +1,7 @@
 // Turns the PDF viewer lab's report a quarter turn clockwise from its commands menu, in a 1100
 // by 1000 viewport, then opens the menu again to show its entries.
+export const height = 1000;
+
 export default async function interact(page, lab) {
   if (lab !== 'pdf-viewer') return;
   // shadcn/ui's larger controls move the menu button right and down.

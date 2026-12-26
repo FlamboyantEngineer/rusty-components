@@ -326,7 +326,7 @@ impl Field {
         self
     }
 
-    /// Help for the control: inline below it, after the description, which also describes the
+    /// Help for the control: inline below it, before the description, which also describes the
     /// control; or, with [`Self::help_button`], in a tooltip from a help button after the control
     /// (`help`, RC-FIELD-1.7).
     pub fn help(mut self, help: impl Into<String>) -> Self {
@@ -357,24 +357,19 @@ impl Field {
         size(size: Size) = size;
     }
 
-    /// `false` draws the whole field, its label and messages too, in a disabled `Ui` and keeps it
-    /// from blocking its form (RC-FORM-1.2).
+    /// `false` draws the field's control disabled, under a label and messages of full strength
+    /// (RC-FIELD-1.13), and keeps it from blocking its form (RC-FORM-1.2).
     pub(crate) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
     }
 
-    /// How much room the field keeps for its message.
-    pub fn density(mut self, density: Density) -> Self {
-        self.density = density;
-        self
-    }
-
-    /// The field's width; 280 pixels by default (`.ui-field { width: 280px }`), never wider than
-    /// the space it is given.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
+    setters! {
+        /// How much room the field keeps for its message.
+        density(density: Density) = density;
+        /// The field's width; 280 pixels by default (`.ui-field { width: 280px }`), never wider than
+        /// the space it is given.
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Draws the field, calling `control` with a ui as wide as the control's slot. The control
@@ -419,7 +414,6 @@ impl Field {
         id: Id,
         control: &mut dyn FnMut(&mut Ui, &FieldContext) -> Option<FieldReport>,
     ) -> (Validation, Rect) {
-        let theme = Theme::of(ui);
         let context = FieldContext {
             id,
             control_id: id.with("control"),
@@ -434,17 +428,16 @@ impl Field {
         let width = self.width.unwrap_or(280.0).min(ui.available_width());
         let enabled = self.enabled && ui.is_enabled();
         let inner = column(ui, width, |ui| {
-            if !self.enabled {
-                // The label, the messages and the control fade themselves: only once.
-                let opacity = ui.opacity();
+            if !enabled {
+                crate::common::undim(ui);
                 ui.disable();
-                ui.set_opacity(opacity);
             }
+            let theme = Theme::of(ui);
             ui.set_width(width);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             match self.layout {
                 LabelLayout::LabelControl => {
-                    self.paint_label(ui, &theme, id);
+                    self.paint_label(ui, &theme, id, 0.0);
                     // `.ui-field__label { margin-bottom: 4px }`; shadcn's 8.
                     ui.add_space(match theme.flavor {
                         Flavor::Reference => 4.0,
@@ -508,7 +501,7 @@ impl Field {
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         ui.set_min_size(vec2(label_width, height));
-                        self.paint_label(ui, theme, context.id);
+                        self.paint_label(ui, theme, context.id, height);
                     },
                 );
             };
@@ -556,28 +549,29 @@ impl Field {
             + star
     }
 
-    /// The label, with the required asterisk in the danger color (`margin-inline-start: 2px`).
-    fn paint_label(&self, ui: &mut Ui, theme: &Theme, id: Id) {
-        // The label's line is as tall as its text: egui's interact height (a control's) would
-        // push it down and away from the control (`.ui-field__label` has no min-height).
-        let interact = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 0.0);
+    /// The label, with the required asterisk in the danger color (`margin-inline-start: 2px`), in
+    /// the middle of a `row` as tall as the control beside it, or as its text for a `row` of 0.
+    fn paint_label(&self, ui: &mut Ui, theme: &Theme, id: Id, row: f32) {
+        // Above its control the label's line is as tall as its text: egui's interact height (a
+        // control's) would push it down and away from the control (`.ui-field__label` has no
+        // min-height).
+        let interact = std::mem::replace(&mut ui.spacing_mut().interact_size.y, row);
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = interact;
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
-            let text = if ui.is_enabled() {
-                self.label_text(theme)
-            } else {
-                self.label_text(theme).color(theme.disabled(theme.text()))
-            };
+            let text = self.label_text(theme);
             // Pressable, but no Tab stop (RC-FIELD-1.10).
             let label = egui::Label::new(text).selectable(false).sense(Sense::CLICK);
             let mut pressed = ui.add(label).clicked();
             if self.required {
                 let star = ui.add(
                     egui::Label::new(
-                        RichText::new("*")
-                            .font(theme.control_font(self.size, Weight::Regular))
-                            .color(theme.tokens.danger.color()),
+                        crate::common::rich(
+                            theme,
+                            "*",
+                            theme.control_font(self.size, Weight::Regular),
+                        )
+                        .color(theme.tokens.danger.color()),
                     )
                     .selectable(false)
                     .sense(Sense::CLICK),
@@ -627,8 +621,6 @@ impl Field {
             (None, Some(note)) => Some(note.clone()),
             (None, None) => None,
         };
-        let enabled = ui.is_enabled();
-        let fade = |color| theme.faded(color, enabled);
         // Help without a button shows inline on its own line before the description, as
         // ui-components draws it, and describes the control too.
         let inline_help = self.help.as_ref().filter(|_| !self.help_button);
@@ -638,7 +630,7 @@ impl Field {
                 egui::Label::new(
                     RichText::new(text)
                         .font(font.clone())
-                        .color(fade(theme.muted()))
+                        .color(theme.muted())
                         .line_height(Some(line)),
                 )
                 .wrap(),
@@ -660,7 +652,7 @@ impl Field {
                 ui.add_space(gap);
                 let mut text = RichText::new(message)
                     .font(font)
-                    .color(fade(message_color))
+                    .color(message_color)
                     .line_height(Some(line));
                 if validation.status == ValidationStatus::Pending {
                     text = text.italics();
@@ -840,7 +832,6 @@ pub(crate) fn frame_parts(
         _ if state.focused => theme.focus(),
         ValidationStatus::Valid | ValidationStatus::Pending => tokens.field_border.color(),
     };
-    let fade = |color| theme.faded(color, !state.disabled);
     let mut rings = Vec::new();
     let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
         shapes.push(Shape::rect_stroke(
@@ -850,9 +841,10 @@ pub(crate) fn frame_parts(
             StrokeKind::Inside,
         ));
     };
-    if theme.flavor == Flavor::Shadcn && invalid && !state.disabled {
+    if theme.flavor == Flavor::Shadcn && invalid && !state.focused && !state.disabled {
         // `box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent)`, 40%
-        // in the dark.
+        // in the dark. With the focus its ring takes this one's place, or the field would look the
+        // same with and without the keyboard (RC-FIELD-2.1).
         let amount = if theme.dark { 0.4 } else { 0.2 };
         ring(&mut rings, 3.0, 3.0, danger.gamma_multiply(amount));
     } else if state.focused && !state.disabled {
@@ -866,8 +858,8 @@ pub(crate) fn frame_parts(
             }
         }
     }
-    let mut body = vec![Shape::rect_filled(rect, corner, fade(fill))];
-    let stroke = Stroke::new(1.0, fade(border));
+    let mut body = vec![Shape::rect_filled(rect, corner, fill)];
+    let stroke = Stroke::new(1.0, border);
     if state.read_only {
         dashed_frame(&mut body, rect, corner, stroke);
     } else {

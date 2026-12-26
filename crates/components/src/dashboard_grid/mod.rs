@@ -6,7 +6,7 @@ mod layout;
 
 use egui::{
     Align, CursorIcon, Id, Key, Layout, Modifiers, Pos2, Rect, Response, Role, Sense, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -19,6 +19,7 @@ use crate::common::access::Describe as _;
 use crate::{
     Glyph, MenuEntry,
     common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, rect_outline, setters},
+    fit::Seat,
     layout::size_or,
     overlay::announcer::{Announcer, Politeness},
     strings,
@@ -89,16 +90,11 @@ impl DashboardTile {
         }
     }
 
-    /// The fewest columns a resize leaves it (`minColumnSpan`, 1 by default).
-    pub fn min_columns(mut self, columns: u32) -> Self {
-        self.min_columns = columns.max(1);
-        self
-    }
-
-    /// The fewest rows a resize leaves it (`minRowSpan`, 1 by default).
-    pub fn min_rows(mut self, rows: u32) -> Self {
-        self.min_rows = rows.max(1);
-        self
+    setters! {
+        /// The fewest columns a resize leaves it (`minColumnSpan`, 1 by default).
+        min_columns(columns: u32) = columns.max(1);
+        /// The fewest rows a resize leaves it (`minRowSpan`, 1 by default).
+        min_rows(rows: u32) = rows.max(1);
     }
 }
 
@@ -165,6 +161,9 @@ struct Memory {
     space_cell: Option<(u32, u32)>,
     /// The handle the tile menu's Move or Resize focuses once the menu has closed.
     refocus: Option<(String, DashboardTileAction)>,
+    /// The tile whose handle has the focus, to hand it on (RC-FOCUS-1.5), and which handle.
+    seat: Seat,
+    seat_handle: Option<DashboardTileAction>,
 }
 
 /// Tiles on a grid of whole columns and rows (`DashboardGrid`, RC-DASHBOARD-GRID-1).
@@ -214,26 +213,14 @@ impl<'a> DashboardGrid<'a> {
         self
     }
 
-    /// The columns the layout is laid out on, 12 by default.
-    pub fn columns(mut self, columns: u32) -> Self {
-        self.columns = columns.max(1);
-        self
-    }
-
-    /// The height of one row, in points, 80 by default.
-    pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = size_or(height, ROW_HEIGHT).max(1.0);
-        self
-    }
-
-    /// Below this width per column the grid shows fewer columns, read only
-    /// (RC-DASHBOARD-GRID-3.1).
-    pub fn min_column_width(mut self, width: f32) -> Self {
-        self.min_column_width = Some(width.max(1.0));
-        self
-    }
-
     setters! {
+        /// The columns the layout is laid out on, 12 by default.
+        columns(columns: u32) = columns.max(1);
+        /// The height of one row, in points, 80 by default.
+        row_height(height: f32) = size_or(height, ROW_HEIGHT).max(1.0);
+        /// Below this width per column the grid shows fewer columns, read only
+        /// (RC-DASHBOARD-GRID-3.1).
+        min_column_width(width: f32) = Some(width.max(1.0));
         /// Shows each tile's move and resize handles (RC-DASHBOARD-GRID-2.1).
         editing(editing: bool) = editing;
         /// How each tile reads and how small it may get; unset, a tile is named by its id.
@@ -241,15 +228,8 @@ impl<'a> DashboardGrid<'a> {
         /// Each tile's context menu: built-in actions (offered while editable) and the owner's
         /// entries, in this order (RC-DASHBOARD-GRID-5.1). Empty by default.
         tile_menu(entries: Vec<DashboardTileMenuEntry>) = entries;
-    }
-
-    /// Icons for the tile menu's built-in actions, which have none by default.
-    pub fn tile_menu_icons(mut self, icons: &[(DashboardTileAction, Glyph)]) -> Self {
-        self.tile_menu_icons = icons.to_vec();
-        self
-    }
-
-    setters! {
+        /// Icons for the tile menu's built-in actions, which have none by default.
+        tile_menu_icons(icons: &[(DashboardTileAction, Glyph)]) = icons.to_vec();
         /// The context menu of the grid's empty space (RC-DASHBOARD-GRID-5.2).
         space_menu(entries: Vec<MenuEntry>) = entries;
         /// The announcer that reads moves, resizes and removals; unset, the grid keeps one of its own.
@@ -262,7 +242,7 @@ impl<'a> DashboardGrid<'a> {
         ui: &mut Ui,
         mut content: impl FnMut(&mut Ui, &DashboardItem),
     ) -> DashboardGridResponse {
-        let id = ui.make_persistent_id(("dashboard-grid", &self.label));
+        let id = crate::common::memory::own_id(ui, ("dashboard-grid", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let theme = Theme::of(ui);
         let announcer = self
@@ -286,7 +266,7 @@ impl<'a> DashboardGrid<'a> {
             memory.gesture = None;
         }
         // A tile removed under its drag never reports that the drag stopped.
-        if crate::common::drag::over(ui.ctx()) {
+        if crate::common::drag::over(ui) {
             memory.gesture = None;
         }
         if let Some(gesture) = memory.gesture.as_mut() {
@@ -312,6 +292,13 @@ impl<'a> DashboardGrid<'a> {
             order.push(item);
         }
 
+        if let Some(heir) = memory.seat.heir(ui, &order, |item| &item.id, |_| editable)
+            && let Some(item) = order.get(heir)
+            && let Some(kind) = memory.seat_handle
+        {
+            memory.refocus = Some((item.id.clone(), kind));
+        }
+
         let mut rows = shown.iter().map(DashboardItem::bottom).max().unwrap_or(0);
         if rows == 0 && self.editing && !self.space_menu.is_empty() {
             // Room for the menu that fills an empty grid: as tall as a tile without a place.
@@ -326,6 +313,7 @@ impl<'a> DashboardGrid<'a> {
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &self.label));
 
+        let members = crate::common::access::Members::of(ui);
         let mut out = Outcome::default();
         let mut run = Run {
             id,
@@ -353,6 +341,13 @@ impl<'a> DashboardGrid<'a> {
             run.tile(ui, placed, committed, &mut content);
         }
 
+        members.join(&response);
+
+        let held = out.held.take();
+        memory.seat_handle = held.as_ref().map(|(_, kind, _)| *kind);
+        let held = held.as_ref().map(|(tile, _, id)| (tile.as_str(), *id));
+        memory.seat.note(&order, |item| &item.id, held);
+
         // The empty space menu (RC-DASHBOARD-GRID-5.2).
         let mut space_action = None;
         if !self.space_menu.is_empty() {
@@ -370,6 +365,7 @@ impl<'a> DashboardGrid<'a> {
                 ));
             }
             let chosen = crate::context_menu(&response, |menu| {
+                crate::menu::name_menu(menu, strings::GRID_SPACE_ACTIONS);
                 crate::menu_entries::show_entries(menu, &self.space_menu)
             })
             .flatten();
@@ -408,6 +404,8 @@ struct Outcome {
     removed: Option<String>,
     tile_action: Option<DashboardTileMenuAction>,
     repaint: bool,
+    /// The tile whose handle has the focus, which handle, and its widget.
+    held: Option<(String, DashboardTileAction, Id)>,
 }
 
 /// One pass over the tiles.
@@ -472,7 +470,7 @@ impl Run<'_> {
         // tile lifts as a move or resize starts and settles as it ends (RC-DASHBOARD-GRID-2.8).
         let lift = crate::motion::toggle(
             ui.ctx(),
-            ui.scope_id().with(("tile-lift", &placed.id)),
+            self.id.with(("tile-lift", &placed.id)),
             moving.is_some(),
             tokens.duration,
             crate::motion::Ease::Smooth,
@@ -494,8 +492,7 @@ impl Run<'_> {
         // The tile's own Ui is its group and a context menu target, under its handles and content
         // (RC-DASHBOARD-GRID-1.1, RC-DASHBOARD-GRID-5.1).
         let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("tile", &placed.id))
+            crate::common::keyed(ui, self.id.with(("tile", &placed.id)))
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min))
                 .sense(Sense::CLICK),
@@ -577,6 +574,9 @@ impl Run<'_> {
         {
             response.request_focus();
             self.out.repaint = true;
+        }
+        if response.has_focus() {
+            self.out.held = Some((item.id.clone(), kind, response.id));
         }
         response
     }
@@ -805,6 +805,7 @@ impl Run<'_> {
                 .is_some_and(|response| rect.contains(response.rect.center()))
         });
         let chosen = crate::menu::context_menu_keyed(group, focus_inside, |menu| {
+            crate::menu::name_menu(menu, &strings::tile_actions(&tile.label));
             let entries = self.tile_entries(tile);
             crate::menu_entries::show_entries(menu, &entries)
         })

@@ -1,8 +1,6 @@
 //! Attribution: who did something and when, as one sentence (`specs/ATTRIBUTION.md`).
 
-use egui::{
-    CornerRadius, Label, Rect, Response, RichText, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role,
-};
+use egui::{CornerRadius, Label, Rect, Response, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::{part::str_part, setters};
@@ -132,24 +130,13 @@ impl<'a> Attribution<'a> {
         card(card: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(card));
         /// How the card opens: on press (the default), or on hover and keyboard focus.
         card_trigger(trigger: CardTrigger) = trigger;
-    }
-
-    /// The local clock's offset east of UTC, in minutes; UTC by default. It is one offset for
-    /// every time: [`Attribution::time_zone`] reads each in its own half of the year.
-    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.clock = Clock::Fixed(i64::from(minutes) * 60);
-        self
-    }
-
-    /// The reader's time zone, in place of a fixed offset, such as
-    /// `jiff::tz::TimeZone::system()` (RC-ATTRIBUTION-1.2).
-    #[cfg(any(feature = "conversation", feature = "data-views"))]
-    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
-        self.clock = Clock::Zone(time_zone);
-        self
-    }
-
-    setters! {
+        /// The local clock's offset east of UTC, in minutes; UTC by default. It is one offset for
+        /// every time: [`Attribution::time_zone`] reads each in its own half of the year.
+        utc_offset_minutes(minutes: i32) => clock = Clock::Fixed(i64::from(minutes) * 60);
+        /// The reader's time zone, in place of a fixed offset, such as
+        /// `jiff::tz::TimeZone::system()` (RC-ATTRIBUTION-1.2).
+        #[cfg(any(feature = "conversation", feature = "data-views"))]
+        time_zone(time_zone: jiff::tz::TimeZone) => clock = Clock::Zone(time_zone);
         /// Calendar days within which the time reads in days; 7 by default.
         fallback_after_days(days: u32) = days;
         /// `false` drops the time's absolute-date tooltip, where a surrounding control already
@@ -159,6 +146,11 @@ impl<'a> Attribution<'a> {
 
     /// Lays the sentence out, wrapping with the available width.
     pub fn show(self, ui: &mut Ui) -> AttributionResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> AttributionResponse {
         let Self {
             time,
             now,
@@ -238,7 +230,7 @@ fn literal(ui: &mut Ui, text: &str, font_size: f32) {
             continue;
         }
         ui.add(
-            Label::new(RichText::new(piece).color(theme.muted()).font(font.clone()))
+            Label::new(crate::common::rich(&theme, piece, font.clone()).color(theme.muted()))
                 .extend()
                 .selectable(false),
         );
@@ -283,6 +275,7 @@ impl PersonPart<'_> {
         let sense = crate::common::click_sense(card.is_some());
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(lead + text.size().x, height), sense);
+        let response = crate::common::press::once(response);
         let role = if card.is_some() {
             Role::Button
         } else {
@@ -297,7 +290,7 @@ impl PersonPart<'_> {
                     egui::pos2(rect.left() + side / 2.0, rect.center().y),
                     Vec2::splat(side),
                 );
-                person.paint(ui, square);
+                person.clone().size(Size::Xs).paint(ui, square);
             }
             let origin = egui::pos2(rect.left() + lead, rect.center().y - text.size().y / 2.0);
             let name_rect = Rect::from_min_size(origin, text.size());

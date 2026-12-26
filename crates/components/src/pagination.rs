@@ -107,14 +107,15 @@ impl<'a> Pagination<'a> {
             for item in pagination_items(current, count) {
                 match item {
                     PageItem::Page(page) => {
+                        let shown = crate::strings::grouped(page);
                         let button = ui.add(
-                            Button::new(page.to_string())
+                            Button::new(shown.as_str())
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
                                 // .ui-pagination__page { min-width: 28px }
                                 .min_width(28.0)
                                 .current(page == current)
-                                .name(format!("Page {page}"))
+                                .name(format!("Page {shown}"))
                                 .enabled(enabled),
                         );
                         if page == current {
@@ -161,10 +162,10 @@ impl<'a> Pagination<'a> {
         };
         let mut response = if ui.layout().is_vertical() {
             // .ui-pagination__list { flex-wrap: wrap } (RC-PAGINATION-1.6)
-            ui.scope_builder(builder, |ui| ui.horizontal_wrapped(draw))
-                .response
+            crate::common::access::scope(ui, builder, |ui| ui.horizontal_wrapped(draw)).response
         } else {
-            row_scope(ui, builder, egui::Align::Center, |ui| draw(ui)).response
+            let height = ui.spacing().interact_size.y;
+            row_scope(ui, builder, (height, egui::Align::Center), |ui| draw(ui)).response
         };
         if let Some(page) = target {
             *self.page = page;

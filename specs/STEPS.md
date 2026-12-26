@@ -1,5 +1,8 @@
 # Steps, description list, relative time
 
+Not ported: the description list formatting numbers, dates and ranges itself
+(UIC-DESCRIPTION-LIST-1.5); a caller passes the text of each value.
+
 ## RC-STEPS-1 Statuses
 
 - **1.1** Steps are a `List` named by `name` (default "Steps") of `ListItem`s, in order,
@@ -17,7 +20,8 @@
 ## RC-STEPS-2 Going back
 
 - **2.1** With `pressable`, settled steps other than the current one are buttons; pressing one
-  returns its index in `StepsResponse::action`. Disabled steps and `enabled(false)` refuse.
+  returns its index in `StepsResponse::action`. Disabled steps and `enabled(false)` refuse. A
+  pressed step that becomes the current one hands its focus to the nearest step that is a button.
 - **2.2** Several lists in one place are apart: each step of each has its own focus and node.
 
 ## RC-STEPS-3 Names
@@ -55,7 +59,8 @@
   that the absolute date ("Oct 2, 2026, 4:45 PM").
 - **1.3** `describe_relative_time` returns the words, the absolute text, the relation and when
   the words next change, so hosts can repaint then; `RelativeTime` asks for that frame itself,
-  for an absolute date still ahead too. A coming moment's count falls once less than its edge is
+  within a minute at most, as a sleep or a corrected clock moves the moment, and for an absolute
+  date still ahead too. A coming moment's count falls once less than its edge is
   left: two minutes to one at 120 seconds, days to hours at 23.5 hours.
 - **1.4** An unreadable value shows `placeholder` ("Not set").
 - **1.5** `capitalize` (true by default) upper-cases the first letter of relative words and the
@@ -67,3 +72,6 @@
 - **3.1** The words are the label; the absolute date is the description and the hover tooltip.
 - **3.2** `show_tooltip(false)` drops the tooltip, where a surrounding control already shows the
   time; the words still stay current.
+- **3.3** Words with a tooltip show that there is more to read: a dotted line in the muted color
+  under them and the help cursor over them. They are a tab stop with the focus ring, and the
+  tooltip shows while the keyboard is there. A placeholder is muted.

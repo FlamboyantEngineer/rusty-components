@@ -116,8 +116,10 @@ struct Entry {
     started: bool,
     /// When it started leaving, for its exit.
     closing: Option<f64>,
-    /// Whether it leaves without being reported as closed (replaced or cleared).
+    /// Whether it leaves without being reported as closed (replaced).
     silent: bool,
+    /// The place of its last message among the queue's: an update brings a new one.
+    message: u64,
 }
 
 impl Entry {
@@ -133,6 +135,8 @@ impl Entry {
 #[derive(Debug)]
 struct State {
     next: u64,
+    /// How many messages came: one with each toast and each update.
+    messages: u64,
     entries: Vec<Entry>,
     max_visible: usize,
     default_timeout: u64,
@@ -141,16 +145,27 @@ struct State {
 }
 
 impl State {
-    /// Takes out the oldest passing toasts beyond [`MAX_PASSING`] and reports them closed, so what
-    /// happened while the window rested does not play back for minutes (RC-TOAST-1.7).
+    /// The place of a message that comes now.
+    fn message(&mut self) -> u64 {
+        self.messages += 1;
+        self.messages
+    }
+
+    /// Takes out the passing toasts beyond [`MAX_PASSING`] whose last message is oldest and reports
+    /// them closed, so what happened while the window rested does not play back for minutes
+    /// (RC-TOAST-1.7).
     fn drop_oldest(&mut self) {
-        let passing = self.entries.iter().filter(|entry| entry.passes()).count();
-        let mut beyond = passing.saturating_sub(MAX_PASSING);
+        let passing = self.entries.iter().filter(|entry| entry.passes());
+        let mut messages: Vec<u64> = passing.map(|entry| entry.message).collect();
+        messages.sort_unstable();
+        let beyond = messages.len().saturating_sub(MAX_PASSING);
+        let Some(&newest) = messages.iter().take(beyond).next_back() else {
+            return;
+        };
         let closed = &mut self.closed;
         self.entries.retain(|entry| {
-            let drop = beyond > 0 && entry.passes();
+            let drop = entry.passes() && entry.message <= newest;
             if drop {
-                beyond -= 1;
                 closed.push(entry.key);
             }
             !drop
@@ -158,8 +173,8 @@ impl State {
     }
 }
 
-/// A queue of toasts that the host adds to whenever its logic decides, and a [`ToastRegion`] or
-/// [`ToastList`] shows (`createToastQueue`, RC-TOAST-1). Clones share the queue, and it can be
+/// A queue of toasts that the host adds to whenever its logic decides, and a [`ToastRegion`]
+/// shows (`createToastQueue`, RC-TOAST-1). Clones share the queue, and it can be
 /// added to from other threads.
 #[derive(Clone, Debug)]
 pub struct ToastQueue {
@@ -178,6 +193,7 @@ impl ToastQueue {
         Self {
             state: Arc::new(Mutex::new(State {
                 next: 0,
+                messages: 0,
                 entries: Vec::new(),
                 max_visible: 5,
                 default_timeout: 5000,
@@ -221,6 +237,7 @@ impl ToastQueue {
             }
         }
         let remaining = lifetime(&content, options.timeout, state.default_timeout);
+        let message = state.message();
         state.entries.push(Entry {
             key,
             id: options.id,
@@ -229,6 +246,7 @@ impl ToastQueue {
             started: false,
             closing: None,
             silent: false,
+            message,
         });
         state.drop_oldest();
         key
@@ -239,6 +257,7 @@ impl ToastQueue {
     pub fn update(&self, key: ToastKey, content: ToastContent, timeout: Option<u64>) {
         let mut state = self.lock();
         let default = state.default_timeout;
+        let message = state.message();
         if let Some(entry) = state
             .entries
             .iter_mut()
@@ -250,7 +269,9 @@ impl ToastQueue {
                 entry.started = false;
             }
             entry.content = content;
+            entry.message = message;
         }
+        state.drop_oldest();
     }
 
     /// Closes one toast: it plays its exit and is reported closed (RC-TOAST-1.4).
@@ -384,7 +405,7 @@ fn lifetime(content: &ToastContent, timeout: Option<u64>, default: u64) -> Optio
     (timeout > 0).then_some(timeout as f64)
 }
 
-/// What a region or list reports.
+/// What a region reports.
 #[derive(Debug, Default)]
 pub struct ToastRegionResponse {
     /// Toasts whose action the reader pressed this pass; they are closing.
@@ -412,16 +433,11 @@ impl<'q> ToastRegion<'q> {
         }
     }
 
-    /// Names the landmark (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Keys the region, for a page with two.
-    pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id = Id::unique(salt);
-        self
+    setters! {
+        /// Names the landmark (`aria-label`).
+        label(label: impl Into<String>) = label.into();
+        /// Keys the region, for a page with two.
+        id_salt(salt: impl std::hash::Hash + std::fmt::Debug) => id = Id::unique(salt);
     }
 
     /// Draws the region and counts down the lifetimes of its toasts, paused while it is hovered
@@ -495,7 +511,6 @@ impl<'q> ToastRegion<'q> {
                         &content,
                         closing,
                         rect,
-                        true,
                         &mut response,
                     );
                     focus_inside |= drawn.1;
@@ -593,19 +608,18 @@ fn draw_toast(
     content: &ToastContent,
     closing: bool,
     rect: Rect,
-    swipe: bool,
     response: &mut ToastRegionResponse,
 ) -> (Rect, bool) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    // Keyed under the region or list drawing it, so two queues' toasts never share an id.
+    // Keyed under the region drawing it, so two queues' toasts never share an id.
     let id = base.with(key.0);
     let drag_id = id.with("swipe");
     let travel = memory::load::<f32>(ui.ctx(), drag_id).unwrap_or(0.0);
     let rect = rect.translate(vec2(travel.max(0.0), 0.0));
-    let card = ui.interact(rect, id, if swipe { Sense::DRAG } else { Sense::hover() });
+    let card = ui.interact(rect, id, Sense::DRAG);
     let card = drag::primary(card);
-    if swipe && !closing {
+    if !closing {
         if card.dragged() {
             // `drag_delta` reads the context's input, so it is read before `data_mut` takes the
             // context's lock: reading it inside the closure would lock the context twice.
@@ -794,55 +808,5 @@ fn text_lines(ui: &mut Ui, content: &ToastContent, theme: &Theme) {
     );
     if let Some(description) = &content.description {
         crate::common::muted_text(ui, description, tokens.font_size_md);
-    }
-}
-
-/// Draws a queue's visible toasts in place, newest first, without the pile, the landmark or the
-/// pausing of a region, for previews (RC-TOAST-2.3).
-#[must_use = "show it with `.show(ui)`"]
-pub struct ToastList<'q> {
-    queue: &'q ToastQueue,
-}
-
-impl<'q> ToastList<'q> {
-    /// A list for `queue`.
-    pub fn new(queue: &'q ToastQueue) -> Self {
-        Self { queue }
-    }
-
-    /// Draws the list at `ui`'s width, 8 px apart, and counts down the lifetimes.
-    pub fn show(self, ui: &mut Ui) -> ToastRegionResponse {
-        let theme = Theme::of(ui);
-        let now = ui.input(|input| input.time);
-        let exit = f64::from(theme.tokens.duration_fast);
-        let keys = self.queue.tick(now, false, exit);
-        let mut response = ToastRegionResponse::default();
-        let width = ui.available_width();
-        let base = ui.scope_id().with("rusty-components/toast-list");
-        for key in keys {
-            let Some((content, closing, _)) = self.queue.entry(key) else {
-                continue;
-            };
-            let top = ui.cursor().min;
-            let rect = Rect::from_min_size(top, vec2(width, 56.0));
-            let (drawn, _) = draw_toast(
-                ui,
-                base,
-                self.queue,
-                key,
-                &content,
-                closing,
-                rect,
-                false,
-                &mut response,
-            );
-            ui.allocate_rect(
-                Rect::from_min_size(top, vec2(width, drawn.height())),
-                Sense::hover(),
-            );
-            ui.add_space(8.0);
-        }
-        repaint_after_seconds(ui.ctx(), self.queue.next_change(now, false, exit));
-        response
     }
 }

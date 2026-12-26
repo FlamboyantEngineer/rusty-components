@@ -1023,3 +1023,145 @@ fn showing_a_masked_value_keeps_it() {
     harness.press(Key::Backspace).run();
     assert_eq!(harness.state().value, "555123456");
 }
+
+/// A picker of up to `max` rows and columns, with its last answer.
+fn sized_picker(max: usize) -> Harness<'static, (usize, GridSize, Option<GridSize>)> {
+    let mut harness = Harness::new_ui_state(
+        |ui, (max, preview, selected): &mut (usize, GridSize, Option<GridSize>)| {
+            let response = GridSizePicker::new().max(*max, *max).show(ui);
+            *preview = response.preview;
+            *selected = selected.or(response.selected);
+        },
+        (max, GridSize::new(1, 1), None),
+    );
+    harness.run();
+    harness
+}
+
+// RC-GRID-SIZE-PICKER-2.1: the keys move the preview also while the pointer rests on the grid, so
+// that Enter gives the size shown.
+#[test]
+fn a_resting_pointer_leaves_the_grid_preview_to_the_keys() {
+    let mut harness = sized_picker(8);
+    let first = harness.get_all_by_role(Role::Cell).next();
+    first.expect("the first cell").focus();
+    harness.run();
+    let rested = harness.rect_of(Role::Cell, "3 rows by 3 columns").center();
+    harness.hover_at(rested);
+    harness.run();
+    assert_eq!(harness.state().1, GridSize::new(3, 3));
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(harness.state().1, GridSize::new(1, 3));
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().2, Some(GridSize::new(1, 3)));
+}
+
+// RC-GRID-SIZE-PICKER-2.1: bounds that shrink past the focused cell take its focus to the last cell
+// left, and give none to a picker without it.
+#[test]
+fn shrinking_bounds_keep_the_grid_focus() {
+    for holds in [true, false] {
+        let mut harness = sized_picker(8);
+        let first = harness.get_all_by_role(Role::Cell).next();
+        first.expect("the first cell").focus();
+        harness.run();
+        for key in [Key::ArrowDown, Key::ArrowRight] {
+            for _ in 0..5 {
+                harness.press(key).run();
+            }
+        }
+        assert!(harness.has_focus(Role::Cell, "6 rows by 6 columns"));
+        if !holds {
+            harness.ctx.memory_mut(|memory| {
+                if let Some(id) = memory.focused() {
+                    memory.surrender_focus(id);
+                }
+            });
+            harness.run();
+        }
+        harness.state_mut().0 = 3;
+        harness.run();
+        assert_eq!(harness.has_focus(Role::Cell, "3 rows by 3 columns"), holds);
+    }
+}
+
+/// Sends `events` in one frame.
+fn send_together(harness: &mut Harness<'_, Pin>, events: impl IntoIterator<Item = Event>) {
+    harness.input_mut().events.extend(events);
+    harness.run();
+}
+
+// RC-PIN-INPUT-2.11, RC-PIN-INPUT-2.1, RC-PIN-INPUT-2.2: a slow frame that brings several keys, a
+// scanner's or a fast reader's, loses none of them.
+#[test]
+fn every_key_of_a_frame_finds_its_cell() {
+    let typed = ["1", "2", "3"].map(|digit| Event::Text(digit.to_owned()));
+    let mut harness = pin_harness("", 6, |pin| pin);
+    focus_cell(&mut harness, 6, 1);
+    send_together(&mut harness, typed);
+    assert_eq!(harness.state().value, "123");
+    assert!(is_focused(&harness, &cell(6, 4)));
+
+    let pressed = |key| key_event(key, egui::Modifiers::NONE);
+    let mut harness = pin_harness("1234", 4, |pin| pin);
+    focus_cell(&mut harness, 4, 4);
+    send_together(&mut harness, [Key::Backspace; 3].map(pressed));
+    assert_eq!(harness.state().value, "1");
+
+    let mut harness = pin_harness("1234", 4, |pin| pin);
+    focus_cell(&mut harness, 4, 1);
+    send_together(&mut harness, [Key::ArrowRight; 2].map(pressed));
+    assert!(is_focused(&harness, &cell(4, 3)));
+}
+
+// RC-PIN-INPUT-2.5, RC-FOCUS-1.4: a held Enter completes a full code once.
+#[test]
+fn a_held_enter_completes_once() {
+    let mut harness = pin_harness("1234", 4, |pin| pin);
+    focus_cell(&mut harness, 4, 4);
+    for repeat in [false, true, true, true] {
+        send(
+            &mut harness,
+            Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat,
+                modifiers: egui::Modifiers::NONE,
+            },
+        );
+    }
+    assert_eq!(harness.state().completions, ["1234"]);
+}
+
+// RC-PIN-INPUT-1.2, RC-PIN-INPUT-1.7: assistive technology fills a code through its first cell; a cell that
+// cannot be edited does not offer it.
+#[test]
+fn assistive_technology_fills_a_code() {
+    use egui::accesskit::{Action, ActionData, ActionRequest};
+    let set = |harness: &mut Harness<'_, Pin>, text: &str| {
+        let first = cell(4, 1);
+        let node = harness.get_by_label(&first).accesskit_node();
+        let offered = node.data().supports_action(Action::SetValue);
+        let (target_node, target_tree) = node.locate();
+        let request = ActionRequest {
+            action: Action::SetValue,
+            target_node,
+            target_tree,
+            data: Some(ActionData::Value(text.into())),
+        };
+        send(harness, Event::AccessKitActionRequest(request));
+        offered
+    };
+    let mut harness = pin_harness("", 4, |pin| pin);
+    harness.run();
+    assert!(set(&mut harness, "4821"));
+    assert_eq!(harness.state().value, "4821");
+    assert_eq!(harness.state().completions, ["4821"]);
+
+    let mut harness = pin_harness("12", 4, |pin| pin.read_only(true));
+    harness.run();
+    assert!(!set(&mut harness, "4821"));
+    assert_eq!(harness.state().value, "12");
+}

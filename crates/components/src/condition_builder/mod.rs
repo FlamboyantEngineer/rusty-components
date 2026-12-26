@@ -6,9 +6,7 @@ mod tree;
 
 use std::fmt;
 
-use egui::{
-    Align, Frame, Id, IdSalt, Key, Margin, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder,
-};
+use egui::{Align, Frame, Id, IdSalt, Key, Margin, Rect, Response, Sense, Stroke, Ui, UiBuilder};
 use rusty_theme::{Size, Theme, Weight};
 
 pub use tree::{
@@ -76,6 +74,7 @@ pub struct ConditionBuilder<'a> {
     label: Option<String>,
     validate: Option<Validate<'a>>,
     now: Option<f64>,
+    read_only: bool,
 }
 
 impl fmt::Debug for ConditionBuilder<'_> {
@@ -95,6 +94,7 @@ struct Scope<'s, 'a> {
     max_depth: usize,
     validate: Option<&'s Validate<'a>>,
     now: Option<f64>,
+    read_only: bool,
     focus: Option<(String, Target)>,
     actions: Vec<Action>,
     changed: bool,
@@ -122,16 +122,13 @@ impl<'a> ConditionBuilder<'a> {
             label: None,
             validate: None,
             now: None,
+            read_only: false,
         }
     }
 
-    /// The deepest level a group may be added at; 3 by default, the root being 1.
-    pub fn max_depth(mut self, depth: usize) -> Self {
-        self.max_depth = depth.max(1);
-        self
-    }
-
     setters! {
+        /// The deepest level a group may be added at; 3 by default, the root being 1.
+        max_depth(depth: usize) = depth.max(1);
         /// Names the builder's group; "Conditions" by default.
         label(label: impl Into<String>) = Some(label.into());
         /// Checks each rule; a message shows under it and marks it invalid (RC-CONDITION-BUILDER-1.6).
@@ -140,6 +137,9 @@ impl<'a> ConditionBuilder<'a> {
         /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
         /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
         now(now: f64) = Some(now);
+        /// Shows the rules without letting the reader change them: their fields are read-only, and
+        /// the buttons, menus and keys are off (RC-CONDITION-BUILDER-1.9).
+        read_only(read_only: bool) = read_only;
     }
 
     /// Draws the builder.
@@ -154,6 +154,8 @@ impl<'a> ConditionBuilder<'a> {
             max_depth: self.max_depth,
             validate: self.validate.as_ref(),
             now: self.now,
+            // A locked form around it keeps the rules (RC-FORM-1.13).
+            read_only: self.read_only || crate::form::read_only(ui),
             focus: memory.focus.take(),
             actions: Vec::new(),
             changed: false,
@@ -168,6 +170,9 @@ impl<'a> ConditionBuilder<'a> {
                 group(ui, &mut scope, root, 1, None);
             })
             .response;
+        if scope.read_only {
+            scope.actions.clear();
+        }
         let mut changed = scope.changed;
         for action in std::mem::take(&mut scope.actions) {
             changed = true;
@@ -177,7 +182,10 @@ impl<'a> ConditionBuilder<'a> {
             ui.ctx().request_repaint();
         }
         memory::store(ui.ctx(), id, memory);
-        ConditionBuilderResponse { response, changed }
+        ConditionBuilderResponse {
+            response: crate::common::marked(response, changed),
+            changed,
+        }
     }
 }
 
@@ -318,6 +326,7 @@ fn group(
         ui.spacing_mut().item_spacing.y = 8.0;
         let header_id = scope.id.with(("header", &group_id));
         let mut combinator_changed = false;
+        let read_only = scope.read_only;
         row_with_trail(
             ui,
             header_id,
@@ -325,7 +334,8 @@ fn group(
             0.0,
             8.0,
             |ui| {
-                ui.scope(|ui| {
+                // A row, where the switch is as wide as its options.
+                ui.horizontal(|ui| {
                     let before = group.combinator;
                     ui.add(
                         SegmentedChoice::new(
@@ -336,6 +346,7 @@ fn group(
                             ],
                         )
                         .label(strings::CONDITION_COMBINATOR)
+                        .read_only(read_only)
                         .size(Size::Sm),
                     );
                     combinator_changed = group.combinator != before;
@@ -349,7 +360,7 @@ fn group(
         );
         scope.changed |= combinator_changed;
         if group.rules.is_empty() {
-            ui.label(RichText::new(strings::NO_RULES).color(theme.muted()));
+            ui.label(crate::common::rich_body(ui, strings::NO_RULES).color(theme.muted()));
         } else {
             ui.scope(|ui| {
                 // `.ui-condition-builder__rules { gap: 6px }`.
@@ -366,14 +377,19 @@ fn group(
                 }
             });
         }
+        // `.ui-condition-builder__add-rule, .ui-condition-builder__add-group { color:
+        // var(--ref-accent-ink) }`.
+        let ink = theme.accent_ink();
         // `.ui-condition-builder__group-actions { gap: 4px }`.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let add = ui.add(
                 Button::new(strings::ADD_RULE)
+                    .content_color(ink)
                     .start_glyph(Glyph::Plus)
                     .variant(Variant::Ghost)
-                    .size(Size::Sm),
+                    .size(Size::Sm)
+                    .enabled(!read_only),
             );
             if takes(scope, &group_id, &Target::AddRule) {
                 add.request_focus();
@@ -385,9 +401,11 @@ fn group(
                 && ui
                     .add(
                         Button::new(strings::ADD_GROUP)
+                            .content_color(ink)
                             .start_glyph(Glyph::Plus)
                             .variant(Variant::Ghost)
-                            .size(Size::Sm),
+                            .size(Size::Sm)
+                            .enabled(!read_only),
                     )
                     .clicked()
             {
@@ -447,6 +465,7 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
         let menu_room = Size::Sm.control_height(tokens);
         let available = ui.available_width();
         let (scope_id, fields, now) = (scope.id, scope.fields, scope.now);
+        let read_only = scope.read_only;
         let mut edited = false;
         row_with_trail(
             ui,
@@ -468,6 +487,7 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
                             .id_salt((&rule_id, "field"))
                             .label_layout(LabelLayout::ControlOnly)
                             .density(Density::Compact)
+                            .read_only(read_only)
                             .width(150.0)
                             .options(fields.iter().map(|field| {
                                 PickerOption::new(field.id.clone(), field.label.clone())
@@ -500,6 +520,7 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
                             width: value_width,
                             density: Density::Compact,
                             gap: 6.0,
+                            read_only,
                             now,
                         },
                     );
@@ -511,9 +532,12 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
         if let Some(message) = &message {
             // `.ui-condition-builder__message`: danger, small.
             ui.label(
-                RichText::new(message)
-                    .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                    .color(tokens.danger.color()),
+                crate::common::rich(
+                    &theme,
+                    message,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                )
+                .color(tokens.danger.color()),
             );
         }
     });
@@ -554,7 +578,8 @@ fn menu_rows(menu: &mut crate::Menu<'_>, id: &str, place: Place) -> Option<Actio
 fn actions_menu(ui: &mut Ui, scope: &mut Scope<'_, '_>, id: &str, place: Place) {
     let button_id_key = scope.id.with(("menu-button", id));
     let button_id: Option<Id> = memory::load(ui.ctx(), button_id_key);
-    if let Some(button_id) = button_id
+    if !scope.read_only
+        && let Some(button_id) = button_id
         && ui.memory(|memory| memory.has_focus(button_id))
     {
         match alt_step(ui, Key::ArrowUp, Key::ArrowDown) {
@@ -570,7 +595,8 @@ fn actions_menu(ui: &mut Ui, scope: &mut Scope<'_, '_>, id: &str, place: Place) 
     let (button, chosen) = DropdownMenu::from_button(
         Button::icon(Glyph::EllipsisHorizontal, strings::CONDITION_ACTIONS)
             .variant(Variant::Ghost)
-            .size(Size::Sm),
+            .size(Size::Sm)
+            .enabled(!scope.read_only),
     )
     .chevron(false)
     .size(Size::Sm)
@@ -588,7 +614,9 @@ fn actions_menu(ui: &mut Ui, scope: &mut Scope<'_, '_>, id: &str, place: Place) 
 
 /// The same actions as a context menu on the node (RC-CONDITION-BUILDER-1.8).
 fn node_context_menu(response: &Response, scope: &mut Scope<'_, '_>, id: &str, place: Place) {
-    if let Some(Some(action)) = context_menu(response, |menu| menu_rows(menu, id, place)) {
+    if !scope.read_only
+        && let Some(Some(action)) = context_menu(response, |menu| menu_rows(menu, id, place))
+    {
         scope.actions.push(action);
     }
 }

@@ -170,7 +170,7 @@ impl<'a> PropertyRow<'a> {
     fn show_dyn(self, ui: &mut Ui, control: &mut dyn FnMut(&mut Ui)) -> (Response, bool, bool) {
         let scope = scope(ui);
         let panel = panel_info(ui);
-        let id = ui.make_persistent_id(("property-row", &self.label));
+        let id = crate::common::memory::own_id(ui, ("property-row", &self.label));
         let texts: Vec<&str> = std::iter::once(self.label.as_str())
             .chain(self.keywords.iter().map(String::as_str))
             .collect();
@@ -488,20 +488,16 @@ impl<'a> PropertyRow<'a> {
             0.0,
             4.0,
             |ui| {
-                ui.add_enabled_ui(!disabled, |ui| control(ui));
+                crate::common::enabled_ui(ui, !disabled, |ui| control(ui));
             },
             |ui| {
                 if let Some(unit) = &unit {
-                    ui.label(
-                        egui::RichText::new(unit)
-                            .font(small.clone())
-                            .color(theme.muted()),
-                    );
+                    ui.label(crate::common::rich(&theme, unit, small.clone()).color(theme.muted()));
                 }
             },
         );
         if let Some(hint) = &self.hint {
-            ui.label(egui::RichText::new(hint).font(small).color(theme.muted()));
+            ui.label(crate::common::rich(&theme, hint, small).color(theme.muted()));
         }
     }
 }
@@ -611,7 +607,8 @@ impl PropertyStripCell {
     pub fn show<R>(self, ui: &mut Ui, control: impl FnOnce(&mut Ui) -> R) -> R {
         // The strip wraps a cell that no longer fits onto the next line: the cell asks for last
         // frame's width, which a wrapping row measures against the room left in it.
-        let width_id = ui.make_persistent_id(("property-strip-cell", &self.letter, &self.label));
+        // Kept by its place: another strip may hold a cell of the same name.
+        let width_id = ui.next_auto_id().with("property-strip-cell");
         let last: Option<f32> = crate::common::memory::recall_drawn(ui.ctx(), width_id);
         let inner = ui.allocate_ui_with_layout(
             // As `ui.horizontal`, at least a control's height, so cells line up on one line.
@@ -621,7 +618,9 @@ impl PropertyStripCell {
                 // `.ui-property-strip-cell { gap: 4px }`.
                 ui.spacing_mut().item_spacing.x = 4.0;
                 paint_letter(ui, &self.letter, &self.label);
-                control(ui)
+                // Two cells may hold controls of one name.
+                ui.push_id(("property-strip-cell", &self.label), control)
+                    .inner
             },
         );
         let width = inner.response.rect.width();

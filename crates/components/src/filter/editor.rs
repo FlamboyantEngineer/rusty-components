@@ -9,9 +9,9 @@ use super::{
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::{
-    BooleanField, BooleanVariant, ChipPlacement, DateTimeField, Density, LabelLayout, MatchOptions,
-    NumberField, PeoplePicker, PickerOption, PickerPerson, SelectField, TextField,
-    normalize_match_text, strings,
+    BooleanField, BooleanVariant, ChipPlacement, DateTimeField, Density, LabelLayout, NumberField,
+    PeoplePicker, PickerOption, PickerPerson, SelectField, TextField, strings,
+    text_match::text_filter,
 };
 
 /// How the editor lays out each control: its width and label.
@@ -26,6 +26,8 @@ pub(crate) struct EditorLayout {
     pub density: Density,
     /// The gap between a range's two fields.
     pub gap: f32,
+    /// Shows the controls without letting them edit.
+    pub read_only: bool,
     /// The clock of the date fields.
     pub now: Option<f64>,
 }
@@ -50,6 +52,7 @@ pub(crate) fn condition_fields(
             let _ = SelectField::single(strings::FILTER_CONDITION, &mut chosen)
                 .id_salt("operator")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .width(layout.operator_width)
                 .options(operators.iter().enumerate().map(|(index, operator)| {
@@ -91,6 +94,7 @@ fn value_control(
             let _ = TextField::new(label, &mut text)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .width(layout.width)
                 .show(ui);
@@ -108,6 +112,7 @@ fn value_control(
             let _ = NumberField::new(label, &mut number)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .width(layout.width)
                 .show(ui);
@@ -133,12 +138,14 @@ fn value_control(
                 let _ = NumberField::new(strings::RANGE_FROM, &mut bounds.min)
                     .id_salt("min")
                     .label_layout(layout.label_layout)
+                    .read_only(layout.read_only)
                     .density(layout.density)
                     .width(column)
                     .show(ui);
                 let _ = NumberField::new(strings::RANGE_TO, &mut bounds.max)
                     .id_salt("max")
                     .label_layout(layout.label_layout)
+                    .read_only(layout.read_only)
                     .density(layout.density)
                     .width(column)
                     .show(ui);
@@ -186,6 +193,7 @@ fn value_control(
                 let _ = SelectField::multiple(label, &mut values)
                     .id_salt("value")
                     .label_layout(layout.label_layout)
+                    .read_only(layout.read_only)
                     .density(layout.density)
                     .width(layout.width)
                     .chip_placement(ChipPlacement::Inside)
@@ -211,6 +219,7 @@ fn value_control(
             let _ = BooleanField::new(label, &mut value)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .read_only(layout.read_only)
                 .density(layout.density)
                 .variant(BooleanVariant::Segmented)
                 .show(ui);
@@ -229,6 +238,7 @@ fn show_date(mut editor: DateTimeField<'_>, ui: &mut Ui, layout: EditorLayout) {
     let _ = editor
         .id_salt("value")
         .label_layout(layout.label_layout)
+        .read_only(layout.read_only)
         .density(layout.density)
         .width(layout.width)
         .show(ui);
@@ -242,18 +252,15 @@ fn person(option: &super::FilterOption) -> PickerPerson {
 }
 
 /// A multiple people picker of the field's options, searching their names for the typed text
-/// (normalized as text match does); the chosen people are known, so their chips read names.
+/// (every word of it, as the other filters do); the chosen people are known, so their chips read names.
 fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layout: EditorLayout) {
     let query_id = ui.make_persistent_id("people-query");
     let query: String = memory::load(ui.ctx(), query_id).unwrap_or_default();
-    let options = MatchOptions::default();
-    let needle = normalize_match_text(query.trim(), options);
+    let filter = text_filter(&query);
     let results: Vec<PickerPerson> = field
         .options
         .iter()
-        .filter(|option| {
-            needle.is_empty() || normalize_match_text(&option.label, options).contains(&needle)
-        })
+        .filter(|option| filter.as_ref().is_none_or(|keeps| keeps(&option.label)))
         .map(person)
         .collect();
     let known: Vec<PickerPerson> = field
@@ -265,6 +272,7 @@ fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layo
     let response = PeoplePicker::multiple(strings::FILTER_VALUE, values)
         .id_salt("value")
         .label_layout(layout.label_layout)
+        .read_only(layout.read_only)
         .density(layout.density)
         .width(layout.width)
         .results(results)

@@ -15,7 +15,9 @@ cards as a navigable, selectable collection.
 - **1.2** The header's title block holds the title (lg, strong; a heading at `heading_level`, else
   one below the enclosing section's), the description (md, muted) and the metadata (sm, muted),
   4 px apart. Actions take a line of their own below the header row, 8 px apart. The body's
-  headings take the level below the title's.
+  headings take the level below the title's. The title's lines are 1.4 times its type and start at
+  the top; beside leading content, a grid checkbox or the toggle the first centres on their 28 px.
+  A footer is as tall as what it holds: one line of small type and 8 px around it.
 - **1.3** A card with a title is a region named by it; a loading card is busy.
 
 ## RC-CARD-2 Options
@@ -49,12 +51,19 @@ cards as a navigable, selectable collection.
   Arrow Left and Right move to the previous and next card, Up and Down by a row of columns (staying
   where no card is above or below),
   Home and End to the first and last, skipping disabled cards; typing moves to the next card
-  whose text value starts with the typed text (RC-LIST-ROW-3.2).
+  whose text value starts with the typed text (RC-LIST-ROW-3.2). A card that leaves while it has
+  focus hands it to the nearest one left (RC-FOCUS-1.5).
 - **5.3** With `selection_mode`, items report their selection (`aria-selected`); the grid hands each item a
   checkbox named `Select <title>` that its card draws first in the header row
   (`Card::grid_selection`); the checkbox and Space toggle the item.
 - **5.4** With `actions(true)`, Enter or a press opens the card (`action`) while no card is
   selected, and selects once some are.
+- **5.5** Past 100 cards, or with `virtualized(Some(true))`, the grid draws only the rows of cards
+  near the view, the row of the tab stop and the row that holds the focus (UIC-CARD-5.2);
+  `Some(false)` draws every one. Tab then meets the controls of those cards alone, and assistive
+  technology those cards, each with its place among all. A row never drawn counts as high as the
+  first ones drawn were on average, so the page's height settles as rows are first drawn. A focus
+  move to a card out of view scrolls it in, at any size.
 
 ## RC-CARD-6 Header regions and collapse
 
@@ -73,13 +82,16 @@ cards as a navigable, selectable collection.
 
 - **7.1** `presentation_steps` set compact and minimal breakpoints (a width, a height or both);
   the card measures its last size and takes `Minimal` below a minimal one, `Compact` below a
-  compact one, else `Full`. Without breakpoints it is always `Full`.
+  compact one, else `Full`: the smaller of what its width and its height call for. Without
+  breakpoints it is always `Full`. Growing past a breakpoint takes 8 points more than shrinking
+  below it, each side on its own, and the height counts with More closed, so the presentation never
+  changes the size it is chosen by.
 - **7.2** `Compact` keeps the leading content, the title, the summary and the toggle on one
   header line (the title cut to one line) and moves the description, metadata and actions behind
   More. `Minimal` also moves the summary and the toggle, and shows the `abbreviation` in place of
   the title when given. More, named "Show more" and the title, shows a plus while closed and a
   minus while open, reports its expanded state, and draws the moved regions below the header row,
-  actions after a dashed rule.
+  actions after a dashed rule. A change of presentation closes More.
 
 ## Differences
 
@@ -87,4 +99,5 @@ cards as a navigable, selectable collection.
   `show`; a custom header and slotted parts are not ported.
 - Moved and collapsed regions are not drawn rather than kept hidden, so egui widget state in them
   lives in memory as usual.
-- The card grid does not virtualize and has no waterfall layout.
+- The card grid has no waterfall layout, nor a request for more cards at its end (`onLoadMore`), a
+  loading row or an empty state (UIC-CARD-5.2).

@@ -9,8 +9,8 @@ use rusty_theme::Size;
 use super::rows::{CellValue, SortKey, compare_keys, sort_key};
 use crate::common::sort::OrderOnce as _;
 use crate::{
-    Button, Choice, DateRange, DateTimeField, Decimal, MatchOptions, MultiChoiceGroup,
-    NumberBounds, NumberField, TextField, Variant, normalize_match_text, strings,
+    Button, Date, DateRange, DateTimeField, FacetList, FacetOption, MatchOptions, NumberBounds,
+    NumberField, TextField, Variant, normalize_match_text, strings,
 };
 
 /// The filter a column offers in its header (`filter` on a column, RC-TABLE-2.8).
@@ -59,20 +59,14 @@ pub fn filter_set_text(value: &CellValue) -> Option<String> {
     (!value.is_empty()).then(|| value.plain())
 }
 
-/// The `YYYY-MM-DD` day of a date cell, or of text starting with one, in years 1 to 9999.
-fn cell_day(value: &CellValue) -> Option<String> {
-    let day = match value {
-        CellValue::Date(date) => date.to_string(),
-        CellValue::Text(text) => text.get(..10)?.to_owned(),
-        CellValue::Empty | CellValue::Number(_) | CellValue::Bool(_) => return None,
-    };
-    let date = crate::Date::parse(&day)?;
-    let (year, _, _) = date.ymd();
-    (1..=9999).contains(&year).then_some(day)
-}
-
-fn decimal_value(decimal: Decimal) -> f64 {
-    decimal.to_string().parse().unwrap_or(f64::NAN)
+/// The day of a date cell, or the `YYYY-MM-DD` day that text starts with, after any space, in years
+/// 1 to 9999.
+fn cell_day(value: &CellValue) -> Option<Date> {
+    match value {
+        CellValue::Date(date) => (1..=9999).contains(&date.ymd().0).then_some(*date),
+        CellValue::Text(text) => Date::real(text.trim().get(..10)?),
+        CellValue::Empty | CellValue::Number(_) | CellValue::Bool(_) => None,
+    }
 }
 
 /// Whether `value` passes a column filter (RC-TABLE-2.9): text contains the filter's text
@@ -98,12 +92,14 @@ pub fn column_filter_matches(value: &CellValue, filter: &ColumnFilterValue) -> b
                 return false;
             };
             number.is_finite()
-                && bounds.min.is_none_or(|min| *number >= decimal_value(min))
-                && bounds.max.is_none_or(|max| *number <= decimal_value(max))
+                && bounds.min.is_none_or(|min| *number >= min.to_f64())
+                && bounds.max.is_none_or(|max| *number <= max.to_f64())
         }
         ColumnFilterValue::Date(range) => cell_day(value).is_some_and(|day| {
-            (range.start.is_empty() || day >= range.start)
-                && (range.end.is_empty() || day <= range.end)
+            let from = |start: Date| day >= start;
+            let to = |end: Date| day <= end;
+            (range.start.is_empty() || Date::real(&range.start).is_some_and(from))
+                && (range.end.is_empty() || Date::real(&range.end).is_some_and(to))
         }),
         ColumnFilterValue::Set(values) => {
             filter_set_text(value).is_some_and(|text| values.contains(&text))
@@ -141,14 +137,17 @@ pub(super) fn set_options(
 /// less the dialog's padding.
 pub(super) const FIELD_WIDTH: f32 = 216.0;
 
+/// How many values a `set` filter lists before "Show more"; above it the list has a search too.
+const SET_LIMIT: usize = 10;
+
 /// The field of the filter's type, then the Clear filter button; edits land in `value` at once.
-/// Says whether the value changed.
+/// `opened` while the dialog opens. Says whether the value changed.
 pub(super) fn filter_fields(
     ui: &mut Ui,
     header: &str,
     filter: &ColumnFilter,
-    options: &[String],
-    now: Option<f64>,
+    options: &[FacetOption],
+    (now, opened): (Option<f64>, bool),
     value: &mut Option<ColumnFilterValue>,
 ) -> bool {
     let before = value.clone();
@@ -208,13 +207,14 @@ pub(super) fn filter_fields(
                 _ => Vec::new(),
             };
             let shown = ticked.clone();
-            let _ = MultiChoiceGroup::new(header, &mut ticked)
-                .choices(
-                    options
-                        .iter()
-                        .map(|option| Choice::new(option.clone(), option.as_str())),
-                )
-                .show(ui);
+            ui.scope(|ui| {
+                ui.set_max_width(FIELD_WIDTH);
+                let _ = FacetList::new("values", header, options)
+                    .limit(SET_LIMIT)
+                    .selected_first(options.len() > SET_LIMIT)
+                    .starts_over(opened)
+                    .show(ui, &mut ticked);
+            });
             if ticked != shown {
                 *value = Some(ColumnFilterValue::Set(ticked));
             }
@@ -240,7 +240,7 @@ pub(super) fn filter_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Date;
+    use crate::Decimal;
 
     #[test]
     fn values_match_by_type() {
@@ -269,6 +269,20 @@ mod tests {
         let day = |y, m, d| CellValue::Date(Date::new(y, m, d).unwrap());
         assert!(column_filter_matches(&day(2024, 3, 31), &days));
         assert!(!column_filter_matches(&day(2024, 4, 1), &days));
+        // Text starts with its day after any space, as in the filter bar.
+        for text in [
+            "2024-03-05",
+            " 2024-03-05",
+            "2024-03-05 ",
+            " 2024-03-05T10:00",
+        ] {
+            let cell = CellValue::Text(text.into());
+            assert!(column_filter_matches(&cell, &days), "{text:?}");
+        }
+        assert!(!column_filter_matches(
+            &CellValue::Text(" 2024-02-31".into()),
+            &days
+        ));
         assert!(column_filter_matches(
             &CellValue::Text("2024-03-05T10:00".into()),
             &days

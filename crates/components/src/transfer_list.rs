@@ -17,7 +17,7 @@ use crate::list_view::{
 use crate::list_view::{SelectionBehavior, SelectionMode};
 use crate::overlay::announcer::{Announcer, Politeness};
 use crate::search_field::SearchField;
-use crate::text_match::{MatchOptions, TextMatchQuery};
+use crate::text_match::text_filter;
 use crate::{
     button::{Button, Variant},
     common::setters,
@@ -201,13 +201,9 @@ pub fn can_step_chosen_keys(chosen: &[String], selected: &BTreeSet<String>, forw
 
 /// `itemCount` and `itemsAndSelected`: a side's count (RC-TRANSFER-LIST-1.3).
 pub fn transfer_count_text(total: usize, selected: usize) -> String {
-    let items = if total == 1 {
-        "1 item".to_owned()
-    } else {
-        format!("{total} items")
-    };
+    let items = crate::strings::item_count(total);
     if selected > 0 {
-        format!("{items}, {selected} selected")
+        format!("{items}, {} selected", crate::strings::grouped(selected))
     } else {
         items
     }
@@ -215,11 +211,7 @@ pub fn transfer_count_text(total: usize, selected: usize) -> String {
 
 /// `itemsMovedTo`: what a move across announces (RC-TRANSFER-LIST-2.6).
 pub fn items_moved_text(count: usize, label: &str) -> String {
-    if count == 1 {
-        format!("1 item moved to {label}")
-    } else {
-        format!("{count} items moved to {label}")
-    }
+    format!("{} moved to {label}", crate::strings::item_count(count))
 }
 
 /// Each side's filter and selection, kept between frames.
@@ -263,6 +255,7 @@ pub struct TransferList<'a> {
     disabled_keys: BTreeSet<String>,
     reordering: bool,
     enabled: bool,
+    read_only: bool,
     virtualized: Option<bool>,
     row_height: Option<f32>,
     announcer: Option<Announcer>,
@@ -285,6 +278,7 @@ impl<'a> TransferList<'a> {
             disabled_keys: BTreeSet::new(),
             reordering: false,
             enabled: true,
+            read_only: false,
             virtualized: None,
             row_height: None,
             announcer: None,
@@ -296,25 +290,22 @@ impl<'a> TransferList<'a> {
         available_label(label: impl Into<String>) = label.into();
         /// The chosen side's title in place of "Chosen".
         chosen_label(label: impl Into<String>) = label.into();
-    }
-
-    /// Items that cannot be selected or moved (RC-TRANSFER-LIST-2.5).
-    pub fn disabled_keys(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.disabled_keys = keys.into_iter().map(Into::into).collect();
-        self
-    }
-
-    setters! {
+        /// Items that cannot be selected or moved (RC-TRANSFER-LIST-2.5).
+        disabled_keys(keys: impl IntoIterator<Item = impl Into<String>>) =
+            keys.into_iter().map(Into::into).collect();
         /// Lets the reader reorder the chosen side by drag and drop and with move up and move down
         /// buttons (`allowsReordering`, RC-TRANSFER-LIST-2.4).
         reordering(reordering: bool) = reordering;
         /// Locks every row, filter and button when false (`isDisabled`).
         enabled(enabled: bool) = enabled;
+        /// Shows both sides, to read, scroll and filter, without letting the reader select, move or
+        /// reorder a row (RC-TRANSFER-LIST-2.7).
+        read_only(read_only: bool) = read_only;
         /// Draws only each side's rows in view; unset, a side of more than 100 shown items
         /// virtualizes by itself, and `Some(false)` draws every row (RC-TRANSFER-LIST-1.5).
         virtualized(virtualized: Option<bool>) = virtualized;
         /// The row height of virtualized sides; 48 by default.
-        row_height(height: f32) = Some(height);
+        row_height(height: f32) = Some(height).filter(|height| height.is_finite() && *height > 0.0);
         /// The announcer that reads moves across (RC-TRANSFER-LIST-2.6); unset, the list keeps one
         /// of its own.
         announcer(announcer: Announcer) = Some(announcer);
@@ -328,7 +319,7 @@ impl<'a> TransferList<'a> {
     }
 
     fn blocked(&self, key: &str) -> bool {
-        !self.enabled || self.disabled_keys.contains(key)
+        !self.enabled || self.read_only || self.disabled_keys.contains(key)
     }
 
     /// The rows of `side`, filtered by `filter`.
@@ -355,20 +346,13 @@ impl<'a> TransferList<'a> {
                     .collect()
             }
         };
-        let query = TextMatchQuery::with_options(
-            filter,
-            MatchOptions {
-                ignore_accents: true,
-                ..MatchOptions::default()
-            },
-        );
-        let shown: Vec<&TransferItem> = if query.terms().is_empty() {
-            all.clone()
-        } else {
-            all.iter()
+        let shown: Vec<&TransferItem> = match text_filter(filter) {
+            None => all.clone(),
+            Some(holds) => all
+                .iter()
                 .copied()
-                .filter(|item| query.matches(&item.label))
-                .collect()
+                .filter(|item| holds(&item.label))
+                .collect(),
         };
         let movable = shown
             .iter()
@@ -389,7 +373,8 @@ impl<'a> TransferList<'a> {
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    fn show_upright(self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
+    fn show_upright(mut self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
+        self.read_only |= crate::form::read_only(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: TransferMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         // Each key once, at its first place; the next change reports the value without repeats.
@@ -415,6 +400,7 @@ impl<'a> TransferList<'a> {
             selection.retain(|key| side.movable.contains(key));
         }
 
+        let members = crate::common::access::Members::of(ui);
         let available_rect = Rect::from_min_size(origin, vec2(pane_width, memory.pane_height));
         let available_height = self.pane(
             ui,
@@ -462,6 +448,7 @@ impl<'a> TransferList<'a> {
         widget_info(&response, &|| {
             WidgetInfo::labeled(egui::Role::Group, self.enabled, &label)
         });
+        members.join(&response);
 
         let changed = self.apply(&rows, &mut chosen, &mut memory, &out);
         let transferred = out.transfer.as_ref().and_then(|(from, keys)| {
@@ -486,7 +473,7 @@ impl<'a> TransferList<'a> {
         }
         memory::store(ui.ctx(), id, memory);
         TransferListResponse {
-            response,
+            response: crate::common::marked(response, changed),
             changed,
             transferred,
         }
@@ -623,7 +610,7 @@ impl<'a> TransferList<'a> {
                                 .variant(Variant::Ghost)
                                 .tooltip(name)
                                 .enabled(can)
-                                .focusable_when_disabled(self.enabled),
+                                .focusable_when_disabled(self.enabled && !self.read_only),
                         )
                         .clicked();
                     if pressed && can {
@@ -658,24 +645,30 @@ impl<'a> TransferList<'a> {
         let blocked: Vec<String> = rows
             .shown
             .iter()
-            .filter(|item| self.blocked(&item.id))
+            .filter(|item| !self.enabled || self.disabled_keys.contains(&item.id))
             .map(|item| item.id.clone())
             .collect();
         let mut view = ListView::new(id.with(("list", index)))
             .label(label.as_str())
-            .selection_mode(SelectionMode::Multiple)
+            .selection_mode(if self.read_only {
+                SelectionMode::None
+            } else {
+                SelectionMode::Multiple
+            })
             .selection_behavior(SelectionBehavior::Replace)
-            .actions(true)
+            .actions(!self.read_only)
             .disabled_keys(blocked)
             .virtualized(self.virtualized)
             .max_height(LIST_HEIGHT - 2.0)
+            // .ui-transfer-list__list .ui-list-view-item { min-height: 32px; padding: 2px 8px }
+            .row_measure(32.0, 2.0)
             .empty_state(if filtering { "No results" } else { "No items" });
         if let Some(height) = self.row_height {
             view = view
                 .row_height(height)
                 .virtualized(Some(self.virtualized.unwrap_or(true)));
         }
-        if side == TransferSide::Chosen && self.reordering && self.enabled {
+        if side == TransferSide::Chosen && self.reordering && self.enabled && !self.read_only {
             view = view.reorder(Some(DragTrigger::Row));
         }
         let selection = side.of_mut(&mut memory.selections);
@@ -755,7 +748,7 @@ impl<'a> TransferList<'a> {
                             .variant(Variant::Secondary)
                             .tooltip(name.as_str())
                             .enabled(self.enabled && !keys.is_empty())
-                            .focusable_when_disabled(self.enabled),
+                            .focusable_when_disabled(self.enabled && !self.read_only),
                     )
                     .clicked();
                 if pressed && self.enabled && !keys.is_empty() {

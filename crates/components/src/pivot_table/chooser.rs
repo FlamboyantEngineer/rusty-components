@@ -2,7 +2,7 @@
 //! fields and the values, its cards moving between them by drag and drop or Alt+Arrow keys; a
 //! value's card picks its aggregation (RC-PIVOT-TABLE-3).
 
-use egui::{Id, RichText, Ui};
+use egui::{Id, Ui};
 use rusty_theme::{Theme, Weight};
 
 use super::columns::{field_label, value_label};
@@ -64,9 +64,11 @@ pub(super) fn show(
                     Weight::Regular
                 };
                 ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(label).font(theme.font(theme.tokens.font_size_md, weight)),
-                    );
+                    ui.label(crate::common::rich(
+                        &theme,
+                        label,
+                        theme.font(theme.tokens.font_size_md, weight),
+                    ));
                     let Some(index) = card.value else {
                         return;
                     };

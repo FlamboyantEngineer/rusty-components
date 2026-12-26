@@ -788,7 +788,8 @@ fn marked_in(harness: &Harness<'_>, part: &str) -> Vec<Vec<String>> {
 }
 
 // RC-CHAT-5.3, RC-MARKDOWN-2.21, RC-TEXT-MATCH-2.5: the search marks the words themselves wherever
-// a message shows them: prose, links, inline code, table cells, reference chips and code parts.
+// a message shows them: prose, links, inline and fenced code, table cells, reference chips and code
+// parts.
 #[test]
 fn rc_chat_5_3_search_marks_the_words_where_they_show() {
     let mut harness = Harness::builder()
@@ -800,7 +801,8 @@ fn rc_chat_5_3_search_marks_the_words_where_they_show() {
                 Some("ana"),
                 "2026-03-02T09:40:00Z",
                 "See [the harbour map](https://example.com/map) at the `harbour-pass` gate.\n\n\
-                 | Stop | Note |\n| --- | --- |\n| Harbour | Ferry |",
+                 | Stop | Note |\n| --- | --- |\n| Harbour | Ferry |\n\n\
+                 ```\nberth = harbour\n```",
             );
             let question = "Is TRIP-4 near the harbour?";
             let mut token = MessageToken::new(TokenKind::Reference, "trip-4", "TRIP-4");
@@ -848,6 +850,11 @@ fn rc_chat_5_3_search_marks_the_words_where_they_show() {
     assert!(
         marked_in(&harness, "Harbour").contains(&vec!["Harbour".to_owned()]),
         "the table cell"
+    );
+    assert_eq!(
+        marked_in(&harness, "berth ="),
+        [vec!["harbour".to_owned()]],
+        "the fenced code"
     );
     assert_eq!(
         marked_in(&harness, "Harbour walk"),
@@ -1926,7 +1933,7 @@ fn rc_chat_5_2_chat_header() {
             .actions(|ui| drop(ui.add(rusty_components::Button::new("Search"))))
     });
     let heading = one.get_by_role_and_label(Role::Heading, "Saturday walk");
-    assert_eq!(heading.accesskit_node().level(), Some(3));
+    assert_eq!(heading.accesskit_node().level(), Some(2));
     one.get_by_label("Ana Ruiz");
     let status = crate::drawing::painted_text(&one, "Ana is typing");
     assert_eq!(status.color, theme_of(&one).muted());
@@ -2019,7 +2026,7 @@ fn rc_chat_transcript_3_1_focus_after_deleting_from_the_menu() {
         .query_all_by_role(Role::Article)
         .find(egui_kittest::Node::is_focused)
         .and_then(|node| node.accesskit_node().position_in_set());
-    assert_eq!(focused, Some(2));
+    assert_eq!(focused, Some(1));
 }
 
 // RC-CHAT-PARTS-2.7: the chat reports the link the reader followed in a message.
@@ -2411,5 +2418,261 @@ fn boxes(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
         }
     } else if let egui::Shape::Rect(frame) = shape {
         found.push(frame.clone());
+    }
+}
+
+// RC-CHAT-2.3: a quote gives a message's words: Markdown without its marks, plain text and code as
+// written, and the names of its files when it says nothing.
+#[test]
+fn a_quote_gives_the_words_of_the_message() {
+    let marked = "**Bring** the [map](https://x.test/a) and `rope`\n\n- one\n- two";
+    let file = |id: &str, name: &str| AttachmentData::new(id, name, "application/pdf");
+    let files = ChatPart::Files(rusty_components::ChatFilesPart {
+        id: None,
+        attachments: vec![file("f1", "map.pdf"), file("f2", "route.pdf")],
+    });
+    let plain = ChatPart::Text(ChatTextPart {
+        text: "2 * 3 * 4".to_owned(),
+        format: Some(rusty_components::ChatTextFormat::Plain),
+        ..ChatTextPart::default()
+    });
+    for (parts, words) in [
+        (vec![text(marked)], "Bring the map and rope one two"),
+        (vec![plain], "2 * 3 * 4"),
+        (vec![files.clone()], "map.pdf, route.pdf"),
+        (vec![text("**Two** files"), files], "Two files"),
+    ] {
+        let quoted = ChatMessageData::new("m1", Some("ana"), "2026-03-02T09:00:00Z", parts);
+        let mut answer = message("m2", Some("me"), "2026-03-02T09:05:00Z", "Will do");
+        answer.reply_to = Some("m1".to_owned());
+        let mut harness = harness(host(vec![quoted, answer], ChatPreset::Assistant));
+        harness.run();
+        let shown: Vec<_> = crate::drawing::painted_texts(&harness)
+            .into_iter()
+            .map(|painted| painted.text)
+            .collect();
+        assert!(
+            shown.iter().any(|shown| shown == words),
+            "{words}: {shown:?}"
+        );
+    }
+}
+
+// RC-CHAT-5.4: the header's own buttons are small and 4 px apart, whatever the page's spacing.
+#[test]
+fn the_headers_buttons_are_small_and_close() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui(|ui| {
+            ui.spacing_mut().item_spacing.x = 20.0;
+            let _ = Chat::new("small", &[], &people(), "me")
+                .settings_button(true)
+                .history_button(true)
+                .new_chat_button(true)
+                .show(ui);
+        });
+    harness.run_steps(4);
+    let [settings, history, new_chat] =
+        ["AI settings", "Chat history", "New chat"].map(|name| harness.rect_of(Role::Button, name));
+    assert_eq!(settings.size(), egui::vec2(24.0, 24.0));
+    assert!((history.left() - settings.right() - 4.0).abs() < 0.5);
+    assert!((new_chat.left() - history.right() - 4.0).abs() < 0.5);
+}
+
+/// A chat with the assistant that shows `part` in a reply and logs what the reader answers it.
+fn asking(part: ChatPart) -> Harness<'static, Vec<String>> {
+    let messages = vec![
+        message("q1", Some("me"), "2026-03-02T10:00:00Z", "Find a route."),
+        ChatMessageData::new("r1", Some("bot"), "2026-03-02T10:00:05Z", vec![part]),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui_state(
+            move |ui, log: &mut Vec<String>| {
+                let participants = people();
+                let out = Chat::new("chat", &messages, &participants, "me")
+                    .preset(ChatPreset::Assistant)
+                    .approvals(true, true, true)
+                    .questions(true, true)
+                    .now(NOW)
+                    .show(ui);
+                let name = |target: &rusty_components::ChatRequestTarget| {
+                    format!("{} {}", target.message_id, target.part_id)
+                };
+                if let Some((target, denial)) = &out.denied {
+                    let reason = denial.reason.as_deref().unwrap_or("-");
+                    log.push(format!("denied {} {reason}", name(target)));
+                }
+                if let Some(target) = &out.always_allowed {
+                    log.push(format!("always {}", name(target)));
+                }
+                if let Some((target, answers)) = &out.answered {
+                    log.push(format!("answered {} {}", name(target), answers.len()));
+                }
+                if let Some(target) = &out.dismissed_question {
+                    log.push(format!("dismissed {}", name(target)));
+                }
+            },
+            Vec::new(),
+        );
+    harness.run_steps(4);
+    harness
+}
+
+// RC-CHAT-PARTS-3.5: in a chat, an answered and a dismissed question reach the owner by their
+// message and part.
+#[test]
+fn a_chat_reports_answered_and_dismissed_questions() {
+    let question = || {
+        ChatPart::Question(rusty_components::ChatQuestionData {
+            id: "ask".to_owned(),
+            questions: vec![rusty_components::ChatQuestionItem {
+                options: vec![rusty_components::ChatQuestionOption::new("yes", "Yes")],
+                ..rusty_components::ChatQuestionItem::new(
+                    "go",
+                    "Go ahead?",
+                    rusty_components::QuestionSelection::Single,
+                )
+            }],
+            status: rusty_components::ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        })
+    };
+    let mut harness = asking(question());
+    harness.click(Role::RadioButton, "Yes").run_steps(3);
+    harness.click(Role::Button, "Submit").run_steps(3);
+    assert_eq!(*harness.state(), ["answered r1 ask 1"]);
+
+    let mut harness = asking(question());
+    harness.click(Role::Button, "Dismiss").run_steps(3);
+    assert_eq!(*harness.state(), ["dismissed r1 ask"]);
+}
+
+// RC-CHAT-PARTS-3.5, RC-CHAT-TOOL-CALL-4.2: in a chat, a denied and an always allowed call reach
+// the owner.
+#[test]
+fn a_chat_reports_denied_and_always_allowed_calls() {
+    let call = || {
+        let mut call = ToolCallData::new("c1", "send_mail");
+        call.status = ToolCallStatus::ApprovalRequested;
+        call.approval = Some(ToolApproval::default());
+        ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+            call,
+            grouping: rusty_components::ToolGrouping::Standalone,
+            default_expanded: None,
+        })
+    };
+    let mut harness = asking(call());
+    harness.click(Role::Button, "Deny").run_steps(4);
+    harness.click(Role::Button, "Send").run_steps(4);
+    assert_eq!(*harness.state(), ["denied r1 c1 -"]);
+
+    let mut harness = asking(call());
+    harness.click(Role::Button, "Always allow").run_steps(4);
+    assert_eq!(*harness.state(), ["always r1 c1"]);
+}
+
+// RC-CHAT-4.3: a chat between people has an emoji button in its composer; one with the
+// assistant has none.
+#[test]
+fn a_chat_between_people_has_an_emoji_button() {
+    for (preset, count) in [(ChatPreset::Standard, 1), (ChatPreset::Assistant, 0)] {
+        let mut harness = harness(host(Vec::new(), preset));
+        harness.run_steps(4);
+        let buttons = names_of(&harness, Role::Button);
+        let emoji = buttons.iter().filter(|name| name.contains("moji"));
+        assert_eq!(emoji.count(), count, "{preset:?}: {buttons:?}");
+    }
+}
+
+// RC-CHAT-4.1: each conversation keeps its own draft.
+#[test]
+fn conversations_keep_their_own_drafts() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui_state(
+            |ui, open: &mut &'static str| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let (messages, participants) = (conversation(), people());
+                let _ = Chat::new("chat", &messages, &participants, "me")
+                    .now(NOW)
+                    .composer(true)
+                    .conversation(open)
+                    .show(ui);
+            },
+            "walk",
+        );
+    harness.run_steps(4);
+    let (role, name) = (Role::MultilineTextInput, "Message");
+    let draft =
+        |harness: &Harness<'_, &'static str>| harness.value_of(role, name).unwrap_or_default();
+    harness.click(role, name).run_steps(2);
+    harness.type_in(role, name, "Bring the map").run_steps(3);
+    assert_eq!(draft(&harness), "Bring the map");
+    *harness.state_mut() = "trip";
+    harness.run_steps(4);
+    assert_eq!(draft(&harness), "", "another conversation");
+    *harness.state_mut() = "walk";
+    harness.run_steps(4);
+    assert_eq!(draft(&harness), "Bring the map", "back in the first");
+}
+
+// RC-CHAT-1.13: an assistant's avatar is a rounded square and a person's a circle, and each takes
+// the color its name has everywhere else, in the messages, the header and the receipts.
+#[test]
+fn avatars_look_as_everywhere_else() {
+    use rusty_components::{Avatar, AvatarShape, Size};
+    // The corners and the fills of the boxes behind the initials.
+    let boxes = |harness: &Harness<'_, Host>, initials: &str| -> Vec<(f32, u8, egui::Color32)> {
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        crate::drawing::painted_texts(harness)
+            .into_iter()
+            .filter(|run| run.text == initials)
+            .filter_map(|run| {
+                let around = rects.iter().rev().find(|shape| {
+                    let side = shape.rect.width();
+                    shape.rect.contains(run.rect.center())
+                        && (side - shape.rect.height()).abs() < 0.1
+                        && side <= 32.0
+                })?;
+                Some((around.rect.width(), around.corner_radius.nw, around.fill))
+            })
+            .collect()
+    };
+    let alone = |avatar: fn() -> Avatar| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, _: &mut Host| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                ui.add(avatar().size(Size::Sm));
+            },
+            host(Vec::new(), ChatPreset::Standard),
+        );
+        harness.run();
+        harness
+    };
+    let ana = boxes(&alone(|| Avatar::new("Ana Lopez")), "AL");
+    let planner = boxes(
+        &alone(|| Avatar::new("Trip planner").shape(AvatarShape::Rounded)),
+        "TP",
+    );
+    let mut shown = host(
+        vec![
+            message("m1", Some("ana"), "2026-03-02T09:40:00Z", "Which boat?"),
+            message("m2", Some("bot"), "2026-03-02T09:50:00Z", "The later one."),
+        ],
+        ChatPreset::Standard,
+    );
+    shown.title = Some("Boat trip");
+    let mut harness = harness(shown);
+    harness.run();
+    for (initials, expected) in [("AL", ana), ("TP", planner)] {
+        let [expected] = expected.as_slice() else {
+            panic!("{initials} alone: {expected:?}");
+        };
+        let drawn = boxes(&harness, initials);
+        assert!(drawn.len() >= 2, "{initials} in the header and a message");
+        for found in drawn {
+            assert_eq!(found, *expected, "{initials}");
+        }
     }
 }

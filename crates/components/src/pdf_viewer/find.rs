@@ -279,7 +279,13 @@ impl PdfViewer<'_> {
 
     /// Asks for the page texts the find and the text layer need, and finds the query in them
     /// (RC-PDF-VIEWER-2.2, 5.1, 5.2, 5.5, 5.10).
-    pub(super) fn update_search(&self, inner: &mut Inner, near: &[usize], out: &mut Report) {
+    pub(super) fn update_search(
+        &self,
+        ctx: &egui::Context,
+        inner: &mut Inner,
+        near: &[usize],
+        out: &mut Report,
+    ) {
         let open = inner.phase == Phase::Open;
         let blank = inner.find.query.trim().is_empty();
         let new_query = inner.find.restart();
@@ -301,7 +307,7 @@ impl PdfViewer<'_> {
                     && !inner.text_failed.contains(&page)
                     && inner.text_requested.insert(page)
                 {
-                    inner.engine.read_text(page);
+                    inner.engine.read_text(ctx, page);
                 }
             }
         }

@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
-use crate::common::keys::removal_pressed;
+use crate::common::keys::{removal_pressed, take_exact};
 use crate::common::memory;
 use crate::common::part::str_part;
 use crate::{
@@ -233,17 +233,13 @@ impl<'a> PeriodField<'a> {
         /// The clock, in seconds since 1970 on the local wall clock: an empty field's grid opens on
         /// the current period.
         now(now: f64) = Some(now);
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> PeriodFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> PeriodFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
@@ -252,7 +248,7 @@ impl<'a> PeriodField<'a> {
         });
         let outcome = response.inner;
         PeriodFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             open_changed: outcome.open_changed,
             open: outcome.open,
@@ -472,7 +468,7 @@ impl<'a> PeriodField<'a> {
                                             (Key::ArrowUp, -3),
                                             (Key::ArrowDown, 3),
                                         ] {
-                                            if input.consume_key(Modifiers::NONE, key) {
+                                            if take_exact(input, Modifiers::NONE, key) {
                                                 // At a bound the focus stays; from beyond
                                                 // them it moves to the nearest period.
                                                 step = Some(if allowed(index + by) {
@@ -484,11 +480,11 @@ impl<'a> PeriodField<'a> {
                                                 });
                                             }
                                         }
-                                        if input.consume_key(Modifiers::NONE, Key::Home) {
+                                        if take_exact(input, Modifiers::NONE, Key::Home) {
                                             step =
                                                 Some(memory.page.max(first).min(memory.page + 11));
                                         }
-                                        if input.consume_key(Modifiers::NONE, Key::End) {
+                                        if take_exact(input, Modifiers::NONE, Key::End) {
                                             step =
                                                 Some((memory.page + 11).min(last).max(memory.page));
                                         }

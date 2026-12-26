@@ -135,7 +135,7 @@ impl RevealingScroll for ScrollArea {
     ) -> ScrollAreaOutput<R> {
         let before = ask(ui.ctx(), None);
         let output = self.show(ui, content);
-        pass_on(ui, output.inner_rect, before);
+        pass_on(ui, view_of(ui, &output), before);
         output
     }
 
@@ -147,7 +147,7 @@ impl RevealingScroll for ScrollArea {
     ) -> ScrollAreaOutput<R> {
         let before = ask(ui.ctx(), None);
         let output = self.show_viewport(ui, content);
-        pass_on(ui, output.inner_rect, before);
+        pass_on(ui, view_of(ui, &output), before);
         output
     }
 
@@ -160,9 +160,18 @@ impl RevealingScroll for ScrollArea {
     ) -> ScrollAreaOutput<R> {
         let before = ask(ui.ctx(), None);
         let output = self.show_rows(ui, height, rows, content);
-        pass_on(ui, output.inner_rect, before);
+        pass_on(ui, view_of(ui, &output), before);
         output
     }
+}
+
+/// Where the content of the area just shown in `ui` is in view. Along an axis that does not scroll
+/// the area grows with its content, which egui's `inner_rect` leaves out: that ends with the room
+/// left in the page.
+fn view_of<R>(ui: &Ui, output: &ScrollAreaOutput<R>) -> Rect {
+    let view = output.inner_rect;
+    let grown = (view.min + output.content_size).min(ui.min_rect().max);
+    Rect::from_min_max(view.min, view.max.max(grown))
 }
 
 /// Asks the views around `ui` for what was asked for inside the area just shown, where that area

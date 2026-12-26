@@ -167,11 +167,7 @@ impl<'a> RelativePreset<'a> {
 
 /// `3 days`, `1 week`.
 fn count_of(count: u64, unit: &str) -> String {
-    if count == 1 {
-        format!("1 {unit}")
-    } else {
-        format!("{} {unit}s", crate::strings::grouped(count))
-    }
+    crate::strings::counted(count, unit, &format!("{unit}s"))
 }
 
 /// English relative words with a capital, as `Intl.RelativeTimeFormat` with `numeric: 'auto'`
@@ -307,27 +303,16 @@ impl<'a> RelativeDateField<'a> {
         Self::new(label, Value::Range(value), DateTimeMode::DateRange)
     }
 
-    /// The presets; by default today, tomorrow, yesterday, next week and last week, or for a
-    /// range today, the last 7 days, the last 30 days and the next 7 days.
-    pub fn presets(mut self, presets: impl IntoIterator<Item = RelativePreset<'a>>) -> Self {
-        self.presets = Some(presets.into_iter().collect());
-        self
-    }
-
-    /// Puts a calendar beside the presets (RC-RELATIVE-DATE-FIELD-2.1).
-    pub fn show_calendar(mut self, show: bool) -> Self {
-        self.show_calendar = show;
-        self
-    }
-
-    /// How many days away a value still reads in days; farther it reads as its date. 7 by
-    /// default.
-    pub fn fallback_after_days(mut self, days: u32) -> Self {
-        self.fallback_after_days = i64::from(days);
-        self
-    }
-
     setters! {
+        /// The presets; by default today, tomorrow, yesterday, next week and last week, or for a
+        /// range today, the last 7 days, the last 30 days and the next 7 days.
+        presets(presets: impl IntoIterator<Item = RelativePreset<'a>>) =
+            Some(presets.into_iter().collect());
+        /// Puts a calendar beside the presets (RC-RELATIVE-DATE-FIELD-2.1).
+        show_calendar(show: bool) = show;
+        /// How many days away a value still reads in days; farther it reads as its date. 7 by
+        /// default.
+        fallback_after_days(days: u32) = i64::from(days);
         /// The trigger's text without a value; "Select an option" by default.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// The earliest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
@@ -338,17 +323,13 @@ impl<'a> RelativeDateField<'a> {
         /// relative to it and the presets count from it; without one the trigger shows the date and
         /// the presets are disabled.
         now(now: f64) = Some(now);
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> RelativeDateFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> RelativeDateFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
@@ -357,7 +338,7 @@ impl<'a> RelativeDateField<'a> {
         });
         let outcome = response.inner;
         RelativeDateFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             open_changed: outcome.open_changed,
             open: outcome.open,
@@ -697,6 +678,7 @@ impl<'a> RelativeDateField<'a> {
                     bounds: (min, max),
                     disabled: false,
                     allowed: &allowed,
+                    unavailable: None,
                     picking: memory.anchor.map(|anchor| (anchor, first, last)),
                     set: &[],
                     presets: &[],

@@ -309,3 +309,150 @@ fn a_record_trigger_sends_references_the_transcript_resolves() {
     );
     harness.get_by_role_and_label(Role::Link, "Open Bonfim");
 }
+
+/// A Markdown table of `rows` rows with a link each, between two buttons, in a small page that
+/// scrolls.
+fn linked_table(rows: usize) -> Harness<'static> {
+    let mut lines = vec!["| Name | Note |".to_owned(), "| --- | --- |".to_owned()];
+    lines.extend((0..rows).map(|row| format!("| [row {row}](#r{row}) | plain |")));
+    let text = lines.join("\n");
+    Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add(rusty_components::Button::new("Start"));
+                Markdown::new("table", &text).show(ui);
+                ui.add(rusty_components::Button::new("End"));
+            });
+        })
+}
+
+// RC-PROSE-TABLE-1.6: Tab goes through the links of a table's rows out of view, and Shift+Tab
+// back, in a table drawn whole and in one long enough to draw only what shows.
+#[test]
+fn tab_reaches_the_links_of_a_table_out_of_view() {
+    use super::support::{Drive as _, focused_label};
+    for rows in [14, 600] {
+        let mut harness = linked_table(rows);
+        harness.run();
+        harness.focus(Role::Button, "Start").run();
+        for row in 0..14 {
+            harness.press(egui::Key::Tab).run_steps(30);
+            assert_eq!(
+                focused_label(&harness),
+                Some(format!("row {row}")),
+                "of {rows}"
+            );
+        }
+        for row in (0..13).rev() {
+            harness
+                .press_with(egui::Modifiers::SHIFT, egui::Key::Tab)
+                .run_steps(30);
+            assert_eq!(
+                focused_label(&harness),
+                Some(format!("row {row}")),
+                "of {rows}"
+            );
+        }
+    }
+}
+
+// RC-MARKDOWN-2.19: a table makes room for a chip that gets its name after the table was measured.
+#[test]
+fn a_chip_named_later_stays_in_its_cell() {
+    let text = "| Item | Record |\n| --- | --- |\n| Soft bolts | NOTE-4 |\n| Nuts | none |\n";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(260.0, 300.0))
+        .build_ui_state(
+            move |ui, loaded: &mut bool| {
+                let resolve = |_: &MessageReferenceData| {
+                    loaded.then(|| MessageReferencePresentation {
+                        name: Some("for the spring trip to the coast".into()),
+                        ..MessageReferencePresentation::default()
+                    })
+                };
+                Markdown::new("doc", text)
+                    .tokens(&note(text))
+                    .references(&resolve)
+                    .show(ui);
+            },
+            false,
+        );
+    harness.run_steps(3);
+    *harness.state_mut() = true;
+    harness.run_steps(5);
+    let cell = harness.get_by_role_and_label(Role::Cell, "NOTE-4").rect();
+    let chip = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape {
+            shape
+                .galley
+                .text()
+                .contains("spring trip")
+                .then(|| shape.galley.rect.translate(shape.pos.to_vec2()))
+        } else {
+            None
+        }
+    });
+    let chip = chip.unwrap_or_else(|| panic!("the chip has no name"));
+    assert!(cell.contains_rect(chip), "{chip:?} leaves {cell:?}");
+}
+
+/// What a comment `text` with `tokens` paints, its spaces and the chips' padding as one space.
+fn painted_comment(text: &'static str, tokens: Vec<MessageToken>, images: bool) -> String {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 400.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let resolve = |_: &str| None;
+            let mut comment = CommentText::new(text)
+                .format(CommentFormat::Markdown)
+                .tokens(&tokens)
+                .references(RESOLVE);
+            if images {
+                comment = comment.images(&resolve);
+            }
+            comment.show(ui);
+        });
+    harness.run_steps(3);
+    let painted: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|painted| painted.text)
+        .collect();
+    let words = painted.join(" | ");
+    let words: Vec<&str> = words
+        .split(char::is_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.join(" ")
+}
+
+// RC-COMMENT-THREAD-3.9: the ranges count in the text as written, on either side of a line of
+// pictures.
+#[test]
+fn a_reference_keeps_its_place_around_pictures() {
+    let after = "See:\n![Pier](p.png)\nPacked per NOTE-4; do not sign before Friday.";
+    let painted = painted_comment(after, note(after), true);
+    assert!(
+        painted.contains("Packed per NOTE-4 Packing list ; do not sign before Friday."),
+        "{painted}"
+    );
+    let before =
+        "NOTE-4 is late.\n![Pier](p.png)\nPlease do not sign the delivery until Ana confirms.";
+    let painted = painted_comment(before, note(before), true);
+    assert!(
+        painted.contains("NOTE-4 Packing list is late."),
+        "{painted}"
+    );
+    assert!(
+        painted.contains("Please do not sign the delivery until Ana confirms."),
+        "{painted}"
+    );
+}
+
+// RC-COMMENT-THREAD-3.9: a mention is a person's even where a record has the same id.
+#[test]
+fn a_mention_is_not_the_record_with_its_id() {
+    let text = "Ask @[Ana](note-4) about NOTE-4";
+    let painted = painted_comment(text, note(text), false);
+    assert_eq!(painted, "Ask Ana about NOTE-4 Packing list");
+}

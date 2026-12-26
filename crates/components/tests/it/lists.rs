@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, Role, accesskit::Toggled, pos2};
+use egui::{Event, Key, Modifiers, Role, pos2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -119,7 +119,11 @@ fn link_and_read_only_rows() {
         Vec::new(),
     );
     let link = harness.get_by_role_and_label(Role::Link, "Plan, Today");
-    assert_eq!(link.accesskit_node().toggled(), Some(Toggled::True));
+    assert_eq!(link.accesskit_node().toggled(), None);
+    assert_eq!(
+        link.accesskit_node().data().aria_current(),
+        Some(egui::accesskit::AriaCurrent::True)
+    );
     harness.click_label("Notes").run();
     assert_eq!(harness.state(), &Vec::<String>::new());
 }
@@ -1417,4 +1421,183 @@ fn escape_keeps_the_last_row_of_a_list_that_needs_one() {
     harness.click(Role::Row, "Row 1").run();
     harness.press(Key::Escape).run();
     assert_eq!(chosen(&harness), ["1"]);
+}
+
+// RC-LIST-ROW-2.4: the title of a row in the usual size is the page's text, not a control's.
+#[test]
+fn a_row_title_takes_the_page_text_size() {
+    let mut harness = Harness::new_ui(|ui| {
+        List::new("files").show(ui, |list| {
+            list.row(ListRow::new("report", "Report.pdf").meta("Updated yesterday"));
+        });
+    });
+    harness.run();
+    let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
+    let title = crate::drawing::painted_text(&harness, "Report.pdf");
+    assert_eq!(title.format.font_id.size, tokens.font_size);
+    let meta = crate::drawing::painted_text(&harness, "Updated yesterday");
+    assert_eq!(meta.format.font_id.size, tokens.font_size_sm);
+}
+
+// RC-LIST-ROW-3.3: with single selection a set that holds more, as one kept from several, shows its
+// first key, reports nothing, and the next pick is the whole selection.
+#[test]
+fn a_single_selection_shows_one_row_of_a_larger_set() {
+    let names = ["Apples", "Beans", "Corn"];
+    let all: BTreeSet<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 700.0))
+        .build_ui_state(
+            move |ui, sets: &mut [BTreeSet<String>; 4]| {
+                let [list, tree, cards, tags] = sets;
+                let entries: Vec<ListViewEntry<'_>> = names
+                    .iter()
+                    .map(|name| ListViewItem::new(*name, *name).into())
+                    .collect();
+                let _ = ListView::new("list")
+                    .label("List")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &entries, list, |_, _| {});
+                let nodes: Vec<rusty_components::TreeNode> = names
+                    .iter()
+                    .map(|name| rusty_components::TreeNode::new(*name, *name))
+                    .collect();
+                let mut state = rusty_components::TreeState {
+                    selected: tree.clone(),
+                    ..rusty_components::TreeState::default()
+                };
+                let _ = rusty_components::Tree::new("tree", "Tree")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &nodes, &mut state, |_, _| {});
+                *tree = state.selected;
+                let items = names.map(|name| rusty_components::CardGridItem::new(name, name));
+                let _ = rusty_components::CardGrid::new("cards")
+                    .label("Cards")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &items, cards, |ui, _, _| {
+                        ui.label("bed");
+                    });
+                let shown = names.map(|name| rusty_components::Tag::new(name, name));
+                let _ = rusty_components::TagGroup::new("Tags")
+                    .selection_mode(SelectionMode::Single)
+                    .show(ui, &shown, tags);
+            },
+            [all.clone(), all.clone(), all.clone(), all.clone()],
+        );
+    harness.run();
+    let selected = |harness: &Harness<'_, _>, role| {
+        harness
+            .query_all_by_role(role)
+            .filter(|node| node.accesskit_node().is_selected() == Some(true))
+            .count()
+    };
+    assert_eq!(selected(&harness, Role::Row), 3, "a list, a grid, tags");
+    assert_eq!(selected(&harness, Role::TreeItem), 1);
+    assert_eq!(
+        *harness.state(),
+        [all.clone(), all.clone(), all.clone(), all]
+    );
+    harness.click(Role::TreeItem, "Beans").run();
+    assert_eq!(harness.state()[1], BTreeSet::from(["Beans".to_owned()]));
+}
+
+// RC-LIST-ROW-3.6: beside a page, in a row that grows with its content, a list shows every row.
+#[test]
+fn a_list_in_a_row_takes_its_full_height() {
+    let entries: Vec<ListViewEntry> = (1..=20)
+        .map(|n| ListViewItem::new(format!("{n}"), format!("Row {n}")).into())
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 1200.0))
+        .build_ui_state(
+            move |ui, selection: &mut BTreeSet<String>| {
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
+                        ListView::new("side").show(ui, &entries, selection, |_, _| ());
+                    });
+                    ui.label("Page");
+                });
+            },
+            BTreeSet::new(),
+        );
+    harness.run();
+    let first = harness.rect_of(Role::Row, "Row 1");
+    let last = harness.rect_of(Role::Row, "Row 20");
+    let clip = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| clipped.clip_rect.contains(first.center()))
+        .map(|clipped| clipped.clip_rect.bottom())
+        .fold(f32::INFINITY, f32::min);
+    assert!(clip >= last.bottom() - 0.5, "cut at {clip}: {last:?}");
+}
+
+// RC-LIST-ROW-1.6: a loading list shows the progress cursor over its rows, those with a command
+// too, and leaves the pointer alone elsewhere in the window.
+#[test]
+fn a_loading_list_changes_the_cursor_over_itself_only() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 300.0))
+        .build_ui(|ui| {
+            ui.set_max_width(300.0);
+            let _ = List::new("rows")
+                .label("Rows")
+                .loading(Some(ListLoading::Loading))
+                .show(ui, |list| {
+                    list.row(ListRow::new("open", "Open").action());
+                    list.row(ListRow::new("plain", "Plain"));
+                });
+        });
+    harness.step();
+    let mut cursor = |at: egui::Pos2| {
+        harness.event(Event::PointerMoved(at));
+        harness.run_steps(2);
+        harness.output().platform_output.cursor_icon
+    };
+    assert_eq!(cursor(pos2(500.0, 200.0)), egui::CursorIcon::Default);
+    let open = cursor(pos2(100.0, 20.0));
+    assert_eq!(open, egui::CursorIcon::Progress, "over a command");
+    let plain = harness.rect_of_label("Plain").center();
+    harness.event(Event::PointerMoved(plain));
+    harness.run_steps(2);
+    let over = harness.output().platform_output.cursor_icon;
+    assert_eq!(over, egui::CursorIcon::Progress, "over a plain row");
+}
+
+// RC-LIST-ROW-2.10: an outlined row stands in a bordered box, a muted one on a faint fill, a plain
+// one on neither.
+#[test]
+fn row_variants_draw_their_box() {
+    use rusty_components::RowVariant;
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = List::new("variants").show(ui, |list| {
+            for (key, variant) in [
+                ("Plain", RowVariant::Default),
+                ("Outlined", RowVariant::Outline),
+                ("Muted", RowVariant::Muted),
+            ] {
+                list.row(ListRow::new(key, key).variant(variant));
+            }
+        });
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let faint =
+        rusty_components::Theme::mix(theme.surface(), theme.text(), theme.tokens.tint_subtle);
+    let rects = crate::drawing::painted_rects(&harness.output().shapes);
+    let around = |name: &str| {
+        let text = crate::drawing::assert_painted(&harness, name).center();
+        let boxes = rects.iter().filter(|rect| rect.rect.height() < 60.0);
+        let boxes = boxes.filter(|rect| rect.rect.contains(text));
+        (
+            boxes
+                .clone()
+                .any(|rect| rect.stroke == egui::Stroke::new(1.0, theme.border())),
+            boxes.clone().any(|rect| rect.fill == faint),
+        )
+    };
+    assert_eq!(around("Plain"), (false, false));
+    assert_eq!(around("Outlined"), (true, false));
+    assert_eq!(around("Muted"), (false, true));
 }

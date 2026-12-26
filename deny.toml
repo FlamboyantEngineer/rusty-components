@@ -20,6 +20,8 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # `clipboard-win` and `error-code`, through eframe's clipboard for the native labs on Windows.
+    "BSL-1.0",
     "ISC",
     "MIT",
     # Fonts the theme embeds.

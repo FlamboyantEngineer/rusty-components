@@ -28,28 +28,33 @@ key.
 
 - **2.1** Each condition on a known field draws a pill chip whose button reads the field (strong),
   the operator (muted) and the value (`filter_condition_text`): a one-sided range reads as its
-  comparison, lists by their option labels joined with "or", booleans as True or False, and an
+  comparison, a range of days once for what its ends share (`Mar 2 – 9, 2024`), numbers with their
+  thousands grouped, lists by their option labels joined with "or", booleans as True or False, and an
   incomplete condition only its field and operator, with a dashed border. A condition on an
   unknown field draws "<id> is no longer available" with its remove button only.
 - **2.2** Pressing a chip's button opens a popover titled by the field (the chip's border turns
   accent) holding the operator select, when the field offers more than one, and the value
   control: a text field, a number field, two number fields ("From", "To") in equal columns, a date
   field, a date range field, a multiple select with chips inside for choices, a multiple people
-  picker searching the options' names for people, segmented True and False, and nothing for
+  picker searching the options' names (every word, in any order, ignoring case and accents) for
+  people, segmented True and False, and nothing for
   empty and not empty. Each edit writes the condition at once. With `now`, the clock, the date
   fields' calendars open on today's month and offer today (RC-DATE-TIME-FIELD-2.2).
-- **2.3** "Add filter" (a ghost menu button) lists the fields in order; choosing one appends a new
+- **2.3** "Add filter" (a ghost menu button in the accent ink) lists the fields in order; choosing one appends a new
   condition on it and opens its editor.
 - **2.4** Each chip's remove button ("Remove filter <text>") removes its condition, and "Clear all"
   (shown while there is a condition) removes every one; both move focus to the add button.
 - **2.5** `show_with_search(ui, |ui| …)` draws the caller's search first, 160 to 220 pixels wide,
   centred on the row of chips and buttons.
+- **2.6** With `read_only(true)` the filters can be read, not changed: the chips draw no remove
+  button, dim as disabled buttons, stay in the tab order and open no editor, and "Add filter" and
+  "Clear all" are disabled. An open editor closes and stays closed when the bar can be edited again.
 
 ## RC-FILTER-BAR-3 Matching
 
 - **3.1** `matches_filter_condition(&value, &condition, &field)` tests a `FilterRecordValue`: text
-  without case or accents (decomposed, marks dropped, upper- then lower-cased); numbers, and text
-  that is a plainly written finite number (`300`, `-4.5`, `2.5e2`, not `1,000` or `Infinity`), by
+  without case or accents (decomposed, marks dropped, upper- then lower-cased, `ß` as `ss` and a
+  final sigma as a sigma); numbers, and text that is a plainly written finite number (`300`, `-4.5`, `2.5e2`, not `1,000` or `Infinity`), by
   comparison or an inclusive range; days on, before, after or within a range, a date and time with
   an offset falling on its instant's day in the time zone and other text on the real day it
   starts with, after any space; option values by membership, booleans by equality, and empty as `Null`, empty text

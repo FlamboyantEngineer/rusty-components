@@ -6,7 +6,9 @@
   own with `python3 tools/clean-build.py run -p rusty-labs -- <lab>`; `python3 tools/clean-build.py run -p rusty-labs` opens the first one.
   Either way the picker reaches all of them.
 - **1.2** A lab's bar switches the flavor (Reference, shadcn/ui) and the theme (light, dark,
-  system) live. `--theme` and `--flavor` set them at launch.
+  system) live. `--theme` and `--flavor` set them at launch. The window's title names the
+  shown lab. On the web so does the browser tab's, and the address follows what is shown
+  (`?lab=…&theme=…&flavor=…`, its other parameters kept), so a copied link or a reload opens it.
 - **1.4** The picker is a filterable select field: its labs sit under the groups of
   ui-components' lab index (`LAB_TIERS`: Setup and Layout, then Display to Overlays, the field
   groups, the assemblies and the widgets, in that order), each lab in the group its
@@ -32,6 +34,8 @@
   and pinned table reuse grouping and row order while their data and settings stay the same.
 - **1.9** A lab's content is as wide as the window leaves it beside the outline, 980 px at most, and
   the page opens at its top.
+- **1.10** In a window too narrow for a sample the page also scrolls sideways, and the titles and
+  notes keep to the window's width.
 
 ## RC-LABS-2 Web labs
 
@@ -57,7 +61,8 @@ tools and review rules, which no test in the test run can prove, so they carry n
   `--flavors`) and writes one self-contained HTML file: images embedded as WebP data URIs, each
   opening larger on click. `--interact` runs a script before each screenshot to open a popup.
   The script presses fixed points, so the labs then show without their outline, unless the script
-  exports `outline = true`. A script whose input changes no pixel of a lab fails the run.
+  exports `outline = true`. A script whose input changes no pixel of a lab fails the run, and so
+  do a lab of `--labs` it sends no input to and an id in `--labs` that names no lab.
 - `node tools/pixel-parity/run.mjs` compares the pixels of the same layouts drawn by
   ui-components and by the web labs (`tools/pixel-parity/README.md`). It is never part of CI or
   of a build: only a run fetches ui-components, into the OS temporary directory (or uses the

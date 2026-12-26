@@ -139,8 +139,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   around a hole of 60 % of the radius, with a 1 px canvas stroke, 80 % while active, and the
   total in the middle (`<total> total`, `--ref-font-size-md`, strong). The drawing is 160 px
   (`diameter`). Slices are named `<label>: <value>, <share>` and their tooltip reads `<value>
-  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`. Segments whose sum
-  passes every number keep their proportions.
+  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`. Shares have at
+  most one decimal (`12.5%`). Segments whose sum passes every number keep their proportions.
 - **7.2** The table lists every segment under `Category`, `Value` and `Share`.
 
 ## RC-CHART-8 Accessibility
@@ -233,7 +233,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
   Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the
   pointer leaves it, and given up by Escape), Ctrl+wheel or a pinch zooms around the pointer, over a
-  cursor, a point or an event as well. Focused, Left and Right pan a fifth of the view, + (or =) and
+  cursor, a point or an event as well; one made during a drag is kept, and the drag goes on from the
+  zoomed view, along a value axis too. Focused, Left and Right pan a fifth of the view, + (or =) and
   − zoom at its centre by 0.8 and 1.25, Home resets; with Ctrl, Command or Alt held the keys are
   left to the page. Every move works in the displayed scale and stays inside the extent; the plot's
   menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the page.
@@ -253,7 +254,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   The table view lists every sample, reference sample and limit.
 - **15.2** Cursors (`ChartCursor`) are sliders named `Cursor <name>` whose value reads the
   coordinate and every channel's reading, `≈` marking one interpolated along the plotted
-  segment; a reading across a gap or outside the samples is `No data`. Without a format of its own
+  segment, and which tell their place in the view as a percentage and move as assistive
+  technology asks (RC-FOCUS-2.1); a reading across a gap or outside the samples is `No data`. A line
+  or a y range that is no number is left out. Without a format of its own
   a reading has up to twelve digits (`1.0001`), and a power of ten below a millionth and from 1e15
   (`2.5E-7`). Without cursors the chart
   has A and B at the ends of the capture, which they follow as it grows until the reader moves, adds

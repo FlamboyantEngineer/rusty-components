@@ -12,7 +12,7 @@ use rusty_components::{
     Switch, TextMatch, TextMatchQuery, Tone, with_text_match,
 };
 
-use crate::section::{caption, cycled, log, row, section};
+use crate::section::{Later, caption, cycled, log, row, section};
 
 /// What the collection samples keep between frames.
 #[derive(Debug)]
@@ -21,9 +21,9 @@ pub struct CollectionState {
     short_page: usize,
     pagination_enabled: bool,
     loaded: usize,
-    pending_until: f64,
+    pending: Later<()>,
     auto_loaded: usize,
-    auto_pending_until: f64,
+    auto_pending: Later<()>,
     query: String,
     ignore_accents: bool,
     match_words: bool,
@@ -38,9 +38,9 @@ impl Default for CollectionState {
             short_page: 2,
             pagination_enabled: true,
             loaded: 6,
-            pending_until: 0.0,
+            pending: Later::default(),
             auto_loaded: 8,
-            auto_pending_until: 0.0,
+            auto_pending: Later::default(),
             query: "line height".to_owned(),
             ignore_accents: true,
             match_words: false,
@@ -263,17 +263,11 @@ pub fn pagination(ui: &mut Ui, state: &mut CollectionState) {
 
 /// Load more: pressed, with a count, pending, disabled, and loading as it scrolls into reach.
 pub fn load_more(ui: &mut Ui, state: &mut CollectionState) {
-    let now = ui.input(|input| input.time);
-    if state.pending_until > 0.0 && now >= state.pending_until {
-        state.pending_until = 0.0;
+    if state.pending.take(ui).is_some() {
         state.loaded = (state.loaded + 4).min(30);
     }
-    if state.auto_pending_until > 0.0 && now >= state.auto_pending_until {
-        state.auto_pending_until = 0.0;
+    if state.auto_pending.take(ui).is_some() {
         state.auto_loaded = (state.auto_loaded + 6).min(40);
-    }
-    if state.pending_until > 0.0 || state.auto_pending_until > 0.0 {
-        ui.ctx().request_repaint();
     }
     section(
         ui,
@@ -287,10 +281,10 @@ pub fn load_more(ui: &mut Ui, state: &mut CollectionState) {
                 let response = LoadMore::new("messages")
                     .remaining((30 - state.loaded) as u64)
                     .item_label("messages")
-                    .pending(state.pending_until > 0.0)
+                    .pending(state.pending.is_waiting())
                     .show(ui);
                 if response.load {
-                    state.pending_until = now + 1.0;
+                    state.pending = Later::due_in(ui, 1.0, ());
                     log(ui, "Loading 4 more messages");
                 }
             } else {
@@ -329,10 +323,10 @@ pub fn load_more(ui: &mut Ui, state: &mut CollectionState) {
                         let response = LoadMore::new("auto")
                             .auto_load(true)
                             .scroll_offset(1.0)
-                            .pending(state.auto_pending_until > 0.0)
+                            .pending(state.auto_pending.is_waiting())
                             .show(ui);
                         if response.load {
-                            state.auto_pending_until = now + 0.6;
+                            state.auto_pending = Later::due_in(ui, 0.6, ());
                         }
                     } else {
                         caption(ui, "The end.");

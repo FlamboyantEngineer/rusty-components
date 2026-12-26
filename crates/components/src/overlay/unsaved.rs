@@ -275,9 +275,12 @@ impl UnsavedChangesGuard {
                 let theme = Theme::of(ui);
                 for label in &labels {
                     ui.label(
-                        egui::RichText::new(format!("• {label}"))
-                            .font(theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular))
-                            .color(theme.text()),
+                        crate::common::rich(
+                            &theme,
+                            format!("• {label}"),
+                            theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular),
+                        )
+                        .color(theme.text()),
                     );
                 }
             });

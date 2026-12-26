@@ -93,6 +93,8 @@ struct WizardMemory {
     attempt: Option<Attempt>,
     /// The step whose heading takes focus once shown.
     focus: Option<String>,
+    /// Where the step's form was last frame: what holds the focus there goes with the step.
+    form: Option<egui::Rect>,
 }
 
 /// What [`Wizard::show`] reports.
@@ -169,15 +171,8 @@ impl<'a> Wizard<'a> {
         finish_label(label: impl Into<String>) = Some(label.into());
         /// Draws a Cancel button; [`WizardResponse::cancelled`] reports a press.
         cancellable(cancel: bool) => cancel = cancel;
-    }
-
-    /// The level of each panel's heading; one below the enclosing section's, else 3.
-    pub fn heading_level(mut self, level: u8) -> Self {
-        self.heading_level = Some(level.clamp(1, 6));
-        self
-    }
-
-    setters! {
+        /// The level of each panel's heading; one below the enclosing section's, else 3.
+        heading_level(level: u8) = Some(level.clamp(1, 6));
         /// Names the wizard's group.
         label(label: impl Into<String>) = Some(label.into());
         /// Checks a step once its fields pass, before the wizard moves on (RC-WIZARD-2.2).
@@ -251,6 +246,7 @@ impl<'a> Wizard<'a> {
             memory = WizardMemory {
                 current: memory.current,
                 shown: memory.shown,
+                form: memory.form,
                 workflow,
                 ..WizardMemory::default()
             };
@@ -276,6 +272,11 @@ impl<'a> Wizard<'a> {
             }
             memory.failure = None;
             memory.finished = None;
+            // The new heading takes the focus that goes with the old step, whoever shows the new
+            // one (RC-WIZARD-3.1).
+            if crate::focus::inside(ui, memory.form) {
+                memory.focus.clone_from(&shown);
+            }
             memory.shown.clone_from(&shown);
         }
         let index = shown
@@ -375,7 +376,11 @@ impl<'a> Wizard<'a> {
                 };
                 let mut draw_form = |ui: &mut Ui| {
                     let Some(step) = steps.get(index) else {
-                        cancelled = footer(ui, &theme, Footer::default()).cancel;
+                        let only_cancel = Footer {
+                            cancel: self.cancel,
+                            ..Footer::default()
+                        };
+                        cancelled = footer(ui, &theme, only_cancel).cancel;
                         return;
                     };
                     let run: u64 = memory::load(ui.ctx(), id.with("run")).unwrap_or_default();
@@ -384,7 +389,8 @@ impl<'a> Wizard<'a> {
                         ui.spacing_mut().item_spacing.y = 12.0;
                         // `.ui-wizard__panel { gap: 8px; min-height: 64px }`, faded while pending.
                         let top = ui.cursor().min.y;
-                        ui.scope(|ui| {
+                        // While a check runs the fields hold what it checks (RC-WIZARD-2.2).
+                        crate::form::lock(ui, pending, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
                             if pending {
                                 ui.multiply_opacity(0.7);
@@ -435,6 +441,7 @@ impl<'a> Wizard<'a> {
                         skip |= pressed.skip;
                     });
                     submitted = form.submitted;
+                    memory.form = Some(form.response.rect);
                 };
                 if self.vertical {
                     vertical_layout(ui, &theme, id, draw_steps, draw_form);
@@ -539,6 +546,8 @@ impl<'a> Wizard<'a> {
         };
         match outcome {
             WizardCheck::Pending => {
+                // The last attempt's failure is over (RC-WIZARD-2.3).
+                memory.failure = None;
                 memory.attempt = Some(Attempt {
                     step: step.id.clone(),
                     finishing,
@@ -590,7 +599,7 @@ fn panel_heading(ui: &mut Ui, theme: &Theme, text: &str, level: u8, take: bool) 
         WidgetInfo::labeled(egui::Role::Heading, true, text)
     });
     accesskit_node(ui.ctx(), response.id, &mut |node| {
-        node.set_level(usize::from(level));
+        crate::common::access::set_level(node, usize::from(level));
     });
     if take {
         response.request_focus();
@@ -702,10 +711,7 @@ fn vertical_layout(
     );
     steps(&mut left);
     let used = left.min_rect();
-    if (used.width() - last).abs() > 0.5 {
-        memory::store(ui.ctx(), width_id, used.width());
-        ui.ctx().request_repaint();
-    }
+    crate::common::keep_size(ui, width_id, last, used.width(), "a wizard's steps");
     let x = origin.x + column + 16.0;
     let mut right = ui.new_child(
         UiBuilder::new()

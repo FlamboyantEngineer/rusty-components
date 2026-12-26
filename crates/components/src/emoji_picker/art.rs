@@ -120,7 +120,7 @@ pub(super) const COLOR_IMAGES: bool = cfg!(feature = "color-emoji");
 
 #[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
 mod images {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, PoisonError};
 
     use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
     use egui::{ColorImage, Context};
@@ -174,15 +174,43 @@ mod images {
         Err(LoadError::NotSupported)
     }
 
-    /// Decodes the bundled images on demand; egui keeps the texture it makes of each.
-    struct EmojiImages;
+    /// How many images one pass makes at most: about 6 ms of work.
+    const MADE_IN_A_PASS: usize = 8;
+
+    /// Makes the images on demand, a few each pass; egui keeps the texture it makes of each.
+    #[derive(Default)]
+    struct EmojiImages {
+        /// The pass that made the last image, and how many it made.
+        made: Mutex<(u64, usize)>,
+    }
+
+    impl EmojiImages {
+        /// Whether this pass may make another image, which then counts.
+        fn takes_turn(&self, ctx: &Context) -> bool {
+            let pass = ctx.cumulative_pass_nr();
+            let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+            if made.0 != pass {
+                *made = (pass, 0);
+            }
+            made.1 += 1;
+            made.1 <= MADE_IN_A_PASS
+        }
+    }
 
     impl ImageLoader for EmojiImages {
         fn id(&self) -> &'static str {
             "rusty-components-emoji"
         }
 
-        fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+        fn load(&self, ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+            if !uri.starts_with(SCHEME) {
+                return Err(LoadError::NotSupported);
+            }
+            if !self.takes_turn(ctx) {
+                // The next pass makes the next ones (RC-EMOJI-PICKER-1.6).
+                ctx.request_repaint();
+                return Ok(ImagePoll::Pending { size: None });
+            }
             if let Some(text) = uri.strip_prefix(SYSTEM_SCHEME) {
                 return system_image(text)
                     .map(|image| ImagePoll::Ready { image })
@@ -210,8 +238,39 @@ mod images {
     pub fn install(ctx: &Context) {
         let id = egui::Id::unique("rusty-components-emoji-images");
         if memory::load::<bool>(ctx, id).is_none() {
-            ctx.add_image_loader(Arc::new(EmojiImages));
+            ctx.add_image_loader(Arc::new(EmojiImages::default()));
             memory::store(ctx, id, true);
+        }
+    }
+
+    #[cfg(all(test, feature = "color-emoji"))]
+    mod tests {
+        use super::*;
+
+        // RC-EMOJI-PICKER-1.6: a pass makes a few new images and leaves the others to the next
+        // ones, which it asks for.
+        #[test]
+        fn new_images_come_a_few_each_pass() {
+            let ctx = Context::default();
+            install(&ctx);
+            let glyphs = ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃"];
+            let mut left: Vec<String> = (glyphs.iter().chain(["☕", "👋"].iter()))
+                .map(|glyph| format!("{SCHEME}{glyph}"))
+                .collect();
+            let mut ready = Vec::new();
+            for _ in 0..3 {
+                let before = left.len();
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    left.retain(|uri| {
+                        let poll = ui.ctx().try_load_image(uri, SizeHint::default());
+                        assert!(poll.is_ok(), "{uri} fails");
+                        matches!(poll, Ok(ImagePoll::Pending { .. }))
+                    });
+                });
+                output.textures_delta.clear();
+                ready.push(before - left.len());
+            }
+            assert_eq!(ready, [8, 4, 0]);
         }
     }
 }
@@ -258,6 +317,13 @@ pub fn install_emoji_images(ctx: &egui::Context) {
     let _ = ctx;
 }
 
+/// Draws the image at `uri`, `side` across; one that waits for its turn draws nothing yet.
+fn paint_image(ui: &Ui, uri: String, center: egui::Pos2, side: f32) {
+    egui::Image::new(uri)
+        .show_loading_spinner(false)
+        .paint_at(ui, Rect::from_center_size(center, vec2(side, side)));
+}
+
 /// Draws `glyph` centred at `center`, one em of `font` across, in `art` (as
 /// [`EmojiArt::available`] gives it): the system font's image, else the bundled image, else the
 /// font's glyph in `ink`.
@@ -274,14 +340,13 @@ pub(super) fn paint_glyph(
         // The system image holds the em box with room around it (`system::BOX`).
         let side = font.size * system::BOX;
         let uri = format!("{}{}", images::SYSTEM_SCHEME, drawn_text(glyph));
-        egui::Image::new(uri).paint_at(ui, Rect::from_center_size(center, vec2(side, side)));
+        paint_image(ui, uri, center, side);
         return;
     }
     if art.is_color()
         && let Some(uri) = emoji_image_uri(glyph)
     {
-        let side = font.size;
-        egui::Image::new(uri).paint_at(ui, Rect::from_center_size(center, vec2(side, side)));
+        paint_image(ui, uri, center, font.size);
         return;
     }
     ui.painter().text(

@@ -12,7 +12,7 @@ use rusty_components::{
     FilterOption, FilterRecordValue, FilterValue,
 };
 
-use super::support::{Drive as _, button_event};
+use super::support::{Drive as _, button_event, calendar_button};
 
 fn fields() -> Vec<FilterField> {
     vec![
@@ -320,7 +320,8 @@ fn a_date_rules_calendar_opens_on_today() {
             root,
         );
     harness.run();
-    harness.click(Role::Button, "Calendar").run();
+    calendar_button(&harness).click();
+    harness.run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
 
@@ -457,4 +458,142 @@ fn a_secondary_click_opens_the_innermost_nodes_actions() {
     harness.click_label("Move up").run();
     harness.run();
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
+}
+
+// RC-CONDITION-BUILDER-1.2: "Add group" is offered below the depth limit only, and an empty group
+// says that it has no rules.
+#[test]
+fn add_group_stops_at_the_depth_limit() {
+    for (depth, offered) in [(1, 0), (2, 1), (3, 2)] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_ui_state(
+                move |ui, tree: &mut ConditionGroup| {
+                    let _ = ConditionBuilder::new("conditions", &fields(), tree)
+                        .max_depth(depth)
+                        .show(ui);
+                },
+                tree(),
+            );
+        harness.run();
+        let count = harness
+            .query_all_by_role_and_label(Role::Button, "Add group")
+            .count();
+        assert_eq!(count, offered, "a limit of {depth}");
+        assert!(!harness.shows_label("No rules yet."));
+        *harness.state_mut() = ConditionGroup::new("empty");
+        harness.run();
+        assert!(harness.shows_label("No rules yet."));
+    }
+}
+
+// RC-CONDITION-BUILDER-1.2, RC-SEGMENTED-1.3: in the head of a group the all-or-any choice
+// is as wide as its options, and the buttons that add read as something to press.
+#[test]
+fn the_combinator_is_no_wider_than_its_options() {
+    let mut harness = builder(tree());
+    harness.run();
+    let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent_ink();
+    let painted = super::drawing::painted_texts(&harness);
+    let any: Vec<egui::Rect> = (painted.iter())
+        .filter(|text| text.text == "Any")
+        .map(|text| text.rect)
+        .collect();
+    assert_eq!(any.len(), 2, "one for each group");
+    for rect in any {
+        assert!(rect.right() < 200.0, "{rect:?} of 900 wide");
+    }
+    for label in ["Add rule", "Add group"] {
+        let inks: Vec<_> = (painted.iter())
+            .filter(|text| text.text == label)
+            .map(|text| text.color)
+            .collect();
+        assert!(!inks.is_empty(), "{label} is painted");
+        assert!(inks.iter().all(|ink| *ink == accent), "{label}: {inks:?}");
+    }
+}
+
+// RC-CONDITION-BUILDER-3.1: Move up and Move down in a node's menu move it among its siblings.
+#[test]
+fn the_menu_moves_a_node_up_and_down() {
+    let mut harness = builder(tree());
+    harness.run();
+    let before = ids(&harness.state().tree);
+    let swapped = [before[1].clone(), before[0].clone()];
+    let choose = |harness: &mut Harness<'_, Host>, last: bool, item: &str| {
+        // The first menu is the first node's; the last node's stands `last`.
+        let menus = harness.get_all_by_label("Actions");
+        let menu = if last {
+            menus.last()
+        } else {
+            menus.into_iter().next()
+        };
+        menu.expect("a node's menu").click();
+        harness.run();
+        harness.click_label(item).run();
+        harness.run();
+    };
+    choose(&mut harness, false, "Move down");
+    assert_eq!(ids(&harness.state().tree), swapped);
+    choose(&mut harness, true, "Move up");
+    assert_eq!(ids(&harness.state().tree), before);
+    assert_eq!(harness.state().changes, 2);
+}
+
+// RC-CONDITION-BUILDER-1.9: the fields of a read-only builder are reached and read, and no field,
+// button, menu or key changes the tree.
+#[test]
+fn a_read_only_builder_is_read_and_not_changed() {
+    let fields = fields();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, tree: &mut ConditionGroup| {
+                let _ = ConditionBuilder::new("conditions", &fields, tree)
+                    .read_only(true)
+                    .show(ui);
+            },
+            tree(),
+        );
+    harness.run();
+    for name in ["Add rule", "Add group", "Actions"] {
+        let mut buttons = harness.query_all_by_role_and_label(Role::Button, name);
+        assert!(
+            buttons.all(|button| button.accesskit_node().is_disabled()),
+            "{name}"
+        );
+    }
+    let first = |harness: &Harness<'_, ConditionGroup>, role, name: &str| {
+        let node = harness.query_all_by_role_and_label(role, name).next();
+        node.map(|node| node.rect().center())
+    };
+    let any = first(&harness, Role::RadioButton, "Any").expect("the choice");
+    let menu = first(&harness, Role::Button, "Actions").expect("a menu");
+    for at in [any, menu] {
+        for pressed in [true, false] {
+            harness.event(button_event(at, egui::PointerButton::Primary, pressed));
+        }
+        harness.run();
+    }
+    let menu = harness
+        .query_all_by_role_and_label(Role::Button, "Actions")
+        .next()
+        .map(|node| node.rect())
+        .expect("a menu");
+    let beside = egui::pos2(menu.left() - 3.0, menu.center().y);
+    harness.hover_at(beside);
+    for pressed in [true, false] {
+        harness.event(button_event(
+            beside,
+            egui::PointerButton::Secondary,
+            pressed,
+        ));
+    }
+    harness.run();
+    assert_eq!(harness.query_all_by_label("Duplicate").count(), 0);
+    harness.focus(Role::TextInput, "Value").run();
+    assert!(harness.has_focus(Role::TextInput, "Value"));
+    harness.event(egui::Event::Text("x".to_owned()));
+    harness.run();
+    assert_eq!(*harness.state(), tree());
 }

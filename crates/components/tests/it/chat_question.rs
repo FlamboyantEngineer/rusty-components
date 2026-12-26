@@ -336,6 +336,9 @@ fn a_pending_request_holds_the_card() {
         Vec::<Vec<ChatQuestionAnswer>>::new()
     );
     harness
+        .focus(Role::TextInput, "When should it be ready?")
+        .run_steps(2);
+    harness
         .type_in(Role::TextInput, "When should it be ready?", " morning")
         .run_steps(2);
 
@@ -537,4 +540,159 @@ fn rc_chat_question_2_6_focus_moves_to_the_settled_card() {
         harness.has_focus(Role::Group, "Question: Which toppings?"),
         "the card holds focus"
     );
+}
+
+// RC-CHAT-QUESTION-3.1, RC-CHAT-QUESTION-3.4: the arrow keys, Home and End go along the tabs and
+// keep each draft; the first question has no Back, and Back focuses the chosen radio.
+#[test]
+fn the_tabs_keep_the_drafts() {
+    let mut harness = harness(loaves(), true);
+    harness.run_steps(3);
+    assert!(!harness.shows(Role::Button, "Back"));
+    harness.click(Role::RadioButton, "Rye").run_steps(3);
+    harness.focus(Role::Tab, "Bread").run_steps(2);
+    let when = "When should it be ready?";
+    for (key, second) in [
+        (Key::ArrowRight, true),
+        (Key::Home, false),
+        (Key::End, true),
+        (Key::ArrowLeft, false),
+        (Key::ArrowRight, true),
+    ] {
+        harness.press(key).run_steps(3);
+        assert_eq!(harness.shows(Role::TextInput, when), second, "{key:?}");
+    }
+    harness.focus(Role::TextInput, when).run_steps(2);
+    harness
+        .type_in(Role::TextInput, when, "Friday")
+        .run_steps(2);
+    harness.click(Role::Button, "Back").run_steps(4);
+    assert!(harness.has_focus(Role::RadioButton, "Rye"));
+    assert_eq!(
+        chosen(&harness, Role::RadioButton, "Rye"),
+        Some(Toggled::True)
+    );
+    harness.click(Role::Tab, "Question 2").run_steps(3);
+    assert_eq!(
+        harness.value_of(Role::TextInput, when).as_deref(),
+        Some("Friday")
+    );
+}
+
+// RC-CHAT-QUESTION-1.1, RC-CHAT-QUESTION-2.2: one question names its card alone, and Submit keeps
+// the focus but sends nothing while a question has no answer.
+#[test]
+fn submit_waits_for_every_answer() {
+    let mut harness = harness(one_question(toppings()), true);
+    harness.run_steps(3);
+    let first = toppings().question;
+    harness.get_by_role_and_label(Role::Group, &format!("Question: {first}"));
+    assert!(harness.is_disabled(Role::Button, "Submit"));
+    harness.focus(Role::Button, "Submit").run_steps(2);
+    assert!(harness.has_focus(Role::Button, "Submit"));
+    harness.press(Key::Enter).run_steps(2);
+    assert_eq!(harness.state().submitted.len(), 0);
+}
+
+// RC-CHAT-QUESTION-1.1, 1.2: a question that opens with a block other than a paragraph is drawn as
+// Markdown, and its words name the card and its choices.
+#[test]
+fn a_question_that_opens_with_a_table_or_a_list_reads_as_words() {
+    for (question, words) in [
+        (
+            "| Cut | Note |\n|---|---|\n| A | **big** |",
+            "Cut Note A big",
+        ),
+        ("- one\n- two", "one two"),
+        ("> **Which** loaf?", "Which loaf?"),
+    ] {
+        let mut data = loaves();
+        data.questions = vec![ChatQuestionItem {
+            options: vec![ChatQuestionOption::new("rye", "Rye")],
+            ..ChatQuestionItem::new("bread", question, QuestionSelection::Single)
+        }];
+        let mut harness = harness(data, true);
+        harness.run();
+        assert!(
+            harness.shows(Role::Group, &format!("Question: {words}")),
+            "{question}"
+        );
+        assert!(harness.shows(Role::RadioGroup, words), "{question}");
+        assert!(!harness.shows(Role::Heading, words), "{question}");
+        let raw = super::drawing::painted_texts(&harness);
+        assert!(
+            !raw.iter()
+                .any(|line| line.text.contains("**") || line.text.contains('|'))
+        );
+    }
+}
+
+// RC-CHAT-QUESTION-1.5: an option's description is smaller than the label it explains.
+#[test]
+fn a_description_is_smaller_than_its_label() {
+    let mut harness = harness(loaves(), true);
+    harness.run();
+    let size = |text: &str| {
+        super::drawing::painted_text(&harness, text)
+            .format
+            .font_id
+            .size
+    };
+    assert!((size("Dense and dark.") - 12.0).abs() < 0.01);
+    assert!(size("Dense and dark.") < size("Rye"));
+}
+
+// RC-QUESTIONNAIRE-1.1: a question passed over with Skip tells so by the name the host gave the
+// questionnaire.
+#[test]
+fn a_skipped_question_has_its_status() {
+    use rusty_components::{Answers, Question, QuestionStatus, Questionnaire};
+    let mut harness = Harness::new_ui_state(
+        |ui, (answers, status): &mut (Answers, Option<QuestionStatus>)| {
+            let questions = [Question::input("one", "One"), Question::input("two", "Two")];
+            let _ = Questionnaire::new("survey", &questions, answers)
+                .stepping(true)
+                .show(ui);
+            *status = Some(Questionnaire::status(ui, "survey", &questions[0], answers));
+        },
+        (Answers::default(), None),
+    );
+    harness.run();
+    assert_eq!(harness.state().1, Some(QuestionStatus::Unanswered));
+    harness.click_label("Skip").run();
+    assert_eq!(harness.state().1, Some(QuestionStatus::Skipped));
+}
+
+// RC-CHAT-QUESTION-2.6: focus that a pressed button took with it lands on the settled card too.
+#[test]
+fn a_settled_card_takes_the_focus_nothing_holds() {
+    let mut harness = harness(one_question(toppings()), true);
+    harness.run_steps(3);
+    harness.focus(Role::CheckBox, "Seeds").run_steps(2);
+    harness.ctx.memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
+    harness.run_steps(2);
+    assert!(harness.ctx.memory(egui::Memory::focused).is_none());
+    harness.state_mut().data.status = ChatQuestionStatus::Answered;
+    harness.run_steps(4);
+    assert!(harness.has_focus(Role::Group, "Question: Which toppings?"));
+}
+
+// RC-CHAT-QUESTION-1.1: the card is as wide as its room, at most 640 px.
+#[test]
+fn a_question_card_is_at_most_640_wide() {
+    for (room, expected) in [(500.0, 500.0), (1200.0, 640.0)] {
+        let data = loaves();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(room + 16.0, 800.0))
+            .build_ui(move |ui| drop(ChatQuestion::new(&data).show(ui)));
+        harness.run_steps(3);
+        let card = harness
+            .rect_of(Role::Group, "2 questions: Which loaf?")
+            .width();
+        assert!((card - expected).abs() < 1.0, "{card} in {room}");
+    }
 }

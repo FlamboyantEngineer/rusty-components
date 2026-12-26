@@ -34,13 +34,14 @@ use self::catalog::{
     resolve_emoji_keys, to_emoji_selection,
 };
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
+use crate::common::rove::Group;
 use crate::common::{
     access::{accesskit_node, placed_at, widget_info},
     setters,
 };
 use crate::common::{focus_visible, memory, paint_focus_inset};
-use crate::fit::Typeahead;
 use crate::fit::one_line_job;
+use crate::fit::{Arrows, Typeahead};
 use crate::symbol_grid::{self, Vertical};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
@@ -341,15 +342,9 @@ impl<'a> EmojiPicker<'a> {
         /// Offers this set instead of the bundled English one (`loadEmoji`), such as one parsed
         /// with [`catalog::parse_emoji_data`] from another language's data.
         emoji(emoji: &'a [Arc<NativeEmoji>]) = Some(emoji);
-    }
-
-    /// Adds image emoji under their own tab and to search results (`customEmoji`).
-    pub fn custom_emoji(mut self, custom: impl IntoIterator<Item = CustomEmoji>) -> Self {
-        self.custom = custom.into_iter().map(Arc::new).collect();
-        self
-    }
-
-    setters! {
+        /// Adds image emoji under their own tab and to search results (`customEmoji`).
+        custom_emoji(custom: impl IntoIterator<Item = CustomEmoji>) => custom =
+            custom.into_iter().map(Arc::new).collect();
         /// The owner's recent emoji keys, most recent first (`recentEmoji`); a choice updates it
         /// (`onRecentEmojiChange`). Without it the picker keeps its own list.
         recent(recent: &'a mut Vec<String>) = Some(recent);
@@ -361,15 +356,9 @@ impl<'a> EmojiPicker<'a> {
         skin_tone(tone: &'a mut SkinTone) = Some(tone);
         /// Hides the skin tone choice, for a host that sets the tone elsewhere (`hideSkinTones`).
         hide_skin_tones(hide: bool) = hide;
-    }
-
-    /// The standard categories to offer, in this order (`categories`).
-    pub fn categories(mut self, categories: impl IntoIterator<Item = EmojiCategory>) -> Self {
-        self.filter.categories = Some(categories.into_iter().collect());
-        self
-    }
-
-    setters! {
+        /// The standard categories to offer, in this order (`categories`).
+        categories(categories: impl IntoIterator<Item = EmojiCategory>) => filter.categories =
+            Some(categories.into_iter().collect());
         /// Leaves out the standard emoji newer than this Emoji version (`emojiVersion`).
         emoji_version(version: f32) => filter.max_version = Some(version);
         /// Keeps only the standard emoji for which `keep` returns `true` (`filterEmoji`).
@@ -392,17 +381,9 @@ impl<'a> EmojiPicker<'a> {
     /// trigger opens it with focus in the search field; choosing an emoji, Escape or a press
     /// outside closes it and focus returns to the trigger (RC-EMOJI-PICKER-3.1).
     pub fn popover(self, trigger: &Response, placement: Placement) -> EmojiPopoverResponse {
-        let name = self
-            .label
-            .clone()
-            .unwrap_or_else(|| strings::EMOJI_PICKER.to_owned());
-        let mut picker = self.framed(false).auto_focus(false);
-        picker.nested = true;
+        let (popover, picker) = self.auto_focus(false).in_popover(placement);
         let mut chosen = None;
-        let response = Popover::new(("emoji-picker", picker.id_salt))
-            .label(name)
-            .placement(placement)
-            .flush(true)
+        let response = popover
             .initial_focus(InitialFocus::First)
             .show(trigger, |ui, close| {
                 let shown = picker.show(ui);
@@ -415,6 +396,21 @@ impl<'a> EmojiPicker<'a> {
             open: response.open,
             chosen,
         }
+    }
+
+    /// The popover a picker stands in, named as the picker, and the picker as it draws there.
+    pub(crate) fn in_popover(self, placement: Placement) -> (Popover, Self) {
+        let name = self
+            .label
+            .clone()
+            .unwrap_or_else(|| strings::EMOJI_PICKER.to_owned());
+        let mut picker = self.framed(false);
+        picker.nested = true;
+        let popover = Popover::new(("emoji-picker", picker.id_salt))
+            .label(name)
+            .placement(placement)
+            .flush(true);
+        (popover, picker)
     }
 
     /// Draws the picker.
@@ -453,7 +449,9 @@ impl<'a> EmojiPicker<'a> {
             ui.set_width(size.x);
             ui.set_height(size.y);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            out = self.contents(ui, id, &theme, &mut memory);
+            // Its parts stand under one another, also where the picker stands in a row.
+            let parts = ui.vertical(|ui| self.contents(ui, id, &theme, &mut memory));
+            out = parts.inner;
         });
         let mut response = inner.response;
         if let Some(root) = root {
@@ -595,7 +593,9 @@ impl<'a> EmojiPicker<'a> {
             .inner_margin(SEARCH_MARGIN)
             .show(ui, |ui| {
                 let field = SearchField::new(strings::SEARCH_EMOJI, &mut memory.query)
-                    .placeholder(strings::SEARCH_EMOJI);
+                    .of_view()
+                    .placeholder(strings::SEARCH_EMOJI)
+                    .width(ui.available_width());
                 symbol_grid::search(ui, id, field, self.auto_focus, &mut memory.focused_once)
             })
             .inner;
@@ -722,29 +722,22 @@ impl<'a> EmojiPicker<'a> {
             .position(|tab| Some(tab.id) == memory.tab.as_deref())
             .unwrap_or(0);
         let icon_font = self.font(theme.tokens.font_size_lg);
+        let members = crate::common::access::Members::of(ui);
         let mut pick = None;
         // The keys are read before the tabs are drawn: only the selected tab takes focus, so the
         // next one must be it in the pass that focuses it.
         let count = tabs.len();
         let tab_at = |index: usize| id.with(("tab", tabs.get(index).map_or("", |tab| tab.id)));
         if let Some(index) = (0..count).find(|index| ui.memory(|m| m.has_focus(tab_at(*index)))) {
-            let step = ui.input(|i| {
-                if i.key_pressed(Key::ArrowRight) {
-                    Some(1)
-                } else if i.key_pressed(Key::ArrowLeft) {
-                    Some(count - 1)
-                } else if i.key_pressed(Key::Home) {
-                    Some(count - index)
-                } else if i.key_pressed(Key::End) {
-                    Some(count - 1 - index)
-                } else {
-                    None
-                }
-            });
-            if let Some(step) = step {
-                selected = (index + step) % count;
-                pick = Some(selected);
-                ui.memory_mut(|m| m.request_focus(tab_at(selected)));
+            let keys = Group {
+                arrows: Arrows::Horizontal,
+                wraps: true,
+                ends: true,
+            };
+            if let Some(to) = keys.target(ui, tab_at(index), index, count, |_| true) {
+                selected = to;
+                pick = Some(to);
+                ui.memory_mut(|m| m.request_focus(tab_at(to)));
             }
         }
         for (index, tab) in tabs.iter().enumerate() {
@@ -766,17 +759,6 @@ impl<'a> EmojiPicker<'a> {
             });
             if response.clicked() {
                 pick = Some(index);
-            }
-            if response.has_focus() {
-                ui.memory_mut(|m| {
-                    m.set_focus_lock_filter(
-                        tab_id,
-                        EventFilter {
-                            horizontal_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
             }
             let painter = ui.painter();
             if response.hovered() {
@@ -809,6 +791,7 @@ impl<'a> EmojiPicker<'a> {
             }
             let _ = crate::tooltip::tooltip(response, name.to_owned());
         }
+        members.join(&group);
         if let Some(tab) = pick.and_then(|index| tabs.get(index)) {
             memory.tab = Some(tab.id.to_owned());
             memory.preview = None;
@@ -952,6 +935,7 @@ impl<'a> EmojiPicker<'a> {
         if let Some(offset) = offset {
             scroll = scroll.vertical_scroll_offset(offset);
         }
+        let members = crate::common::access::Members::of(ui);
         let output = ui
             .scope_builder(UiBuilder::new().max_rect(grid_rect), |ui| {
                 scroll.show_rows(ui, cell, rows, |ui, range| {
@@ -1002,6 +986,7 @@ impl<'a> EmojiPicker<'a> {
                 })
             })
             .inner;
+        members.join(&grid);
         memory.hovered = hovered;
         memory.offset = output.state.clamped_offset().y;
         memory.viewport = output.inner_rect.height();
@@ -1133,10 +1118,12 @@ impl<'a> EmojiPicker<'a> {
         widget_info(&group, &|| {
             WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE)
         });
+        let members = crate::common::access::Members::of(ui);
         let font = self.font(theme.tokens.font_size_lg);
         let current = memory.tone;
         let count = SkinTone::ALL.len();
         let mut pick = None;
+        let mut moved = None;
         for (index, tone) in SkinTone::ALL.into_iter().enumerate() {
             let cell = Rect::from_min_size(
                 pos2(
@@ -1159,31 +1146,11 @@ impl<'a> EmojiPicker<'a> {
             if response.clicked() {
                 pick = Some(tone);
             }
-            if response.has_focus() {
-                ui.memory_mut(|m| {
-                    m.set_focus_lock_filter(
-                        tone_id,
-                        EventFilter {
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
-                let step = ui.input(|i| {
-                    if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowDown) {
-                        Some(1)
-                    } else if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowUp) {
-                        Some(count - 1)
-                    } else {
-                        None
-                    }
-                });
-                if let Some(step) = step {
-                    let next = (index + step) % count;
-                    pick = SkinTone::ALL.get(next).copied();
-                    ui.memory_mut(|m| m.request_focus(id.with(("tone", next))));
-                }
+            if response.has_focus()
+                && let Some(next) = Group::RADIOS.target(ui, tone_id, index, count, |_| true)
+            {
+                pick = SkinTone::ALL.get(next).copied();
+                moved = Some(id.with(("tone", next)));
             }
             let corner = CornerRadius::from(theme.tokens.radius_sm);
             let painter = ui.painter();
@@ -1201,6 +1168,11 @@ impl<'a> EmojiPicker<'a> {
             if focus_visible(&response) {
                 paint_focus_inset(painter, cell, corner, theme);
             }
+        }
+        members.join(&group);
+        // Once all drew: only the chosen tone takes focus, which this one is from the next pass on.
+        if let Some(moved) = moved {
+            ui.memory_mut(|m| m.request_focus(moved));
         }
         if let Some(tone) = pick {
             memory.tone = tone;

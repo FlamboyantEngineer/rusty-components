@@ -28,6 +28,7 @@ fn models() -> Vec<ChatModelOption> {
     vec![
         ChatModelOption::new("swift", "Swift")
             .description("Quick answers")
+            .disabled(false, Some("Retired last month"))
             .efforts(Vec::<String>::new()),
         ChatModelOption::new("balanced", "Balanced")
             .description("Everyday work")
@@ -38,7 +39,7 @@ fn models() -> Vec<ChatModelOption> {
             .chip(ChatModelChip::new("New").tone(Tone::Info))
             .efforts(["medium", "high"])
             .default_effort("high"),
-        ChatModelOption::new("legacy", "Legacy").disabled(Some("Retired last month")),
+        ChatModelOption::new("legacy", "Legacy").disabled(true, Some("Retired last month")),
     ]
 }
 
@@ -128,6 +129,13 @@ fn unavailable_models_refuse() {
     assert_eq!(
         legacy.accesskit_node().data().description(),
         Some("Retired last month")
+    );
+    // One that is not disabled keeps its description, whatever reason comes with the flag.
+    let swift = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Swift");
+    assert!(!swift.accesskit_node().is_disabled());
+    assert_eq!(
+        swift.accesskit_node().data().description(),
+        Some("Quick answers")
     );
     legacy.click();
     harness.run_steps(3);
@@ -748,4 +756,22 @@ fn models_take_the_efforts_they_name() {
     bare.click(Role::Button, "Model: Deep").run_steps(3);
     assert!(!bare.shows_label("Effort"));
     assert!(!bare.shows(Role::MenuItemCheckBox, "High"));
+}
+
+// RC-CHAT-MODEL-PICKER-1.2: the button's caption is muted as a whole, in the medium weight.
+#[test]
+fn the_caption_is_quiet() {
+    let mut harness = stepped(false);
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let texts = crate::drawing::painted_texts(&harness);
+    let caption = texts
+        .iter()
+        .find(|painted| painted.text.starts_with("One · "))
+        .expect("the caption in one piece");
+    assert_eq!(caption.color, theme.muted());
+    assert_eq!(
+        caption.format.font_id,
+        theme.control_font(rusty_components::Size::Sm, rusty_theme::Weight::Medium)
+    );
 }

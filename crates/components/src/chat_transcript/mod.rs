@@ -77,12 +77,8 @@ impl<'a> TranscriptMessage<'a> {
         author(author: impl Into<Cow<'a, str>>) = Some(author.into());
         /// Its status.
         status(status: ChatStatus) = status;
-    }
-
-    /// Its error.
-    pub fn error(mut self, error: Option<impl Into<Cow<'a, str>>>) -> Self {
-        self.error = error.map(Into::into);
-        self
+        /// Its error.
+        error(error: Option<impl Into<Cow<'a, str>>>) = error.map(Into::into);
     }
 }
 
@@ -138,7 +134,8 @@ pub struct TranscriptRow {
     pub key: String,
     pub(crate) id: Id,
     pub(crate) tab_stop: bool,
-    pub(crate) position: (usize, Option<usize>),
+    /// Its place among the messages, from 0; none for a part.
+    pub(crate) place: Option<usize>,
     pub(crate) highlighted: bool,
     pub(crate) embedded: bool,
 }
@@ -383,8 +380,9 @@ impl<'a> ChatTranscript<'a> {
         let (rows, history) = self.estimates(&memory);
         if !self.inert {
             let focus = (message_keys.as_slice(), focused_row);
-            self.keyboard(ui, &mut memory, focus, &rows.tops, &mut out);
+            self.keyboard(ui, &mut memory, focus, &rows.tops);
         }
+        let last_focused = memory.last_focused;
         self.follow_focus_key(&mut memory, ui, (focused, focused_row));
         self.restore_lost_focus(&mut memory, ui, focused);
 
@@ -454,11 +452,11 @@ impl<'a> ChatTranscript<'a> {
         } else {
             Frame::new().inner_margin(Margin::same(1))
         };
-        // Each row's place among the messages, from 1; 0 for a part.
-        let mut positions = vec![0; self.entries.len()];
+        // Each row's place among the messages; a part has none.
+        let mut positions = vec![None; self.entries.len()];
         for (position, &index) in message_keys.iter().enumerate() {
             if let Some(slot) = positions.get_mut(index) {
-                *slot = position + 1;
+                *slot = Some(position);
             }
         }
         let set_size = if self.has_older {
@@ -501,7 +499,12 @@ impl<'a> ChatTranscript<'a> {
                 if self.inert {
                     builder = builder.disabled();
                 }
-                ui.scope_builder(builder, |ui| {
+                crate::common::access::scope(ui, builder, |ui| {
+                    if let Some(size) = set_size {
+                        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                            node.set_size_of_set(size);
+                        });
+                    }
                     if self.loading_older {
                         accesskit_node(
                             ui.ctx(),
@@ -562,11 +565,14 @@ impl<'a> ChatTranscript<'a> {
                             id: self.row_id(&entry.key),
                             tab_stop: entry_key.as_deref() == Some(entry.key.as_ref())
                                 || memory.pending_focus.as_deref() == Some(entry.key.as_ref()),
-                            position: (positions.get(index).copied().unwrap_or(0), set_size),
+                            place: positions.get(index).copied().flatten(),
                             highlighted: highlighted == Some(entry.key.as_ref()),
                             embedded,
                         };
-                        ui.push_id(("transcript-row", &entry.key), |ui| row(ui, &context));
+                        ui.scope_builder(
+                            crate::common::keyed(ui, ("transcript-row", &entry.key)),
+                            |ui| row(ui, &context),
+                        );
                         let bottom = ui.min_rect().max.y.max(top);
                         let content_top = top - origin;
                         if let Some(slot) = measured.get_mut(index) {
@@ -647,6 +653,12 @@ impl<'a> ChatTranscript<'a> {
         // The first message in view, to keep the reader's place (RC-CHAT-TRANSCRIPT-4.2).
         let keys = self.entries.iter().map(|entry| Some(entry.key.as_ref()));
         (memory.feed).keep_place(keys.zip(measured.iter().copied()), next, next + PADDING);
+
+        if !self.inert
+            && let Some(last) = last_focused
+        {
+            self.escape(ui, &mut memory, last, &mut out);
+        }
 
         // Focus a row asked for.
         self.focus_pending(&mut memory, &ctx, &drawn, (next, scrolled_to, limit));
@@ -1133,12 +1145,41 @@ impl<'a> ChatTranscript<'a> {
             e.message_ref().is_some()
                 && self.row_id(&e.key) != focused
                 && ctx.read_response(self.row_id(&e.key)).is_some_and(|row| {
-                    row.layer_id == control.layer_id && row.rect.contains_rect(control.rect)
+                    row.layer_id == control.layer_id
+                        && crate::focus::holds(row.rect, row.interact_rect, &control)
                 })
         })
     }
 
-    /// Up, Down, Home, End, Enter, Escape and the page keys on a focused message
+    /// Escape, once the rows drew: from a control of a message that had no use for it to the
+    /// message, and on a message to the host (RC-CHAT-TRANSCRIPT-3.3, 3.4). `last` had the focus
+    /// last frame: egui drops focus on Escape before the pass.
+    fn escape(&self, ui: &Ui, memory: &mut Memory, last: Id, out: &mut TranscriptResponse) {
+        let pressed = ui.input(|input| {
+            // One that ends an input method's composition is the text's.
+            let composing = |event: &egui::Event| matches!(event, egui::Event::Ime(_));
+            input.key_pressed(Key::Escape) && !input.events.iter().any(composing)
+        });
+        // A control that used the key without taking it, such as a field that closed its list, has
+        // the focus back by now.
+        let used = ui.memory(egui::Memory::focused).is_some();
+        if !pressed || used {
+            return;
+        }
+        let mut messages = self.entries.iter().filter(|e| e.message_ref().is_some());
+        if messages.any(|entry| self.row_id(&entry.key) == last) {
+            out.escaped = true;
+        } else if let Some(index) = self.row_holding(ui.ctx(), last) {
+            memory.pending_focus = self.key_owned(index);
+            memory.focus_top = false;
+            ui.ctx().request_repaint();
+        } else {
+            return;
+        }
+        ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+    }
+
+    /// Up, Down, Home, End, Enter and the page keys on a focused message
     /// (RC-CHAT-TRANSCRIPT-3.2 to 3.5).
     fn keyboard(
         &self,
@@ -1146,26 +1187,9 @@ impl<'a> ChatTranscript<'a> {
         memory: &mut Memory,
         (messages, focused_row): (&[usize], Option<usize>),
         tops: &[f32],
-        out: &mut TranscriptResponse,
     ) {
         let ctx = ui.ctx();
         let now = ui.input(|i| i.time);
-        // Escape: egui drops focus before the pass, so read it against last frame's focus.
-        if ui.input(|i| i.key_pressed(Key::Escape))
-            && let Some(last) = memory.last_focused
-        {
-            if messages
-                .iter()
-                .any(|&i| self.key_at(i).is_some_and(|key| self.row_id(key) == last))
-            {
-                out.escaped = true;
-                ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-            } else if let Some(index) = self.row_holding(ctx, last) {
-                memory.pending_focus = self.key_owned(index);
-                memory.focus_top = false;
-                ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-            }
-        }
         // A paging request settles once scrolling paused (RC-CHAT-TRANSCRIPT-3.5).
         if let Some(paging) = memory.paging.clone() {
             let still = focused_row
@@ -1314,8 +1338,8 @@ impl<'a> ChatTranscript<'a> {
             words.as_str(),
             theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
         );
-        let last: f32 =
-            memory::load(ui.ctx(), self.id.with("unread-width")).unwrap_or(text.size().x + 100.0);
+        let width_id = self.id.with("unread-width");
+        let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(text.size().x + 100.0);
         let height = tokens.control_height_xs + 8.0;
         let rect = Rect::from_center_size(
             pos2(log.center().x, log.min.y + 8.0 + height / 2.0),
@@ -1330,9 +1354,12 @@ impl<'a> ChatTranscript<'a> {
         child.spacing_mut().item_spacing.x = 8.0;
         child.add_space(12.0);
         child.label(
-            egui::RichText::new(&words)
-                .font(theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular))
-                .color(theme.text()),
+            crate::common::rich(
+                &theme,
+                &words,
+                theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.text()),
         );
         let jump = child
             .push_id(self.id.with("unread-jump"), |ui| {
@@ -1363,10 +1390,7 @@ impl<'a> ChatTranscript<'a> {
                 .into(),
             ]),
         );
-        if (used - last).abs() > 0.5 {
-            memory::store(ui.ctx(), self.id.with("unread-width"), used);
-            ui.ctx().request_repaint();
-        }
+        crate::common::keep_size(ui, width_id, last, used, "a bar of unread messages");
         if jump.clicked() {
             memory.pending_focus = self.key_owned(first);
             memory.focus_top = true;

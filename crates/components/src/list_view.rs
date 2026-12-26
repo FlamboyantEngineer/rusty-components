@@ -3,7 +3,7 @@
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{memory, setters};
-use crate::fit::{Typeahead, TypeaheadFold, page_target};
+use crate::fit::{Typeahead, page_target};
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap},
@@ -25,7 +25,7 @@ use crate::{
         drop_spot::{drop_at, next_spot, spot_allowed},
         focus_is_free, focus_visible, paint_focus_inset,
         selection::{Range, Select, Selecting, between, clear},
-        touch,
+        take_escape_key, touch,
     },
     fit::{
         Arrows, Step, hold_arrows, hold_row_keys, nearest_remaining_by, one_line,
@@ -50,12 +50,21 @@ pub enum SelectionMode {
 }
 
 impl SelectionMode {
+    /// Whether `key` is selected: with `Single` only the first key of a selection that holds more,
+    /// as one kept from `Multiple` does (RC-LIST-ROW-3.3).
+    pub(crate) fn holds(self, selection: &BTreeSet<String>, key: &str) -> bool {
+        match self {
+            Self::Single => selection.first().is_some_and(|first| first == key),
+            Self::None | Self::Multiple => selection.contains(key),
+        }
+    }
+
     /// Selects or deselects `key`; whether the selection changed.
     pub(crate) fn toggle(self, selection: &mut BTreeSet<String>, key: &str) -> bool {
         match self {
             Self::None => return false,
             Self::Single => {
-                let was = selection.contains(key);
+                let was = self.holds(selection, key);
                 selection.clear();
                 if !was {
                     selection.insert(key.to_owned());
@@ -318,12 +327,14 @@ pub struct ListView {
     loads_more: bool,
     max_height: Option<f32>,
     focus_row: Option<String>,
+    /// The least height of a row and the room above and below its content.
+    row_measure: (f32, f32),
 }
 
-/// One frame's work, shared by the rows as they draw.
 /// The meta line of a row and what assistive technology reads for it, asked for as the row is drawn.
 type DrawnMeta<'m> = &'m mut dyn FnMut(&ListViewItem<'_>) -> (String, String);
 
+/// One frame's work, shared by the rows as they draw.
 struct Pass<'s> {
     id: Id,
     memory: ViewMemory,
@@ -366,7 +377,17 @@ impl ListView {
             loads_more: false,
             max_height: None,
             focus_row: None,
+            // .ui-list-view-item { min-height: 40px; padding: 4px 8px }
+            row_measure: (40.0, 4.0),
         }
+    }
+
+    /// Rows at least `min_height` tall with `pad_y` above and below their content, for a widget
+    /// whose list is denser than the list view's own.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn row_measure(mut self, min_height: f32, pad_y: f32) -> Self {
+        self.row_measure = (min_height, pad_y);
+        self
     }
 
     setters! {
@@ -378,15 +399,9 @@ impl ListView {
         selection_behavior(behavior: SelectionBehavior) = behavior;
         /// Keeps at least one row selected (`disallowEmptySelection`).
         disallow_empty_selection(disallow: bool) => disallow_empty = disallow;
-    }
-
-    /// Rows that cannot be focused, selected, acted on or moved (`disabledKeys`).
-    pub fn disabled_keys(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.disabled_keys = keys.into_iter().map(Into::into).collect();
-        self
-    }
-
-    setters! {
+        /// Rows that cannot be focused, selected, acted on or moved (`disabledKeys`).
+        disabled_keys(keys: impl IntoIterator<Item = impl Into<String>>) =
+            keys.into_iter().map(Into::into).collect();
         /// Draws dividers between rows.
         divided(divided: bool) = divided;
         /// Keeps the header of the section in view at the top while its rows scroll
@@ -401,18 +416,25 @@ impl ListView {
         virtualized(virtualized: Option<bool>) = virtualized;
     }
 
-    /// The height of each row while virtualized; 48 by default. A height not above 0 or not
-    /// finite means 48, and one below 4 means 4.
-    pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = if height > 0.0 && height.is_finite() {
+    /// Draws only the rows near the view however few there are, each as high as a row of a title
+    /// and a meta line is without a window.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn windowed_two_lines(mut self, ui: &Ui) -> Self {
+        let content = ListRowContent::new("x").meta("0");
+        let text = content.layout(ui, f32::INFINITY, egui::Color32::PLACEHOLDER);
+        let (min_height, pad_y) = self.row_measure;
+        self.virtualized = Some(true);
+        self.row_height((text.size.y + 2.0 * pad_y).max(min_height))
+    }
+
+    setters! {
+        /// The height of each row while virtualized; 48 by default. A height not above 0 or not
+        /// finite means 48, and one below 4 means 4.
+        row_height(height: f32) = if height > 0.0 && height.is_finite() {
             height.max(4.0)
         } else {
             48.0
         };
-        self
-    }
-
-    setters! {
         /// Shows the loading row while rows load (RC-LIST-ROW-3.6).
         loading(loading: Option<ListLoading>) = loading;
         /// What the empty list shows while nothing loads.
@@ -424,7 +446,7 @@ impl ListView {
         /// (`onLoadMore`).
         loads_more(loads_more: bool) = loads_more;
         /// Caps the list's height; it scrolls beyond it.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
         /// Moves focus to the row `key` when the list draws, making it the tab stop (RC-LIST-ROW-3.1).
         focus_row(key: impl Into<String>) = Some(key.into());
     }
@@ -531,12 +553,16 @@ impl ListView {
             row_rects: Vec::new(),
             drop_line: None,
         };
-        let mut area = ScrollArea::vertical()
+        let area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
             .auto_shrink([false, true]);
+        let most = self.max_height.unwrap_or(f32::INFINITY);
+        let mut area = crate::common::sized_in_page(ui, area, most);
         if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
-        } else if virtualized && !ui.available_height().is_finite() {
+        } else if ui.available_height().is_finite() {
+            area = crate::scroll_region::grow_in_row(ui, area);
+        } else if virtualized {
             // A container without a bounded height (a grid cell, an open disclosure) would have
             // the scroll area draw endless rows: the list takes at most what shows at once.
             let visible = ui.clip_rect().height();
@@ -567,6 +593,7 @@ impl ListView {
         let spacing = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
         let start = ui.cursor().min;
+        let members = crate::common::access::Members::of(ui);
         let output = if lines.is_empty() {
             area.show_revealing(ui, |ui| {
                 // The end of no rows is where they would start.
@@ -647,6 +674,7 @@ impl ListView {
             )
         });
         let response = ui.interact(viewport, id.with("list"), Sense::hover());
+        members.join(&response);
         let load_more = self.asks_for_more(&mut pass.memory, load_more, items.len());
         self.finish(ui, &mut pass, &items);
         if let Some((y, left, right)) = pass.drop_line {
@@ -662,6 +690,7 @@ impl ListView {
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading.is_some();
+        crate::common::access::set_size(ui.ctx(), response.id, items.len());
         crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if !label.is_empty() {
@@ -726,10 +755,13 @@ impl ListView {
                 .inner_margin(egui::Margin::symmetric(8, 12))
                 .show(ui, |ui| {
                     ui.label(
-                        egui::RichText::new(&self.empty)
-                            .italics()
-                            .color(theme.muted())
-                            .font(theme.font(theme.tokens.font_size_md, Weight::Regular)),
+                        crate::common::rich(
+                            theme,
+                            &self.empty,
+                            theme.font(theme.tokens.font_size_md, Weight::Regular),
+                        )
+                        .italics()
+                        .color(theme.muted()),
                     );
                 });
         }
@@ -741,7 +773,8 @@ impl ListView {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                EmptyState::new("Loading")
+                EmptyState::new("")
+                    .description("Loading")
                     .variant(EmptyVariant::Loading)
                     .size(Size::Sm)
                     .show(ui, |_| ());
@@ -766,10 +799,24 @@ impl ListView {
         match line {
             Line::Header(section) => header(ui, section, fixed, theme),
             Line::Item(item) => {
+                // The headers before it are no rows of the set.
+                let headers = if lines.len() == pass.order.len() {
+                    0
+                } else {
+                    (lines.iter().take(index))
+                        .filter(|line| matches!(line, Line::Header(_)))
+                        .count()
+                };
+                let row_id = pass.id.with(("row", &item.key));
                 let previous_item = index
                     .checked_sub(1)
                     .is_some_and(|before| matches!(lines.get(before), Some(Line::Item(_))));
-                self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme)
+                let members = crate::common::access::Members::of(ui);
+                let rect =
+                    self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme);
+                members.join_id(ui.ctx(), row_id);
+                crate::common::access::place_in_set(ui.ctx(), row_id, index - headers);
+                rect
             }
         }
     }
@@ -789,7 +836,7 @@ impl ListView {
         let tokens = theme.tokens;
         let row_id = pass.id.with(("row", &item.key));
         let disabled = self.is_disabled(&item.key);
-        let selected = pass.selection.contains(&*item.key);
+        let selected = self.selection_mode.holds(pass.selection, &item.key);
         let is_stop = !disabled && pass.memory.stop.as_deref() == Some(&*item.key);
         let dragging = pass
             .memory
@@ -827,7 +874,8 @@ impl ListView {
         let color = text_color(theme, disabled);
         let content = pass.content(item);
         let layout = content.layout(ui, (text_right - x).max(0.0), color);
-        let height = fixed.unwrap_or((layout.size.y + 8.0).max(40.0));
+        let (min_height, pad_y) = self.row_measure;
+        let height = fixed.unwrap_or((layout.size.y + 2.0 * pad_y).max(min_height));
         let rect = Rect::from_min_size(pos2(left, top), vec2(width, height));
         let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
         let sense = row_sense(ui, disabled, is_stop, drag_by_row);
@@ -880,8 +928,7 @@ impl ListView {
             pos2(left + width - 8.0, top + height),
         );
         let mut trail_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(trail_key)
+            crate::common::keyed(ui, trail_key)
                 .max_rect(trail_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
@@ -939,7 +986,8 @@ impl ListView {
                     crate::common::press::down(input, Key::Enter),
                     crate::common::press::down(input, Key::Space),
                     input.key_pressed(Key::ArrowRight),
-                    [Key::PageDown, Key::PageUp].map(|key| input.key_pressed(key)),
+                    [Key::PageDown, Key::PageUp]
+                        .map(|key| !input.modifiers.alt && input.key_pressed(key)),
                 )
             });
             if down || up {
@@ -1051,10 +1099,11 @@ impl ListView {
 
     /// The rows a drag of `key` moves: the selection when the row is in it, else the row.
     fn drag_keys(&self, pass: &Pass<'_>, key: &str) -> Vec<String> {
-        if pass.selection.contains(key) {
+        let mode = self.selection_mode;
+        if mode.holds(pass.selection, key) {
             pass.selection
                 .iter()
-                .filter(|selected| !self.is_disabled(selected))
+                .filter(|other| mode.holds(pass.selection, other) && !self.is_disabled(other))
                 .cloned()
                 .collect()
         } else {
@@ -1072,7 +1121,7 @@ impl ListView {
             return;
         }
         pass.memory.key_drag = None;
-        if ui.input(|input| input.key_pressed(Key::Escape)) && focus_is_free(ui, handle) {
+        if focus_is_free(ui, handle) && take_escape_key(ui) {
             ui.memory_mut(|memory| memory.request_focus(handle));
         }
     }
@@ -1093,7 +1142,7 @@ impl ListView {
                 input.pointer.primary_released(),
             )
         });
-        let abandoned = drag_abandoned(ui.ctx());
+        let abandoned = !ui.is_enabled() || drag_abandoned(ui.ctx());
         if down && !abandoned && !keys.is_empty() && self.reorder.is_some() {
             return;
         }
@@ -1195,7 +1244,6 @@ impl ListView {
                 found = pass.memory.typeahead.step(
                     ui,
                     crate::fit::TYPEAHEAD_PAUSE,
-                    TypeaheadFold::Lowercase,
                     from,
                     keys.len(),
                     |index| {

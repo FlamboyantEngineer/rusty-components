@@ -78,7 +78,7 @@ hook classes.
 ## RC-MATH-PREVIEW-2 Math field
 
 - **2.1** `MathField::new(label, &mut source)` is a text field (RC-TEXT-FIELD) whose small
-  multiline editor highlights commands in the accent ink, braces and brackets muted and digits in
+  multiline editor, six lines of the monospace face at first, highlights commands in the accent ink, braces and brackets muted and digits in
   the warning tone; below it, `margin-top: 6px`, a bordered group named `mathPreview`
   (`padding: 8px 10px`, at least 2.5 em tall) holds a preview of the source as it stands. The
   preview never changes the source, the caret or focus.

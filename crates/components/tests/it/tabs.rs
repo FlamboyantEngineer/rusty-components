@@ -179,6 +179,14 @@ fn alt_arrows_move_the_focused_tab() {
     harness.focus(Role::Tab, "Notes").run();
     harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
     assert_eq!(harness.state().moves, []);
+    // With another modifier held too, the keys are not the tabs'.
+    for more in [Modifiers::SHIFT, Modifiers::CTRL] {
+        harness
+            .press_with(Modifiers::ALT | more, Key::ArrowRight)
+            .run();
+        assert_eq!(harness.state().moves, [], "{more:?}");
+    }
+    harness.focus(Role::Tab, "Notes").run();
     harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
     assert_eq!(
         harness.state().moves,
@@ -390,4 +398,22 @@ fn disabled_tabs_are_skipped_and_refused() {
     assert_eq!(*harness.state(), "Notes");
     harness.press(Key::End).run();
     assert_eq!(*harness.state(), "Ideas");
+}
+
+// RC-TABS-1.7: a count is written with its thousands grouped, also in its largest.
+#[test]
+fn counts_group_their_thousands() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut &'static str| {
+            Tabs::new(current, [("new", "New"), ("old", "Old")])
+                .counts(vec![1_234, 12_345])
+                .count_max(9_999)
+                .show(ui);
+        },
+        "new",
+    );
+    harness.run();
+    for count in ["1,234", "9,999+"] {
+        super::drawing::assert_painted(&harness, count);
+    }
 }

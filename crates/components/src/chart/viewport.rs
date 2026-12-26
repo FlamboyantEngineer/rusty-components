@@ -249,10 +249,9 @@ impl ViewOptions {
 /// Adds the viewport options to a chart builder.
 macro_rules! viewport_options {
     () => {
-        /// Spaces x linearly (the default) or logarithmically (RC-CHART-14.1).
-        pub fn x_scale(mut self, scale: AxisScale) -> Self {
-            self.view.scale = scale;
-            self
+        $crate::common::setters! {
+            /// Spaces x linearly (the default) or logarithmically (RC-CHART-14.1).
+            x_scale(scale: AxisScale) => view.scale = scale;
         }
 
         /// Shows `from..to` of x, held by the host: pass back
@@ -268,16 +267,12 @@ macro_rules! viewport_options {
             self
         }
 
-        /// Writes x values on the axis, in names and in tables.
-        pub fn format_x(mut self, format_x: impl Fn(f64) -> String + 'static) -> Self {
-            self.view.format_x = Some(Box::new(format_x));
-            self
-        }
-
-        /// Names the x axis under it, `x` by default.
-        pub fn x_label(mut self, label: impl Into<String>) -> Self {
-            self.view.x_label = Some(label.into());
-            self
+        $crate::common::setters! {
+            /// Writes x values on the axis, in names and in tables.
+            format_x(format_x: impl Fn(f64) -> String + 'static) => view.format_x =
+                Some(Box::new(format_x));
+            /// Names the x axis under it, `x` by default.
+            x_label(label: impl Into<String>) => view.x_label = Some(label.into());
         }
     };
 }
@@ -414,6 +409,17 @@ impl ViewState {
         visible.0 > extent.0 || visible.1 < extent.1
     }
 
+    /// A drag that pans goes on from the `zoomed` view, with the pointer at `x`, when the zoom
+    /// changed the one `before`.
+    fn go_on_from(&mut self, before: (f64, f64), zoomed: (f64, f64), x: f32) {
+        if zoomed != before && matches!(self.drag, Some(Drag::Pan { .. })) {
+            self.drag = Some(Drag::Pan {
+                range: zoomed,
+                from: x,
+            });
+        }
+    }
+
     /// Zooms by `factor` (below 1 zooms in) around `anchor` in the displayed space.
     fn zoom(&mut self, scale: AxisScale, extent: (f64, f64), factor: f64, anchor: f64) {
         let (low, high) = self.visible(scale, extent);
@@ -532,7 +538,9 @@ pub(crate) fn viewport(
         {
             let pos = in_layer(ui.ctx(), ui.layer_id(), pos);
             let anchor = shown_at(state, pos.x);
+            let before = state.visible(scale, extent);
             state.zoom(scale, extent, 1.0 / f64::from(zoom), anchor);
+            state.go_on_from(before, state.visible(scale, extent), pos.x);
         }
     }
     if response.secondary_clicked()

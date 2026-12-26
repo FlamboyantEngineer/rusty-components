@@ -17,7 +17,7 @@ use rusty_components::{
 };
 
 use super::menus::{PASSES, click, focus, press, sized};
-use super::support::{Drive as _, focused_label, wheel_event};
+use super::support::{Drive as _, calendar_button, focused_label, wheel_event};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(900.0, 700.0), state, app)
@@ -156,12 +156,12 @@ impl Picker {
                 harness.click(Role::ComboBox, "Pick");
             }
             Self::Combobox | Self::People => {
-                harness.focus(Role::ComboBox, "Pick").run_steps(PASSES);
+                harness
+                    .focus(Role::EditableComboBox, "Pick")
+                    .run_steps(PASSES);
                 harness.key_press(Key::ArrowDown);
             }
-            Self::Date => harness
-                .get_by_role_and_label(Role::Button, "Calendar")
-                .click(),
+            Self::Date => calendar_button(harness).click(),
             Self::PlainSelect => harness.get_by_role(Role::ComboBox).click(),
             Self::Context => harness.get_by_label("Pick").click_secondary(),
             Self::Period | Self::Color | Self::Cascader | Self::Navigation | Self::Menu => {
@@ -1093,7 +1093,10 @@ fn a_field_left_open_reports_that_it_closed() {
             heard[1].extend(day.open_changed);
         }
     });
-    for (index, role, label) in [(0, Role::ComboBox, "Fruit"), (1, Role::Button, "Calendar")] {
+    for (index, role, label) in [
+        (0, Role::ComboBox, "Fruit"),
+        (1, Role::Button, "Calendar, Day"),
+    ] {
         harness.click(role, label).run_steps(PASSES);
         for page in [false, true] {
             harness.state_mut().0 = page;
@@ -1656,6 +1659,7 @@ fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
         } else {
             harness
                 .query_by_role(Role::ComboBox)
+                .or_else(|| harness.query_by_role(Role::EditableComboBox))
                 .or_else(|| harness.query_all_by_role(Role::Button).next())
                 .map(|node| node.rect())
                 .unwrap()
@@ -1869,7 +1873,12 @@ fn a_press_just_below_a_short_dialog_closes_it() {
 fn overlay_titles_are_headings_of_level_two() {
     let level = |harness: &Harness<'_, bool>, label: &str| {
         let heading = harness.get_by_role_and_label(Role::Heading, label);
-        heading.accesskit_node().data().level()
+        // accesskit counts from 0.
+        heading
+            .accesskit_node()
+            .data()
+            .level()
+            .map(|level| level + 1)
     };
     for kind in ["dialog", "drawer", "popover"] {
         let harness = harness(true, move |ui, open| {
@@ -2047,4 +2056,264 @@ fn a_loading_card_without_a_measure_shows_no_percentage() {
         let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Reading");
         assert_eq!(bar.accesskit_node().numeric_value(), None, "{value}");
     }
+}
+
+// RC-TOAST-1.7: the oldest is the one whose last message is oldest: an update brings a new one, so
+// the outcome of a long task stays while older notices go.
+#[test]
+fn an_updated_toast_is_a_new_message() {
+    let queue = ToastQueue::new();
+    let add = |text: &str| queue.add(ToastContent::new(text), ToastOptions::default());
+    let task = queue.add(
+        ToastContent::new("Exporting").pending(true),
+        ToastOptions::default(),
+    );
+    let notes: Vec<_> = (0..20).map(|n| add(&format!("Note {n}"))).collect();
+    queue.update(task, ToastContent::new("Exported"), None);
+    assert_eq!(queue.take_closed(), notes[..1], "twenty stay at an update");
+    add("One more");
+    assert_eq!(queue.take_closed(), notes[1..2]);
+    let open = queue.toasts();
+    assert_eq!(open.len(), 20);
+    assert_eq!(open.last().map(|(key, _)| *key), Some(task), "in its place");
+}
+
+// RC-OVERLAY-3.2: Tab cycles through the controls of a dialog; the dialog itself, which held focus
+// while it opened, is no stop.
+#[test]
+fn tab_stops_at_the_controls_of_a_dialog_only() {
+    let mut harness = harness(true, |ui, open| {
+        let _ = Dialog::new("d")
+            .title("Title")
+            .primary_action(DialogAction::new("Save"))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.add(Button::new("Body"));
+            });
+    });
+    let mut stops = Vec::new();
+    for _ in 0..5 {
+        stops.push(focused_label(&harness).unwrap_or_default());
+        press(&mut harness, Key::Tab);
+    }
+    assert_eq!(stops, ["Body", "Cancel", "Save", "Body", "Cancel"]);
+}
+
+// RC-OVERLAY-3.2: a dialog without controls, or that starts on itself, keeps the keyboard.
+#[test]
+fn a_dialog_without_controls_keeps_the_keyboard() {
+    let mut harness = harness(true, |ui, open| {
+        ui.add(Button::new("Page"));
+        let _ = Dialog::new("d")
+            .title("Title")
+            .cancel_action(None)
+            .initial_focus(DialogFocus::Dialog)
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Nothing to press");
+            });
+    });
+    for _ in 0..3 {
+        assert_eq!(focused_label(&harness).as_deref(), Some("Title"));
+        press(&mut harness, Key::Tab);
+    }
+    press(&mut harness, Key::Escape);
+    assert!(!*harness.state(), "Escape still closes it");
+}
+
+// RC-HOVER-CARD-1.4: Tab goes from a name whose card is open to the next control of the page.
+#[test]
+fn tab_passes_an_open_hover_card_by() {
+    let mut harness = harness((), |ui, ()| {
+        let trigger = ui.add(Button::new("Ada"));
+        let _ = rusty_components::HoverCard::new("c")
+            .delay(0)
+            .label("Ada Lovelace")
+            .show(&trigger, |ui| ui.label("About Ada"));
+        ui.add(Button::new("Next"));
+    });
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "About Ada"), "the card is open");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ada"));
+    press(&mut harness, Key::Tab);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Next"));
+}
+
+/// Two names with a card each, side by side.
+fn two_cards() -> Harness<'static, ()> {
+    harness((), |ui, ()| {
+        // Side by side, the first name's card under it stays clear of the second.
+        ui.horizontal(|ui| {
+            for name in ["Ana", "Ben"] {
+                let trigger = ui.add(Button::new(name));
+                let _ = rusty_components::HoverCard::new("c")
+                    .delay(0)
+                    .show(&trigger, |ui| ui.label(format!("About {name}")));
+                ui.add_space(100.0);
+            }
+        });
+    })
+}
+
+// RC-HOVER-CARD-1.2: with the keyboard on one name and the pointer on another, one card is open.
+#[test]
+fn a_second_card_closes_the_first() {
+    let mut harness = two_cards();
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "About Ana"));
+    let ben = harness.rect_of(Role::Button, "Ben").center();
+    harness.event(egui::Event::PointerMoved(ben));
+    for _ in 0..20 {
+        harness.step();
+    }
+    assert!(shown(&harness, "About Ben"));
+    assert!(!shown(&harness, "About Ana"), "the first gave way");
+}
+
+// RC-HOVER-CARD-2.2: an offset counts whether it is set before or after the arrow.
+#[test]
+fn a_hover_card_keeps_its_offset_with_an_arrow() {
+    let top = |build: fn(rusty_components::HoverCard) -> rusty_components::HoverCard| {
+        let mut harness = harness((), move |ui, ()| {
+            let trigger = ui.add(Button::new("Ada"));
+            let _ = build(rusty_components::HoverCard::new("c").held(true))
+                .show(&trigger, |ui| ui.label("About Ada"));
+        });
+        harness.run_steps(3);
+        crate::drawing::painted_text(&harness, "About Ada")
+            .rect
+            .top()
+    };
+    let before = top(|card| card.offset(24.0).show_arrow(true));
+    let after = top(|card| card.show_arrow(true).offset(24.0));
+    assert_eq!(before, after);
+    assert_eq!(top(|card| card.offset(f32::NAN)), top(|card| card));
+}
+
+// RC-TOAST-1.4: `clear` takes every toast out at once and reports none.
+#[test]
+fn clearing_the_toasts_reports_none() {
+    let queue = ToastQueue::new();
+    for text in ["One", "Two"] {
+        queue.add(ToastContent::new(text), ToastOptions::default());
+    }
+    queue.clear();
+    assert_eq!(queue.toasts().len(), 0);
+    assert_eq!(queue.take_closed(), Vec::new());
+}
+
+// RC-LOADING-1.3: the hint and the step stand on one line.
+#[test]
+fn a_loading_hint_stands_beside_its_step() {
+    let harness = harness((), |ui, ()| {
+        ui.add(LoadingCard::new().hint("contacts.csv").step(2, 3));
+    });
+    let hint = harness.get_by_label("contacts.csv").rect();
+    let step = harness.get_by_label("2 of 3").rect();
+    assert!(
+        (hint.center().y - step.center().y).abs() < 1.0,
+        "{hint:?} beside {step:?}"
+    );
+}
+
+// RC-DIALOG-6.1: in a text of several lines Control+Enter belongs to the text, read-only too, so
+// the dialog stays as it is; from a text of one line it runs the primary action.
+#[test]
+fn control_enter_in_a_text_of_several_lines_runs_no_action() {
+    type Draw = fn(&mut egui::Ui, &mut String);
+    let editors: [(&str, Role, bool, Draw); 5] = [
+        ("input", Role::TextInput, true, |ui, text| {
+            ui.add(Input::new(text).label("Note"));
+        }),
+        ("textarea", Role::MultilineTextInput, false, |ui, text| {
+            ui.add(rusty_components::Textarea::new(text).label("Note"));
+        }),
+        ("read-only", Role::MultilineTextInput, false, |ui, text| {
+            ui.add(
+                rusty_components::Textarea::new(text)
+                    .label("Note")
+                    .read_only(true),
+            );
+        }),
+        ("field", Role::MultilineTextInput, false, |ui, text| {
+            let _ = rusty_components::TextField::new("Note", text)
+                .multiline(true)
+                .show(ui);
+        }),
+        ("group", Role::MultilineTextInput, false, |ui, text| {
+            ui.add(rusty_components::InputGroup::textarea(text).label("Note"));
+        }),
+    ];
+    for (name, role, runs, draw) in editors {
+        let mut harness = harness((String::new(), 0_u32), move |ui, (text, actions)| {
+            let shown = Dialog::new("d")
+                .title("Edit")
+                .primary_action(DialogAction::new("Save"))
+                .show(ui.ctx(), &mut true, |ui, _| draw(ui, text));
+            *actions += u32::from(shown.action.is_some());
+        });
+        harness.run_steps(PASSES);
+        harness.click(role, "Note").run_steps(PASSES);
+        harness
+            .press_with(egui::Modifiers::COMMAND, Key::Enter)
+            .run_steps(PASSES);
+        assert_eq!(harness.state().1, u32::from(runs), "{name}");
+    }
+}
+
+// RC-DIALOG-6.1: the editors that draw their own text keep the chord as well.
+#[cfg(feature = "full")]
+#[test]
+fn control_enter_in_an_editor_runs_no_action() {
+    for rich in [false, true] {
+        let start = (
+            String::new(),
+            rusty_components::RichTextDocument::default(),
+            0_u32,
+        );
+        let mut harness = harness(start, move |ui, (text, document, actions)| {
+            let shown = Dialog::new("d")
+                .title("Edit")
+                .primary_action(DialogAction::new("Save"))
+                .show(ui.ctx(), &mut true, |ui, _| {
+                    if rich {
+                        let _ = rusty_components::RichTextEditor::new("Note", document).show(ui);
+                    } else {
+                        let _ = rusty_components::CodeEditor::new(text)
+                            .label("Note")
+                            .show(ui);
+                    }
+                });
+            *actions += u32::from(shown.action.is_some());
+        });
+        harness.run_steps(PASSES);
+        harness
+            .click(Role::MultilineTextInput, "Note")
+            .run_steps(PASSES);
+        harness
+            .press_with(egui::Modifiers::COMMAND, Key::Enter)
+            .run_steps(PASSES);
+        assert_eq!(harness.state().2, 0, "rich: {rich}");
+    }
+}
+
+// RC-HOVER-CARD-1.1: Tab from the trigger moves into the open card, through its controls.
+#[test]
+fn tab_from_the_trigger_moves_into_an_open_hover_card() {
+    let mut harness = harness((), |ui, ()| {
+        let trigger = ui.add(Button::new("Ada"));
+        let _ = rusty_components::HoverCard::new("c")
+            .delay(0)
+            .label("Ada Lovelace")
+            .show(&trigger, |ui| ui.add(Button::new("Write to Ada")));
+        ui.add(Button::new("Next"));
+    });
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "Write to Ada"), "the card is open");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ada"));
+    let mut stops = Vec::new();
+    while stops.last().is_none_or(|stop| stop != "Write to Ada") && stops.len() < 3 {
+        press(&mut harness, Key::Tab);
+        stops.extend(focused_label(&harness));
+    }
+    assert_eq!(stops.last().map(String::as_str), Some("Write to Ada"));
+    assert!(!stops.iter().any(|stop| stop == "Next"), "{stops:?}");
 }

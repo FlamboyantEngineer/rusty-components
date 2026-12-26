@@ -5,10 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::PickerOption;
-use crate::{
-    TreeNode,
-    text_match::{MatchOptions, normalize_match_text},
-};
+use crate::{TreeNode, text_match::text_filter};
 
 /// How a tree select reads a chosen node (`valueDisplay`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -166,17 +163,7 @@ impl<'n> TreeIndex<'n> {
     /// filtering, the nodes whose label holds every word, with their ancestors and descendants,
     /// all expanded.
     pub(crate) fn visible(&self, expanded: &[String], filter: &str) -> Vec<(usize, bool)> {
-        let words: Vec<String> = normalize_match_text(
-            filter.trim(),
-            MatchOptions {
-                ignore_accents: true,
-                ..MatchOptions::default()
-            },
-        )
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-        if words.is_empty() {
+        let Some(holds) = text_filter(filter) else {
             let mut out = Vec::new();
             let mut stack: Vec<usize> = self
                 .nodes
@@ -195,15 +182,10 @@ impl<'n> TreeIndex<'n> {
                 }
             }
             return out;
-        }
-        let options = MatchOptions {
-            ignore_accents: true,
-            ..MatchOptions::default()
         };
         let mut shown = vec![false; self.nodes.len()];
         for (at, node) in self.nodes.iter().enumerate() {
-            let label = normalize_match_text(&node.node.label, options);
-            if words.iter().all(|word| label.contains(word.as_str())) {
+            if holds(&node.node.label) {
                 for inner in self.subtree(at).into_iter().chain(self.ancestors(at)) {
                     if let Some(flag) = shown.get_mut(inner) {
                         *flag = true;

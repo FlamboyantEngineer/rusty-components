@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, Context, Galley, Id, Order, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    Color32, Context, FontId, Galley, Id, Order, Rect, Response, Sense, Stroke, Ui, WidgetInfo,
+    accesskit::Role, epaint::text::FontsView, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -18,11 +18,19 @@ use crate::common::part::slice_part;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Placement, PlacementAlign,
-    common::{press::pressed_within, setters},
+    common::{memory, press::pressed_within, setters},
+    list_view::AUTO_VIRTUALIZE_ROWS,
     overlay::{Float, height_left},
-    picker::popup_frame,
+    picker::{popup_frame, window::RowWindow},
     strings,
 };
+
+/// The listbox's `max-height: 240px`.
+const MAX_HEIGHT: f32 = 240.0;
+/// A group heading's `padding: 4px 6px 2px`, above and below its text.
+const HEADING_PADDING: f32 = 6.0;
+/// The room above the heading of a later group.
+const GROUP_GAP: f32 = 4.0;
 
 /// A completion a text control or an editor offers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -178,14 +186,14 @@ pub(crate) struct ListKeys {
 
 #[cfg(any(feature = "code", feature = "rich-text"))]
 impl ListKeys {
-    /// Takes the open list's keys out of this frame's input; keys an input method owns are left
-    /// alone.
+    /// Takes the open list's keys out of this frame's input; keys an input method owns and keys
+    /// pressed with a modifier are left alone.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "egui's keys: only the named ones act here, and egui adds more"
     )]
     pub(crate) fn take(ui: &Ui) -> Self {
-        use egui::{Event, Key, Modifiers};
+        use egui::{Event, Key};
         let mut keys = Self::default();
         ui.input_mut(|input| {
             let composing = input
@@ -195,39 +203,34 @@ impl ListKeys {
             if composing {
                 return;
             }
-            for event in &input.events {
-                if let Event::Key {
+            input.events.retain(|event| {
+                let Event::Key {
                     key,
                     pressed: true,
                     modifiers,
                     ..
                 } = event
-                    && modifiers.is_none()
-                {
-                    match key {
-                        Key::ArrowDown => keys.step += 1,
-                        Key::ArrowUp => keys.step -= 1,
-                        Key::Enter | Key::Tab => {
-                            keys.choose = true;
-                            #[cfg(feature = "conversation")]
-                            {
-                                keys.enter = *key == Key::Enter;
-                            }
-                        }
-                        Key::Escape => keys.dismiss = true,
-                        _ => {}
-                    }
+                else {
+                    return true;
+                };
+                if !modifiers.is_none() {
+                    return true;
                 }
-            }
-            for key in [
-                Key::ArrowDown,
-                Key::ArrowUp,
-                Key::Enter,
-                Key::Tab,
-                Key::Escape,
-            ] {
-                while input.consume_key(Modifiers::NONE, key) {}
-            }
+                match key {
+                    Key::ArrowDown => keys.step += 1,
+                    Key::ArrowUp => keys.step -= 1,
+                    Key::Enter | Key::Tab => {
+                        keys.choose = true;
+                        #[cfg(feature = "conversation")]
+                        {
+                            keys.enter = *key == Key::Enter;
+                        }
+                    }
+                    Key::Escape => keys.dismiss = true,
+                    _ => return true,
+                }
+                false
+            });
         });
         keys
     }
@@ -332,7 +335,11 @@ impl<'a> CompletionList<'a> {
             return None;
         }
         let theme = Theme::of_ctx(ctx);
-        let look = Look::of(ctx, &theme, self.items);
+        let look = if self.items.len() > AUTO_VIRTUALIZE_ROWS {
+            Look::kept(ctx, &theme, self.id.with("widths"), self.items)
+        } else {
+            Look::of(ctx, &theme, self.items)
+        };
         // `width: max-content; min-width: 120px; max-width: min(420px, 100vw - 16px)`.
         let room = ctx.content_rect().width() - 16.0;
         // The documentation and footer lines count towards the content's width:
@@ -407,9 +414,12 @@ impl<'a> CompletionList<'a> {
             .inner_margin(egui::Margin::symmetric(9, 6))
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(text)
-                        .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        theme,
+                        text,
+                        theme.font(theme.tokens.font_size_md, Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             })
             .response;
@@ -423,149 +433,256 @@ impl<'a> CompletionList<'a> {
         let mut hovered = None;
         let mut action = None;
         let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
+        let members = crate::common::access::Members::of(ui);
         let scroll = egui::ScrollArea::vertical()
             .id_salt(self.id.with("scroll"))
-            .max_height(height_left(ui).min(240.0))
+            .max_height(height_left(ui).min(MAX_HEIGHT))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 egui::Frame::new()
                     .inner_margin(egui::Margin::same(3))
                     .show(ui, |ui| {
-                        let mut group: Option<&str> = None;
-                        for (index, item) in self.items.iter().enumerate() {
-                            if item.group.as_deref() != group {
-                                group = item.group.as_deref();
-                                if let Some(heading) = group {
-                                    group_heading(ui, theme, heading, index > 0);
-                                }
-                            }
+                        let mut option = |ui: &mut Ui, index: usize| {
+                            let response = self.option(ui, theme, look, index)?;
                             let active = self.active == Some(index);
-                            let response = option_row(ui, theme, look, item, index, active);
-                            let response = ui.interact(
-                                response,
-                                completion_option_id(self.id, index),
-                                Sense::CLICK,
-                            );
-                            let name = match &item.description {
-                                Some(description) => format!("{} {description}", item.label),
-                                None => item.label.clone(),
-                            };
-                            response.describe(&|| {
-                                WidgetInfo::labeled(Role::ListBoxOption, true, &name)
-                            });
-                            accesskit_node(ui.ctx(), response.id, &mut |node| {
-                                node.set_selected(active);
-                            });
                             if response.hovered() && moved && !active {
                                 hovered = Some(index);
                             }
                             if response.clicked() {
                                 action = Some(index);
                             }
-                            if active && self.scroll_to_active {
+                            Some(response)
+                        };
+                        let entries = self.entries();
+                        let mut entry = |ui: &mut Ui, index: usize| match entries.get(index)? {
+                            Entry::Heading { text, spaced } => {
+                                group_heading(ui, theme, text, *spaced);
+                                None
+                            }
+                            Entry::Option(index) => option(ui, *index),
+                        };
+                        if self.items.len() > AUTO_VIRTUALIZE_ROWS {
+                            self.near_entries(ui, theme, look, &entries, &mut entry);
+                            return;
+                        }
+                        for index in 0..entries.len() {
+                            let response = entry(ui, index);
+                            let at = entries.get(index).and_then(Entry::option);
+                            if let Some(response) = response
+                                && self.scroll_to_active
+                                && self.active == at
+                            {
                                 ui.scroll_to_rect(response.rect, None);
                             }
                         }
                     });
             });
         let label = self.label.unwrap_or(strings::SUGGESTIONS).to_owned();
+        let listbox = ui.interact(scroll.inner_rect, self.id, Sense::hover());
         accesskit_node(ui.ctx(), self.id, &mut |node| {
             node.set_role(Role::ListBox);
+            node.set_size_of_set(self.items.len());
             node.set_label(label.as_str());
         });
-        ui.interact(scroll.inner_rect, self.id, Sense::hover());
+        members.join(&listbox);
         (hovered, action)
+    }
+
+    /// The options in order, each group's under its heading (RC-COMPLETION-LIST-1.6).
+    fn entries(&self) -> Vec<Entry<'a>> {
+        let mut entries = Vec::with_capacity(self.items.len());
+        let mut group: Option<&str> = None;
+        for (index, item) in self.items.iter().enumerate() {
+            if item.group.as_deref() != group {
+                group = item.group.as_deref();
+                let spaced = index > 0;
+                entries.extend(group.map(|text| Entry::Heading { text, spaced }));
+            }
+            entries.push(Entry::Option(index));
+        }
+        entries
+    }
+
+    /// Draws the entries near the view and the active option (RC-COMPLETION-LIST-1.7).
+    fn near_entries(
+        &self,
+        ui: &mut Ui,
+        theme: &Theme,
+        look: &Look,
+        entries: &[Entry<'_>],
+        draw: &mut dyn FnMut(&mut Ui, usize) -> Option<Response>,
+    ) {
+        let at = self
+            .active
+            .and_then(|active| (entries.iter()).position(|entry| entry.option() == Some(active)));
+        let window = RowWindow {
+            id: self.id.with("heights"),
+            key: egui::util::hash((look.key, ui.available_width().to_bits())),
+            gap: 0.0,
+            reach: MAX_HEIGHT,
+            at,
+            scroll: self.scroll_to_active,
+        };
+        let guess = |ui: &Ui| {
+            let heading = theme.font(theme.tokens.font_size_xs, Weight::Strong);
+            let heading = ui.fonts_mut(|fonts| fonts.row_height(&heading)) + HEADING_PADDING;
+            let height = |entry: &Entry<'_>| match entry {
+                Entry::Heading { spaced, .. } => heading + if *spaced { GROUP_GAP } else { 0.0 },
+                Entry::Option(_) => theme.tokens.control_height_xs,
+            };
+            entries.iter().map(height).collect()
+        };
+        window.show(ui, &guess, draw);
+    }
+
+    /// Draws option `index`, named by its label and description.
+    fn option(&self, ui: &mut Ui, theme: &Theme, look: &Look, index: usize) -> Option<Response> {
+        let item = self.items.get(index)?;
+        let active = self.active == Some(index);
+        let rect = option_row(ui, theme, look, item, active);
+        let response = ui.interact(rect, completion_option_id(self.id, index), Sense::CLICK);
+        let name = match &item.description {
+            Some(description) => format!("{} {description}", item.label),
+            None => item.label.clone(),
+        };
+        response.describe(&|| WidgetInfo::labeled(Role::ListBoxOption, true, &name));
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_selected(active);
+            node.set_position_in_set(index);
+        });
+        Some(response)
     }
 }
 
-/// The laid-out columns of a list: each item's kind tag, label and description, and the widths
-/// the columns take.
+/// One line of the list.
+enum Entry<'a> {
+    /// A group's heading, `spaced` from the options before it.
+    Heading { text: &'a str, spaced: bool },
+    /// The option of this index.
+    Option(usize),
+}
+
+impl Entry<'_> {
+    fn option(&self) -> Option<usize> {
+        match self {
+            Self::Option(index) => Some(*index),
+            Self::Heading { .. } => None,
+        }
+    }
+}
+
+/// The widths the kind, label and description columns of a list take.
+#[derive(Clone, Copy)]
 struct Look {
-    rows: Vec<RowLook>,
+    /// Tells the items and the type they were measured in from others, in a list kept by
+    /// [`Look::kept`].
+    key: u64,
     kind_width: f32,
     label_width: f32,
     description_width: f32,
     width: f32,
 }
 
+/// The laid-out columns of an item: its kind tag, label and description.
 struct RowLook {
     kind: Option<(Arc<Galley>, Color32)>,
     label: Arc<Galley>,
     description: Option<Arc<Galley>>,
 }
 
+/// The fonts of the kind, label and description columns.
+struct ColumnFonts {
+    tag: FontId,
+    label: FontId,
+    small: FontId,
+    /// `.ui-completion-list__description { max-width: 12em }`.
+    description_max: f32,
+}
+
+impl ColumnFonts {
+    fn of(theme: &Theme) -> Self {
+        let tokens = &theme.tokens;
+        Self {
+            tag: theme.font(tokens.font_size_2xs, Weight::Medium),
+            label: theme.font(tokens.font_size_md, Weight::Regular),
+            small: theme.font(tokens.font_size_sm, Weight::Regular),
+            description_max: 12.0 * tokens.font_size_sm,
+        }
+    }
+
+    fn row(&self, fonts: &mut FontsView<'_>, theme: &Theme, item: &Completion) -> RowLook {
+        RowLook {
+            kind: item.kind.as_ref().map(|kind| {
+                let tag = fonts.layout_no_wrap(kind.clone(), self.tag.clone(), theme.text());
+                (tag, kind_color(theme, kind))
+            }),
+            label: fonts.layout_no_wrap(item.label.clone(), self.label.clone(), theme.text()),
+            description: item.description.as_ref().map(|text| {
+                let mut job = egui::text::LayoutJob::simple_singleline(
+                    text.clone(),
+                    self.small.clone(),
+                    theme.muted(),
+                );
+                job.wrap = egui::text::TextWrapping::truncate_at_width(self.description_max);
+                fonts.layout_job(job)
+            }),
+        }
+    }
+}
+
 impl Look {
     fn of(ctx: &Context, theme: &Theme, items: &[&Completion]) -> Self {
-        let tokens = &theme.tokens;
-        let label_font = theme.font(tokens.font_size_md, Weight::Regular);
-        let small = theme.font(tokens.font_size_sm, Weight::Regular);
-        let tag = theme.font(tokens.font_size_2xs, Weight::Medium);
-        // `.ui-completion-list__description { max-width: 12em }`.
-        let description_max = 12.0 * tokens.font_size_sm;
-        let rows: Vec<RowLook> = ctx.fonts_mut(|fonts| {
-            items
-                .iter()
-                .map(|item| RowLook {
-                    kind: item.kind.as_ref().map(|kind| {
-                        let color = kind_color(theme, kind);
-                        (
-                            fonts.layout_no_wrap(kind.clone(), tag.clone(), color),
-                            color,
-                        )
-                    }),
-                    label: fonts.layout_no_wrap(
-                        item.label.clone(),
-                        label_font.clone(),
-                        theme.text(),
-                    ),
-                    description: item.description.as_ref().map(|text| {
-                        let mut job = egui::text::LayoutJob::simple_singleline(
-                            text.clone(),
-                            small.clone(),
-                            theme.muted(),
-                        );
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(description_max);
-                        fonts.layout_job(job)
-                    }),
-                })
-                .collect()
+        let columns = ColumnFonts::of(theme);
+        let (mut kind_width, mut label_width, mut description_width) = (0.0_f32, 0.0_f32, 0.0_f32);
+        ctx.fonts_mut(|fonts| {
+            for item in items {
+                let row = columns.row(fonts, theme, item);
+                label_width = label_width.max(row.label.size().x);
+                // `.ui-completion-list__option[data-kind]::before { padding: 0 4px;
+                // margin-inline-end: 6px }`.
+                if let Some((tag, _)) = &row.kind {
+                    kind_width = kind_width.max(tag.size().x + 8.0 + 6.0);
+                }
+                // `.ui-completion-list__description { margin-inline-start: 12px }`.
+                if let Some(description) = &row.description {
+                    description_width = description_width.max(description.size().x + 12.0);
+                }
+            }
         });
-        // `.ui-completion-list__option[data-kind]::before { padding: 0 4px; margin-inline-end:
-        // 6px }`; `.ui-completion-list__description { margin-inline-start: 12px }`.
-        let kind_width = rows
-            .iter()
-            .filter_map(|row| {
-                row.kind
-                    .as_ref()
-                    .map(|(galley, _)| galley.size().x + 8.0 + 6.0)
-            })
-            .fold(0.0, f32::max);
-        let label_width = rows
-            .iter()
-            .map(|row| row.label.size().x)
-            .fold(0.0, f32::max);
-        let description_width = rows
-            .iter()
-            .filter_map(|row| {
-                row.description
-                    .as_ref()
-                    .map(|galley| galley.size().x + 12.0)
-            })
-            .fold(0.0, f32::max);
         // The listbox's `padding: 3px` and the option's `padding: 2px 6px` on both sides.
         let width = kind_width + label_width + description_width + 2.0 * (3.0 + 6.0) + 2.0;
         Self {
-            rows,
+            key: 0,
             kind_width,
             label_width,
             description_width,
             width,
         }
     }
+
+    /// [`Look::of`] measured once for the same items in the same type while the list is open.
+    fn kept(ctx: &Context, theme: &Theme, id: Id, items: &[&Completion]) -> Self {
+        let columns = ColumnFonts::of(theme);
+        let texts = |item: &&Completion| {
+            egui::util::hash((&item.label, &item.kind, &item.description, &item.group))
+        };
+        let key = egui::util::hash((
+            [&columns.tag, &columns.label, &columns.small],
+            ctx.pixels_per_point().to_bits(),
+            items.iter().map(texts).collect::<Vec<u64>>(),
+        ));
+        let kept = memory::recall_drawn(ctx, id).filter(|kept: &Self| kept.key == key);
+        let look = kept.unwrap_or_else(|| Self {
+            key,
+            ..Self::of(ctx, theme, items)
+        });
+        memory::keep_drawn(ctx, id, look);
+        look
+    }
 }
 
-/// The tone of a kind's tag: keywords, functions, fields, values and people each in their own
-/// category color, others muted.
+/// The color a kind's tag is tinted with, under a word in the text color: keywords, functions,
+/// fields, values and people each in their own category color, others muted.
 fn kind_color(theme: &Theme, kind: &str) -> Color32 {
     let tokens = &theme.tokens;
     match kind {
@@ -580,29 +697,19 @@ fn kind_color(theme: &Theme, kind: &str) -> Color32 {
 
 /// One option: `min-height: var(--ref-control-height-xs); padding: 2px 6px`, the kind tag, the
 /// label and the description on one line, the active one on the selected fill.
-fn option_row(
-    ui: &mut Ui,
-    theme: &Theme,
-    look: &Look,
-    item: &Completion,
-    index: usize,
-    active: bool,
-) -> Rect {
+fn option_row(ui: &mut Ui, theme: &Theme, look: &Look, item: &Completion, active: bool) -> Rect {
     let tokens = &theme.tokens;
-    let Some(row) = look.rows.get(index) else {
-        return Rect::NOTHING;
-    };
+    let row = ui.fonts_mut(|fonts| ColumnFonts::of(theme).row(fonts, theme, item));
     let width = ui.available_width();
     let label_room = (width - 12.0 - look.kind_width - look.description_width)
         .max(look.label_width.min(8.0 * tokens.font_size_md));
     let label = if row.label.size().x > label_room {
-        let mut job = egui::text::LayoutJob::simple(
+        let job = egui::text::LayoutJob::simple(
             item.label.clone(),
             theme.font(tokens.font_size_md, Weight::Regular),
             theme.text(),
             label_room,
         );
-        job.wrap.break_anywhere = true;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     } else {
         row.label.clone()
@@ -633,7 +740,11 @@ fn option_row(
             rusty_theme::radius(tokens.radius_xs),
             theme.tint(*color, tokens.tint),
         );
-        painter.galley(tag_rect.center() - tag.size() / 2.0, tag.clone(), *color);
+        painter.galley(
+            tag_rect.center() - tag.size() / 2.0,
+            tag.clone(),
+            theme.text(),
+        );
     }
     x += look.kind_width;
     painter.galley(pos2(x, top), label, theme.text());
@@ -655,12 +766,12 @@ fn option_row(
 /// after an earlier group.
 fn group_heading(ui: &mut Ui, theme: &Theme, text: &str, after_group: bool) {
     if after_group {
-        ui.add_space(4.0);
+        ui.add_space(GROUP_GAP);
     }
     let font = theme.font(theme.tokens.font_size_xs, Weight::Strong);
     let galley = ui.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font, theme.muted()));
     let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), galley.size().y + 6.0),
+        vec2(ui.available_width(), galley.size().y + HEADING_PADDING),
         Sense::hover(),
     );
     ui.painter().galley(

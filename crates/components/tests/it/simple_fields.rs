@@ -117,6 +117,7 @@ fn inline_escape_cancels() {
     harness.press(Key::Escape).run();
     assert_eq!(harness.state().cancels, 1);
     assert!(!harness.state().dirty);
+    assert!(harness.has_focus(Role::TextInput, "Caption"));
     harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits.len(), 0, "nothing commits");
 }
@@ -236,9 +237,8 @@ fn search_box_locks_when_read_only_or_disabled() {
         let input = harness.get_by_role_and_label(Role::SearchInput, "Search files");
         input.click();
         harness.run();
-        harness
-            .type_in(Role::SearchInput, "Search files", "s")
-            .run();
+        harness.event(egui::Event::Text("s".to_owned()));
+        harness.run();
         assert_eq!(harness.state().0, "report");
     }
 }
@@ -1473,4 +1473,61 @@ fn a_disabled_fields_group_says_so() {
             assert_eq!(group.accesskit_node().is_disabled(), !enabled, "{name}");
         }
     }
+}
+
+// RC-INLINE-TEXT-FIELD-1.1: the text starts inside the frame: a 1 px border and 4 px of padding
+// before it, 2 px above.
+#[test]
+fn an_inline_text_field_keeps_its_padding() {
+    let mut harness = inline_harness("lake");
+    harness.run();
+    let field = harness
+        .get_by_role_and_label(Role::TextInput, "Caption")
+        .rect();
+    let text = super::drawing::painted_text(&harness, "lake").rect;
+    assert!(
+        (text.min.x - field.min.x - 5.0).abs() < 0.5,
+        "{text} in {field}"
+    );
+    assert!(
+        (text.center().y - field.center().y).abs() <= 1.0,
+        "{text} in {field}"
+    );
+}
+
+// RC-BOOLEAN-FIELD-1.1: in segments or a dropdown, No is an answer to a required question.
+#[test]
+fn no_answers_a_required_field_that_offers_both() {
+    for variant in [BooleanVariant::Segmented, BooleanVariant::Dropdown] {
+        let mut harness = boolean_harness(Some(false), move |field| {
+            field.variant(variant).required(true)
+        });
+        harness.run();
+        assert_eq!(
+            harness.state().status,
+            ValidationStatus::Valid,
+            "{variant:?}"
+        );
+    }
+}
+
+// RC-RATING-FIELD-2.2: an arrow that points past the lowest or highest rating picks it, where
+// nothing or another rating was picked.
+#[test]
+fn an_arrow_past_the_end_picks_the_focused_rating() {
+    let picked = |max: f64, key: Key| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, value: &mut Option<f64>| {
+                let _ = RatingField::new("Stars", value).max_value(max).show(ui);
+            },
+            None,
+        );
+        harness.press(Key::Tab).run();
+        harness.press(key).run();
+        *harness.state()
+    };
+    assert_eq!(picked(5.0, Key::ArrowLeft), Some(1.0));
+    assert_eq!(picked(5.0, Key::ArrowDown), Some(1.0));
+    assert_eq!(picked(5.0, Key::ArrowRight), Some(2.0));
+    assert_eq!(picked(1.0, Key::ArrowRight), Some(1.0));
 }

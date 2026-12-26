@@ -92,26 +92,26 @@ impl<'a> InlineTextField<'a> {
         /// Shows the text without letting it change; nothing commits or cancels
         /// (RC-INLINE-TEXT-FIELD-1.6).
         read_only(read_only: bool) = read_only;
-    }
-
-    /// The width; the space available by default (`width: 100%`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
-    /// Names the draft's kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// The width; the space available by default (`width: 100%`).
+        width(width: f32) = crate::layout::bound(width);
+        /// Names the draft's kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> InlineTextFieldResponse {
+        if ui.is_enabled() {
+            return self.show_inner(ui);
+        }
+        crate::common::undimmed(ui, |ui| self.show_inner(ui))
+    }
+
+    fn show_inner(mut self, ui: &mut Ui) -> InlineTextFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let theme = Theme::of(ui);
-        let salt = self
-            .id_salt
-            .unwrap_or_else(|| IdSalt::new(("inline-text-field", &self.label)));
+        let salt = self.id_salt.unwrap_or_else(|| {
+            crate::common::memory::own_salt(ui, ("inline-text-field", &self.label))
+        });
         let id = ui.make_persistent_id(salt);
         let memory_id = id.with("draft");
         let mut draft: Draft = crate::common::memory::recall_settled(ui.ctx(), memory_id)
@@ -157,7 +157,11 @@ impl<'a> InlineTextField<'a> {
         let before = draft.text.clone();
         let background = ui.painter().add(egui::Shape::Noop);
         let look = BareText {
-            color: Some(theme.text()),
+            color: Some(if ui.is_enabled() {
+                theme.text()
+            } else {
+                theme.muted()
+            }),
             placeholder: self.placeholder.as_deref(),
             margin: Margin::symmetric(5, 3),
             min_size: vec2(width, line + 6.0),

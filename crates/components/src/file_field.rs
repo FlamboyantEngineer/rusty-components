@@ -3,14 +3,14 @@
 
 use std::collections::HashMap;
 
-use egui::{Align, Layout, Margin, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
+use egui::{Align, Layout, Margin, Stroke, Ui, UiBuilder, Vec2, WidgetInfo};
 use rusty_theme::{Size, Theme};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::{
-    Button, FileRejection, FileUpload, FileUploadItem, FileUploadVariant, FileVerdict, Glyph,
-    Issue, MultipleFileBehavior, OfferedFile, PickResponse, Variant,
+    Button, FileRejection, FileUpload, FileUploadItem, FileUploadVariant, FileVerdict, Issue,
+    MultipleFileBehavior, OfferedFile, PickResponse,
     common::setters,
     field_value::{
         Control, FieldOptions, PickRules, Saved, field_option_setters, restore_button,
@@ -167,17 +167,12 @@ impl<'a> FileField<'a> {
 
     field_option_setters!();
 
-    /// The saved files, which the field shows dirty against: added files are marked and
-    /// removed ones listed below with a way back.
-    pub fn committed(mut self, committed: Vec<FileFieldItem>) -> Self {
-        self.committed = Some(Saved(committed));
-        self
-    }
-
-    /// The caller's check of the list.
-    pub fn validate(mut self, validate: impl Fn(&[FileFieldItem]) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+    setters! {
+        /// The saved files, which the field shows dirty against: added files are marked and
+        /// removed ones listed below with a way back.
+        committed(committed: Vec<FileFieldItem>) = Some(Saved(committed));
+        /// The caller's check of the list.
+        validate(validate: impl Fn(&[FileFieldItem]) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// The command: a button (the default) or a drop zone.
@@ -333,7 +328,7 @@ impl<'a> FileField<'a> {
                         .removable(true)
                         .reorderable(reordering)
                         .enabled(state.enabled)
-                        .read_only(options.read_only)
+                        .read_only(state.read_only)
                         .width(ui.available_width())
                         .id_salt(("file-field", &label))
                         .file_actions(|ui, file| {
@@ -364,7 +359,7 @@ impl<'a> FileField<'a> {
                     };
                     upload.name_prefix = Some(label.clone());
                     upload.dashed = !state.enabled;
-                    upload.invalid = state.invalid;
+                    upload.invalid = state.invalid();
                     if let Some(max) = max_files {
                         upload = upload.max_files(max);
                     }
@@ -396,7 +391,7 @@ impl<'a> FileField<'a> {
                     if let (Some(changes), Some(committed)) = (&changes, &committed)
                         && !changes.removed.is_empty()
                     {
-                        let locked = !state.enabled || options.read_only;
+                        let locked = !state.enabled || state.read_only;
                         let restored = removed_files(
                             ui,
                             &changes.removed,
@@ -419,12 +414,13 @@ impl<'a> FileField<'a> {
                     report.selected = shown.selected;
                     report.rejected = shown.rejected;
                     report.read_failure = shown.read_failure;
-                    let name = (!options.read_only).then(|| format!("{label} {command}"));
+                    let name = (!state.read_only).then(|| format!("{label} {command}"));
                     Control {
+                        // The command takes the focus of a restore button that goes.
+                        stop: Some(shown.response.id),
                         response: shown.response,
                         pick,
                         focus_within,
-                        stop: None,
                         name,
                     }
                 })
@@ -476,11 +472,7 @@ fn compare(value: &[FileFieldItem], committed: &[FileFieldItem]) -> Changes {
 /// A held file's download link: the download glyph, named `Download <name>`, opening the file
 /// in a new tab (RC-FILE-FIELD-2.1).
 fn download_link(ui: &mut Ui, item: &FileFieldItem, url: &str) {
-    let link = ui.add(
-        Button::icon(Glyph::ArrowDownTray, strings::download_file(&item.name))
-            .variant(Variant::Ghost)
-            .size(Size::Sm),
-    );
+    let link = ui.add(Button::download(&Theme::of(ui), &item.name));
     accesskit_node(ui.ctx(), link.id, &mut |node| {
         node.set_role(egui::accesskit::Role::Link);
     });
@@ -505,8 +497,8 @@ struct Restored<'r> {
 }
 
 /// The committed files the value no longer holds, below the list in a group titled `Removed
-/// files`: each with its glyph, its struck name, a restore button, its size and its download
-/// link (RC-FILE-FIELD-3.2).
+/// files`: each with its glyph, its struck name, its size, its download link and a restore button
+/// at the row's end (RC-FILE-FIELD-3.2).
 fn removed_files<'r>(
     ui: &mut Ui,
     removed: &'r [FileFieldItem],
@@ -514,6 +506,7 @@ fn removed_files<'r>(
 ) -> Restored<'r> {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
+    let danger = tokens.danger.color();
     let mut restored = None;
     let mut focus_within = false;
     let group = ui.scope_builder(
@@ -522,9 +515,12 @@ fn removed_files<'r>(
             ui.spacing_mut().item_spacing.y = 4.0;
             if !options.hide_label {
                 ui.label(
-                    egui::RichText::new(strings::REMOVED_FILES)
-                        .size(tokens.font_size_sm)
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        &theme,
+                        strings::REMOVED_FILES,
+                        theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             }
             for item in removed {
@@ -539,58 +535,76 @@ fn removed_files<'r>(
                     });
                 let shown = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.set_min_height(Size::Sm.control_height(tokens));
-                        let side = tokens.icon_size_md;
-                        let (icon, _) = ui.allocate_exact_size(vec2(side, 24.0), Sense::hover());
-                        file_glyph(item.mime.as_deref().unwrap_or_default()).paint(
-                            ui.painter(),
-                            egui::Rect::from_center_size(icon.center(), Vec2::splat(side)),
-                            theme.muted(),
-                        );
+                    let row = ui.scope_id().with(("removed-file", &item.id));
+                    let side = tokens.icon_size_lg;
+                    let name = |ui: &mut Ui| {
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(item.name.as_str())
+                                crate::common::rich_body(ui, item.name.as_str())
                                     .strikethrough()
-                                    .color(theme.muted()),
+                                    .color(danger),
                             )
                             .truncate(),
                         );
+                    };
+                    let trail = |ui: &mut Ui| {
+                        // As tall as its buttons, with them or without.
+                        ui.set_min_height(Size::Sm.control_height(tokens));
+                        if let Some(size) = item.size {
+                            ui.label(
+                                crate::common::rich(
+                                    &theme,
+                                    format_bytes(size),
+                                    theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                                )
+                                .color(theme.muted()),
+                            );
+                        }
+                        if let Some(url) = &item.download_url {
+                            download_link(ui, item, url);
+                        }
                         if options.restore {
-                            let button = ui
-                                .add_enabled_ui(options.enabled, |ui| {
-                                    restore_button(
-                                        ui,
-                                        ui.make_persistent_id(("restore-file", &item.id)),
-                                        &item.name,
-                                        options.size,
-                                    )
-                                })
-                                .inner;
+                            let button = crate::common::enabled_ui(ui, options.enabled, |ui| {
+                                restore_button(
+                                    ui,
+                                    ui.make_persistent_id(("restore-file", &item.id)),
+                                    &item.name,
+                                    options.size,
+                                )
+                            })
+                            .inner;
                             crate::focus::watch(&button, options.field);
                             focus_within |= button.has_focus();
                             if button.clicked() {
                                 restored = Some(item);
                             }
                         }
-                        if let Some(size) = item.size {
-                            ui.label(
-                                egui::RichText::new(format_bytes(size))
-                                    .size(tokens.font_size_sm)
-                                    .color(theme.muted()),
-                            );
-                        }
-                        if let Some(url) = &item.download_url {
-                            download_link(ui, item, url);
-                        }
-                    });
+                    };
+                    let gap = 8.0;
+                    let drawn = crate::common::row_with_trail(
+                        ui,
+                        row,
+                        Align::Center,
+                        side,
+                        gap,
+                        name,
+                        trail,
+                    );
+                    let icon = egui::Rect::from_min_size(
+                        egui::pos2(drawn.left(), drawn.center().y - side / 2.0),
+                        Vec2::splat(side),
+                    );
+                    file_glyph(item.mime.as_deref().unwrap_or_default()).paint(
+                        ui.painter(),
+                        icon,
+                        theme.muted(),
+                    );
                 });
                 crate::file_upload::paint_border(
                     ui,
                     shown.response.rect,
                     radius,
-                    Stroke::new(1.0, theme.border()),
+                    Stroke::new(1.0, danger),
                     true,
                 );
             }

@@ -11,7 +11,7 @@ each pane's state in its own data.
   `--ref-surface`, and leaves the rest of that space to the main content, which
   `DockResponse::main` lays out. Its panes are `DockPane`s, in order: an id, a label, an optional
   glyph and count, and whether it is disabled.
-- **1.2** Expanded, a 36 px header holds a strip of tabs, one per pane (glyph, label as given,
+- **1.2** Expanded, a 30 px header holds a strip of small tabs, one per pane (glyph, label as given,
   count capped at `9+` in a subtle badge, the selected tab strong with an accent underline,
   disabled tabs dimmed and refused), over a border line, and the collapse toggle after the strip,
   outside it, so the strip scrolls without it. Tabs that do not fit scroll sideways by wheel or
@@ -24,7 +24,7 @@ each pane's state in its own data.
 - **1.3** Collapsed, the panel is a 40 px rail: the expand toggle, then a toolbar of launchers,
   one per pane, 2 px apart, vertical beside a side edge and horizontal at the bottom. A launcher
   is 32 px across, `--ref-radius-sm`, muted small text that turns `--ref-text` on `--ref-hover`
-  while hovered, holding the pane's glyph, its label and, above zero, its count in a solid badge.
+  while hovered, holding the pane's glyph, its label and, above zero, its count, capped at `9+`, in a solid badge.
   Beside a side edge the launcher reads bottom to top: glyph at the bottom, the label turned a
   quarter, the count upright. It keeps the pane's count tone when collapsed.
 - **1.4** `DockPaneUi` draws the selected pane: an optional row of actions at its top over a line

@@ -19,6 +19,8 @@ const DRAWN_WHOLE: usize = 100;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Extent {
     height: f32,
+    /// How wide the run was once it was drawn, so a bubble keeps the width of its text.
+    width: f32,
     /// How many of the document's keys it used.
     keys: usize,
     /// How many focusable parts it holds.
@@ -117,7 +119,7 @@ pub(super) fn draw_run<'c, 'r>(
         if left_out.get(index) == Some(&true)
             && let Some(&part) = known_parts.get(index)
         {
-            ui.allocate_space(vec2(width, part.height));
+            ui.allocate_space(vec2(part.width, part.height));
             context.next += part.keys;
             context.stops += part.stops;
             parts.push(part);
@@ -127,6 +129,7 @@ pub(super) fn draw_run<'c, 'r>(
         draw(ui, context, index);
         parts.push(Extent {
             height: ui.cursor().top() - top,
+            width: ui.min_rect().right() - ui.max_rect().left(),
             keys: context.next - keys,
             stops: context.stops - stops,
         });

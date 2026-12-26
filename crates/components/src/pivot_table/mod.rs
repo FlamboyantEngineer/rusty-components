@@ -228,7 +228,7 @@ impl<'a, T> PivotTable<'a, T> {
         /// Keeps the header rows in view while the groups scroll (`stickyHeader`).
         sticky_header(sticky: bool) = sticky;
         /// Scrolls the groups past this height, drawing only those in view.
-        max_height(height: f32) = Some(height);
+        max_height(height: f32) = crate::layout::bound(height);
         /// The records are loading: the table says so, and a sort keeps its column meanwhile
         /// (`loadingState`).
         loading(loading: bool) = loading;
@@ -242,7 +242,7 @@ impl<'a, T> PivotTable<'a, T> {
     /// Draws the pivot table and applies the reader's sorting, expanding and layout changes to
     /// `state`.
     pub fn show(self, ui: &mut Ui, state: &mut PivotTableState) -> PivotTableResponse {
-        let id = ui.make_persistent_id(("pivot-table", &self.label));
+        let id = crate::common::memory::own_id(ui, ("pivot-table", &self.label));
         let layout_changed = self.field_chooser && chooser::show(ui, id, self.fields, state);
         // `.ui-pivot-table { gap: 12px }`.
         if self.field_chooser {

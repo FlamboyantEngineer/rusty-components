@@ -2,7 +2,7 @@
 """Anti-slop ratchet: checks that code claims no more than it proves (docs/ANTI-SLOP.md).
 
 The source rules, read from the files without compiling: tests that assert nothing, tests that
-sleep, placeholder comments, commented-out code, module-wide lint suppressions, requirement ids
+sleep or never run, placeholder comments, commented-out code, module-wide lint suppressions, requirement ids
 that no spec defines or no test names, mocking crates and weakened lint tables. Clippy's own lints
 are denied by `python3 tools/clean-build.py lint`. The baseline (tools/anti-slop/baseline.json)
 counts the findings by rule and file.
@@ -18,6 +18,7 @@ Usage:
   ... --accept                                        take the current counts (moved code)
   ... --list RULE                                     print the findings of one rule
 """
+import ast
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -38,6 +39,43 @@ WORKSPACE_ALLOWED = {
                "struct_excessive_bools"},
     "rust": set(),
 }
+
+# The lints the workspace table turns on. One taken out, or turned down, weakens a gate as an
+# `allow` does. A lint new in the table joins this list.
+REQUIRED_LINTS = {
+    "rust": {
+        "meta_variable_misuse", "missing_docs", "redundant_lifetimes",
+        "single_use_lifetimes", "trivial_casts", "trivial_numeric_casts",
+        "unit_bindings", "unsafe_code", "unused_import_braces", "unused_lifetimes",
+        "unused_macro_rules"},
+    "clippy": {
+        "all", "allow_attributes", "allow_attributes_without_reason",
+        "as_pointer_underscore", "as_underscore", "assertions_on_result_states",
+        "cfg_not_test", "cognitive_complexity", "collection_is_never_read",
+        "create_dir", "dbg_macro", "debug_assert_with_mut_call",
+        "disallowed_script_idents", "doc_include_without_cfg", "empty_drop",
+        "empty_enum_variants_with_brackets", "error_impl_error", "exit",
+        "fallible_impl_from", "filetype_is_file", "float_cmp_const",
+        "fn_to_numeric_cast_any", "format_push_string", "get_unwrap", "infinite_loop",
+        "iter_over_hash_type", "large_include_file", "let_underscore_must_use",
+        "literal_string_with_formatting_args", "lossy_float_literal", "map_err_ignore",
+        "mem_forget", "missing_assert_message", "mixed_read_write_in_expression",
+        "needless_collect", "needless_pass_by_ref_mut", "non_zero_suggestions",
+        "path_buf_push_overwrite", "pathbuf_init_then_push", "pedantic",
+        "precedence_bits", "print_stderr", "print_stdout", "rc_mutex",
+        "read_zero_byte_vec", "redundant_clone", "redundant_test_prefix",
+        "rest_pat_in_fully_bound_structs", "same_name_method", "str_to_string",
+        "string_lit_chars_any", "suspicious_operation_groupings", "todo",
+        "trait_duplication_in_bounds", "trivial_regex", "try_err",
+        "undocumented_unsafe_blocks", "unimplemented", "unnecessary_safety_comment",
+        "unnecessary_safety_doc", "unnecessary_self_imports",
+        "unnecessary_struct_initialization", "unneeded_field_pattern",
+        "unused_result_ok", "unwrap_in_result", "use_debug", "verbose_file_reads",
+        "wildcard_enum_match_arm"},
+}
+# The lints the `--lib` stages of tools/clean-build.py deny (its `NO_PANICS`).
+REQUIRED_NO_PANICS = {"expect_used", "indexing_slicing", "panic", "panic_in_result_fn",
+                      "string_slice", "unwrap_used"}
 
 # Crates that replace the code under test with a stand-in. Pass a real host, clock or storage
 # through the widget's own seam instead.
@@ -147,6 +185,14 @@ TEST_FN = re.compile(r"#\[(?:test|tokio::test|kittest::\w+)\]\s*((?:#\[[^\]]*\]\
                      r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)[^{;]*\{")
 
 
+IGNORED = re.compile(r"#\[\s*(?:cfg_attr\s*\([^\]]*?\b)?ignore\b")
+# A suppression over a whole module: inside it, also behind a `cfg_attr`, or on its `mod`.
+MODULE_SUPPRESSION = re.compile(r"#!\[\s*(?:cfg_attr\s*\([^\]]*?\b)?(allow|expect)\s*\(")
+SUPPRESSED_MODULE = re.compile(
+    r"#\[\s*(?:cfg_attr\s*\([^\]]*?\b)?(allow|expect)\s*\([^\]]*\]\s*(?:#\[[^\]]*\]\s*)*"
+    r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)")
+
+
 def is_test_path(rel):
     return "tests" in Path(rel).parts or rel.endswith("_tests.rs") or rel.endswith("/tests.rs")
 
@@ -182,8 +228,14 @@ def scan_sources():
         for m in re.finditer(r"\bthread::sleep\b|\bsleep\(", code):
             if in_tests(m.start()):
                 add("sleep-in-test", line_of(m.start()), "waits on the clock")
-        for m in re.finditer(r"#!\[\s*(allow|expect)\s*\(", code):
+        for m in IGNORED.finditer(code):
+            add("ignored-test", line_of(m.start()), "never runs")
+        for m in MODULE_SUPPRESSION.finditer(code):
             add("module-wide-suppression", line_of(m.start()), f"#![{m.group(1)}(...)]")
+        for m in SUPPRESSED_MODULE.finditer(code):
+            if not in_tests(m.start()) and not re.search(r"\bcfg\([^\]]*\btest\b", m.group()):
+                add("module-wide-suppression", line_of(m.start()),
+                    f"#[{m.group(1)}(...)] mod {m.group(2)}")
 
         for line, comment in comments:
             body = comment.lstrip("/!* ").strip()
@@ -266,17 +318,41 @@ def check_ids(findings, tests_name):
         if rid not in groups and rid not in requirements:
             findings["unknown-requirement-id"].append((rel, line, rid))
     for rid, rel in requirements.items():
-        if rid not in tests_name and rid.rsplit(".", 1)[0] not in tests_name:
+        # The id of its group names no requirement: a test says which of them it proves.
+        if rid not in tests_name:
             findings["requirement-without-test"].append((rel, 0, rid))
+
+
+def no_panics():
+    """The names in the wrapper's `NO_PANICS`, read without running it."""
+    tree = ast.parse((ROOT / "tools" / "clean-build.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "NO_PANICS" for target in node.targets):
+            return set(ast.literal_eval(node.value))
+    return set()
 
 
 def check_manifests(findings):
     root = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
     manifests = [ROOT / "Cargo.toml", *(ROOT / member / "Cargo.toml"
                                         for member in root["workspace"]["members"])]
-    for tool, table in root.get("workspace", {}).get("lints", {}).items():
+    lints = root.get("workspace", {}).get("lints", {})
+    level_of = lambda level: level.get("level") if isinstance(level, dict) else level  # noqa: E731
+    for tool, required in REQUIRED_LINTS.items():
+        for lint in sorted(required):
+            level = level_of(lints.get(tool, {}).get(lint))
+            if level not in ("warn", "deny", "forbid"):
+                findings["weakened-lint"].append(
+                    ("Cargo.toml", 0, f"{tool}::{lint} = {level or 'missing'}"))
+    for lint in sorted(REQUIRED_NO_PANICS - no_panics()):
+        findings["weakened-lint"].append(
+            ("tools/clean-build.py", 0, f"NO_PANICS lacks clippy::{lint}"))
+    for tool, table in lints.items():
         for lint, level in table.items():
-            level = level.get("level") if isinstance(level, dict) else level
+            level = level_of(level)
+            if lint in REQUIRED_LINTS.get(tool, set()):
+                continue  # said above
             if level == "allow" and lint not in WORKSPACE_ALLOWED.get(tool, set()):
                 findings["weakened-lint"].append(("Cargo.toml", 0, f"{tool}::{lint} = allow"))
     for path in manifests[1:]:
@@ -324,7 +400,7 @@ def main(args):
     findings, tests_name = scan_sources()
     check_ids(findings, tests_name)
     check_manifests(findings)
-    rules = {"test-without-assertion", "sleep-in-test", "module-wide-suppression",
+    rules = {"test-without-assertion", "ignored-test", "sleep-in-test", "module-wide-suppression",
              "commented-out-code", "placeholder-comment", "unknown-requirement-id",
              "requirement-without-test", "weakened-lint", "mocking-crate"}
     if listing:

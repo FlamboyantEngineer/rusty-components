@@ -15,7 +15,6 @@ use crate::fit::one_line;
 use crate::{
     Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
     common::{
-        focus_within,
         memory::{keep_drawn, recall_drawn},
         reorder::{RowDrag, alt_step, drop_line, row_under_pointer},
     },
@@ -117,9 +116,10 @@ pub(super) fn show(
                     }
                 }
                 let row = ui
-                    .push_id(id.with(("file", &file.id)), |ui| {
-                        row(ui, file, options, memory)
-                    })
+                    .scope_builder(
+                        crate::common::keyed(ui, id.with(("file", &file.id))),
+                        |ui| row(ui, file, options, memory),
+                    )
                     .inner;
                 rows.push(row.rect);
                 if files.len() > WINDOWED {
@@ -244,8 +244,10 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             ui.set_opacity(tokens.dragging_opacity);
         }
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 4.0;
+        // `column-gap: 8px`, none between the rows.
+        ui.spacing_mut().item_spacing.y = 0.0;
         let line = Size::Sm.control_height(tokens);
+        ui.spacing_mut().interact_size.y = line;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
             ui.set_min_height(line);
@@ -266,9 +268,12 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             let before = ui.cursor().min.x;
             if let Some(size) = file.size {
                 ui.label(
-                    egui::RichText::new(super::format_bytes(size))
-                        .size(tokens.font_size_sm)
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        &theme,
+                        super::format_bytes(size),
+                        theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             }
             if let Some(actions) = options.actions {
@@ -300,7 +305,10 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             accesskit_node(ui.ctx(), bar.id, &mut |node| node.set_label(name.as_str()));
         }
         if let Some(error) = &file.error {
-            InlineError::new(error.clone()).show(ui);
+            InlineError::new(error.clone())
+                .font_size(tokens.font_size_md)
+                .id_salt(&file.id)
+                .show(ui);
         }
     });
     let rect = shown.response.rect;
@@ -312,7 +320,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     item.describe(&|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
     // Alt+ArrowUp and Alt+ArrowDown anywhere in the row but a text control move it one place.
     let focused =
-        focus_within(ui.ctx(), Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
+        crate::focus::inside(ui, Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
     let mut keyed = None;
     if options.reorderable && options.enabled && focused && !ui.ctx().text_edit_focused() {
         keyed = alt_step(ui, Key::ArrowUp, Key::ArrowDown);
@@ -355,7 +363,7 @@ fn preview(ui: &mut Ui, file: &FileUploadItem, custom: Option<Drawing<'_>>) {
             return;
         }
     }
-    let side = theme.tokens.icon_size_md;
+    let side = theme.tokens.icon_size_lg;
     let (rect, _) = ui.allocate_exact_size(vec2(side, PREVIEW), Sense::hover());
     let glyph = file_glyph(file.mime.as_deref().unwrap_or_default());
     glyph.paint(
@@ -422,6 +430,5 @@ fn drag_feedback(
     }
     // `border-color: accent; box-shadow: 0 1px 0 accent`: two pixels over the edge.
     drop_line(ui, *rows.get(to)?, to > from, (2.0, 0.0));
-    ui.ctx().request_repaint();
     None
 }

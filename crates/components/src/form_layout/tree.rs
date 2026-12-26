@@ -45,21 +45,13 @@ impl<D> FormLayoutNode<D> {
         }
     }
 
-    /// Names the node.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Gives the node children, which makes it a container's node.
-    #[must_use]
-    pub fn children(mut self, children: impl IntoIterator<Item = Self>) -> Self {
-        self.children = Some(children.into_iter().collect());
-        self
-    }
-
     setters! {
+        /// Names the node.
+        #[must_use]
+        label(label: impl Into<String>) = Some(label.into());
+        /// Gives the node children, which makes it a container's node.
+        #[must_use]
+        children(children: impl IntoIterator<Item = Self>) = Some(children.into_iter().collect());
         /// A grid's column count.
         #[must_use]
         columns(columns: usize) = Some(columns);

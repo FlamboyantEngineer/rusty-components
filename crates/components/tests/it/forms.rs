@@ -565,3 +565,45 @@ fn rc_search_pane_1_2_the_find_row_in_the_pane() {
     );
     assert!(find.width() > 200.0, "and as wide as the pane: {find:?}");
 }
+
+// RC-SEARCH-PANE-1.2: the find box shares a row with its buttons only where it gets 128 px.
+#[test]
+fn the_find_box_wants_128_px_beside_its_buttons() {
+    let shares = |width: f32| {
+        let options = [FindOption::new("case", "Match case")];
+        let results: Vec<SearchResult> = (0..3000)
+            .map(|n| SearchResult::new(n.to_string(), "bed", 0..3))
+            .collect();
+        let mut state = ("bed".to_owned(), Some("2221".to_owned()), BTreeSet::new());
+        let mut pane = Harness::builder()
+            .with_size(egui::vec2(width, 400.0))
+            .build_ui(move |ui| {
+                let _ = SearchPane::new(&mut state.0, &results, &mut state.1)
+                    .options(&options, &mut state.2)
+                    .closable(true)
+                    .max_mounted(5)
+                    .show(ui);
+            });
+        pane.run_steps(3);
+        let find = pane.rect_of(Role::SearchInput, "Find");
+        let last = pane.rect_of(Role::Button, "Close");
+        let frame = crate::drawing::painted_rects(&pane.output().shapes)
+            .into_iter()
+            .map(|drawn| drawn.rect)
+            .filter(|drawn| drawn.contains(find.center()) && drawn.height() < 40.0)
+            .max_by(|a, b| a.width().total_cmp(&b.width()))
+            .expect("the find box's frame");
+        (frame.width(), last.top() < find.bottom())
+    };
+    assert!(!shares(280.0).1);
+    let first = (0..70)
+        .map(|step| 301.0 + 2.0 * step as f32)
+        .find(|width| shares(*width).1)
+        .expect("a row of all");
+    // In a pane as wide as the first that holds them all, the box has its 128 px and hardly more.
+    let found = shares(first).0;
+    assert!(
+        (127.5..132.0).contains(&found),
+        "{found} in a pane of {first}"
+    );
+}

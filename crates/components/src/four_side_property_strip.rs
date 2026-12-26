@@ -230,7 +230,7 @@ impl<'a> FourSidePropertyStrip<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui) -> FourSideResponse {
-        let id = ui.make_persistent_id(("four-side-property-strip", &self.label));
+        let id = crate::common::memory::own_id(ui, ("four-side-property-strip", &self.label));
         let sides = self.sides.sides();
         let mut row = PropertyRow::new(self.label.clone()).keywords(sides.map(BoxSide::name));
         if let Some(customize) = self.row {
@@ -260,7 +260,7 @@ impl<'a> FourSidePropertyStrip<'a> {
         }
         let (changed, linked_changed) = shown.inner;
         FourSideResponse {
-            response: shown.response,
+            response: crate::common::marked(shown.response, changed),
             changed,
             linked_changed,
             reset: shown.reset,
@@ -282,7 +282,7 @@ struct Strip<'s> {
 
 /// Whether the link toggle `pair` is on.
 fn is_set(linked: [bool; 2], pair: usize) -> bool {
-    linked.get(pair).copied().unwrap_or(false)
+    crate::common::flag(&linked, pair)
 }
 
 impl Strip<'_> {
@@ -361,11 +361,9 @@ impl Strip<'_> {
             }
         }
         if let Some(unit) = self.unit {
-            let text = galley(
-                ui,
-                egui::RichText::new(unit).color(theme.muted()),
-                theme.font(tokens.font_size_sm, Weight::Regular),
-            );
+            let font = theme.font(tokens.font_size_sm, Weight::Regular);
+            let text = crate::common::rich(&theme, unit, font.clone());
+            let text = galley(ui, text.color(theme.muted()), font);
             let at = pos2(x + 4.0, origin.y + (height - text.size().y) / 2.0);
             x = at.x + text.size().x;
             ui.painter().galley(at, text, theme.muted());
@@ -415,9 +413,12 @@ impl Strip<'_> {
             ui.set_max_width(width);
             for message in &messages {
                 ui.label(
-                    egui::RichText::new(message)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(tokens.danger.color()),
+                    crate::common::rich(
+                        &theme,
+                        message,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    )
+                    .color(tokens.danger.color()),
                 );
             }
         });
@@ -536,7 +537,8 @@ impl Strip<'_> {
             theme.muted().gamma_multiply(0.6)
         };
         let stroke = Stroke::new(1.0, color);
-        let mid = rect.center().y;
+        // On the middle of a pixel row, so the 1 px rule is sharp.
+        let mid = rect.center().y.floor() + 0.5;
         // `gap: 2px` between the rules and the toggle; each rule half the height, ticks at the
         // outer ends.
         let left = [

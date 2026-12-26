@@ -170,14 +170,10 @@ impl<'a> ColorField<'a> {
 
     field_option_setters!(no_restore);
 
-    /// The formats the picker's format choice offers; two or more show the choice
-    /// (RC-COLOR-FIELD-3.2).
-    pub fn formats(mut self, formats: impl IntoIterator<Item = ColorFormat>) -> Self {
-        self.formats = formats.into_iter().collect();
-        self
-    }
-
     setters! {
+        /// The formats the picker's format choice offers; two or more show the choice
+        /// (RC-COLOR-FIELD-3.2).
+        formats(formats: impl IntoIterator<Item = ColorFormat>) = formats.into_iter().collect();
         /// The format the trigger and the picker's inputs use, owned by the caller: a pick on the
         /// format choice reports `format_changed` and changes nothing until the caller passes it.
         format(format: ColorFormat) = Some(format);
@@ -197,21 +193,16 @@ impl<'a> ColorField<'a> {
         self
     }
 
-    /// The text without a color; "No color" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Adds a caller's error message.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
+    setters! {
+        /// The text without a color; "No color" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Adds a caller's error message.
+        error(message: Option<&str>) = message.map(str::to_owned);
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> ColorFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> ColorFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
@@ -220,7 +211,7 @@ impl<'a> ColorField<'a> {
         });
         let outcome = response.inner;
         ColorFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             committed: outcome.committed,
             open_changed: outcome.open_changed,
@@ -372,24 +363,30 @@ impl<'a> ColorField<'a> {
         };
         let swatch_rect = Rect::from_min_size(
             pos2(
-                frame_rect.left() + if self.allows_typing { 5.0 } else { 9.0 },
+                frame_rect.left() + if self.allows_typing { 7.0 } else { 9.0 },
                 frame_rect.center().y - side / 2.0,
             ),
             vec2(side, side),
         );
         {
-            let mut painter = ui.painter().clone();
-            if disabled {
-                painter.multiply_opacity(tokens.disabled_opacity);
-            }
+            // A disabled field keeps its swatch as it is: it shows the color itself.
+            let painter = ui.painter();
             paint_swatch(
-                &painter,
+                painter,
                 swatch_rect,
                 fill,
                 (tokens.radius_sm, 8.0),
                 &theme,
                 true,
             );
+            if self.allows_typing {
+                // `.ui-color-field__trigger { border-inline-end: 1px solid var(--ref-border) }`.
+                painter.vline(
+                    opener.rect.right() - 0.5,
+                    frame_rect.y_range().shrink(1.0),
+                    egui::Stroke::new(1.0, theme.border()),
+                );
+            }
         }
 
         // Opening, and the clearing keys on the trigger (RC-COLOR-FIELD-1.3, RC-COLOR-FIELD-2.2).
@@ -546,7 +543,7 @@ impl<'a> ColorField<'a> {
         if self.allows_typing && focus_visible(&opener) && opener.has_focus() {
             crate::common::paint_focus_halo(
                 ui.painter(),
-                swatch_rect.expand(2.0),
+                swatch_rect,
                 rusty_theme::radius(tokens.radius_sm),
                 &theme,
             );
@@ -580,12 +577,15 @@ impl<'a> ColorField<'a> {
         let editable = !disabled && !self.options.read_only;
         let height = self.options.size.control_height(tokens);
         let side = height - 10.0;
-        // `.ui-color-field__entry { width: 12em }` beside the swatch button.
+        // The frame's edge, `.ui-color-field__trigger { padding: 0 6px }` and the line at its end.
+        let button_width = 1.0 + 6.0 + side + 6.0 + 1.0;
+        // `.ui-color-field__input { width: 13ch }` and the frame's other edge.
         let font = theme.mono(tokens.font_size_sm);
-        let width = (12.0 * tokens.font_size_md + side + 10.0).min(ui.available_width());
+        let entry = 13.0 * ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0')) + 1.0;
+        let width = (button_width + entry).round().min(ui.available_width());
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
         // The swatch button: `{label} picker` (RC-COLOR-FIELD-4.1).
-        let button_rect = Rect::from_min_size(rect.min, vec2(side + 10.0, height));
+        let button_rect = Rect::from_min_size(rect.min, vec2(button_width, height));
         let button = ui.interact(
             button_rect,
             id.with("opener"),
@@ -629,10 +629,9 @@ impl<'a> ColorField<'a> {
             .as_ref()
             .map_or_else(|| shown.clone(), |(typed, _)| typed.clone());
         let before = text.clone();
-        let line = crate::common::edit_line(ui, &font);
         let text_rect = Rect::from_min_max(
-            pos2(button_rect.right() + 2.0, rect.center().y - line / 2.0),
-            pos2(rect.right() - 9.0, rect.center().y + line / 2.0),
+            pos2(button_rect.right() + 8.0, rect.top()),
+            pos2(rect.right() - 9.0, rect.bottom()),
         );
         let placeholder = self
             .placeholder
@@ -651,7 +650,8 @@ impl<'a> ColorField<'a> {
                 theme.text()
             }),
             placeholder: Some(&placeholder),
-            min_size: vec2(text_rect.width(), line),
+            min_size: text_rect.size(),
+            align: Some(egui::Align2::LEFT_CENTER),
             enabled: editable,
             frame: Some(rect),
             ..BareText::new(control_id, &font, text_rect.width())

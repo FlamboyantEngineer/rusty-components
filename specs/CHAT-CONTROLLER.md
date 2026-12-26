@@ -140,3 +140,8 @@ and the stream adapter examples of UIC-CHAT-15.2.
 - **3.6** An attached file shows from its `thumbnail_url` and `dimensions` while it uploads
   (`ChatFile::attachment`), so a pasted picture's tile appears at once (RC-MESSAGE-COMPOSER-3.12)
   and the sent message keeps it. An upload result's own `thumbnail_url` replaces it.
+- **3.7** The controller frees the copy of a pasted picture (RC-MESSAGE-COMPOSER-3.12) at the
+  `poll` after its file was removed from the composer or the queue, was given a `thumbnail_url` of
+  its own by its upload, or was dropped unsent by `reset_conversation`, once no file of the
+  composer, the queue or the conversation shows it. Messages that were sent keep theirs, also when
+  another conversation replaces them.

@@ -10,9 +10,8 @@ use std::{
 };
 
 use egui::{
-    Color32, CornerRadius, Id, IdSalt, Key, Margin, Modifiers, Rect, Response, RichText, Sense,
-    Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, accesskit::Role, pos2,
-    vec2,
+    Color32, CornerRadius, Id, IdSalt, Key, Margin, Modifiers, Rect, Response, Sense, Stroke,
+    StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -497,6 +496,8 @@ impl<'a> TreeCompare<'a> {
             let inner = frame.show(ui, |ui| {
                 let mut tree = Tree::new(id.with("tree"), self.label.clone())
                     .actions(true)
+                    // `.ui-tree-compare__tree { font-size: inherit }`.
+                    .inherit_size(theme.tokens.font_size_md)
                     .indent(INDENT)
                     .empty_text(strings::TREE_NO_DIFFERENCES)
                     .virtualized(self.virtualized)
@@ -521,11 +522,14 @@ impl<'a> TreeCompare<'a> {
                     } else {
                         (Glyph::ArrowLeft, strings::TREE_GO_TO_OLD_POSITION)
                     };
+                    // `.ui-tree-compare__jump { color: var(--ref-info) }`.
+                    let info = Theme::of(ui).tokens.info.color();
                     if ui
                         .add(
                             Button::icon(glyph, label)
                                 .variant(Variant::Ghost)
-                                .size(Size::Xs),
+                                .size(Size::Xs)
+                                .content_color(info),
                         )
                         .clicked()
                     {
@@ -633,13 +637,20 @@ impl<'a> TreeCompare<'a> {
                 }
             } else {
                 ui.label(
-                    RichText::new(strings::TREE_NO_DIFFERENCES)
-                        .font(theme.font(tokens.font_size_md, Weight::Regular))
-                        .color(theme.muted()),
+                    crate::common::rich(
+                        theme,
+                        strings::TREE_NO_DIFFERENCES,
+                        theme.font(tokens.font_size_md, Weight::Regular),
+                    )
+                    .color(theme.muted()),
                 );
             }
             ui.add_space(8.0);
-            ui.add(Switch::new(changes_only, strings::TREE_CHANGES_ONLY).size(Size::Sm));
+            ui.add(
+                Switch::new(changes_only, strings::TREE_CHANGES_ONLY)
+                    .size(Size::Sm)
+                    .of_view(),
+            );
             let enabled = counts.any();
             if let Some(moved) = change_navigation(
                 ui,
@@ -685,9 +696,11 @@ impl<'a> TreeCompare<'a> {
 /// One count of the summary: a chip tinted by its kind (`.ui-tree-compare__count`).
 fn count_chip(ui: &mut Ui, theme: &Theme, text: &str, tone: Color32) {
     let tokens = theme.tokens;
-    let galley = WidgetText::from(
-        RichText::new(text).font(theme.font(tokens.font_size_sm, Weight::Regular)),
-    )
+    let galley = WidgetText::from(crate::common::rich(
+        theme,
+        text,
+        theme.font(tokens.font_size_sm, Weight::Regular),
+    ))
     .into_galley(
         ui,
         Some(TextWrapMode::Extend),
@@ -746,7 +759,7 @@ fn paint_row(
             (TreeChange::Removed, TreeCompareSide::Left)
             | (TreeChange::Added, TreeCompareSide::Right)
             | (TreeChange::Moved, _) => tone.map(|tone| theme.tint(tone, tokens.tint_subtle)),
-            (TreeChange::Changed, _) => Some(theme.tint(tokens.warning.color(), tokens.tint)),
+            (TreeChange::Changed, _) => Some(theme.tint(tokens.warning_fill.color(), tokens.tint)),
             _ => None,
         };
         if let Some(fill) = fill {
@@ -784,9 +797,11 @@ fn paint_row(
             render(&mut child, row, side);
             continue;
         }
-        let galley = WidgetText::from(
-            RichText::new(label.as_str()).font(theme.font(tokens.font_size_md, Weight::Regular)),
-        )
+        let galley = WidgetText::from(crate::common::rich(
+            theme,
+            label.as_str(),
+            theme.font(tokens.font_size_md, Weight::Regular),
+        ))
         .into_galley(
             ui,
             Some(TextWrapMode::Truncate),
@@ -802,7 +817,7 @@ fn paint_row(
             TreeChange::Added => Glyph::Plus,
             TreeChange::Removed => Glyph::Minus,
             TreeChange::Changed => Glyph::PencilSquare,
-            TreeChange::Unchanged | TreeChange::Moved => Glyph::Pan,
+            TreeChange::Unchanged | TreeChange::Moved => Glyph::ArrowsUpDown,
         };
         let side_len = tokens.icon_size_sm;
         let center = pos2(inner.left() + cell + MARKER / 2.0, rect.center().y);

@@ -305,6 +305,7 @@ impl Grid {
             column,
             gap,
             next: 0,
+            drawn: 0,
             row_top: origin.y,
             row_bottom: origin.y,
         };
@@ -324,6 +325,8 @@ pub struct GridUi<'a> {
     column: f32,
     gap: f32,
     next: usize,
+    /// How many cells were drawn.
+    drawn: usize,
     row_top: f32,
     row_bottom: f32,
 }
@@ -351,6 +354,8 @@ impl GridUi<'_> {
         let max_rect = Rect::from_min_size(pos2(x, self.row_top), vec2(width, f32::INFINITY));
         let mut child = self.ui.new_child(
             UiBuilder::new()
+                // Two cells may hold controls of one name.
+                .id_salt(("grid-cell", self.drawn))
                 .max_rect(max_rect)
                 .layout(Layout::top_down(Align::Min).with_cross_justify(true)),
         );
@@ -358,6 +363,7 @@ impl GridUi<'_> {
         let inner = content(&mut child);
         self.row_bottom = self.row_bottom.max(child.min_rect().max.y);
         self.next += span;
+        self.drawn += 1;
         if self.next >= self.count {
             self.next = 0;
             self.row_top = self.row_bottom + self.gap;
@@ -571,7 +577,8 @@ impl ToolbarRow {
             .min_scrolled_width(width)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show_revealing(ui, |ui| {
-                ui.horizontal(|ui| {
+                let room = vec2(ui.available_width(), row.height());
+                ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = item;
                     let mut bar = BarUi {
                         ui,
@@ -679,17 +686,19 @@ impl BarUi<'_> {
     /// [`ToolbarOverflow`] says otherwise.
     pub fn leading<R>(&mut self, content: impl FnOnce(&mut Ui) -> R) -> R {
         let item = self.ui.spacing().item_spacing.x;
+        let height = Size::Md.control_height(Theme::of(self.ui).tokens);
         if self.overflow != ToolbarOverflow::Wrap {
+            // As high as the row: controls in a lower line would hang down from its top.
+            let room = vec2(self.ui.available_width(), height);
             return self
                 .ui
-                .horizontal(|ui| {
+                .allocate_ui_with_layout(room, Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = item;
                     content(ui)
                 })
                 .inner;
         }
         let width = (self.leading_end() - self.ui.cursor().min.x).max(0.0);
-        let height = Size::Md.control_height(Theme::of(self.ui).tokens);
         self.ui
             .allocate_ui_with_layout(
                 vec2(width, height),

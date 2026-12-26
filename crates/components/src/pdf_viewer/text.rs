@@ -16,7 +16,7 @@ use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{self, BezPath, Point};
 
 /// A page's text in reading order, one character at a time, each with the box it is drawn in.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct PageText {
     /// The characters: the glyphs' text, a space where a gap parts two words and a line break
     /// after each line.
@@ -27,9 +27,8 @@ pub(crate) struct PageText {
     pub boxes: Vec<Rect>,
     /// Each line's characters (its line break excluded) and the box around them.
     pub lines: Vec<(Range<usize>, Rect)>,
-    /// `chars` with accents folded, read once for every query that ignores them
-    /// (RC-PDF-VIEWER-5.7).
-    pub folded: Vec<char>,
+    /// The characters folded as the find compares them, made for the first query that needs them.
+    pub folds: super::search::Folds,
 }
 
 impl PageText {
@@ -77,7 +76,6 @@ impl PageText {
         if !text.chars.is_empty() {
             text.end_line(line_start, line_box);
         }
-        text.folded = text.chars.iter().map(|c| super::search::fold(*c)).collect();
         text
     }
 

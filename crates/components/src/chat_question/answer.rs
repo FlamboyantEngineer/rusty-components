@@ -5,6 +5,7 @@ use egui::{Frame, Id, Margin, Pos2, Rect, Shape, Stroke, Ui, Vec2, accesskit::Ro
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
+use crate::choice::{CheckMark, paint_checkbox_mark};
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::rove::{Group, focus_clicked};
@@ -43,8 +44,10 @@ pub(super) fn question(
         // .ui-chat-question__item { gap: 8px } and the title's own 8px below it.
         ui.spacing_mut().item_spacing.y = 8.0;
         // .ui-chat-question__question { font-size: xl; strong; line-height: 1.3 }
-        let font = theme.font(tokens.font_size_xl, Weight::Strong);
-        ui.add(Heading::new(title, next_level(ui)).font(font));
+        if split.heads {
+            let font = theme.font(tokens.font_size_xl, Weight::Strong);
+            ui.add(Heading::new(title, next_level(ui)).font(font));
+        }
         if let Some(body) = &split.body {
             let shown = Markdown::new("body", body).images(kept.images).show(ui);
             kept.follow(shown.clicked_link);
@@ -138,9 +141,12 @@ fn answer_field(
     }
     if invalid {
         ui.label(
-            egui::RichText::new(strings::VALUE_REQUIRED)
-                .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                .color(Tone::Danger.color(&theme)),
+            crate::common::rich(
+                &theme,
+                strings::VALUE_REQUIRED,
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            )
+            .color(Tone::Danger.color(&theme)),
         );
     }
     // The Enter that ends an input method composition is the input method's.
@@ -321,9 +327,12 @@ fn rows(
                     ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            egui::RichText::new(label)
-                                .font(theme.font(tokens.font_size_md, Weight::Medium))
-                                .color(theme.text()),
+                            crate::common::rich(
+                                &theme,
+                                label,
+                                theme.font(tokens.font_size_md, Weight::Medium),
+                            )
+                            .color(theme.text()),
                         );
                         if option.is_some_and(|option| option.recommended) {
                             ui.add(
@@ -341,6 +350,7 @@ fn rows(
                             ui.style_mut().interaction.selectable_labels = false;
                             let shown = Markdown::new(("description", index), description.as_str())
                                 .images(kept.images)
+                                .small()
                                 .show(ui);
                             described = Some(shown.document);
                             kept.follow(shown.clicked_link);
@@ -399,7 +409,13 @@ fn rows(
                     Glyph::Check.paint(ui.painter(), mark, theme.text());
                 }
             } else {
-                paint_box(ui, mark, is_chosen, &theme);
+                // The checkbox of a question that can be answered: no dashes, as in ui-components.
+                let state = CheckMark {
+                    checked: is_chosen,
+                    enabled: true,
+                    ..CheckMark::default()
+                };
+                paint_checkbox_mark(ui, mark, state, &theme);
             }
             if focus_visible(&response) {
                 paint_focus_inset(ui.painter(), rect, corner, &theme);
@@ -487,26 +503,6 @@ fn rows(
         }
     }
     focused
-}
-
-/// A multiple choice's box at the row's end: bordered, filled with the accent and checked while
-/// ticked.
-fn paint_box(ui: &Ui, rect: Rect, ticked: bool, theme: &Theme) {
-    let tokens = theme.tokens;
-    let corner = rusty_theme::radius(tokens.radius_xs);
-    let painter = ui.painter();
-    if ticked {
-        painter.rect_filled(rect, corner, theme.accent());
-        Glyph::Check.paint(painter, rect.shrink(2.0), theme.on_fill());
-    } else {
-        painter.rect_filled(rect, corner, theme.surface());
-        painter.rect_stroke(
-            rect,
-            corner,
-            Stroke::new(1.0, theme.border_strong()),
-            egui::StrokeKind::Inside,
-        );
-    }
 }
 
 /// An option's preview: Markdown on the canvas in a bordered box, at most 240 px tall

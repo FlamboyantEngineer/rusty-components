@@ -65,19 +65,11 @@ impl<'a> Textarea<'a> {
         self
     }
 
-    /// The type size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The width; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
     setters! {
+        /// The type size.
+        size(size: Size) = size;
+        /// The width; the space available by default.
+        width(width: f32) = crate::layout::bound(width);
         /// Draws the border in the danger color and marks the textarea invalid.
         invalid(invalid: bool) = invalid;
         /// Keeps the text selectable and copyable but refuses edits.
@@ -86,13 +78,9 @@ impl<'a> Textarea<'a> {
         monospace(mono: bool) => mono = mono;
         /// Disables the textarea. `ui.add_enabled` does the same.
         enabled(enabled: bool) = enabled;
-    }
-
-    /// Names the textarea's kept state (caret, selection, scroll); its label, else its place, by
-    /// default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// Names the textarea's kept state (caret, selection, scroll); its label, else its place, by
+        /// default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 }
 
@@ -100,7 +88,7 @@ impl Widget for Textarea<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let control_id = match (self.id_salt, &self.label) {
             (Some(salt), _) => ui.make_persistent_id(salt),
-            (None, Some(label)) => ui.make_persistent_id(("textarea", label)),
+            (None, Some(label)) => crate::common::memory::own_id(ui, ("textarea", label)),
             (None, None) => ui.next_auto_id(),
         };
         let frame = FrameState {
@@ -113,7 +101,7 @@ impl Widget for Textarea<'_> {
             multiline: true,
             min_rows: self.rows,
             max_rows: self.max_rows,
-            read_only: self.read_only,
+            read_only: self.read_only || crate::form::read_only(ui),
             mono: self.mono,
             ..TextBox::new(control_id, frame)
         };

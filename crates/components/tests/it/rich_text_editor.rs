@@ -85,7 +85,9 @@ fn the_document_is_a_labelled_multiline_text_box() {
     ]})));
     let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
     assert_eq!(node.accesskit_node().value().as_deref(), Some("Hello"));
-    assert_eq!(node.accesskit_node().placeholder(), Some("Write…"));
+    // AccessKit tells it of an empty document only.
+    let node = node.accesskit_node();
+    assert_eq!(node.data().placeholder(), Some("Write…"));
 }
 
 // RC-RICH-TEXT-EDITOR-1.3: typing reports the document as ProseMirror JSON, without the engine's
@@ -1057,6 +1059,12 @@ fn the_document_draws_in_the_editors_look() {
                     { "type": "paragraph", "content": [text("Mulch")] },
                     { "type": "blockquote", "content": [{ "type": "paragraph", "content": [text("Quietly")] }] },
                     { "type": "horizontalRule" },
+                    { "type": "paragraph", "content": [text("Under")] },
+                    { "type": "bulletList", "content": [
+                        { "type": "listItem", "content": [{ "type": "paragraph", "content": [text("Rake")] }] },
+                    ]},
+                    { "type": "codeBlock", "content": [text("let beds = 4;")] },
+                    { "type": "heading", "attrs": { "level": 2 }, "content": [text("Tools")] },
                     { "type": "taskList", "content": [
                         { "type": "taskItem", "attrs": { "checked": true },
                           "content": [{ "type": "paragraph", "content": [text("Dig")] }] },
@@ -1108,6 +1116,93 @@ fn the_document_draws_in_the_editors_look() {
         "the done task is struck"
     );
     let strong = theme.border_strong();
+    let near = |what: &str, found: f32, expected: f32| {
+        assert!(
+            (found - expected).abs() < 0.6,
+            "{what}: {found} for {expected}"
+        );
+    };
+    // Boxes as they stand: a line's words are painted in the middle of its height.
+    let row = |word: &str, height: f32| {
+        let center = self::word(&painted, word).rect.center().y;
+        (center - height / 2.0, center + height / 2.0)
+    };
+    let text_row = size * 1.55;
+    let start = body.rect.left();
+    // The quote: its 3 px bar in the border color, its text 12 px after it.
+    let quiet = word(&painted, "Quietly");
+    let bars = crate::drawing::painted_rects(&harness.output().shapes);
+    let bar = bars
+        .iter()
+        .find(|bar| {
+            bar.fill == theme.border()
+                && bar.rect.width() < 6.0
+                && bar.rect.y_range().contains(quiet.rect.center().y)
+        })
+        .expect("the quote's bar");
+    near("the bar's width", bar.rect.width(), 3.0);
+    near(
+        "the quote's text",
+        quiet.rect.left() - bar.rect.right(),
+        12.0,
+    );
+    // The list: 1.5 em in.
+    near(
+        "the list's text",
+        word(&painted, "Rake").rect.left() - start,
+        1.5 * size,
+    );
+    // The code block: a bordered box 10 by 8 px around its text, at 0.9 em.
+    let code = word(&painted, "let");
+    near("the code's size", code.format.font_id.size, 0.9 * size);
+    let code_box = bars
+        .iter()
+        .find(|code_box| {
+            code_box.fill == theme.surface()
+                && code_box.rect.contains_rect(code.rect)
+                && code_box.rect.width() > 300.0
+        })
+        .expect("the code block's box");
+    near(
+        "the code's inset",
+        code.rect.left() - code_box.rect.left(),
+        10.0,
+    );
+    let (top, bottom) = row("let", 0.9 * text_row);
+    near("over the code", top - code_box.rect.top(), 8.0);
+    near("under the code", code_box.rect.bottom() - bottom, 8.0);
+    assert!(
+        crate::drawing::rings_in(&harness.output().shapes, theme.border())
+            .iter()
+            .any(
+                |(ring, width)| (ring.size() - code_box.rect.size()).length() < 2.5
+                    && (width - 1.0).abs() < 0.01
+            ),
+        "the code block's border"
+    );
+    // A heading: its own em over it.
+    let (tools, _) = row("Tools", 1.3 * size * 1.25);
+    near(
+        "over the heading",
+        tools - code_box.rect.bottom(),
+        1.3 * size,
+    );
+    // The divider: 12 px on both sides.
+    let rule = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            let bounds = clipped.shape.visual_bounding_rect();
+            let between = quiet.rect.bottom()..word(&painted, "Under").rect.top();
+            (bounds.width() > 100.0
+                && bounds.height() <= 2.0
+                && between.contains(&bounds.center().y))
+            .then_some(bounds.center().y)
+        })
+        .expect("the divider");
+    near("over the divider", rule - row("Quietly", text_row).1, 12.5);
+    near("under the divider", row("Under", text_row).0 - rule, 12.5);
     let divider = harness
         .output()
         .shapes
@@ -1219,4 +1314,141 @@ fn a_dismissed_selection_toolbar_stays_hidden_while_the_text_scrolls() {
     harness.press_with(Modifiers::SHIFT, Key::ArrowRight).run();
     harness.run();
     assert!(shown(&harness), "another selection");
+}
+
+/// What a braille display or a screen reader has of the editor: its text, by line, and the
+/// characters the selection holds or the caret's place in them.
+fn read_out(harness: &Harness<'_, Page>) -> (Vec<String>, Option<(usize, String)>) {
+    let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
+    let node = node.accesskit_node();
+    let lines = node
+        .children()
+        .filter(|child| child.role() == Role::TextRun)
+        .map(|child| child.data().value().unwrap_or_default().to_owned())
+        .collect();
+    let selected = node.text_selection().map(|range| {
+        let mut before = node.document_range();
+        before.set_end(range.start());
+        (before.text().chars().count(), range.text())
+    });
+    (lines, selected)
+}
+
+// RC-RICH-TEXT-EDITOR-1.7: the lines in view, the caret and the selection are told as text runs
+// with a place for each character.
+#[test]
+fn the_text_the_caret_and_the_selection_are_told() {
+    let mut harness = harness(doc(json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [
+            { "type": "text", "text": "Rye " },
+            { "type": "text", "text": "brød", "marks": [{ "type": "bold" }] },
+        ] },
+        { "type": "paragraph" },
+        { "type": "bulletList", "content": [{ "type": "listItem", "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Salt" }] },
+        ] }] },
+    ]})));
+    focus(&mut harness);
+    press(&mut harness, Modifiers::COMMAND, Key::Home);
+    let (lines, selected) = read_out(&harness);
+    assert_eq!(lines, ["Rye brød\n", "\n", "Salt"], "without the bullet");
+    assert_eq!(selected, Some((0, String::new())));
+    for _ in 0..7 {
+        press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    }
+    assert_eq!(read_out(&harness).1, Some((7, String::new())));
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(
+        read_out(&harness).1,
+        Some((9, String::new())),
+        "the empty line"
+    );
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    assert_eq!(
+        read_out(&harness).1,
+        Some((0, "Rye brød\n\nSalt".to_owned()))
+    );
+
+    let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
+    let first = node.accesskit_node().children().next().expect("a line");
+    let (line, frame) = (first.bounding_box().expect("its place"), node.rect());
+    assert!(line.x0 >= f64::from(frame.left()) && line.x1 <= f64::from(frame.right()));
+    let widths = first.data().character_widths().expect("widths");
+    assert_eq!(widths.len(), 9, "eight letters and the break");
+    assert!(widths[..8].iter().all(|width| *width > 1.0), "{widths:?}");
+    let last = first.data().character_positions().expect("places")[7] + widths[7];
+    assert!((f64::from(last) - (line.x1 - line.x0)).abs() < 0.5);
+}
+
+// RC-RICH-TEXT-EDITOR-1.7: a placeholder is no text of the document.
+#[test]
+fn a_placeholder_is_not_told_as_text() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    assert_eq!(
+        read_out(&harness),
+        (vec![String::new()], Some((0, String::new())))
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-1.7: a dictation program's text takes the selection's place, unless the
+// document is read-only.
+#[test]
+fn dictated_text_replaces_the_selection() {
+    for read_only in [false, true] {
+        let mut harness = harness_with(Page {
+            doc: doc(json!({ "type": "doc", "content": [
+                { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
+            ]})),
+            read_only,
+            ..Page::default()
+        });
+        focus(&mut harness);
+        press(&mut harness, Modifiers::COMMAND, Key::A);
+        let (target_node, target_tree) = harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+            .accesskit_node()
+            .locate();
+        harness.event(Event::AccessKitActionRequest(accesskit::ActionRequest {
+            action: accesskit::Action::ReplaceSelectedText,
+            target_tree,
+            target_node,
+            data: Some(accesskit::ActionData::Value("Good day".into())),
+        }));
+        harness.run();
+        let text = if read_only { "Hello" } else { "Good day" };
+        assert_eq!(content(&harness)[0]["content"][0]["text"], text);
+    }
+}
+
+// RC-RICH-TEXT-EDITOR-1.2: the bullets of nested lists draw as a disc, a circle and a square, which
+// no font needs to have.
+#[test]
+fn nested_bullets_draw_as_shapes() {
+    let item = |text: &str, nested: Option<serde_json::Value>| {
+        let text = json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] });
+        let content: Vec<serde_json::Value> = [text].into_iter().chain(nested).collect();
+        let item = json!({ "type": "listItem", "content": content });
+        json!({ "type": "bulletList", "content": [item] })
+    };
+    let list = item("one", Some(item("two", Some(item("three", None)))));
+    let mut harness = harness(doc(json!({ "type": "doc", "content": [list] })));
+    harness.run();
+    let field = harness.rect_of(Role::MultilineTextInput, "Notes");
+    let mut drawn = Vec::new();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Circle(circle) = &clipped.shape
+            && field.contains(circle.center)
+        {
+            let filled = circle.fill != egui::Color32::TRANSPARENT;
+            drawn.push((circle.center.x, if filled { "disc" } else { "circle" }));
+        } else if let egui::Shape::Rect(square) = &clipped.shape
+            && square.rect.size() == egui::Vec2::splat(4.5)
+        {
+            drawn.push((square.rect.center().x, "square"));
+        }
+    }
+    drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let kinds: Vec<&str> = drawn.iter().map(|(_, kind)| *kind).collect();
+    assert_eq!(kinds, ["disc", "circle", "square"]);
 }

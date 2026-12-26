@@ -105,15 +105,8 @@ impl<'a> StateMachineGraph<'a> {
         label(label: impl Into<String>) = label.into();
         /// The state the machine starts in (`initialKey`); the first state by default.
         initial(key: impl Into<String>) = Some(key.into());
-    }
-
-    /// The state the machine is in, highlighted (`currentKey`).
-    pub fn current(mut self, key: Option<&str>) -> Self {
-        self.current = key.map(str::to_owned);
-        self
-    }
-
-    setters! {
+        /// The state the machine is in, highlighted (`currentKey`).
+        current(key: Option<&str>) = key.map(str::to_owned);
         /// Lays the layers out left to right (the default) or top to bottom (`orientation`).
         orientation(orientation: Orientation) = orientation;
         /// Lets the reader move and remove states and add and remove transitions (`isEditing`).
@@ -123,7 +116,7 @@ impl<'a> StateMachineGraph<'a> {
         /// The view shown at first while the graph holds it (`defaultView`).
         default_view(view: DiagramView) = view;
         /// The viewport's height (360 points by default).
-        height(height: f32) = Some(height);
+        height(height: f32) = crate::layout::bound(height);
     }
 
     /// Shows the graph.
@@ -296,7 +289,7 @@ fn placed(
     }
     (orientation, initial).hash(&mut hasher);
     let key = hasher.finish();
-    let id = ui.make_persistent_id(("state-machine-layout", label));
+    let id = memory::own_id(ui, ("state-machine-layout", label));
     if let Some((held, places)) = memory::load::<(u64, Arc<HashMap<String, Pos2>>)>(ui.ctx(), id)
         && held == key
     {

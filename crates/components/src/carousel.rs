@@ -83,6 +83,10 @@ pub struct CarouselResponse {
 struct CarouselState {
     /// Where the carousel was last drawn, and its rotation button.
     rect: Option<Rect>,
+    /// Where its slides were.
+    viewport: Option<Rect>,
+    /// The control in them that held the focus.
+    focused_in_slides: Option<Id>,
     rotation: Option<Id>,
     index: usize,
     height: f32,
@@ -176,35 +180,19 @@ impl<'a> Carousel<'a> {
         self
     }
 
-    /// Slides shown together, side by side (RC-CAROUSEL-1.5).
-    pub fn slides_per_page(mut self, count: usize) -> Self {
-        self.per_page = count.max(1);
-        self
-    }
-
-    /// Slides a move advances, `slides_per_page` by default (RC-CAROUSEL-1.5).
-    pub fn slides_per_move(mut self, count: usize) -> Self {
-        self.per_move = Some(count.max(1));
-        self
-    }
-
-    /// Shows the next slide every interval, with a button to stop and start it (RC-CAROUSEL-3).
-    pub fn autoplay(mut self, autoplay: bool) -> Self {
-        self.autoplay = autoplay;
-        self
-    }
-
-    /// The rotation interval in seconds; values outside the positive range keep 5 seconds.
-    pub fn interval(mut self, seconds: f64) -> Self {
-        self.interval = if seconds.is_finite() && seconds > 0.0 {
+    setters! {
+        /// Slides shown together, side by side (RC-CAROUSEL-1.5).
+        slides_per_page(count: usize) => per_page = count.max(1);
+        /// Slides a move advances, `slides_per_page` by default (RC-CAROUSEL-1.5).
+        slides_per_move(count: usize) => per_move = Some(count.max(1));
+        /// Shows the next slide every interval, with a button to stop and start it (RC-CAROUSEL-3).
+        autoplay(autoplay: bool) = autoplay;
+        /// The rotation interval in seconds; values outside the positive range keep 5 seconds.
+        interval(seconds: f64) = if seconds.is_finite() && seconds > 0.0 {
             seconds
         } else {
             CAROUSEL_INTERVAL
         };
-        self
-    }
-
-    setters! {
         /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
         /// when the egui style's `animation_time` is 0.
         reduced_motion(reduced: bool) = reduced;
@@ -266,13 +254,17 @@ impl<'a> Carousel<'a> {
                     .is_some_and(|response| carousel_rect_last.contains(response.rect.center()))
         });
         // Read before the slides draw: a page turned by a key moves focus with it (RC-CAROUSEL-2.2).
-        let viewport_last: Rect =
-            memory::load(ui.ctx(), id.with("viewport")).unwrap_or(Rect::NOTHING);
-        let focus_began_in_slides = ui.memory(egui::Memory::focused).is_some_and(|focused| {
-            ui.ctx()
-                .read_response(focused)
-                .is_some_and(|response| viewport_last.contains(response.rect.center()))
+        let viewport_last = state.viewport.unwrap_or(Rect::NOTHING);
+        // A swipe carries the focused control out of the viewport, and it stays in its slide.
+        let focused_last = ui.memory(egui::Memory::focused).filter(|focused| {
+            state.focused_in_slides == Some(*focused)
+                || ui
+                    .ctx()
+                    .read_response(*focused)
+                    .is_some_and(|response| viewport_last.contains(response.rect.center()))
         });
+        state.focused_in_slides = focused_last;
+        let focus_began_in_slides = focused_last.is_some();
         let rotating = self.autoplay && several && rotating_wanted;
         let paused = hovering || focus_inside;
         if paused || state.paused {
@@ -345,6 +337,15 @@ impl<'a> Carousel<'a> {
                 {
                     index = step(index, forward);
                 }
+                let live = if rotating && !paused {
+                    egui::accesskit::Live::Off
+                } else {
+                    egui::accesskit::Live::Polite
+                };
+                crate::common::access::accesskit_node(ui.ctx(), swipe_response.id, &mut |node| {
+                    node.set_role(Role::Group);
+                    node.set_live(live);
+                });
                 let corner = CornerRadius::from(tokens.radius);
                 ui.painter().rect_filled(viewport, corner, theme.surface());
                 let inner = viewport.shrink(1.0);
@@ -355,6 +356,13 @@ impl<'a> Carousel<'a> {
                     state.visited.resize(count, false);
                 }
                 let mut tallest: f32 = 0.0;
+                // The slides stand in the live region, so a move is announced (RC-CAROUSEL-3.1).
+                let slides = &mut ui.new_child(
+                    UiBuilder::new()
+                        .id_salt(id.with("slides"))
+                        .max_rect(viewport)
+                        .accessibility_parent(swipe_response.id),
+                );
                 let slot_rect = |slot: usize| {
                     Rect::from_min_size(
                         pos2(
@@ -373,31 +381,15 @@ impl<'a> Carousel<'a> {
                     let slot = if shown { slide_index - index } else { 0 };
                     let rect = slot_rect(slot);
                     let slide_id = id.with(("slide", slide_index));
-                    let mut builder = UiBuilder::new()
-                        .max_rect(rect)
-                        .id_salt(("slide", slide_index));
-                    if !shown {
-                        builder = builder.invisible();
-                    }
-                    // A child that takes no room: the viewport already did.
-                    let mut child =
-                        ui.new_child(builder.layout(egui::Layout::top_down(egui::Align::Min)));
-                    child.set_clip_rect(inner.intersect(child.clip_rect()));
-                    child.set_width(column);
-                    if mounted {
-                        slide(&mut child, slide_index);
-                    }
-                    let used = child.min_rect().height();
-                    tallest = tallest.max(used);
-                    if shown {
-                        let group_rect =
-                            Rect::from_min_size(rect.min, vec2(column, state.height.max(1.0)));
+                    let group_rect =
+                        Rect::from_min_size(rect.min, vec2(column, state.height.max(1.0)));
+                    let group = shown.then(|| {
                         let sense = if state.focus_slide == Some(slide_index) {
                             Sense::FOCUSABLE
                         } else {
                             Sense::hover()
                         };
-                        let group = ui.interact(group_rect, slide_id, sense);
+                        let group = slides.interact(group_rect, slide_id, sense);
                         if state.focus_owed && state.focus_slide == Some(slide_index) {
                             group.request_focus();
                             state.focus_owed = false;
@@ -409,9 +401,34 @@ impl<'a> Carousel<'a> {
                                 format!("{} of {count}", slide_index + 1),
                             )
                         });
-                        crate::common::access::accesskit_node(ui.ctx(), group.id, &mut |node| {
-                            node.set_role_description("slide");
-                        });
+                        crate::common::access::accesskit_node(
+                            slides.ctx(),
+                            group.id,
+                            &mut |node| {
+                                node.set_role_description("slide");
+                            },
+                        );
+                        group
+                    });
+                    let mut builder = UiBuilder::new()
+                        .max_rect(rect)
+                        .id_salt(("slide", slide_index));
+                    if shown {
+                        builder = builder.accessibility_parent(slide_id);
+                    } else {
+                        builder = builder.invisible();
+                    }
+                    // A child that takes no room: the viewport already did.
+                    let mut child =
+                        slides.new_child(builder.layout(egui::Layout::top_down(egui::Align::Min)));
+                    child.set_clip_rect(inner.intersect(child.clip_rect()));
+                    child.set_width(column);
+                    if mounted {
+                        slide(&mut child, slide_index);
+                    }
+                    let used = child.min_rect().height();
+                    tallest = tallest.max(used);
+                    if let Some(group) = group {
                         if focus_visible(&group) {
                             paint_focus_inset(ui.painter(), group_rect, CornerRadius::ZERO, &theme);
                         }
@@ -424,6 +441,9 @@ impl<'a> Carousel<'a> {
                         }
                     }
                 }
+                // A slide owed the focus that did not come (the host kept its index) is owed nothing
+                // later.
+                state.focus_owed = false;
                 // Arrow keys with focus inside, unless a control on the slide uses them itself
                 // (RC-CAROUSEL-2.1).
                 if focus_inside && several && !crate::common::rove::uses_arrows(ui.ctx()) {
@@ -447,15 +467,6 @@ impl<'a> Carousel<'a> {
                     Stroke::new(1.0, theme.border()),
                     StrokeKind::Inside,
                 );
-                let live = if rotating && !paused {
-                    egui::accesskit::Live::Off
-                } else {
-                    egui::accesskit::Live::Polite
-                };
-                crate::common::access::accesskit_node(ui.ctx(), swipe_response.id, &mut |node| {
-                    node.set_role(Role::Group);
-                    node.set_live(live);
-                });
                 // Pickers (RC-CAROUSEL-1.3).
                 if several && self.pagination != CarouselPagination::None {
                     self.pickers(ui, id, count, per_page, &mut index, &theme);
@@ -501,6 +512,7 @@ impl<'a> Carousel<'a> {
             crate::common::repaint_after_seconds(ui.ctx(), state.shown_at + self.interval - now);
         }
         state.rect = Some(response.rect);
+        state.viewport = Some(viewport);
         memory::store(ui.ctx(), id, state);
         CarouselResponse {
             response,
@@ -537,13 +549,15 @@ impl<'a> Carousel<'a> {
         crate::common::access::widget_info(&group, &|| {
             WidgetInfo::labeled(Role::Group, true, "Choose a slide")
         });
+        let members = crate::common::access::Members::of(ui);
         for picker in 0..pickers {
             let rect = Rect::from_min_size(pos2(x, row.min.y), size);
             x += size.x + gap;
+            let inside = crate::common::access::Members::of(ui);
             let response = crate::common::press::button(ui, rect, id.with(("picker", picker)));
             let current = picker == *index;
             crate::common::access::widget_info(&response, &|| {
-                WidgetInfo::selected(Role::Button, true, current, format!("Slide {}", picker + 1))
+                WidgetInfo::labeled(Role::Button, true, format!("Slide {}", picker + 1))
             });
             crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
                 if current {
@@ -578,6 +592,7 @@ impl<'a> Carousel<'a> {
                 if let Some(thumbnail) = &self.thumbnail {
                     thumbnail(&mut child, picker);
                 }
+                inside.join(&response);
                 let border = Theme::mix(Color32::TRANSPARENT, theme.border_strong(), opacity);
                 ui.painter().rect_stroke(
                     rect,
@@ -593,16 +608,20 @@ impl<'a> Carousel<'a> {
                 if current {
                     painter.circle_filled(center, 5.0, theme.accent());
                 } else {
-                    if response.hovered() {
-                        painter.circle_filled(center, 5.0, theme.hover());
-                    }
-                    painter.circle_stroke(center, 4.5, Stroke::new(1.0, theme.border_strong()));
+                    let fill = if response.hovered() {
+                        theme.hover()
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let edge = Stroke::new(1.0, theme.border_strong());
+                    crate::common::paint_ring(painter, center, 5.0, fill, edge);
                 }
                 if focus_visible(&response) {
                     paint_focus_halo(painter, rect, CornerRadius::same(5), theme);
                 }
             }
         }
+        members.join(&group);
     }
 }
 

@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    IdSalt, Key, Modifiers, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetInfo, vec2,
+    IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    WidgetInfo, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -144,16 +144,9 @@ impl<'a> InlineEdit<'a> {
         /// A save is running: the editor stays open and editable, cancels are ignored, and a save
         /// asked for meanwhile waits for it (RC-INLINE-EDIT-1.4).
         pending(pending: bool) = pending;
-    }
-
-    /// Why the last save failed, shown after the open editor, which stays open; `None` once the
-    /// next save starts. [`strings::SAVE_FAILED`] is the message for a failure without one.
-    pub fn error(mut self, error: Option<&str>) -> Self {
-        self.error = error.map(str::to_owned);
-        self
-    }
-
-    setters! {
+        /// Why the last save failed, shown after the open editor, which stays open; `None` once the
+        /// next save starts. [`strings::SAVE_FAILED`] is the message for a failure without one.
+        error(error: Option<&str>) = error.map(str::to_owned);
         /// Keeps the value read only: the read view does not open the editor, and an open editor
         /// keeps its draft but saves nothing until enabled (RC-INLINE-EDIT-1.6).
         enabled(enabled: bool) = enabled;
@@ -162,18 +155,10 @@ impl<'a> InlineEdit<'a> {
         editing(editing: &'a mut bool) = Some(editing);
         /// Whether the editor is open at first, while the caller does not control it.
         default_editing(editing: bool) = editing;
-    }
-
-    /// The width of the editor; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
-    }
-
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
+        /// The width of the editor; the space available by default.
+        width(width: f32) = crate::layout::bound(width);
+        /// Names the kept state; the label by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
     }
 
     /// Draws the read view or the editor.
@@ -192,10 +177,10 @@ impl<'a> InlineEdit<'a> {
         let salt = self
             .id_salt
             .take()
-            .unwrap_or_else(|| IdSalt::new(("inline-edit", &self.label)));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, ("inline-edit", &self.label)));
         let id = ui.make_persistent_id(salt);
         let memory_id = id.with("state");
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let mut memory: Memory = crate::common::memory::recall_settled(ui.ctx(), memory_id)
             .unwrap_or_else(|| Memory {
                 editing: self.default_editing,
@@ -297,9 +282,11 @@ impl<'a> InlineEdit<'a> {
             self.value.to_owned()
         };
         let text = if empty {
-            RichText::new(&shown).italics().color(theme.muted())
+            crate::common::rich(&theme, &shown, font.clone())
+                .italics()
+                .color(theme.muted())
         } else {
-            RichText::new(&shown).color(theme.text())
+            crate::common::rich(&theme, &shown, font.clone()).color(theme.text())
         };
         let max_text = (ui.available_width() - pad * 2.0 - gap - icon).max(0.0);
         let text_galley = {
@@ -319,7 +306,7 @@ impl<'a> InlineEdit<'a> {
         );
         let sense = crate::common::click_sense(enabled);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let response = ui.interact(rect, read_id, sense);
+        let response = crate::common::press::once(ui.interact(rect, read_id, sense));
         let f2 = response.has_focus()
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2));
         let open = enabled && (response.clicked() || f2);
@@ -406,6 +393,7 @@ impl<'a> InlineEdit<'a> {
             &mut memory.composing,
             CommitRule {
                 plain_enter: true,
+                first_enter: true,
                 ..CommitRule::default()
             },
         );
@@ -414,9 +402,11 @@ impl<'a> InlineEdit<'a> {
         if on_button {
             enter = false;
         }
-        if enter || escape {
+        // A held Enter's repeats neither save nor take the focus from the text box.
+        let takes_enter = enter || text_focused_before && !on_button && !memory.composing;
+        if takes_enter || escape {
             ui.input_mut(|input| {
-                if enter {
+                if takes_enter {
                     input.consume_key(Modifiers::NONE, Key::Enter);
                 }
                 if escape {

@@ -5,7 +5,7 @@ Reference: ui-components `specs/INLINE-TEXT-FIELD.md`, `labs/reference/inline-te
 ## RC-INLINE-TEXT-FIELD-1 Editing in place
 
 - **1.1** `InlineTextField::new(label, &value)` is a borderless one-line text box, named by
-  `label`, showing a draft of the committed `value`. It draws a border on hover, the focus border
+  `label`, its text 5 px from the sides, showing a draft of the committed `value`. It draws a border on hover, the focus border
   and thin ring on keyboard focus, and the dirty border while the draft differs from `value`
   (`InlineTextFieldResponse::dirty`). It never takes focus on its own.
 - **1.2** Enter commits the draft, changed or not (`committed`), and keeps focus; focus leaving

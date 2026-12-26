@@ -1,5 +1,9 @@
 # Link, badge, shortcut, separator
 
+Not ported for the link: options of its own for an action and for the disabled state
+(UIC-LINK-2.3, 2.4). A `Link` without a URL only reports its press, so the caller runs the action,
+and `ui.add_enabled` disables a link.
+
 ## RC-LINK-1 Link
 
 - **1.1** Accent-ink text (secondary: the text color) that reports clicks and, with a URL, opens
@@ -34,6 +38,11 @@ ui-components follows a link to its own page through the provider's `navigate`
 - **1.1** A pill 18, 22 or 26 px tall in tone neutral, info, success, warning or danger and
   variant subtle (tinted wash and border), solid, outline or ghost, with an optional glyph. The
   1 px border is part of its width, as `box-sizing: border-box` makes it.
+- **1.2** The shadcn flavor draws `labs/shadcn/badge.css`, counts included: a middle badge is 20 px
+  tall in the xs type with 12 px glyphs, 6 px before one. Subtle and solid badges have no edge:
+  neutral ones fill with the surface and with the accent, toned ones with 10% of the tone (danger
+  20% in dark) under text in the tone, and with the tone. An outline badge has the border and the
+  text color in every tone.
 
 ## RC-BADGE-2 Count badge
 
@@ -61,7 +70,9 @@ ui-components follows a link to its own page through the provider's `navigate`
 ## RC-SEPARATOR-1 Separator
 
 - **1.1** A one-pixel border-colored rule across the width (or the row's height), with an
-  optional muted label centered in a horizontal rule.
+  optional muted label centered in a horizontal rule, 12 px above and below it, or 8 px at each
+  side of a vertical one, unless `spacing` says otherwise. Only the solid rule is ported, not the
+  dashed, dotted and wiggly ones.
 - **1.2** A rule is decoration, with no node of its own for assistive technology, whose only
   separator is the movable bar between panes; its label is text.
 

@@ -167,6 +167,7 @@ fn clears_an_optional_value() {
     harness.focus(Role::Button, "Place").run();
     press(&mut harness, Key::Delete);
     assert_eq!(path(&harness), None);
+    assert_eq!(harness.state().changes, 1);
     let mut harness = field(Some(&["north", "moor"]), |field| field.required(true));
     harness.focus(Role::Button, "Place").run();
     press(&mut harness, Key::Backspace);

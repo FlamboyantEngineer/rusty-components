@@ -190,10 +190,18 @@ pub(crate) fn code_line(
 pub(crate) fn paint_filler(ui: &Ui, theme: &Theme, cell: Rect) {
     let tokens = theme.tokens;
     let color = theme.tint(theme.border(), tokens.tint_border);
-    let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+    // Only the lines that cross the part in view: a cell may be far taller, or endless.
+    let seen = cell.intersect(ui.clip_rect());
+    if !seen.is_positive() {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(seen);
     let stroke = Stroke::new(1.0, color);
-    let mut x = cell.left() - cell.height();
-    while x < cell.right() {
+    let start = cell.left() - cell.height();
+    let first = seen.left() - (cell.bottom() - seen.top());
+    let mut x = start + ((first - start) / 5.0).floor().max(0.0) * 5.0;
+    let end = seen.right() - (cell.bottom() - seen.bottom());
+    while x < end {
         painter.line_segment(
             [pos2(x, cell.bottom()), pos2(x + cell.height(), cell.top())],
             stroke,
@@ -215,7 +223,7 @@ pub(crate) fn step_keys(ui: &Ui, inside: Option<Rect>, excluded: &[Rect]) -> Opt
     let ctx = ui.ctx();
     let focused = ctx.memory(egui::Memory::focused)?;
     let rect = ctx.read_response(focused)?.rect;
-    if !inside.is_some_and(|inside| inside.contains_rect(rect))
+    if !crate::focus::inside(ui, inside)
         || excluded.iter().any(|widget| widget.intersects(rect))
         || ctx.text_edit_focused()
     {

@@ -4,9 +4,9 @@
 use egui::{Response, Role, Ui, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, Input, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsError,
-    SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState,
-    Switch,
+    Button, Input, SelectField, SettingsApplyMode, SettingsDialog, SettingsDialogState,
+    SettingsError, SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView,
+    SettingsViewState, Switch,
 };
 
 use super::support::{Drive as _, wheel_event};
@@ -92,6 +92,11 @@ fn tree_opens_pages_and_branches_stand_for_their_first_page() {
     harness.get_by_role_and_label(Role::SearchInput, "Search settings");
     harness.get_by_role_and_label(Role::Tree, "Preferences");
     harness.get_by_role_and_label(Role::Heading, "Network");
+    // RC-FOCUS-2.2: the view, its tree and its groups tell their place.
+    super::assistive::assert_placed(
+        &harness,
+        &[Role::Region, Role::Navigation, Role::Tree, Role::Group],
+    );
     harness.get_by_label("Connections to other devices.");
     harness.get_by_role_and_label(Role::TreeItem, "Display");
     harness.get_by_label("Hardware");
@@ -458,6 +463,8 @@ fn a_refused_save_stays_on_the_named_section() {
         .get_by_role_and_label(Role::TreeItem, "Network")
         .click();
     harness.run();
+    harness.state_mut().state.view.query = "network".to_owned();
+    harness.run();
     harness.get_by_role_and_label(Role::Button, "Save").click();
     harness.run();
     assert!(
@@ -478,6 +485,11 @@ fn a_refused_save_stays_on_the_named_section() {
         Some(true),
         "the draft stays"
     );
+    assert_eq!(
+        harness.state().state.view.query,
+        "",
+        "the search that would hide the section is over"
+    );
     harness.get_by_role_and_label(Role::Heading, "Display");
     harness.get_by_role_and_label(Role::Alert, "Reduced motion needs Bluetooth off.");
     harness
@@ -495,4 +507,151 @@ fn a_refused_save_stays_on_the_named_section() {
     assert_eq!(harness.state().saves, 1);
     assert!(harness.state().values.bluetooth);
     assert!(!harness.state().state.open);
+}
+
+// RC-SETTINGS-DIALOG-3.1: two settings whose controls name nothing are two controls, beside their
+// labels or under them.
+#[test]
+fn controls_without_a_name_of_their_own_stay_apart() {
+    use rusty_components::{PickerOption, SelectField};
+    for wide in [false, true] {
+        let sections = vec![SettingsSection::new("place", "Place").settings(vec![
+            SettingsItem::new("language", "Language").wide(wide),
+            SettingsItem::new("region", "Region").wide(wide),
+        ])];
+        let mut state = SettingsViewState::default();
+        let mut harness = Harness::builder()
+            .with_size(vec2(800.0, 520.0))
+            .build_ui(move |ui| {
+                let _ = SettingsView::new("settings", &sections).show(
+                    ui,
+                    &mut state,
+                    &mut [None::<String>, None],
+                    |ui, setting, values| {
+                        let place = usize::from(setting.id == "region");
+                        SelectField::single("", &mut values[place])
+                            .options(vec![PickerOption::new("a", "Alpha")])
+                            .show(ui)
+                            .response
+                    },
+                );
+            });
+        harness.run();
+        for name in ["Language", "Region"] {
+            harness.get_by_role_and_label(Role::ComboBox, name);
+        }
+    }
+}
+
+/// A save mode dialog of a long page, a branch and a custom page that switches Reduce motion,
+/// whose Save is always refused for section `refused`.
+fn refusing(refused: &'static str) -> Harness<'static, CheckedLab> {
+    let settings: Vec<_> = (0..30)
+        .map(|n| SettingsItem::new(format!("s{n}"), format!("Setting {n}")))
+        .chain([SettingsItem::new("wifi", "Wi-Fi")])
+        .collect();
+    let mut lab = CheckedLab {
+        sections: vec![
+            SettingsSection::new("general", "General").settings(settings),
+            SettingsSection::new("device", "Device").children(vec![
+                SettingsSection::new("display", "Display").custom_page(true),
+            ]),
+        ],
+        ..CheckedLab::default()
+    };
+    lab.state.open = true;
+    let mut harness = Harness::builder()
+        .with_size(vec2(1000.0, 700.0))
+        .build_ui_state(
+            move |ui, lab: &mut CheckedLab| {
+                let response = SettingsDialog::new("refusing", &lab.sections)
+                    .apply_mode(SettingsApplyMode::Save)
+                    .validate(|_| Err(SettingsError::new(refused, "Pick another value.")))
+                    .show_with_pages(ui.ctx(), &mut lab.state, &mut lab.values, control, |page| {
+                        let mut motion = page.values().motion;
+                        page.ui().add(Switch::new(&mut motion, "Fewer animations"));
+                        page.values().motion = motion;
+                    });
+                lab.refusals.extend(response.refused);
+            },
+            lab,
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Switch, "Wi-Fi")
+        .scroll_to_me();
+    harness.run();
+    harness.click(Role::Switch, "Wi-Fi").run();
+    harness.click(Role::Button, "Save").run();
+    assert_eq!(harness.state().refusals.len(), 1, "one refusal");
+    harness
+}
+
+// RC-SETTINGS-DIALOG-4.3: a refusal shows wherever its section leads: on the page a branch
+// opens, and on the current page when no section has its id.
+#[test]
+fn a_refusal_shows_for_a_branch_and_an_unknown_section() {
+    for (refused, heading) in [("device", "Display"), ("nowhere", "General")] {
+        let harness = refusing(refused);
+        assert!(harness.shows(Role::Heading, heading), "{refused}");
+        assert!(
+            harness.shows(Role::Alert, "Pick another value."),
+            "{refused}"
+        );
+        let kept = harness.state().state.refusal();
+        assert_eq!(kept.map(|error| error.section.as_str()), Some(refused));
+    }
+}
+
+// RC-SETTINGS-DIALOG-4.3: a refusal on a page scrolled down shows, and the page's heading takes
+// the focus.
+#[test]
+fn a_refusal_shows_on_a_scrolled_page() {
+    let harness = refusing("general");
+    let alert = harness.rect_of(Role::Alert, "Pick another value.");
+    assert!(alert.top() > 0.0 && alert.bottom() < 300.0, "{alert:?}");
+    assert!(harness.has_focus(Role::Heading, "General"));
+}
+
+// RC-SETTINGS-DIALOG-4.3: a change made on a custom page, which reports none, clears the message.
+#[test]
+fn a_change_on_a_custom_page_clears_the_refusal() {
+    let mut harness = refusing("display");
+    assert!(harness.shows(Role::Alert, "Pick another value."));
+    harness.click(Role::Switch, "Fewer animations").run();
+    assert!(!harness.shows(Role::Alert, "Pick another value."));
+    assert!(harness.state().state.refusal().is_none());
+}
+
+// RC-SETTINGS-DIALOG-3.1: a setting edited with a field whose list picks its value is reported,
+// as one edited with a switch is.
+#[test]
+fn a_select_field_reports_its_setting() {
+    let sections = [SettingsSection::new("general", "General")
+        .settings(vec![SettingsItem::new("language", "Language")])];
+    let mut state = SettingsViewState::default();
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 520.0))
+        .build_ui_state(
+            move |ui, (value, changes): &mut (Option<String>, Vec<String>)| {
+                let shown = SettingsView::new("settings", &sections).show(
+                    ui,
+                    &mut state,
+                    value,
+                    |ui, _, value| {
+                        SelectField::single("Tongue", value)
+                            .options(super::support::fruits())
+                            .show(ui)
+                            .response
+                    },
+                );
+                changes.extend(shown.changed);
+            },
+            (None, Vec::new()),
+        );
+    harness.run();
+    harness.click(Role::ComboBox, "Tongue").run_steps(6);
+    harness.click(Role::ListBoxOption, "Cherry").run_steps(6);
+    assert_eq!(harness.state().0.as_deref(), Some("cherry"));
+    assert_eq!(harness.state().1, ["language"]);
 }

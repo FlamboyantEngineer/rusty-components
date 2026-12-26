@@ -2,7 +2,8 @@
 //! or a marker per annotation that opens its card (`annotation-margin.tsx`,
 //! RC-ANNOTATION-LAYER-2).
 
-use crate::common::{access, setters};
+use crate::common::{access, rove::Group, setters};
+use crate::fit::Arrows;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
@@ -130,19 +131,11 @@ impl<'a> AnnotationMargin<'a> {
         }
     }
 
-    /// Names the list of cards (`aria-label`), `Annotations` by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Space kept between stacked cards (`gap`, 8 by default).
-    pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap.max(0.0);
-        self
-    }
-
     setters! {
+        /// Names the list of cards (`aria-label`), `Annotations` by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Space kept between stacked cards (`gap`, 8 by default).
+        gap(gap: f32) = crate::layout::length_or(gap, 8.0);
         /// Cards for every annotation, or a marker for each (`presentation`).
         presentation(presentation: AnnotationPresentation) = presentation;
         /// What the cards before the current one do where they do not fit above it (`crowding`).
@@ -150,15 +143,9 @@ impl<'a> AnnotationMargin<'a> {
         /// The annotations whose cards are open in the icons presentation, held by the owner
         /// (`openKeys`).
         open(open: &'a mut BTreeSet<String>) = Some(open);
-    }
-
-    /// The cards open at first, while the margin holds them (`defaultOpenKeys`).
-    pub fn default_open(mut self, open: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.default_open = Some(open.into_iter().map(Into::into).collect());
-        self
-    }
-
-    setters! {
+        /// The cards open at first, while the margin holds them (`defaultOpenKeys`).
+        default_open(open: impl IntoIterator<Item = impl Into<String>>) =
+            Some(open.into_iter().map(Into::into).collect());
         /// Where each card or entry starts, in points from the margin's start edge; `None` leaves it
         /// where the margin puts it (`getInlineOffset`).
         inline_offset(inset: impl Fn(&Annotation) -> Option<f32> + 'a)
@@ -201,10 +188,6 @@ impl<'a> AnnotationMargin<'a> {
     #[expect(
         clippy::too_many_lines,
         reason = "one pass over the entries: place, draw, keys and focus"
-    )]
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's keys: only the named ones act here, and egui adds more"
     )]
     pub(super) fn show(
         &mut self,
@@ -281,7 +264,7 @@ impl<'a> AnnotationMargin<'a> {
         let mut focus_entry = None;
         let mut focus_inside = None;
         let mut pressed = None;
-        let mut step: Option<(usize, Key)> = None;
+        let mut moved: Option<usize> = None;
         let total = placements.len();
         for (index, placement) in placements.iter().enumerate() {
             let Some(annotation) = by_id.get(placement.id.as_str()).copied() else {
@@ -368,7 +351,8 @@ impl<'a> AnnotationMargin<'a> {
             }
             let rect = entry.min_rect();
             let response = entry.response();
-            access::placed(&response);
+            // Its response tells the place of the pass before.
+            access::placed_at(&ctx, response.id, rect);
             if !icons {
                 access::accesskit_node(&ctx, response.id, &mut |node| {
                     node.set_label(strings::annotation_marker(index + 1, total));
@@ -417,12 +401,9 @@ impl<'a> AnnotationMargin<'a> {
                 pressed = Some(placement.id.clone());
             }
             // Arrow keys, Home and End on the card itself (in icons its marker) move between them.
-            if target.has_focus() && step.is_none() {
-                for key in [Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End] {
-                    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, key)) {
-                        step = Some((index, key));
-                    }
-                }
+            if target.has_focus() {
+                let keys = Group::line(Arrows::Vertical);
+                moved = keys.target(ui, target.id, index, total, |_| true);
             }
             // Escape inside an open card closes it and focuses its marker.
             // egui drops focus on Escape before the pass, so read where it was last pass.
@@ -440,23 +421,10 @@ impl<'a> AnnotationMargin<'a> {
             });
         }
 
-        if let Some((index, key)) = step {
-            let final_index = drawn.len().saturating_sub(1);
-            let to = match key {
-                Key::ArrowDown => (index + 1).min(final_index),
-                Key::ArrowUp => index.saturating_sub(1),
-                Key::Home => 0,
-                _ => final_index,
-            };
-            if let Some(entry) = drawn.get(to) {
-                // egui does not scroll to what takes focus, as a browser does.
-                ui.scroll_to_rect(entry.rect, None);
-                ctx.memory_mut(|m| {
-                    m.request_focus(entry.target);
-                    // egui's own arrow navigation would move focus again.
-                    m.move_focus(egui::FocusDirection::None);
-                });
-            }
+        if let Some(entry) = moved.and_then(|to| drawn.get(to)) {
+            // egui does not scroll to what takes focus, as a browser does.
+            ui.scroll_to_rect(entry.rect, None);
+            ctx.memory_mut(|m| m.request_focus(entry.target));
         }
 
         if ctx.input(|input| !input.pointer.any_down()) {
@@ -550,8 +518,7 @@ fn draw_marker(
     } else {
         Sense::CLICK
     };
-    let response = ui
-        .interact(rect, id, sense)
+    let response = crate::common::press::once(ui.interact(rect, id, sense))
         .on_hover_cursor(CursorIcon::PointingHand);
     let label = strings::annotation_marker(index + 1, total);
     access::widget_info(&response, &|| {
@@ -576,19 +543,8 @@ fn draw_marker(
     };
     if state.orphaned {
         // `border-style: dashed` around the round marker.
-        let ring = MARKER_SIZE / 2.0 - 0.5;
-        let points: Vec<Pos2> = (0..=48)
-            .map(|step| {
-                let angle = step as f32 / 48.0 * std::f32::consts::TAU;
-                rect.center() + egui::Vec2::angled(angle) * ring
-            })
-            .collect();
-        painter.extend(Shape::dashed_line(
-            &points,
-            Stroke::new(1.0, border),
-            3.0,
-            3.0,
-        ));
+        let stroke = Stroke::new(1.0, border);
+        painter.extend(crate::common::dashed_pill(rect.shrink(0.5), stroke));
     } else {
         painter.rect_stroke(
             rect,

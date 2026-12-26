@@ -6,6 +6,7 @@ pub(crate) mod editor;
 mod format;
 mod matching;
 
+use crate::common::setters;
 use crate::{Date, DateRange, Decimal};
 
 pub use format::{FilterConditionText, filter_condition_text};
@@ -154,18 +155,14 @@ impl FilterField {
         }
     }
 
-    /// The operators offered, in order.
-    #[must_use]
-    pub fn operators(mut self, operators: impl IntoIterator<Item = FilterOperator>) -> Self {
-        self.operators = Some(operators.into_iter().collect());
-        self
-    }
-
-    /// The values a choice or person field offers.
-    #[must_use]
-    pub fn options(mut self, options: impl IntoIterator<Item = FilterOption>) -> Self {
-        self.options = options.into_iter().collect();
-        self
+    setters! {
+        /// The operators offered, in order.
+        #[must_use]
+        operators(operators: impl IntoIterator<Item = FilterOperator>) =
+            Some(operators.into_iter().collect());
+        /// The values a choice or person field offers.
+        #[must_use]
+        options(options: impl IntoIterator<Item = FilterOption>) = options.into_iter().collect();
     }
 
     /// The operators the field offers, in order (`getFilterOperators`, RC-FILTER-BAR-1.1).

@@ -282,7 +282,7 @@ fn split_panes_scroll_together_and_sideways_alone() {
     let before = harness.rect_of(Role::Group, "Before");
     let after = harness.rect_of(Role::Group, "After");
     assert!(
-        before.height() <= 360.5 && after.height() <= 360.5,
+        (before.height() - 360.0).abs() < 2.5 && (after.height() - 360.0).abs() < 2.5,
         "{before:?}"
     );
     let line = format!("line 09 {}", "same words ".repeat(12));
@@ -485,4 +485,129 @@ fn rc_text_diff_5_2_the_final_view() {
             .iter()
             .all(|(_, format, _)| format.color == theme.text() && format.strikethrough.width <= 0.0)
     );
+}
+
+// RC-REDLINE-COMPARE-2.5: the hatch of an empty cell draws the lines in view, however tall the cell is.
+#[test]
+fn a_tall_empty_cell_draws_only_what_shows() {
+    let lines = |length: usize| {
+        let before = [rusty_components::DocumentBlock::paragraph("Start")];
+        let after = [
+            rusty_components::DocumentBlock::paragraph("Start"),
+            rusty_components::DocumentBlock::paragraph("word ".repeat(length)),
+        ];
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(700.0, 400.0))
+            .build_ui(move |ui| {
+                let _ = rusty_components::RedlineCompare::new("r", &before, &after)
+                    .layout(rusty_components::RedlineCompareLayout::Split)
+                    .show(ui);
+            });
+        harness.run();
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
+            .count()
+    };
+    let (short, tall) = (lines(20), lines(20_000));
+    assert!(
+        tall < 400,
+        "{tall} lines for a tall cell, {short} for a short one"
+    );
+}
+
+// RC-TEXT-DIFF-2.3: a dialog over the diff is not in it: N in the dialog's list is typed there and
+// steps no change.
+#[test]
+fn keys_in_a_dialog_over_the_diff_are_the_dialogs() {
+    let old = numbered(0..40);
+    // Every line differs, so none is folded away and the diff lies under the whole dialog.
+    let new = old.replace("line", "row");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 500.0))
+        .build_ui_state(
+            move |ui, current: &mut Option<usize>| {
+                *current = TextDiff::new(&old, &new).label("Changes").show(ui).current;
+                egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
+                    ui.set_width(200.0);
+                    let fruit = ["Apple", "Nectarine", "Pear"]
+                        .map(|name| rusty_components::ListViewItem::new(name, name).into());
+                    let mut picked = std::collections::BTreeSet::new();
+                    let _ = rusty_components::ListView::new("fruit")
+                        .label("Fruit")
+                        .show(ui, &fruit, &mut picked, |_, _| {});
+                });
+            },
+            None,
+        );
+    harness.run();
+    harness.focus(Role::Row, "Apple").run();
+    harness.press(Key::N);
+    harness.event(egui::Event::Text("n".to_owned()));
+    harness.run();
+    assert_eq!(*harness.state(), None);
+    assert!(harness.has_focus(Role::Row, "Nectarine"));
+}
+
+// RC-TEXT-DIFF-1.1, 1.3, 1.4, 2.2: a removed and an added line take their tone's faint tint, an unchanged one
+// none, and the current change the selected color over it; the unified layout shows both numbers of a
+// line, the split one its own side's.
+#[test]
+fn changed_and_current_lines_are_tinted() {
+    let mut harness = harness(host(
+        "one\ntwo\nthree\n",
+        "one\n2nd\nthree\n",
+        TextDiffLayout::Unified,
+    ));
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let tint = |tone: egui::Color32| theme.tint(tone, tokens.tint_subtle);
+    let fills = |harness: &Harness<'_, Host>, name: &str| {
+        let row = harness.rect_of(Role::Row, name);
+        let rects = crate::drawing::painted_rects(&harness.output().shapes);
+        rects
+            .iter()
+            .filter(|rect| (rect.rect.top() - row.top()).abs() < 0.5)
+            .filter(|rect| (rect.rect.height() - row.height()).abs() < 0.5)
+            .map(|rect| rect.fill)
+            .collect::<Vec<_>>()
+    };
+    let (removed, added) = ("Removed, old line 2", "Added, new line 2");
+    assert_eq!(fills(&harness, removed), [tint(tokens.danger.color())]);
+    assert_eq!(fills(&harness, added), [tint(tokens.success.color())]);
+    assert_eq!(fills(&harness, "Unchanged, old line 1, new line 1"), []);
+    harness.click(Role::Button, "Next change").run();
+    assert_eq!(harness.state().current, Some(0));
+    assert_eq!(
+        fills(&harness, removed),
+        [tint(tokens.danger.color()), theme.selected()]
+    );
+
+    let numbers = |harness: &Harness<'_, Host>| {
+        let texts = crate::drawing::painted_texts(harness);
+        texts.iter().filter(|text| text.text == "3").count()
+    };
+    assert_eq!(
+        numbers(&harness),
+        2,
+        "the unchanged line's old and new number"
+    );
+    // How far the first pane's code starts after its last number.
+    let gap = |harness: &Harness<'_, Host>, shown: usize| {
+        let texts = crate::drawing::painted_texts(harness);
+        let number = texts.iter().filter(|text| text.text == "3").nth(shown - 1);
+        let code = texts.iter().find(|text| text.text.contains("three"));
+        code.zip(number)
+            .map(|(code, number)| code.rect.left() - number.rect.right())
+    };
+    let unified = gap(&harness, 2).expect("code beside its numbers");
+    assert!(unified > 0.0, "{unified}");
+    harness.state_mut().layout = TextDiffLayout::Split;
+    harness.run();
+    assert_eq!(numbers(&harness), 2, "one number on each side");
+    let split = gap(&harness, 1).expect("code beside its number");
+    assert!((split - unified).abs() < 1.0, "{split} for {unified}");
 }

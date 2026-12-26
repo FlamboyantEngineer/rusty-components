@@ -10,12 +10,12 @@ use egui::{Ui, text::LayoutJob};
 use rusty_components::{
     Answers, Arrangement, BooleanField, Button, Checkbox, Command, CommandEntry, CommandPalette,
     ConditionBuilder, ConditionCombinator, ConditionGroup, ConditionMatcher, ConditionNode,
-    ConditionRule, DateRange, Decimal, Disclosure, EmptyNavigation, FilterBar, FilterCondition,
-    FilterField, FilterFieldType, FilterMatcher, FilterOperator, FilterOption, FilterRecordValue,
-    FilterValue, FindBar, FindBarResponse, FindOption, FloatingToolbar, Form, FormLayout,
-    FormLayoutDesigner, FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType,
-    FormLayoutTypes, FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph,
-    Input, Issue, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
+    ConditionRule, DateRange, Decimal, Disclosure, FilterBar, FilterCondition, FilterField,
+    FilterFieldType, FilterMatcher, FilterOperator, FilterOption, FilterRecordValue, FilterValue,
+    FindBar, FindBarResponse, FindOption, FloatingToolbar, Form, FormLayout, FormLayoutDesigner,
+    FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes,
+    FourSideLink, FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph, Input, Issue,
+    NumberBounds, PickerOption, Problem, ProblemList, PropertyCard, PropertyGroup,
     PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel, PropertyRow,
     PropertySection, PropertyStrip, PropertyStripCell, Question, QuestionChoice, Questionnaire,
     ReplaceMode, SearchField, SearchPane, SearchPaneResponse, SearchResult, SearchStatus,
@@ -24,7 +24,7 @@ use rusty_components::{
 };
 
 use crate::picker_labs::lab_now;
-use crate::section::{caption, log, section};
+use crate::section::{Later, caption, log, section};
 
 /// The sample document: titled sections of plain paragraphs.
 const DOCUMENT: [(&str, &str); 4] = [
@@ -114,7 +114,7 @@ pub struct FormState {
     account: String,
     live: [String; 2],
     contact: [String; 3],
-    saving_until: Option<f64>,
+    saving: Later<()>,
     layout: Vec<FormLayoutNode<bool>>,
     layout_selected: Option<String>,
     layout_values: BTreeMap<String, String>,
@@ -168,7 +168,7 @@ impl Default for FormState {
             account: "ACC-0042".to_owned(),
             live: [String::new(), "ab".to_owned()],
             contact: <[String; 3]>::default(),
-            saving_until: None,
+            saving: Later::default(),
             layout: sample_layout(),
             layout_selected: None,
             layout_values: BTreeMap::new(),
@@ -332,10 +332,9 @@ pub fn find_bar(ui: &mut Ui, state: &mut FormState) {
                 .placeholder("Find in page")
                 .id_salt("empty")
                 .show(ui);
-            caption(ui, "Twelve matches, none current, arrows hidden when empty");
+            caption(ui, "Twelve matches, none current");
             let _ = FindBar::new(hidden)
                 .matches(Some(12), None)
-                .empty_navigation(EmptyNavigation::Hidden)
                 .id_salt("hidden")
                 .show(ui);
         },
@@ -595,8 +594,7 @@ pub fn form(ui: &mut Ui, state: &mut FormState) {
 /// A form that saves for a second and then starts over for the next record.
 fn contact_form(ui: &mut Ui, state: &mut FormState) {
     ui.spacing_mut().item_spacing.y = 12.0;
-    let now = ui.input(|input| input.time);
-    let saving = state.saving_until.is_some();
+    let saving = state.saving.is_waiting();
     let [first, last, city] = &mut state.contact;
     let form = Form::new("contact").pending(saving).show(ui, |ui, form| {
         ui.horizontal(|ui| {
@@ -620,17 +618,12 @@ fn contact_form(ui: &mut Ui, state: &mut FormState) {
         });
     });
     if form.submitted {
-        state.saving_until = Some(now + 1.0);
+        state.saving = Later::due_in(ui, 1.0, ());
     }
-    if let Some(until) = state.saving_until {
-        if now < until {
-            ui.ctx().request_repaint();
-        } else {
-            state.saving_until = None;
-            log(ui, format!("Contact: added {}", state.contact[0]));
-            state.contact = <[String; 3]>::default();
-            Form::reset(ui.ctx(), form.id);
-        }
+    if state.saving.take(ui).is_some() {
+        log(ui, format!("Contact: added {}", state.contact[0]));
+        state.contact = <[String; 3]>::default();
+        Form::reset(ui.ctx(), form.id);
     }
 }
 
@@ -1106,12 +1099,15 @@ pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
     section(
         ui,
         "A filtered panel",
-        "The query “size” keeps the rows that match, opens their sections and marks the terms.",
+        "The query “size” keeps the rows that match, opens their sections and marks the terms; the header’s own text stands before the search box.",
         |ui| {
             at_width(ui, 560.0, |ui| {
                 let mut query = std::mem::take(&mut state.property.filtered_query);
                 let _ = PropertyPanel::new("filtered")
                     .label("Filtered properties")
+                    .header(|ui| {
+                        ui.label("Text box");
+                    })
                     .searchable(true)
                     .query(&mut query)
                     .show(ui, |ui| {
@@ -1268,6 +1264,8 @@ pub struct StepLabState {
     updates: bool,
     /// When the finish started, in seconds of the lab's clock.
     finishing: Option<f64>,
+    /// When the account step's check started.
+    checking: Option<f64>,
     survey: Answers,
     survey_current: String,
     all_at_once: Answers,
@@ -1293,6 +1291,7 @@ impl Default for StepLabState {
             email: String::new(),
             updates: true,
             finishing: None,
+            checking: None,
             survey: Answers::new(),
             survey_current: String::new(),
             all_at_once: Answers::new(),
@@ -1318,16 +1317,25 @@ pub fn wizard(ui: &mut Ui, state: &mut FormState) {
         ui,
         "Steps above the panel",
         "Next checks the step's fields, then the step: the name \u{201c}taken\u{201d} fails with a \
-         message. Preferences can be skipped; Finish runs for a moment, pending.",
+         message. The check runs for a moment, in which the fields are read-only and keep focus. \
+         Preferences can be skipped; Finish runs for a moment too.",
         |ui| {
             at_width(ui, 620.0, |ui| {
                 let name = lab.name.clone();
                 let finishing = &mut lab.finishing;
+                let checking = &mut lab.checking;
                 let response = Wizard::new("signup-wizard", &steps)
                     .current(&mut lab.current)
                     .cancellable(true)
                     .label("Create an account")
-                    .validate(|step, _| {
+                    .validate(|step, first| {
+                        if first && step.id == "account" {
+                            *checking = Some(now);
+                        }
+                        if checking.is_some_and(|start| now - start < 1.2) {
+                            return WizardCheck::Pending;
+                        }
+                        *checking = None;
                         if step.id == "account" && name.trim() == "taken" {
                             WizardCheck::Fail("That name is taken. Try another.".to_owned())
                         } else {
@@ -1704,6 +1712,17 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
             }
         },
     );
+    section(
+        ui,
+        "Read-only",
+        "The first list's filters: each chip takes focus and is read, and nothing changes them.",
+        |ui| {
+            let _ = FilterBar::new("read", &fields, &mut lab.conditions)
+                .label("Read-only filters")
+                .read_only(true)
+                .show(ui);
+        },
+    );
 }
 
 /// Open or in-progress tasks that are urgent or take at least 3 hours, and not owned by Sam.
@@ -1802,6 +1821,17 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
         |ui| {
             let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree)
                 .now(lab_now())
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Read-only",
+        "The first tree: its fields take focus and are read, and nothing changes them.",
+        |ui| {
+            let _ = ConditionBuilder::new("read-tree", &fields, &mut lab.tree)
+                .label("Read-only conditions")
+                .read_only(true)
                 .show(ui);
         },
     );

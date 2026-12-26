@@ -42,11 +42,12 @@ struct PageOutline {
 }
 
 impl PageOutline {
-    /// Forgets the sections when another lab opens.
+    /// Forgets the sections when another lab opens, which starts at its top (RC-LABS-1.9).
     fn open(&mut self, lab: Lab) {
         if self.lab != Some(lab) {
             *self = Self {
                 lab: Some(lab),
+                jump: Some(0.0),
                 ..Self::default()
             };
         }
@@ -195,6 +196,26 @@ impl Options {
         }
         options
     }
+
+    /// The parameters of the web labs' address that open what is shown now (RC-LABS-1.2).
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn address(&self) -> [(&'static str, &'static str); 3] {
+        let theme = match self.theme {
+            ThemePreference::Light => "light",
+            ThemePreference::Dark => "dark",
+            ThemePreference::System => "system",
+        };
+        let flavor = match self.flavor {
+            Flavor::Reference => "reference",
+            Flavor::Shadcn => "shadcn",
+        };
+        [("lab", self.lab.id()), ("theme", theme), ("flavor", flavor)]
+    }
+
+    /// The title of the labs' window or browser tab.
+    pub(crate) fn title(&self) -> String {
+        format!("{} \u{b7} rusty-components labs", self.lab.title())
+    }
 }
 
 /// The labs as an eframe app.
@@ -202,6 +223,8 @@ pub struct LabApp {
     options: Options,
     state: State,
     outline: PageOutline,
+    /// What the window's title and the web's address last said.
+    announced: Option<Options>,
 }
 
 impl LabApp {
@@ -213,7 +236,20 @@ impl LabApp {
             options,
             state: State::default(),
             outline: PageOutline::default(),
+            announced: None,
         }
+    }
+
+    /// Names the shown lab in the window's title and, on the web, writes it, the theme and the
+    /// flavor into the page's address, when one of them changed (RC-LABS-1.2).
+    fn announce(&mut self, ctx: &egui::Context) {
+        if self.announced == Some(self.options) {
+            return;
+        }
+        self.announced = Some(self.options);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.options.title()));
+        #[cfg(target_arch = "wasm32")]
+        crate::web_address::follow(&self.options);
     }
 
     fn bar(&mut self, ui: &mut Ui) {
@@ -296,6 +332,7 @@ impl eframe::App for LabApp {
                     .inner_margin(Margin::symmetric(16, 15)),
             )
             .show(ui, |ui| self.bar(ui));
+        self.announce(ui.ctx());
         self.outline.open(self.options.lab);
         if self.options.outline && self.outline.shows(ui.ctx().content_rect().width()) {
             Panel::left("lab-outline")
@@ -317,7 +354,7 @@ impl eframe::App for LabApp {
         CentralPanel::no_frame()
             .frame(Frame::new().fill(theme.canvas()))
             .show(ui, |ui| {
-                let mut page = ScrollArea::vertical().auto_shrink(false);
+                let mut page = ScrollArea::both().auto_shrink(false);
                 if let Some(top) = self.outline.jump.take() {
                     page = page.vertical_scroll_offset(top);
                 }
@@ -366,6 +403,53 @@ mod tests {
         assert_eq!(options.lab, Lab::Select);
         assert_eq!(options.theme, ThemePreference::Dark);
         assert_eq!(options.flavor, Flavor::Shadcn);
+    }
+
+    // RC-LABS-1.2: the title names the lab picked last, and the address opens what is shown.
+    #[test]
+    fn the_title_and_address_follow_what_is_shown() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let titles = |harness: &egui_kittest::Harness<'static, Option<LabApp>>| -> Vec<String> {
+            let commands = harness
+                .output()
+                .viewport_output
+                .values()
+                .flat_map(|viewport| &viewport.commands);
+            commands
+                .filter_map(|command| {
+                    if let egui::ViewportCommand::Title(title) = command {
+                        Some(title.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+        let mut harness = labs(Lab::Link, vec2(1280.0, 400.0));
+        assert_eq!(titles(&harness), Vec::<String>::new());
+        if let Some(app) = harness.state_mut() {
+            app.options.lab = Lab::Button;
+        }
+        harness.step();
+        assert_eq!(titles(&harness), ["Button \u{b7} rusty-components labs"]);
+        harness.get_by_label("Dark").click();
+        harness.run_steps(4);
+        harness.get_by_label(Flavor::Shadcn.name()).click();
+        harness.run_steps(4);
+        let shown = harness.state().as_ref().map(|app| app.options);
+        let address = shown.map(|options| options.address());
+        assert_eq!(
+            address,
+            Some([("lab", "button"), ("theme", "dark"), ("flavor", "shadcn")])
+        );
+        let args = address.into_iter().flatten().flat_map(|(key, value)| {
+            (key != "lab")
+                .then(|| format!("--{key}"))
+                .into_iter()
+                .chain([value.to_owned()])
+        });
+        assert_eq!(Some(Options::from_args(args)), shown);
     }
 
     // RC-LABS-1.2: light and the reference stylesheet are the defaults.
@@ -418,7 +502,7 @@ mod tests {
         use egui::Role;
         use egui_kittest::{
             Harness,
-            kittest::{NodeT as _, Queryable as _},
+            kittest::{AccessKitNode, NodeT as _, Queryable as _},
         };
 
         // The keyboard is in the search box, which names the highlighted lab as its active
@@ -453,12 +537,12 @@ mod tests {
         harness.get_by_role_and_label(Role::ComboBox, "Lab").click();
         harness.run();
         expect_search_focused(&harness, "Glyphs");
-        // Only the labs near the view are drawn; each says how many the list holds.
+        // Only the labs near the view are drawn; the list says how many it holds.
+        let option = harness.get_by_role_and_label(Role::ListBoxOption, "Glyphs");
+        let list = std::iter::successors(option.accesskit_node().parent(), AccessKitNode::parent)
+            .find(|node| node.role() == Role::ListBox);
         assert_eq!(
-            harness
-                .get_by_role_and_label(Role::ListBoxOption, "Glyphs")
-                .accesskit_node()
-                .size_of_set(),
+            list.and_then(|list| list.size_of_set()),
             Some(Lab::ALL.len())
         );
     }
@@ -575,6 +659,108 @@ mod tests {
             }
         }
         assert!(scrolled.is_empty(), "{scrolled:#?}");
+    }
+
+    /// The labs in a window `size` large, opened on `lab`.
+    fn labs(lab: Lab, size: egui::Vec2) -> egui_kittest::Harness<'static, Option<LabApp>> {
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(size)
+            // Some samples hold bare egui controls, which have no name.
+            .with_accessibility_check(false)
+            .build_ui_state(
+                move |ui, app: &mut Option<LabApp>| {
+                    let options = Options { lab, ..read(&[]) };
+                    let app = app.get_or_insert_with(|| LabApp::new(ui.ctx(), options));
+                    eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
+                },
+                None,
+            );
+        harness.run_steps(4);
+        harness
+    }
+
+    fn wheel(harness: &mut egui_kittest::Harness<'static, Option<LabApp>>, delta: egui::Vec2) {
+        for _ in 0..10 {
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: delta / 10.0,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run_steps(20);
+    }
+
+    // RC-LABS-1.9: another lab opens at its top, however far the last one was read.
+    #[test]
+    fn picking_another_lab_opens_it_at_its_top() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let mut harness = labs(Lab::Link, vec2(1280.0, 400.0));
+        let title = |harness: &egui_kittest::Harness<'static, Option<LabApp>>, lab: Lab| {
+            harness
+                .get_all_by_label(lab.title())
+                .map(|node| node.rect().top())
+                .fold(f32::NEG_INFINITY, f32::max)
+        };
+        let top = title(&harness, Lab::Link);
+        harness.hover_at(egui::pos2(700.0, 300.0));
+        wheel(&mut harness, vec2(0.0, -300.0));
+        assert!(
+            harness
+                .state()
+                .as_ref()
+                .is_some_and(|app| app.outline.offset > 100.0)
+        );
+        if let Some(app) = harness.state_mut() {
+            app.options.lab = Lab::Button;
+        }
+        harness.run_steps(6);
+        assert_eq!(title(&harness, Lab::Button), top);
+    }
+
+    // RC-LABS-1.10: in a narrow window a wide sample scrolls into view sideways, and the text
+    // after it keeps to the window.
+    #[test]
+    fn a_narrow_page_reaches_its_wide_samples() {
+        use egui::Role;
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+        let mut harness = labs(Lab::Barcode, vec2(500.0, 800.0));
+        let right = |harness: &egui_kittest::Harness<'static, Option<LabApp>>| {
+            harness
+                .query_all_by_role(Role::Image)
+                .map(|node| node.rect().right())
+                .fold(0.0, f32::max)
+        };
+        assert!(
+            right(&harness) > 500.0,
+            "no sample is wider than the window"
+        );
+        // The captions under the barcodes belong to the samples; the titles and notes do not.
+        for text in [
+            "Formats",
+            "Each format with and without its human-readable value.",
+            "Module width, height and quiet zone",
+            "One-point modules, a short symbol, and a wider quiet zone than the format needs.",
+            "Names and invalid values",
+            "A caller's name, then a wrong check digit, a character Code 128 cannot hold and a length UPC-A does not take.",
+        ] {
+            let right = harness
+                .query_all_by_role(Role::Label)
+                .filter(|label| label.accesskit_node().value().as_deref() == Some(text))
+                .map(|label| label.rect().right())
+                .reduce(f32::max);
+            assert!(
+                right.is_some_and(|right| right <= 500.0),
+                "{text}: {right:?}"
+            );
+        }
+        harness.hover_at(egui::pos2(250.0, 400.0));
+        wheel(&mut harness, vec2(-900.0, 0.0));
+        assert!(right(&harness) <= 500.0, "{}", right(&harness));
     }
 
     // RC-LABS-1.6: `--outline off` hides the outline, which shows without it.

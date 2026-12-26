@@ -14,7 +14,12 @@ pub(crate) mod chord;
 pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
-#[cfg(any(feature = "code", feature = "rich-text"))]
+#[cfg(any(
+    feature = "canvas",
+    feature = "code",
+    feature = "pdf",
+    feature = "rich-text"
+))]
 pub(crate) mod hidden;
 pub(crate) mod keys;
 pub(crate) mod layer;
@@ -30,6 +35,11 @@ pub(crate) mod sort;
 pub(crate) mod text_edit;
 pub(crate) mod touch;
 pub(crate) mod typing;
+#[cfg(all(
+    target_arch = "wasm32",
+    any(feature = "conversation", feature = "picture-loader")
+))]
+pub(crate) mod web_picture;
 
 use self::access::accesskit_node;
 pub(crate) use self::builder::{set_field, setters};
@@ -39,8 +49,8 @@ pub(crate) use self::reveal::{
 use std::sync::Arc;
 
 use egui::{
-    Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Rect, Response,
-    RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
+    Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Pos2, Rect,
+    Response, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
 };
 use rusty_theme::Theme;
 
@@ -223,7 +233,8 @@ pub(crate) fn focus_is_free(ui: &Ui, lost: egui::Id) -> bool {
         && ui.memory(|memory| memory.focused().is_none_or(|focused| focused == lost))
 }
 
-/// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap (RC-FOCUS-1.2).
+/// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap in the page's color, or a
+/// control filled with the accent would only look larger (RC-FOCUS-1.2).
 pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, theme: &Theme) {
     let grow = |amount: f32| {
         let add = amount.round() as u8;
@@ -236,12 +247,14 @@ pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, the
     };
     match theme.flavor {
         rusty_theme::Flavor::Reference => {
-            painter.rect_stroke(
-                rect.expand(2.0),
-                grow(2.0),
-                Stroke::new(2.0, theme.focus()),
-                StrokeKind::Inside,
-            );
+            for (reach, color) in [(2.0, theme.canvas()), (4.0, theme.focus())] {
+                painter.rect_stroke(
+                    rect.expand(reach),
+                    grow(reach),
+                    Stroke::new(2.0, color),
+                    StrokeKind::Inside,
+                );
+            }
         }
         rusty_theme::Flavor::Shadcn => {
             painter.rect_stroke(
@@ -258,6 +271,17 @@ pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, the
             );
         }
     }
+}
+
+/// The painter for what lies on a disabled control's own fill: [`Theme::disabled_on`] has dimmed it
+/// already, and egui's fade of a disabled `Ui` would make it see-through.
+pub(crate) fn mark_painter(ui: &Ui) -> Painter {
+    let mut painter = ui.painter().clone();
+    let faded = ui.visuals().disabled_alpha();
+    if !ui.is_enabled() && faded > 0.0 {
+        painter.set_opacity(ui.opacity() / faded);
+    }
+    painter
 }
 
 /// `--ref-focus-inset`: a ring inside the widget, for rows that fill their container.
@@ -288,6 +312,27 @@ pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin)
         .corner_radius(corner)
         .shadow(rusty_theme::shadow(theme))
         .inner_margin(padding)
+}
+
+/// `area`, the vertical scroll area of a collection that is at most `most` high, sized inside a page
+/// that scrolls: there no box bounds it, so it takes its own height up to what shows of the page,
+/// wherever on the page it starts. egui gives it what is left of the page's first screen, and 64 px
+/// further down. In a box with a height of its own it stays within that one.
+pub(crate) fn sized_in_page(ui: &Ui, area: ScrollArea, most: f32) -> ScrollArea {
+    let mut inner = ui.stack();
+    // Each `Ui` ends where the one around it does, within the frames between them, or at its own
+    // top once that lies past the end.
+    while inner.kind() != Some(egui::UiKind::ScrollArea) {
+        let Some(outer) = inner.parent.as_ref().filter(|_| !inner.is_area_ui()) else {
+            return area;
+        };
+        let end = outer.max_rect.bottom() - inner.frame().total_margin().bottom;
+        if (inner.max_rect.bottom() - end.max(inner.max_rect.top())).abs() > 1.0 {
+            return area;
+        }
+        inner = outer;
+    }
+    area.min_scrolled_height(ui.clip_rect().height().min(most))
 }
 
 /// The height of a line in an egui text edit: the font's row and the style's extra line spacing
@@ -326,15 +371,6 @@ pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
         end = start + cluster.len();
     }
     part::str_part(text, ..end)
-}
-
-/// Whether the focused widget lies inside `rect` (as drawn last pass).
-pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
-    rect.is_some_and(|rect| {
-        ctx.memory(egui::Memory::focused)
-            .and_then(|focused| ctx.read_response(focused))
-            .is_some_and(|response| rect.contains_rect(response.rect))
-    })
 }
 
 /// The one of `ink` and `other` that contrasts more with `ground`, by the WCAG contrast ratio;
@@ -378,9 +414,48 @@ pub(crate) fn dashed_rect(
     egui::Shape::dashed_line(&rect_outline(rect, corner), stroke, dash, gap)
 }
 
-/// A dashed line along `path`, whose long segments run level or upright. One that reaches far out
-/// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
-/// axis would otherwise make millions of dashes.
+/// `border-style: dashed` along a pill whose stroke's middle is `rect`, a circle where it is
+/// square: dashes about 3 pixels long
+/// and as far apart, a whole number of them all the way round, each one bent line.
+pub(crate) fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<egui::Shape> {
+    // Short enough that a piece of the smallest arc looks round.
+    const PIECE: f32 = 0.5;
+    let radius = rect.height() / 2.0;
+    let straight = (rect.width() - rect.height()).max(0.0);
+    let arc = std::f32::consts::PI * radius;
+    let length = 2.0 * (straight + arc);
+    // The point `at` pixels clockwise from the left end of the top edge.
+    let point = |at: f32| {
+        let (half, side) = if at < straight + arc {
+            (at, 1.0)
+        } else {
+            (at - straight - arc, -1.0)
+        };
+        let offset = if half < straight {
+            egui::vec2(half - straight / 2.0, -radius)
+        } else {
+            let (sin, cos) = ((half - straight) / radius).sin_cos();
+            egui::vec2(straight / 2.0 + radius * sin, -radius * cos)
+        };
+        rect.center() + side * offset
+    };
+    let count = (length / 6.0).round().max(1.0);
+    let dash = length / count / 2.0;
+    let pieces = (dash / PIECE).ceil().max(1.0);
+    (0..count as usize)
+        .map(|index| {
+            let start = index as f32 * dash * 2.0;
+            let points = (0..=pieces as usize)
+                .map(|piece| point(start + dash * piece as f32 / pieces))
+                .collect();
+            egui::Shape::line(points, stroke)
+        })
+        .collect()
+}
+
+/// A dashed line along `path`, as [`egui::Shape::dashed_line`] draws it, with only the dashes near
+/// `clip`: a line as long as a year axis, or one that leaves a zoomed plot far behind, would
+/// otherwise make millions of them. They stand where they would on the whole path.
 #[cfg(any(feature = "data-views", feature = "charts"))]
 pub(crate) fn dashed_line(
     clip: Rect,
@@ -389,54 +464,75 @@ pub(crate) fn dashed_line(
     dash: f32,
     gap: f32,
 ) -> Vec<egui::Shape> {
-    // Longer than any line that shows whole.
-    const LONG: f32 = 10_000.0;
-    if !clip
-        .expand(stroke.width)
-        .intersects(Rect::from_points(path))
-    {
-        return Vec::new();
-    }
-    let length: f32 = path
-        .array_windows()
-        .map(|&[from, to]| from.distance(to))
-        .sum();
-    if length <= LONG {
-        return egui::Shape::dashed_line(path, stroke, dash, gap);
-    }
-    let period = dash + gap;
-    let near = clip.expand(period);
+    let near = clip.expand(stroke.width.max(dash + gap));
+    let (dash, period) = (f64::from(dash), f64::from(dash + gap));
+    // Points far off lose their pixels in `f32`.
+    let wide = |at: egui::Pos2| [f64::from(at.x), f64::from(at.y)];
     let mut shapes = Vec::new();
+    let mut walked = 0.0;
     for &[from, to] in path.array_windows() {
-        let length = from.distance(to);
-        if length <= 0.0 || !Rect::from_two_pos(from, to).intersects(near) {
+        let (start, end) = (wide(from), wide(to));
+        let by = [end[0] - start[0], end[1] - start[1]];
+        let length = by[0].hypot(by[1]);
+        if !(length > 0.0 && length.is_finite()) {
             continue;
         }
-        let direction = (to - from) / length;
-        // How far along the segment the near rectangle starts and ends.
-        let along = |corner: egui::Pos2| (corner - from).dot(direction);
-        let (low, high) = (along(near.min), along(near.max));
-        // A piece of a corner, which slants, is drawn whole.
-        let (start, end) = if length <= period {
-            (0.0, length)
-        } else {
-            let start = (low.min(high).max(0.0) / period).floor() * period;
-            (start, low.max(high).min(length))
-        };
-        shapes.extend(egui::Shape::dashed_line(
-            &[from + direction * start, from + direction * end],
-            stroke,
-            dash,
-            gap,
-        ));
+        if let Some((enter, leave)) = crossing(near, start, by) {
+            let place = |along: f64| {
+                let part = ((along - walked) / length).clamp(0.0, 1.0);
+                egui::pos2(
+                    (start[0] + by[0] * part) as f32,
+                    (start[1] + by[1] * part) as f32,
+                )
+            };
+            let first = ((walked + enter * length) / period).floor();
+            let last = ((walked + leave * length) / period).floor();
+            for step in 0..=(last - first) as usize {
+                let dash_start = (first + step as f64) * period;
+                let (low, high) = (
+                    dash_start.max(walked),
+                    (dash_start + dash).min(walked + length),
+                );
+                if high > low {
+                    shapes.push(egui::Shape::line_segment([place(low), place(high)], stroke));
+                }
+            }
+        }
+        walked += length;
     }
     shapes
+}
+
+/// The part of the segment from `start` along `by` inside `area`, as shares of its length.
+#[cfg(any(feature = "data-views", feature = "charts"))]
+fn crossing(area: Rect, start: [f64; 2], by: [f64; 2]) -> Option<(f64, f64)> {
+    let sides = [area.x_range(), area.y_range()];
+    let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+    for ((start, by), side) in start.into_iter().zip(by).zip(sides) {
+        let (low, high) = (f64::from(side.min) - start, f64::from(side.max) - start);
+        if by == 0.0 {
+            if low > 0.0 || high < 0.0 {
+                return None;
+            }
+        } else {
+            let (one, two) = (low / by, high / by);
+            enter = enter.max(one.min(two));
+            leave = leave.min(one.max(two));
+        }
+    }
+    (enter <= leave).then_some((enter, leave))
 }
 
 /// Whether the drag on `response` ended this pass by letting go. egui also ends a drag on Escape
 /// and reports it as a stop; that one is abandoned, so whatever commits on a stop asks this.
 pub(crate) fn drag_dropped(response: &Response) -> bool {
-    response.drag_stopped() && !drag_abandoned(&response.ctx)
+    response.drag_stopped() && response.enabled() && !drag_abandoned(&response.ctx)
+}
+
+/// Takes an Escape pressed this pass for what the widget had under way, so that an overlay around
+/// it does not close on it too (RC-OVERLAY-2.1). Ask it last: it takes the key.
+pub(crate) fn take_escape_key(ui: &Ui) -> bool {
+    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
 /// Whether Escape was pressed this pass, which abandons a drag that runs.
@@ -680,6 +776,28 @@ pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
     }
 }
 
+/// The marker of a list item `level` lists deep, counted from 0: a disc, a circle, then squares, as
+/// a browser's `list-style`. No interface font has a glyph for all three. `radius` is the round
+/// ones' and `side` the square's.
+#[cfg(any(feature = "compare", feature = "conversation", feature = "rich-text"))]
+pub(crate) fn list_bullet(
+    center: egui::Pos2,
+    (radius, side): (f32, f32),
+    level: usize,
+    color: egui::Color32,
+) -> egui::Shape {
+    match level {
+        0 => egui::Shape::circle_filled(center, radius, color),
+        // egui strokes a circle outside the radius it is given.
+        1 => egui::Shape::circle_stroke(center, radius - 1.0, Stroke::new(1.0, color)),
+        _ => egui::Shape::rect_filled(
+            Rect::from_center_size(center, Vec2::splat(side)),
+            egui::CornerRadius::ZERO,
+            color,
+        ),
+    }
+}
+
 /// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
 /// the next place only in a layout that runs to the right or down: in one that runs to the left or
 /// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
@@ -742,26 +860,130 @@ fn upright_rect(ui: &Ui, size: Option<egui::Vec2>) -> Rect {
     room.translate(egui::vec2(shift(across, free.x), shift(down, free.y)))
 }
 
-/// A left-to-right row as `ui.horizontal` lays it out (as tall as a control, growing with its
+/// A circle `radius` wide with its edge inside, as a CSS border box draws it: egui strokes a circle
+/// outside the radius it is given.
+pub(crate) fn paint_ring(
+    painter: &Painter,
+    center: Pos2,
+    radius: f32,
+    fill: Color32,
+    edge: Stroke,
+) {
+    painter.circle(center, (radius - edge.width).max(0.5), fill, edge);
+}
+
+/// A left-to-right row as [`line_row`] lays it out (`height` tall at least, growing with its
 /// content), but built from `builder`, so the row can carry a role, a name or a live region.
 pub(crate) fn row_scope<R>(
     ui: &mut Ui,
     builder: egui::UiBuilder,
-    align: egui::Align,
+    (height, align): (f32, egui::Align),
     content: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<R> {
     upright(ui, |ui| {
-        let rect = Rect::from_min_size(
-            ui.cursor().min,
-            egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
-        );
-        ui.scope_builder(
-            builder
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(align)),
-            content,
-        )
+        let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), height));
+        let builder = builder
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(align));
+        access::scope(ui, builder, content)
     })
+}
+
+/// `ui.horizontal`, but `height` tall at least: egui's own starts as tall as a medium control,
+/// whatever smaller things stand in it.
+pub(crate) fn line_row<R>(
+    ui: &mut Ui,
+    height: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let control = std::mem::replace(&mut ui.spacing_mut().interact_size.y, height);
+    let shown = ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = control;
+        content(ui)
+    });
+    ui.spacing_mut().interact_size.y = control;
+    shown
+}
+
+/// Goes to the next line of a wrapping row that has no room left for a block `width` wide. Call it
+/// on the row's own `Ui`: a child's cannot move it.
+pub(crate) fn wrap_for(ui: &mut Ui, width: f32) {
+    let layout = ui.layout();
+    if layout.main_dir() == egui::Direction::LeftToRight
+        && layout.main_wrap()
+        && ui.available_size_before_wrap().x < width
+        && ui.cursor().min.x > ui.max_rect().min.x + 0.5
+    {
+        ui.end_row();
+    }
+}
+
+/// `ui.add_enabled_ui`, but in a disabled `Ui` it dims nothing a second time (RC-THEME-2.5).
+pub(crate) fn enabled_ui<R>(
+    ui: &mut Ui,
+    enabled: bool,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let disables = !enabled && ui.is_enabled();
+    ui.add_enabled_ui(!disables, content)
+}
+
+/// Sets how strong egui paints a disabled `ui`, from now on: at `alpha` in place of the opacity
+/// `Ui::disable` gave it.
+fn set_dim(ui: &mut Ui, alpha: f32) {
+    let old = ui.visuals().disabled_alpha();
+    if !ui.is_enabled() && old > 0.0 {
+        ui.set_opacity(ui.opacity() / old * alpha);
+    }
+    ui.visuals_mut().disabled_alpha = alpha;
+}
+
+/// Takes egui's fade off a disabled `ui`: what it holds draws its own disabled look, a text
+/// control the inactive fill and muted text, a button or a check box its colors dimmed
+/// (RC-FIELD-1.13).
+pub(crate) fn undim(ui: &mut Ui) {
+    set_dim(ui, 1.0);
+}
+
+/// Draws a text control, which while disabled keeps its frame and its muted text at full strength
+/// (`labs/reference/base.css`); the shadcn stylesheets of an input, a select and a combobox fade
+/// it as a whole instead (`opacity: 0.5`, RC-FIELD-2.1).
+pub(crate) fn text_control<R>(ui: &mut Ui, enabled: bool, content: impl FnOnce(&mut Ui) -> R) -> R {
+    if enabled && ui.is_enabled() {
+        return content(ui);
+    }
+    let theme = Theme::of(ui);
+    let alpha = match theme.flavor {
+        rusty_theme::Flavor::Reference => 1.0,
+        rusty_theme::Flavor::Shadcn => theme.tokens.disabled_opacity,
+    };
+    undimmed(ui, |ui| {
+        if ui.is_enabled() {
+            ui.multiply_opacity(alpha);
+        } else {
+            set_dim(ui, alpha);
+        }
+        content(ui)
+    })
+}
+
+/// Draws `content` with egui's fade [taken off](undim) `ui`, and puts the fade back after it.
+pub(crate) fn undimmed<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let kept = (ui.opacity(), ui.visuals().disabled_alpha());
+    undim(ui);
+    let out = content(ui);
+    ui.set_opacity(kept.0);
+    ui.visuals_mut().disabled_alpha = kept.1;
+    out
+}
+
+/// The text color of a [`text_control`]: muted while disabled, but the text's own where the shadcn
+/// stylesheet fades the control (`color: inherit`).
+pub(crate) fn control_ink(theme: &Theme, enabled: bool) -> egui::Color32 {
+    match theme.flavor {
+        rusty_theme::Flavor::Reference if !enabled => theme.muted(),
+        rusty_theme::Flavor::Reference | rusty_theme::Flavor::Shadcn => theme.text(),
+    }
 }
 
 /// Draws `content` top down in a block at most `width` wide. In a row or a grid cell the block
@@ -779,12 +1001,7 @@ pub(crate) fn column<R>(
     {
         return ui.allocate_ui_with_layout(egui::vec2(width, 0.0), down, content);
     }
-    if layout.main_wrap()
-        && ui.available_size_before_wrap().x < width
-        && ui.cursor().min.x > ui.max_rect().min.x + 0.5
-    {
-        ui.end_row();
-    }
+    wrap_for(ui, width);
     let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(width, 0.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(down));
     let inner = content(&mut child);
@@ -794,14 +1011,46 @@ pub(crate) fn column<R>(
     egui::InnerResponse { inner, response }
 }
 
+/// `text` in `font`, its lines as tall as the theme's (RC-THEME-3.2): egui gives the style's extra
+/// line spacing to plain strings only.
+pub(crate) fn rich(theme: &Theme, text: impl Into<String>, font: FontId) -> RichText {
+    RichText::new(text)
+        .line_height(Some(theme.line_height(font.size)))
+        .font(font)
+}
+
+/// [`rich`] in the font of the text around it.
+pub(crate) fn rich_body(ui: &Ui, text: impl Into<String>) -> RichText {
+    let font = egui::FontSelection::Default.resolve(ui.style());
+    RichText::new(text).line_height(Some(Theme::of(ui).line_height(font.size)))
+}
+
+/// The `Ui` of the item `key` of a list. The ids of the widgets inside count from its own id, so
+/// they stay (and with them focus, a held press and an open menu) while items before it come and
+/// go; `id_salt` and `push_id` mix the item's place into them. `key` is unique within `ui`.
+pub(crate) fn keyed(ui: &Ui, key: impl egui::AsIdSalt) -> egui::UiBuilder {
+    egui::UiBuilder::new().scope_id(ui.scope_id().with(key))
+}
+
+/// A control's `response`, marked as egui marks one whose widget edited its value this pass
+/// (RC-FIELD-1.11).
+pub(crate) fn marked(mut response: Response, changed: bool) -> Response {
+    if changed {
+        response.mark_changed();
+    }
+    response
+}
+
 /// Adds `text` in `font` and `color`, wrapped to the width.
 pub(crate) fn text(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
-    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).wrap())
+    let text = rich(&Theme::of(ui), text, font).color(color);
+    ui.add(egui::Label::new(text).wrap())
 }
 
 /// [`text`] cut to one line at the width.
 pub(crate) fn text_cut(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
-    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).truncate())
+    let text = rich(&Theme::of(ui), text, font).color(color);
+    ui.add(egui::Label::new(text).truncate())
 }
 
 /// [`text`] at `size` in the muted color.

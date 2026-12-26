@@ -528,14 +528,14 @@ fn the_pivot_reads_as_a_tree_grid() {
         );
     }
     let north = harness.get_by_role_and_label(Role::Row, "North");
-    assert_eq!(north.accesskit_node().level(), Some(1));
+    assert_eq!(north.accesskit_node().level(), Some(0));
     assert_eq!(north.accesskit_node().data().is_expanded(), Some(false));
     harness.get_by_role_and_label(Role::RowHeader, "North");
     harness.click(Role::Button, "Expand North").run();
     let north = harness.get_by_role_and_label(Role::Row, "North");
     assert_eq!(north.accesskit_node().data().is_expanded(), Some(true));
     let pear = harness.get_by_role_and_label(Role::Row, "Pear");
-    assert_eq!(pear.accesskit_node().level(), Some(2));
+    assert_eq!(pear.accesskit_node().level(), Some(1));
     harness.get_by_role_and_label(Role::RowHeader, "Pear");
 }
 

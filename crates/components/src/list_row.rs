@@ -120,21 +120,13 @@ impl<'a> ListRowContent<'a> {
         leading(leading: Leading) = Some(leading);
         /// How the leading media is framed (RC-LIST-ROW-2.12).
         leading_variant(variant: LeadingVariant) = variant;
-    }
-
-    /// `Xs`, `Sm` or `Md` (the default): the text size (RC-LIST-ROW-2.10).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = match size {
+        /// `Xs`, `Sm` or `Md` (the default): the text size (RC-LIST-ROW-2.10).
+        size(size: Size) = match size {
             Size::Lg => Size::Md,
             other @ (Size::Xs | Size::Sm | Size::Md) => other,
         };
-        self
-    }
-
-    /// `Danger` draws the meta line in the danger color (RC-LIST-ROW-2.7).
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
+        /// `Danger` draws the meta line in the danger color (RC-LIST-ROW-2.7).
+        tone(tone: Tone) = tone;
     }
 
     pub(crate) fn title(&self) -> &str {
@@ -158,7 +150,8 @@ impl<'a> ListRowContent<'a> {
         let title_size = match self.size {
             Size::Xs => tokens.font_size_xs,
             Size::Sm => tokens.font_size_sm,
-            Size::Md | Size::Lg => tokens.font_size_md,
+            // `.ui-list-row { font: inherit }`: the page's text.
+            Size::Md | Size::Lg => tokens.font_size,
         };
         let lead = self.lead().map(|lead| {
             let side = match lead {
@@ -510,12 +503,19 @@ impl ListUi<'_> {
         )
     }
 
+    /// Tells assistive technology a row's header or footer, a text painted at `at`
+    /// (RC-LIST-ROW-2.11).
+    fn tell_line(&self, id: Id, at: Pos2, galley: &Galley, text: &str) {
+        let rect = Rect::from_min_size(at, galley.size());
+        let line = self.ui.interact(rect, id, Sense::hover());
+        crate::common::access::widget_info(&line, &|| WidgetInfo::labeled(Role::Label, true, text));
+    }
+
     /// Draws the controls at one side of a row's primary control into `rect` and keeps the width
     /// they took, `known` until now, for the next layout.
     fn side(&mut self, key: Id, rect: Rect, known: f32, controls: &mut dyn FnMut(&mut Ui)) {
         let mut ui = self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(key)
+            crate::common::keyed(self.ui, key)
                 .max_rect(rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
@@ -524,6 +524,28 @@ impl ListUi<'_> {
         let used = ui.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
         crate::common::keep_size(self.ui, key, known, measured, "a list row's controls");
+    }
+
+    /// Reports a press of an enabled row's primary control, and follows a link row's address.
+    fn report_press(&mut self, row: &ListRow<'_>, kind: Kind, response: &Response) {
+        if response.clicked() {
+            match kind {
+                Kind::Link => {
+                    if let Some(url) = &row.url {
+                        crate::common::press::follow(self.ui, url);
+                    }
+                    self.pressed = Some(row.key.clone());
+                }
+                Kind::Action => self.pressed = Some(row.key.clone()),
+                Kind::Static => {}
+            }
+        }
+        if kind == Kind::Link && response.middle_clicked() {
+            if let Some(url) = &row.url {
+                crate::common::press::open_link(self.ui.ctx(), url, true);
+            }
+            self.aux_pressed = Some(row.key.clone());
+        }
     }
 
     /// [`ListUi::row_between`]'s body, compiled once for every caller's controls.
@@ -578,7 +600,9 @@ impl ListUi<'_> {
                 width - 16.0,
             );
             cursor_y += 4.0;
-            row_shapes.push((pos2(self.ui.cursor().min.x + 8.0, cursor_y), galley.clone()));
+            let at = pos2(self.ui.cursor().min.x + 8.0, cursor_y);
+            self.tell_line(row_id.with("header"), at, &galley, &row.header);
+            row_shapes.push((at, galley.clone()));
             cursor_y += galley.size().y + 4.0;
         }
         // The controls take last frame's width; the primary control takes the rest.
@@ -629,12 +653,13 @@ impl ListUi<'_> {
                 Kind::Action => Role::Button,
                 Kind::Link | Kind::Static => Role::ListItem,
             };
-            let mut info = WidgetInfo::labeled(role, enabled, name);
-            if row.current {
-                info.selected = Some(true);
-            }
-            info
+            WidgetInfo::labeled(role, enabled, name)
         });
+        if row.current {
+            crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
+                node.set_aria_current(egui::accesskit::AriaCurrent::True);
+            });
+        }
         if enabled && kind != Kind::Static {
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
@@ -665,7 +690,9 @@ impl ListUi<'_> {
                 theme.muted(),
                 width - 16.0,
             );
-            row_shapes.push((pos2(left + 8.0, cursor_y), galley.clone()));
+            let at = pos2(left + 8.0, cursor_y);
+            self.tell_line(row_id.with("footer"), at, &galley, &row.footer);
+            row_shapes.push((at, galley.clone()));
             cursor_y += galley.size().y + 4.0;
         }
         let outer = Rect::from_min_max(
@@ -707,23 +734,8 @@ impl ListUi<'_> {
             }
         }
         // Reports and keys.
-        if enabled && response.clicked() {
-            match kind {
-                Kind::Link => {
-                    if let Some(url) = &row.url {
-                        crate::common::press::follow(self.ui, url);
-                    }
-                    self.pressed = Some(row.key.clone());
-                }
-                Kind::Action => self.pressed = Some(row.key.clone()),
-                Kind::Static => {}
-            }
-        }
-        if enabled && kind == Kind::Link && response.middle_clicked() {
-            if let Some(url) = &row.url {
-                crate::common::press::open_link(self.ui.ctx(), url, true);
-            }
-            self.aux_pressed = Some(row.key.clone());
+        if enabled {
+            self.report_press(&row, kind, &response);
         }
         // A press or a focus request on another row makes it the tab stop and focuses it.
         let asked = self.ui.input(|input| {
@@ -887,9 +899,6 @@ impl List {
                 .layout(egui::Layout::top_down_justified(egui::Align::Min)),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if busy {
-                    ui.ctx().set_cursor_icon(CursorIcon::Progress);
-                }
                 let mut list = ListUi {
                     ui,
                     id,
@@ -999,6 +1008,10 @@ impl List {
         );
         let (inner_value, pressed, aux_pressed, navigated_past_start) = inner.inner;
         let response = inner.response;
+        // `.ui-list[aria-busy='true'] { cursor: progress }`, over what its rows ask for.
+        if busy && ui.rect_contains_pointer(response.rect) {
+            ui.ctx().set_cursor_icon(CursorIcon::Progress);
+        }
         let label = self.label;
         crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::List);

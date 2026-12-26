@@ -167,17 +167,15 @@ impl Glyph {
         }
     }
 
-    /// Paints the glyph's closed shapes filled in `color`, and its strokes over them, as an SVG
-    /// with `fill: currentColor` draws it (a rating's filled star). Each closed shape is filled as
-    /// a fan from its center, so it suits shapes that are star-shaped around their center: stars,
-    /// circles, hearts.
+    /// Paints the glyph's shapes filled in `color`, and its strokes over them, as an SVG with
+    /// `fill: currentColor` draws it (a rating's filled star): an open shape, such as the hand of
+    /// a thumbs-up, is closed by the line between its ends.
     pub fn paint_filled(self, painter: &Painter, rect: Rect, color: Color32) {
         let view = ViewBox::new(rect);
         for stroke in self.drawing_strokes() {
-            for subpath in path::flattened(stroke.d).iter() {
-                if subpath.closed && subpath.points.len() >= 3 {
-                    draw::fan(painter, &view.points(&subpath.points), color);
-                }
+            let subpaths = path::flattened(stroke.d);
+            for (subpath, triangles) in subpaths.iter().zip(path::filled(stroke.d).iter()) {
+                draw::triangles(painter, &view.points(&subpath.points), triangles, color);
             }
         }
         self.paint(painter, rect, color);
@@ -236,6 +234,54 @@ mod tests {
         );
     }
 
+    // RC-RATING-FIELD-1.2: a filled glyph covers its whole shape and nothing beside it, where its
+    // path is open and where it has dents too: what a browser's `isPointInFill` says of the same
+    // paths, which leaves a gap between the thumb and the fingers.
+    #[test]
+    fn filled_glyphs_cover_their_shapes() {
+        let twice = |[a, b, c]: [Pos2; 3]| (b - a).rot90().dot(c - a).abs();
+        let middle = Pos2::new(12.0, 12.0);
+        for (glyph, inside, outside) in [
+            (Glyph::Star, middle, Pos2::new(12.0, 19.0)),
+            (Glyph::HandThumbUp, Pos2::new(17.5, 13.0), middle),
+            (Glyph::HandThumbDown, Pos2::new(6.5, 13.0), middle),
+            (Glyph::FaceSmile, middle, Pos2::new(2.0, 2.0)),
+        ] {
+            let mut covered = Vec::new();
+            for stroke in glyph.strokes() {
+                let subpaths = path::flattened(stroke.d);
+                for (subpath, triangles) in subpaths.iter().zip(path::filled(stroke.d).iter()) {
+                    let points = &subpath.points;
+                    let corners = triangles
+                        .iter()
+                        .map(|corners| corners.map(|at| points[at as usize]));
+                    covered.extend(corners.clone());
+                    let filled: f32 = corners.map(twice).sum();
+                    let next = points.iter().cycle().skip(1);
+                    let outline: f32 = points
+                        .iter()
+                        .zip(next)
+                        .map(|(a, b)| a.x * b.y - a.y * b.x)
+                        .sum();
+                    let name = glyph.name();
+                    // The thumb's outline touches itself, where two triangles share a sliver.
+                    assert!(
+                        (filled - outline.abs()).abs() <= 0.005 * outline.abs() + 1e-4,
+                        "{name}: {filled} of {outline}"
+                    );
+                }
+            }
+            let covers = |point: Pos2| {
+                covered.iter().any(|&[a, b, c]| {
+                    let parts = twice([point, b, c]) + twice([a, point, c]) + twice([a, b, point]);
+                    parts - twice([a, b, c]) < 1e-3
+                })
+            };
+            assert!(covers(inside), "{} at {inside:?}", glyph.name());
+            assert!(!covers(outside), "{} at {outside:?}", glyph.name());
+        }
+    }
+
     // RC-GLYPH-2.1: every provider name has a glyph, once.
     #[test]
     fn provider_names_find_their_glyphs() {
@@ -250,7 +296,10 @@ mod tests {
         assert_eq!(Glyph::named("map-pin"), Some(Glyph::MapPin));
         assert_eq!(Glyph::named("unit"), Some(Glyph::Ruler));
         assert_eq!(Glyph::named("zoom-fit"), Some(Glyph::ZoomFit));
-        assert_eq!(Glyph::named("cube"), Some(Glyph::CubePerspective));
+        assert_eq!(
+            Glyph::named("cube-perspective"),
+            Some(Glyph::CubePerspective)
+        );
         assert_eq!(
             Glyph::named("align-vertical-centers"),
             Some(Glyph::AlignVerticalCenters)

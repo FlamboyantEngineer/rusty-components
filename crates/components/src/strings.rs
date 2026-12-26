@@ -638,7 +638,8 @@ pub const RANGE_TO: &str = "To";
 /// `contains`: names a text column filter's field.
 pub const CONTAINS: &str = "Contains";
 
-/// `emptyValue`: a group heading's value for rows without one.
+/// `emptyValue`: a group heading's value for rows without one, and a date segment's text while it
+/// has no number.
 pub const EMPTY_VALUE: &str = "Empty";
 
 /// `groupHeading`: a group header row's heading, "Color: Red".
@@ -665,11 +666,19 @@ pub fn value_range(start: &str, end: &str) -> String {
 /// `itemList` with the `or` type: "A, B, or C", as `Intl.ListFormat` joins a disjunction.
 #[must_use]
 pub fn item_list_or(items: &[&str]) -> String {
+    item_list(items, "or")
+}
+
+/// Items as a sentence list: `A`, `A and B`, `A, B, and C` for the word `and`.
+pub(crate) fn item_list(items: &[impl AsRef<str>], word: &str) -> String {
     match items {
         [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} or {second}"),
-        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+        [one] => one.as_ref().to_owned(),
+        [first, second] => format!("{} {word} {}", first.as_ref(), second.as_ref()),
+        [rest @ .., last] => {
+            let rest: Vec<&str> = rest.iter().map(AsRef::as_ref).collect();
+            format!("{}, {word} {}", rest.join(", "), last.as_ref())
+        }
     }
 }
 
@@ -916,9 +925,6 @@ pub const ASSET_THUMBNAIL_UNAVAILABLE: &str = "No preview";
 /// `insert`: places the chosen item.
 pub const INSERT: &str = "Insert";
 
-/// `timeline`: names a timeline without a label.
-pub const TIMELINE: &str = "Timeline";
-
 /// `timelineItemColumn`: the table view's item column.
 pub const TIMELINE_ITEM_COLUMN: &str = "Item";
 
@@ -1029,7 +1035,7 @@ pub(crate) fn grouped(count: impl std::fmt::Display) -> String {
 }
 
 /// A count with what it counts, as the messages' `plural` writes it: "1 match", "1,200 matches".
-fn counted(count: impl std::fmt::Display, one: &str, many: &str) -> String {
+pub(crate) fn counted(count: impl std::fmt::Display, one: &str, many: &str) -> String {
     let count = grouped(count);
     let noun = if count == "1" { one } else { many };
     format!("{count} {noun}")
@@ -1282,6 +1288,12 @@ pub fn tile_actions(tile: &str) -> String {
     format!("{tile} actions")
 }
 
+/// `contextMenu`: names a context menu that has no name of its own.
+pub const CONTEXT_MENU: &str = "Context menu";
+
+/// `rowActions`: names the context menu of a tree's row.
+pub const ROW_MENU: &str = "Row actions";
+
 /// `gridSpaceActions`: names the menu of a dashboard grid's empty space.
 pub const GRID_SPACE_ACTIONS: &str = "Empty space actions";
 
@@ -1362,8 +1374,10 @@ pub const ROW_ACTIONS: &str = "Actions";
 /// `columns`: the table's columns menu.
 pub const COLUMNS: &str = "Columns";
 
-/// React Aria's row checkbox name.
-pub const SELECT_ROW: &str = "Select";
+/// The checkbox that selects the row, card or item `name`.
+pub fn select_named(name: &str) -> String {
+    format!("Select {name}")
+}
 
 /// React Aria's select-all checkbox name.
 pub const SELECT_ALL: &str = "Select All";
@@ -1561,12 +1575,7 @@ pub fn show_more_replies(count: usize) -> String {
 /// `itemList` with the `and` type: "A, B, and C", as `Intl.ListFormat` joins a conjunction.
 #[must_use]
 pub fn item_list_and(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
+    item_list(items, "and")
 }
 
 /// `conversation`: names a chat transcript's feed.
@@ -1784,24 +1793,22 @@ pub fn chat_composer_hint(action: crate::ChatHintAction, shortcut: &str) -> Stri
 /// `chatPlan`: names a plan without a title.
 pub const CHAT_PLAN: &str = "Plan";
 
-/// A duration in whole seconds as `4 s`, `1 min 5 s` or `2 min`; `None` for no time at all.
-fn whole_duration(seconds: Option<u64>) -> Option<String> {
-    let seconds = seconds.filter(|seconds| *seconds > 0)?;
-    let (minutes, seconds) = (seconds / 60, seconds % 60);
-    Some(match (minutes, seconds) {
+/// A duration in whole seconds as `4 s`, `1 min 5 s` or `2 min`.
+pub(crate) fn whole_duration(seconds: u64) -> String {
+    match (seconds / 60, seconds % 60) {
         (0, seconds) => format!("{seconds} s"),
         (minutes, 0) => format!("{minutes} min"),
         (minutes, seconds) => format!("{minutes} min {seconds} s"),
-    })
+    }
 }
 
 /// `chatReasoningComplete`: labels finished reasoning by how long it took in whole seconds.
 #[must_use]
 pub fn chat_reasoning_complete(seconds: Option<u64>) -> String {
-    whole_duration(seconds).map_or_else(
-        || "Thought for a moment".to_owned(),
-        |duration| format!("Thought for {duration}"),
-    )
+    match seconds {
+        None | Some(0) => "Thought for a moment".to_owned(),
+        Some(seconds) => format!("Thought for {}", whole_duration(seconds)),
+    }
 }
 
 /// `chatStepsComplete`: sums up a group of steps from its action phrases, the first capitalized
@@ -1809,10 +1816,10 @@ pub fn chat_reasoning_complete(seconds: Option<u64>) -> String {
 #[must_use]
 pub fn chat_steps_complete(actions: &[String], seconds: Option<u64>) -> String {
     if actions.is_empty() {
-        return whole_duration(seconds).map_or_else(
-            || "Worked for a moment".to_owned(),
-            |duration| format!("Worked for {duration}"),
-        );
+        return match seconds {
+            None | Some(0) => "Worked for a moment".to_owned(),
+            Some(seconds) => format!("Worked for {}", whole_duration(seconds)),
+        };
     }
     let joined = actions.join(", ");
     let mut chars = joined.chars();
@@ -2026,8 +2033,6 @@ pub const COPIED: &str = "Copied";
 pub const GOOD_RESPONSE: &str = "Good response";
 /// `badResponse`: rates a reply as bad (thumbs down).
 pub const BAD_RESPONSE: &str = "Bad response";
-/// `messageFeedback`: names the ratings in a message's context menu.
-pub const MESSAGE_FEEDBACK: &str = "Feedback";
 /// `feedbackReasons`: names the reasons a reader can pick in the feedback details.
 pub const FEEDBACK_REASONS: &str = "Reasons";
 /// `feedbackComment`: labels the optional comment in the feedback details.
@@ -2085,8 +2090,6 @@ pub const NO_MATCHING_CONVERSATIONS: &str = "No matching conversations";
 pub const LOADING_CONVERSATIONS: &str = "Loading conversations";
 /// `loadingMoreConversations`: announces that more conversations are loading.
 pub const LOADING_MORE_CONVERSATIONS: &str = "Loading more conversations";
-/// `conversationMuted`: marks a conversation whose notifications are off.
-pub const CONVERSATION_MUTED: &str = "Muted";
 
 /// `unreadMessages`: reads a conversation's unread count.
 #[must_use]
@@ -2154,9 +2157,6 @@ pub const ANNOTATIONS: &str = "Annotations";
 pub fn annotation_marker(index: usize, total: usize) -> String {
     format!("Annotation {} of {}", grouped(index), grouped(total))
 }
-
-/// `diagram`: names a diagram canvas.
-pub const DIAGRAM: &str = "Diagram";
 
 /// `diagramView`: names the switch between the canvas and the outline.
 pub const DIAGRAM_VIEW: &str = "View";
@@ -2256,15 +2256,12 @@ pub const STATE_MACHINE_ADD_TRANSITION: &str = "new transition";
 pub const STATE_MACHINE_EMPTY: &str = "No states";
 
 /// `itemCount`: how many items a count stands for.
-pub fn item_count(count: u32) -> String {
+pub fn item_count(count: impl std::fmt::Display) -> String {
     counted(count, "item", "items")
 }
 
 /// `format`: names a code field's Format button.
 pub const FORMAT: &str = "Format";
-
-/// `invalidJson`: text that does not parse as JSON, where the place is unknown.
-pub const INVALID_JSON: &str = "Enter valid JSON.";
 
 /// `invalidJsonAt`: text that does not parse as JSON, at a line and column.
 pub fn invalid_json_at(line: usize, column: usize) -> String {

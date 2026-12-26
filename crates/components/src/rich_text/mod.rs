@@ -2,6 +2,7 @@
 //! for formatted text whose value is the document as ProseMirror JSON, edited on the canvist
 //! engine and drawn with egui.
 
+mod access;
 mod block_handle;
 mod command;
 mod controller;

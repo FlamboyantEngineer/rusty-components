@@ -163,7 +163,6 @@ impl<'a> DockUserMenu<'a> {
         };
         response.describe(&|| WidgetInfo::labeled(Role::Button, true, &name));
         accesskit_node(&ctx, response.id, &mut |node| {
-            node.set_role(Role::Button);
             node.set_has_popup(egui::accesskit::HasPopup::Menu);
             node.set_expanded(open);
         });

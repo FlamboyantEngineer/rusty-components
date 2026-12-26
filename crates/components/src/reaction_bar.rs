@@ -9,6 +9,7 @@ use crate::common::{memory, setters};
 use crate::{
     Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
+    fit::Seat,
     install_color_emoji,
     strings::grouped,
     tooltip::tooltip,
@@ -185,7 +186,16 @@ impl<'a> ReactionBar<'a> {
     }
 
     /// Draws the bar. A read-only bar or a summary without reactions draws nothing.
-    pub fn show(mut self, ui: &mut Ui) -> ReactionResponse {
+    pub fn show(self, ui: &mut Ui) -> ReactionResponse {
+        crate::common::upright(ui, |ui| {
+            // Two bars in one place are two bars: the chips' ids go by the bar's own place.
+            let own = egui::UiBuilder::new().id_salt(("reaction-bar", ui.next_auto_id()));
+            ui.scope_builder(own, |ui| self.show_upright(ui)).inner
+        })
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ReactionResponse {
         install_color_emoji(ui.ctx());
         let shown: Vec<&Reaction> = self.reactions.iter().filter(|r| r.total() > 0).collect();
         let mut toggled = None;
@@ -199,31 +209,45 @@ impl<'a> ReactionBar<'a> {
             }
             match self.presentation {
                 ReactionPresentation::Chips => {
-                    let focused_id = ui.scope_id().with("focused-chip");
-                    let left: Option<egui::Id> = memory::load(ui.ctx(), focused_id);
-                    let mut chips = Vec::with_capacity(shown.len());
-                    for (at, reaction) in shown.iter().enumerate() {
-                        let before = slice_part(&shown, ..at);
-                        let repeat = before.iter().filter(|r| r.emoji == reaction.emoji).count();
-                        let id = ui.scope_id().with(("chip", &reaction.emoji, repeat));
-                        chips.push(id);
-                        let response = self.chip(ui, id, reaction);
+                    let seat_id = ui.scope_id().with("focused-chip");
+                    let mut seat: Seat = memory::load(ui.ctx(), seat_id).unwrap_or_default();
+                    // Each chip's emoji, with a number where it repeats, and its widget.
+                    let (keys, chips): (Vec<String>, Vec<egui::Id>) = shown
+                        .iter()
+                        .enumerate()
+                        .map(|(at, reaction)| {
+                            let before = slice_part(&shown, ..at);
+                            let emoji = &reaction.emoji;
+                            let repeat = before.iter().filter(|r| r.emoji == *emoji).count();
+                            let id = ui.scope_id().with(("chip", emoji, repeat));
+                            (format!("{emoji} {repeat}"), id)
+                        })
+                        .unzip();
+                    // A chip that had focus and left hands it to the next one, else the previous
+                    // one, else the add button (RC-REACTION-BAR-1.9).
+                    let lost = seat.lost(ui, &keys, String::as_str);
+                    let heir = seat.next(&keys, String::as_str).filter(|_| lost);
+                    if let Some(id) = heir.and_then(|at| chips.get(at)) {
+                        ui.memory_mut(|memory| memory.request_focus(*id));
+                    }
+                    for (reaction, id) in shown.iter().zip(&chips) {
+                        let response = self.chip(ui, *id, reaction);
                         if self.toggles && response.clicked() {
                             toggled = Some((reaction.emoji.clone(), !reaction.reacted));
                         }
                     }
-                    // A chip that had focus and left hands it to the add button.
                     let focused = ui.memory(egui::Memory::focused);
-                    let left = left.filter(|id| focused == Some(*id) && !chips.contains(id));
-                    let chip = focused.filter(|id| chips.contains(id));
-                    ui.data_mut(|d| match chip {
-                        Some(id) => {
-                            d.insert_temp(focused_id, id);
-                        }
-                        None => d.remove::<egui::Id>(focused_id),
-                    });
+                    let mut held = keys.iter().zip(&chips);
+                    let held = held.find(|(_, id)| focused == Some(**id));
+                    let held = held.map(|(key, id)| (key.as_str(), *id));
+                    seat.note(&keys, String::as_str, held);
+                    if held.is_some() {
+                        memory::store(ui.ctx(), seat_id, seat);
+                    } else {
+                        ui.data_mut(|data| data.remove::<Seat>(seat_id));
+                    }
                     if self.toggles
-                        && let Some(emoji) = self.picker(ui, left.is_some())
+                        && let Some(emoji) = self.picker(ui, lost && heir.is_none())
                         && !self.reactions.iter().any(|r| r.emoji == emoji && r.reacted)
                     {
                         toggled = Some((emoji, true));
@@ -284,7 +308,8 @@ impl<'a> ReactionBar<'a> {
         } else if hovered {
             theme.hover()
         } else {
-            theme.canvas()
+            // `.ui-button[data-variant='chip'] { background: var(--ref-surface) }`.
+            theme.surface()
         };
         let painter = ui.painter();
         painter.rect(
@@ -322,8 +347,10 @@ impl<'a> ReactionBar<'a> {
     /// The add button and the emoji picker it opens (RC-REACTION-BAR-1.4); returns the emoji
     /// chosen this frame.
     fn picker(&mut self, ui: &mut Ui, takes_focus: bool) -> Option<String> {
+        // `.ui-reaction-bar__add { color: var(--ref-muted) }`.
         let button = Button::icon(Glyph::FaceSmile, "Add reaction")
             .variant(Variant::Ghost)
+            .content_color(Theme::of(ui).muted())
             .size(Size::Sm);
         let trigger = ui.add(button);
         if takes_focus {
@@ -391,7 +418,7 @@ impl<'a> ReactionBar<'a> {
             Stroke::new(1.0, border),
             StrokeKind::Inside,
         );
-        for (position, emoji) in stack.into_iter().enumerate().rev() {
+        for (position, emoji) in stack.into_iter().enumerate() {
             let center = pos2(
                 rect.min.x + 3.0 + 8.0 + 11.0 * position as f32,
                 rect.center().y,
@@ -426,22 +453,18 @@ impl<'a> ReactionBar<'a> {
 }
 
 #[cfg(feature = "conversation")]
-/// A row of emoji buttons, 32 px each, named by their emoji; returns the one pressed. With
-/// `focus_first`, the first takes focus.
-pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Option<String> {
+/// Rows of emoji buttons, 32 px each, named by their emoji; returns the one pressed.
+pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String]) -> Option<String> {
     let theme = Theme::of(ui);
     let font = theme.font(theme.tokens.font_size_lg, Weight::Regular);
     let mut chosen = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (index, emoji) in emoji.iter().enumerate() {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+        for emoji in emoji {
             let text = galley(ui, emoji.as_str(), font.clone());
             let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
             let response = crate::common::press::once(response);
             crate::common::access::info_labeled(&response, Role::Button, true, emoji);
-            if focus_first && index == 0 && !response.has_focus() {
-                response.request_focus();
-            }
             if response.hovered() || response.has_focus() {
                 ui.painter().rect_filled(
                     rect,

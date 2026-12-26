@@ -85,14 +85,10 @@ impl<'a> ComposerTrigger<'a> {
         label(label: impl Into<String>) = Some(label.into());
         /// Lets the query hold spaces.
         allows_spaces(allows: bool) = allows;
-    }
-
-    /// Inserts each chosen entry as a [`TokenKind::Reference`](crate::TokenKind::Reference) pill
-    /// whose label keeps the character (`%Bonfim`), still carrying the trigger, so a transcript
-    /// resolves it as a record reference (RC-MESSAGE-COMPOSER-4.14). Off by default: entries
-    /// become [`TokenKind::Trigger`](crate::TokenKind::Trigger) pills.
-    pub fn inserts_references(mut self, inserts: bool) -> Self {
-        self.inserts_references = inserts;
-        self
+        /// Inserts each chosen entry as a [`TokenKind::Reference`](crate::TokenKind::Reference) pill
+        /// whose label keeps the character (`%Bonfim`), still carrying the trigger, so a transcript
+        /// resolves it as a record reference (RC-MESSAGE-COMPOSER-4.14). Off by default: entries
+        /// become [`TokenKind::Trigger`](crate::TokenKind::Trigger) pills.
+        inserts_references(inserts: bool) = inserts;
     }
 }

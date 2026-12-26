@@ -96,8 +96,15 @@ mod expression_field;
 mod facet_list;
 mod features;
 mod feedback_drawing;
-#[cfg(all(feature = "code", feature = "rich-text"))]
+#[cfg(all(feature = "code", feature = "rich-text", feature = "data-views"))]
 mod field_records;
+#[cfg(all(
+    feature = "canvas",
+    feature = "conversation",
+    feature = "data-views",
+    feature = "rich-text"
+))]
+mod field_rows;
 #[cfg(feature = "conversation")]
 mod file_drops;
 mod file_upload;
@@ -163,6 +170,9 @@ mod relation_columns;
 #[cfg(feature = "data-views")]
 mod relation_matrix;
 mod relative_date_field;
+mod repeated_labels;
+#[cfg(all(feature = "persistence", feature = "code"))]
+mod restart;
 #[cfg(feature = "rich-text")]
 mod rich_text_blocks;
 #[cfg(feature = "rich-text")]
@@ -177,6 +187,7 @@ mod select_field;
 #[cfg(all(feature = "canvas", feature = "conversation", feature = "data-views"))]
 mod selection_fill;
 mod settings_dialog;
+mod shadcn_looks;
 mod shell;
 #[cfg(feature = "charts")]
 mod signal_charts;

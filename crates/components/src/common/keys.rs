@@ -12,11 +12,49 @@ pub(crate) fn removal_pressed(ui: &Ui) -> bool {
     })
 }
 
-/// Takes Control+Enter or Command+Enter from the input.
+/// Where the text of several lines that last had focus is kept.
+fn lines_id() -> Id {
+    Id::unique("rusty-components/focused-lines")
+}
+
+/// Notes that `response` is a text of several lines, so [`lines_focused`] knows it while it has
+/// focus. Every such editor calls it as it draws.
+pub(crate) fn note_lines(response: &egui::Response) {
+    if response.has_focus() {
+        super::memory::store(&response.ctx, lines_id(), response.id);
+    }
+}
+
+/// Whether focus is in a text of several lines, where Control+Enter belongs to the text
+/// (RC-DIALOG-6.1).
+pub(crate) fn lines_focused(ctx: &Context) -> bool {
+    let focused = ctx.memory(egui::Memory::focused);
+    focused.is_some() && focused == super::memory::load(ctx, lines_id())
+}
+
+/// Takes `key` from the input when it was pressed with exactly `modifiers`. egui's `consume_key`
+/// lets extra Shift and Alt pass, so asking for the bare key first also takes Shift with it, and a
+/// shortcut of the host's with Alt (RC-FOCUS-1.8).
+pub(crate) fn take_exact(input: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
+    let mut taken = false;
+    input.events.retain(|event| {
+        let hit = matches!(
+            event,
+            Event::Key { key: pressed, pressed: true, modifiers: held, .. }
+                if *pressed == key && held.matches_exact(modifiers)
+        );
+        taken |= hit;
+        !hit
+    });
+    taken
+}
+
+/// Takes Control+Enter or Command+Enter from the input, and gives whether it went down this pass:
+/// held, the chord submits once and its repeats do nothing.
 #[cfg(feature = "conversation")]
 pub(crate) fn consume_submit(input: &mut egui::InputState) -> bool {
-    input.consume_key(Modifiers::COMMAND, Key::Enter)
-        || input.consume_key(Modifiers::CTRL, Key::Enter)
+    let command = super::press::take(input, Modifiers::COMMAND, Key::Enter);
+    super::press::take(input, Modifiers::CTRL, Key::Enter) || command
 }
 
 /// The keys that submit, as the platform writes them: `Ctrl+Enter`, with `⌘` on a Mac.

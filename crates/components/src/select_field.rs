@@ -13,18 +13,19 @@ use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::common::{access::Describe as _, setters};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{FieldOptions, PickBaseline, field_option_setters},
     overlay::left_popup,
     picker::{
         Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
         tree::{TreeIndex, TreeLook, ValueDisplay},
     },
     strings,
-    text_match::{MatchOptions, normalize_match_text},
+    text_match::{FILTER_MATCH, normalize_match_text},
 };
 
 /// Where a multiple select draws its chips (`chipPlacement`).
@@ -65,7 +66,7 @@ struct Memory {
     scroll: bool,
     filter: String,
     focus_search: bool,
-    committed: Option<Vec<String>>,
+    baseline: PickBaseline,
     shown: bool,
     /// The expanded branches of an open tree.
     expanded: Vec<String>,
@@ -75,6 +76,8 @@ struct Memory {
     /// The trigger or the search box, when it had the keyboard as the last pass of an open list
     /// ended (RC-SELECT-FIELD-3.4).
     keyboard: Option<Id>,
+    /// The letters typed on the closed trigger (RC-SELECT-FIELD-3.6).
+    typeahead: Typeahead,
 }
 
 /// The id that stands for no value in a single select's list (`emptyLabel`).
@@ -143,20 +146,13 @@ impl<'a> SelectField<'a> {
         Self::new(label, SelectValue::Multiple(values))
     }
 
-    /// The options and groups (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
-    pub fn options(mut self, entries: impl IntoIterator<Item = impl Into<PickerEntry>>) -> Self {
-        self.entries = Cow::Owned(entries.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// The options and groups, borrowed: an owner that keeps its list hands it over without a
-    /// copy each frame (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
-    pub fn options_ref(mut self, entries: &'a [PickerEntry]) -> Self {
-        self.entries = Cow::Borrowed(entries);
-        self
-    }
-
     setters! {
+        /// The options and groups (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
+        options(entries: impl IntoIterator<Item = impl Into<PickerEntry>>) => entries =
+            Cow::Owned(entries.into_iter().map(Into::into).collect());
+        /// The options and groups, borrowed: an owner that keeps its list hands it over without a
+        /// copy each frame (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
+        options_ref(entries: &'a [PickerEntry]) => entries = Cow::Borrowed(entries);
         /// What the trigger shows without a choice; "Select an option" by default.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// Leads the list with a search box; on by default past 10 options (RC-SELECT-FIELD-3.5).
@@ -169,29 +165,15 @@ impl<'a> SelectField<'a> {
         empty_label(label: impl Into<String>) = Some(label.into());
         /// Where a multiple select draws its chips (RC-SELECT-FIELD-4.4).
         chip_placement(placement: ChipPlacement) = placement;
-    }
-
-    /// The committed value, which marks the field dirty while the value differs; the value it
-    /// first showed by default.
-    pub fn committed(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.committed = Some(ids.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// An error from outside, such as a form's.
-    pub fn error(mut self, message: Option<&str>) -> Self {
-        self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// Chooses among the nodes of a tree instead of the options (`mode="tree"`,
-    /// RC-SELECT-FIELD-9.1); the list always has a search box.
-    pub fn tree(mut self, nodes: impl IntoIterator<Item = TreeNode>) -> Self {
-        self.tree = Some(nodes.into_iter().collect());
-        self
-    }
-
-    setters! {
+        /// The committed value, which marks the field dirty while the value differs. Without
+        /// it, a value set while the field has no focus is the committed one.
+        committed(ids: impl IntoIterator<Item = impl Into<String>>) =
+            Some(ids.into_iter().map(Into::into).collect());
+        /// An error from outside, such as a form's.
+        error(message: Option<&str>) = message.map(str::to_owned);
+        /// Chooses among the nodes of a tree instead of the options (`mode="tree"`,
+        /// RC-SELECT-FIELD-9.1); the list always has a search box.
+        tree(nodes: impl IntoIterator<Item = TreeNode>) = Some(nodes.into_iter().collect());
         /// In a multiple tree choice, whether choosing a node chooses its descendants and a branch
         /// is chosen exactly when all its children are; on by default (RC-SELECT-FIELD-10.2).
         selection_propagation(propagation: bool) => propagation = propagation;
@@ -213,22 +195,15 @@ impl<'a> SelectField<'a> {
     }
 }
 
-/// `true` when the option's label or description holds `filter`, ignoring case and accents.
-const FILTER_MATCH: MatchOptions = MatchOptions {
-    match_words: false,
-    ignore_accents: true,
-};
-
 /// `true` when the option's label or description holds `needle` (already normalized), ignoring
 /// case and accents.
 fn matches_filter(option: &PickerOption, needle: &str) -> bool {
-    let options = FILTER_MATCH;
     needle.is_empty()
-        || normalize_match_text(&option.label, options).contains(needle)
+        || normalize_match_text(&option.label, FILTER_MATCH).contains(needle)
         || option
             .description
             .as_deref()
-            .is_some_and(|text| normalize_match_text(text, options).contains(needle))
+            .is_some_and(|text| normalize_match_text(text, FILTER_MATCH).contains(needle))
 }
 
 /// The entries left by `filter`; groups none of whose options match are hidden. Without a
@@ -263,8 +238,8 @@ struct Outcome {
 
 impl SelectField<'_> {
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> SelectFieldResponse {
-        let (field, salt) = self.options.field();
+    pub fn show(mut self, ui: &mut Ui) -> SelectFieldResponse {
+        let (field, salt) = self.options.field(ui);
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
@@ -273,7 +248,7 @@ impl SelectField<'_> {
         });
         let outcome = response.inner;
         SelectFieldResponse {
-            response: outcome.response,
+            response: crate::common::marked(outcome.response, outcome.changed),
             changed: outcome.changed,
             open_changed: outcome.open_changed,
             open: outcome.open,
@@ -323,12 +298,7 @@ impl SelectField<'_> {
             || ids.clone(),
             |index| index.chip_ids(&ids, self.propagation),
         );
-        let committed = self
-            .committed
-            .clone()
-            .or_else(|| run.memory.committed.clone())
-            .unwrap_or_else(|| ids.clone());
-        run.memory.committed.get_or_insert_with(|| ids.clone());
+        let committed = run.memory.baseline.begin(&ids, self.committed.as_ref());
         if run.memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             run.set_open(false);
         }
@@ -383,6 +353,7 @@ impl SelectField<'_> {
             run.focus_trigger = true;
         }
         if editable && trigger_focused && !run.memory.open {
+            run.memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
             run.typed_on_trigger(
                 ui,
                 filterable,
@@ -544,23 +515,26 @@ impl SelectField<'_> {
         let left = run.open_changed == Some(false) || (trigger.lost_focus() && !run.memory.open);
         let (validation, actual) = self.validate(ui, &mut run, &value, left);
 
-        // Painting the trigger.
-        ui.painter().set(
-            frame_shape,
-            Shape::Vec(control_frame_shapes(
-                frame_rect,
-                &theme,
-                FrameState {
-                    focused: run.memory.open || (focus_visible(&trigger) && trigger.has_focus()),
-                    dirty: value != committed,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled: !enabled,
-                },
-            )),
-        );
-        let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
-        shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
+        // Painting the trigger: the chips of a disabled field keep their strength.
+        crate::common::text_control(ui, enabled, |ui| {
+            ui.painter().set(
+                frame_shape,
+                Shape::Vec(control_frame_shapes(
+                    frame_rect,
+                    &theme,
+                    FrameState {
+                        focused: run.memory.open
+                            || (focus_visible(&trigger) && trigger.has_focus()),
+                        dirty: value != committed,
+                        status: validation.status,
+                        read_only: self.options.read_only,
+                        disabled: !enabled,
+                    },
+                )),
+            );
+            let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
+            shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
+        });
         if let Some(clear) = &clear {
             paint_clear(ui, clear, self.options.size);
         }
@@ -577,6 +551,8 @@ impl SelectField<'_> {
             });
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
+        let focused = open || ui.memory(|m| m.has_focus(trigger_id));
+        run.memory.baseline.end(&value, focused);
         memory::store(ui.ctx(), memory_id, run.memory);
         (
             Outcome {
@@ -743,6 +719,10 @@ impl SelectField<'_> {
             }
             SelectValue::Multiple(values) => {
                 let new = index.toggle(values, &picked, self.propagation, self.selectable_branches);
+                // A branch brings all its leaves or none (RC-SELECT-FIELD-8.2).
+                if self.max_values.is_some_and(|max| new.len() > max) && new.len() > values.len() {
+                    return;
+                }
                 run.changed |= new != **values;
                 **values = new;
                 run.memory.highlight = Some(RowKey::Option(picked));
@@ -860,7 +840,7 @@ impl Run {
     }
 
     /// A printable key on the closed trigger opens a filtering list with it in the filter, or
-    /// picks the next enabled option of a `single` value after the chosen one that it starts.
+    /// picks the next enabled option of a `single` value that the letters of a second start.
     fn typed_on_trigger(
         &mut self,
         ui: &Ui,
@@ -868,24 +848,25 @@ impl Run {
         single: Option<&[PickerEntry]>,
         chosen: Option<&String>,
     ) {
-        let typed = ui.input(|input| typed_text(&input.events));
-        if typed.is_empty() {
-            return;
-        }
         if filterable {
-            self.set_open(true);
-            self.memory.filter = typed;
+            let typed = ui.input(|input| typed_text(&input.events));
+            if !typed.is_empty() {
+                self.set_open(true);
+                self.memory.filter = typed;
+            }
         } else if let Some(entries) = single {
-            let lowered = typed.to_lowercase();
             let options: Vec<&PickerOption> = picker_options(entries)
                 .filter(|option| !option.disabled)
                 .collect();
-            let at = chosen
+            let count = options.len();
+            // Without a chosen option a search starts at the first, the one after the last.
+            let from = chosen
                 .and_then(|chosen| options.iter().position(|option| option.id == *chosen))
-                .map_or(0, |at| at + 1);
-            let next = (options.iter().cycle().skip(at).take(options.len()))
-                .find(|option| option.label.to_lowercase().starts_with(&lowered));
-            if let Some(next) = next {
+                .unwrap_or(count.saturating_sub(1));
+            let label = |at: usize| options.get(at).map(|option| option.label.as_str());
+            let typeahead = &mut self.memory.typeahead;
+            let next = typeahead.step(ui, TYPEAHEAD_PAUSE, from, count, label);
+            if let Some(next) = next.and_then(|at| options.get(at)) {
                 self.activate = Some(RowKey::Option(next.id.clone()));
             }
         }
@@ -1045,7 +1026,7 @@ impl TriggerText {
     fn paint(&self, ui: &Ui, line: Rect, font: egui::FontId, (disabled, texts): (bool, bool)) {
         let theme = Theme::of(ui);
         let painter = ui.painter();
-        let muted = theme.faded(theme.muted(), !disabled);
+        let muted = theme.muted();
         let center = line.center().y;
         let chevron =
             Rect::from_center_size(pos2(line.right() - 8.0 - 8.0, center), Vec2::splat(16.0));
@@ -1059,13 +1040,13 @@ impl TriggerText {
             glyph.paint(painter, spot, muted);
             x += 16.0 + 6.0;
         }
-        let color = if self.placeholder || disabled {
-            theme.muted()
+        let color = if self.placeholder {
+            muted
         } else {
-            theme.text()
+            crate::common::control_ink(&theme, !disabled)
         };
         // `.ui-select-field__value[data-missing] { font-style: italic }`.
-        let text = egui::RichText::new(self.text.as_str());
+        let text = crate::common::rich(&theme, self.text.as_str(), font.clone());
         let text = galley(ui, if self.missing { text.italics() } else { text }, font);
         let clip = Rect::from_min_max(
             pos2(x, line.top()),

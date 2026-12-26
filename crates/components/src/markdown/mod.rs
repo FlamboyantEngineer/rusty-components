@@ -24,18 +24,20 @@ pub(crate) use headings::document_plain_text;
 use headings::prefix_heading_ids;
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
-pub(crate) use math::{MarkdownMath, TokenMath, append_math, math_tokens};
+pub(crate) use math::{MarkdownMath, TokenMath, math_tokens};
 use parse::parse_markdown_with;
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,
     MarkdownTable, parse_markdown,
 };
 
-use crate::common::access::accesskit_node;
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::part::{slice_part, str_part};
-use crate::common::reveal::RevealingScroll as _;
+use crate::common::touch::drag_sense;
 use crate::common::{access::Describe as _, setters};
+use crate::common::{focus_visible, paint_focus_inset};
 use crate::prose_table::{CellAt, Part, TableCells};
+use crate::sideways_scroll::scroll_area;
 use crate::text_match::{TextMatchQuery, mark_job, published_query};
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
@@ -50,7 +52,7 @@ use crate::{
     inline_links::{InlineLink, interact_links_with},
     message_reference::{
         ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
-        paint_icons, paint_spans,
+        chip_room, paint_icons, paint_spans,
     },
     safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, is_safe_url, leaves_page},
 };
@@ -132,6 +134,7 @@ pub struct Markdown<'a> {
     citations: &'a [ChatSource],
     tokens: &'a [MessageToken],
     references: Option<MessageReferenceResolver<'a>>,
+    small: bool,
     #[cfg(feature = "math")]
     math: MarkdownMath<'a>,
 }
@@ -158,6 +161,9 @@ struct InlineStyle {
 /// What the drawing of a document shares.
 struct Context<'c, 'r> {
     theme: &'c Theme,
+    /// The size of its text, and a line's height in it.
+    size: f32,
+    line: f32,
     document: &'c Arc<MarkdownDocument>,
     id: Id,
     images: MarkupImagePolicy,
@@ -174,6 +180,8 @@ struct Context<'c, 'r> {
     /// The math among the pills.
     #[cfg(feature = "math")]
     math: MarkdownMath<'r>,
+    /// How many lists are around what draws.
+    lists: usize,
     /// The query a search around the document published, whose hits its text marks
     /// (RC-MARKDOWN-2.21).
     query: Option<TextMatchQuery>,
@@ -187,6 +195,19 @@ impl Context<'_, '_> {
     fn key(&mut self) -> Id {
         self.next += 1;
         self.id.with(self.next)
+    }
+
+    /// Whether each of the math tokens is typeset by now: its source stands in for it until then.
+    #[cfg(feature = "math")]
+    fn typeset_math(&self, ui: &Ui) -> Vec<bool> {
+        let tokens = self.math.tokens.iter().enumerate();
+        tokens
+            .filter_map(|(index, token)| Some((index, token.as_ref()?)))
+            .map(|(index, token)| {
+                let id = self.id.with(("math", index));
+                math::typeset(ui, id, token, self.math.renderer).is_some()
+            })
+            .collect()
     }
 }
 
@@ -205,9 +226,17 @@ impl<'a> Markdown<'a> {
             citations: &[],
             tokens: &[],
             references: None,
+            small: false,
             #[cfg(feature = "math")]
             math: MarkdownMath::default(),
         }
+    }
+
+    /// Draws it as the small print beside a control: 12 px text on 15 px lines.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn small(mut self) -> Self {
+        self.small = true;
+        self
     }
 
     /// Typesets the tokens among [`Markdown::tokens`] that stand for math, by the tokens' order
@@ -261,8 +290,15 @@ impl<'a> Markdown<'a> {
             .map(|token| (token_label(token), token.kind))
             .collect();
         let chips = self.chips(&listed);
+        let (size, line) = if self.small {
+            (theme.tokens.font_size_sm, 1.25)
+        } else {
+            (theme.tokens.font_size, 1.6)
+        };
         let mut context = Context {
             theme: &theme,
+            size,
+            line,
             document: &document,
             id,
             images: self.images,
@@ -275,6 +311,7 @@ impl<'a> Markdown<'a> {
             chips,
             #[cfg(feature = "math")]
             math: self.math,
+            lists: 0,
             query: published_query(ui.ctx()),
             next: 0,
             stops: 0,
@@ -283,6 +320,9 @@ impl<'a> Markdown<'a> {
             UiBuilder::new().layout(Layout::top_down(Align::Min)),
             |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                if !crate::conversation::in_bubble(ui) {
+                    ui.set_min_width(ui.available_width());
+                }
                 draw_blocks(ui, &mut context, &document.children, false, 0);
             },
         );
@@ -412,8 +452,7 @@ fn percent_decode(text: &str) -> String {
 }
 
 /// The space above a block (`margin-top`, collapsed with the previous block's `margin-bottom`).
-fn block_margins(theme: &Theme, block: &MarkdownBlock, tight: bool) -> (f32, f32) {
-    let size = theme.tokens.font_size;
+fn block_margins(size: f32, block: &MarkdownBlock, tight: bool) -> (f32, f32) {
     match block {
         // `margin: 1.2em 0 0.5em`, in the heading's own size.
         MarkdownBlock::Heading { level, .. } => {
@@ -454,11 +493,11 @@ fn draw_blocks(
     if depth > MAX_DEPTH {
         return;
     }
-    let theme = context.theme;
+    let size = context.size;
     let gap = |index: usize| {
         let margins = |at: Option<usize>| {
             at.and_then(|at| blocks.get(at))
-                .map_or((0.0, 0.0), |block| block_margins(theme, block, tight))
+                .map_or((0.0, 0.0), |block| block_margins(size, block, tight))
         };
         let (_, above) = margins(index.checked_sub(1));
         let (below, _) = margins(Some(index));
@@ -486,44 +525,53 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
         return;
     }
     let theme = context.theme;
-    let tokens = theme.tokens;
     match block {
         MarkdownBlock::Heading {
             level,
             id,
             children,
         } => {
-            let size = tokens.font_size * heading_scale(*level);
+            let size = context.size * heading_scale(*level);
             let base = InlineStyle {
                 strong: true,
                 ..InlineStyle::default()
             };
-            let response = draw_inlines(ui, context, children, size, 1.25, base);
+            let (response, text) = draw_inlines(ui, context, children, size, 1.25, base);
+            // The words' own node holds the letters a screen reader reads one by one.
+            let node = text.unwrap_or_else(|| response.clone());
             // The label is built only when the accessibility tree asks for it.
-            response.describe(&|| {
+            node.describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills);
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
-            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
+            accesskit_node(ui.ctx(), node.id, &mut |node| {
+                crate::common::access::set_level(node, level);
+            });
             if context.scroll_to.as_deref() == Some(id.as_str()) {
                 ui.scroll_to_rect(response.rect, Some(Align::Min));
                 context.scroll_to = None;
             }
         }
         MarkdownBlock::Paragraph(children) => {
-            let response = draw_inlines(
+            let (response, text) = draw_inlines(
                 ui,
                 context,
                 children,
-                tokens.font_size,
-                1.6,
+                context.size,
+                context.line,
                 InlineStyle::default(),
             );
-            response.describe(&|| {
+            // Assistive technology reads by letter and word in a label, not in a paragraph.
+            let role = if text.is_some() {
+                Role::Label
+            } else {
+                Role::Paragraph
+            };
+            text.unwrap_or(response).describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills)
                     .replace('\n', " ");
-                WidgetInfo::labeled(Role::Paragraph, true, label)
+                WidgetInfo::labeled(role, true, label)
             });
         }
         MarkdownBlock::CodeBlock { text, .. } => draw_code_block(ui, context, text),
@@ -544,14 +592,16 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             child.spacing_mut().item_spacing = vec2(0.0, 0.0);
             child.style_mut().visuals.override_text_color = Some(theme.muted());
             draw_blocks(&mut child, context, children, false, depth + 1);
-            let bottom = child.min_rect().bottom().max(top);
+            let used = child.min_rect();
+            let bottom = used.bottom().max(top);
+            crate::common::access::placed_at(ui.ctx(), child.unique_id(), used);
             drop(child);
             ui.painter().rect_filled(
                 Rect::from_x_y_ranges(left..=left + 3.0, top..=bottom),
                 CornerRadius::ZERO,
                 theme.border(),
             );
-            ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
+            ui.allocate_exact_size(vec2(used.right() - left, bottom - top), Sense::hover());
         }
         MarkdownBlock::List(list) => draw_list(ui, context, list, depth),
         MarkdownBlock::Table(table) => draw_table(ui, context, table),
@@ -566,53 +616,61 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
     let theme = context.theme;
     let tokens = theme.tokens;
     let key = context.key();
-    let font = theme.mono(tokens.font_size * 0.9);
+    let font = theme.mono(context.size * 0.9);
     let restored = restore_pill_text(text, &context.pills);
     let code = restored.strip_suffix('\n').unwrap_or(&restored);
-    egui::Frame::new()
+    let code_info = || {
+        let mut info = WidgetInfo::labeled(Role::Code, true, "");
+        info.current_text_value = Some(code.to_owned());
+        info
+    };
+    let corner = rusty_theme::radius(tokens.radius);
+    let frame = egui::Frame::new()
         .fill(theme.surface())
         .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(rusty_theme::radius(tokens.radius))
+        .corner_radius(corner)
         // `padding: 10px 12px`.
-        .inner_margin(egui::Margin::symmetric(12, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            egui::ScrollArea::horizontal()
-                .id_salt(key)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    let mut job = LayoutJob::default();
-                    job.append(
-                        code,
-                        0.0,
-                        TextFormat {
-                            font_id: font.clone(),
-                            color: theme.text(),
-                            line_height: Some(font.size * 1.45 / 0.9 * 0.9),
-                            ..TextFormat::default()
-                        },
-                    );
-                    if let Some(query) = &context.query {
-                        mark_job(theme, &mut job, query);
-                    }
-                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
-                    ui.painter().galley(rect.min, galley, theme.text());
-                    response.describe(&|| {
-                        let mut info = WidgetInfo::labeled(Role::Code, true, "");
-                        info.current_text_value = Some(code.to_owned());
-                        info
-                    });
-                });
+        .inner_margin(egui::Margin::symmetric(12, 10));
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (response, scroller) = scroll_area(ui, key, |ui| {
+            let mut job = LayoutJob::default();
+            job.append(
+                code,
+                0.0,
+                TextFormat {
+                    font_id: font.clone(),
+                    color: theme.text(),
+                    line_height: Some(font.size * 1.45 / 0.9 * 0.9),
+                    ..TextFormat::default()
+                },
+            );
+            if let Some(query) = &context.query {
+                mark_job(theme, &mut job, query);
+            }
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+            ui.painter().galley(rect.min, galley, theme.text());
+            response
         });
+        // The box is the code's one node while it scrolls.
+        scroller.as_ref().unwrap_or(&response).describe(&code_info);
+        scroller
+    });
+    if let Some(scroller) = shown.inner {
+        context.stops += 1;
+        if focus_visible(&scroller) {
+            paint_focus_inset(ui.painter(), shown.response.rect, corner, theme);
+        }
+    }
 }
 
 /// A list: each item after its marker (a bullet, its number or a read-only task checkbox) in a
 /// `1.5em` gutter (`padding-inline-start: 1.5em`).
 fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, depth: usize) {
     let theme = context.theme;
-    let tokens = theme.tokens;
-    let gutter = 1.5 * tokens.font_size;
+    let size = context.size;
+    let gutter = 1.5 * size;
     let left = ui.max_rect().left();
     let width = ui.available_width();
     let top = ui.cursor().min.y;
@@ -625,11 +683,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     list_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     // Loose items stand a paragraph's margin apart.
     let gap = |_: usize| {
-        if list.tight {
-            0.0
-        } else {
-            0.75 * tokens.font_size
-        }
+        if list.tight { 0.0 } else { 0.75 * size }
     };
     let mut draw_item = |list_ui: &mut Ui, context: &mut Context<'_, '_>, index: usize| {
         let Some(item) = list.items.get(index) else {
@@ -646,7 +700,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                 .accessibility_role(Role::ListItem),
         );
         item_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let line = tokens.font_size * 1.6;
+        let line = context.size * context.line;
         let mut blocks: &[MarkdownBlock] = &item.children;
         if let Some(checked) = item.checked {
             // `.ui-markdown__task`: a read-only checkbox labelled by the first paragraph.
@@ -673,25 +727,36 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             );
             let used = row.min_rect();
             drop(row);
-            item_ui.allocate_exact_size(vec2(1.0, used.height()), Sense::hover());
+            let taken = (used.right() - left - gutter).max(1.0);
+            item_ui.allocate_exact_size(vec2(taken, used.height()), Sense::hover());
         } else {
-            let marker = if list.ordered {
-                format!("{}.", list.start.saturating_add(index as u64))
+            let color = running_color(list_ui, theme);
+            let middle = item_top + line / 2.0;
+            if list.ordered {
+                let number = format!("{}.", list.start.saturating_add(index as u64));
+                let font = theme.font(context.size, Weight::Regular);
+                let galley = list_ui.painter().layout_no_wrap(number, font, color);
+                let x = left + gutter - 6.0 - galley.size().x;
+                let y = middle - galley.size().y / 2.0;
+                list_ui.painter().galley(pos2(x, y), galley, color);
             } else {
-                "\u{2022}".to_owned()
-            };
-            let font = theme.font(tokens.font_size, Weight::Regular);
-            let galley = list_ui
-                .painter()
-                .layout_no_wrap(marker, font, theme.muted());
-            let x = left + gutter - 6.0 - galley.size().x;
-            let y = item_top + (line - galley.size().y) / 2.0;
-            list_ui.painter().galley(pos2(x, y), galley, theme.muted());
+                // A browser's marker: 0.35em across, 1em before the words, at half the height of
+                // their small letters.
+                let em = context.size;
+                let at = pos2(left + gutter - 0.825 * em, middle + 0.08 * em);
+                let size = (0.175 * em, 0.35 * em);
+                let bullet = crate::common::list_bullet(at, size, context.lists, color);
+                list_ui.painter().add(bullet);
+            }
         }
+        context.lists += 1;
         draw_blocks(&mut item_ui, context, blocks, list.tight, depth + 1);
-        let bottom = item_ui.min_rect().bottom().max(item_top + line);
+        context.lists -= 1;
+        let used = item_ui.min_rect();
+        let bottom = used.bottom().max(item_top + line);
+        crate::common::access::placed_at(ui.ctx(), item_ui.unique_id(), used);
         drop(item_ui);
-        list_ui.allocate_exact_size(vec2(width, bottom - item_top), Sense::hover());
+        list_ui.allocate_exact_size(vec2(used.right() - left, bottom - item_top), Sense::hover());
     };
     draw_run(
         &mut list_ui,
@@ -700,9 +765,17 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
         &gap,
         &mut draw_item,
     );
-    let bottom = list_ui.min_rect().bottom().max(top);
+    let used = list_ui.min_rect();
+    let bottom = used.bottom().max(top);
+    crate::common::access::placed_at(ui.ctx(), list_ui.unique_id(), used);
     drop(list_ui);
-    ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
+    ui.allocate_exact_size(vec2(used.right() - left, bottom - top), Sense::hover());
+}
+
+/// The color of running text in `ui`: a quote's is muted, a bubble's its own.
+fn running_color(ui: &Ui, theme: &Theme) -> egui::Color32 {
+    let set = ui.style().visuals.override_text_color;
+    set.unwrap_or_else(|| theme.text())
 }
 
 /// A table through [`ProseTable`], scrolling sideways in its frame. Its cells draw their
@@ -720,20 +793,32 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
     let rows = table.rows.iter().map(|_| ProseRow::default());
     let prose = ProseTable::new(columns).rows(rows);
     let theme = context.theme;
-    let size = theme.tokens.font_size_md;
+    let size = theme.tokens.font_size;
     let mut cells = MarkdownCells {
         context,
         table,
         key,
         size,
-        line_height: theme.line_height(size) / size,
+        // `.ui-markdown { line-height: 1.6 }`.
+        line_height: 1.6,
     };
-    egui::ScrollArea::horizontal()
-        .id_salt(key)
-        .auto_shrink([false, true])
-        .show_revealing(ui, |ui| {
-            prose.show_cells(ui, &mut cells);
+    let ((), scroller) = scroll_area(ui, key, |ui| {
+        prose.show_cells(ui, &mut cells);
+    });
+    if let Some(scroller) = scroller {
+        context.stops += 1;
+        widget_info(&scroller, &|| {
+            let headings: Vec<_> = table
+                .header
+                .iter()
+                .map(|cell| restore_pill_text(markdown_plain_text(cell), &context.pills))
+                .collect();
+            WidgetInfo::labeled(Role::Group, true, headings.join(", "))
         });
+        if focus_visible(&scroller) {
+            paint_focus_inset(ui.painter(), scroller.rect, CornerRadius::ZERO, theme);
+        }
+    }
 }
 
 /// A Markdown table's cells, each laid out as a paragraph's text.
@@ -761,7 +846,8 @@ impl MarkdownCells<'_, '_, '_> {
         cell.map_or(&[], Vec::as_slice)
     }
 
-    /// The cell's first run of text: a cell holds no images or display math.
+    /// The cell's text, one run: an image in it is a link to its source and display math stands
+    /// in the line (RC-MARKDOWN-2.19).
     fn piece(&self, ui: &Ui, at: CellAt, strong: bool) -> TextPiece {
         let base = InlineStyle {
             strong,
@@ -771,9 +857,9 @@ impl MarkdownCells<'_, '_, '_> {
             ui,
             &*self.context,
             self.nodes(at),
-            self.size,
-            self.line_height,
+            (self.size, self.line_height),
             base,
+            true,
         );
         pieces
             .into_iter()
@@ -788,8 +874,26 @@ impl MarkdownCells<'_, '_, '_> {
 }
 
 impl TableCells for MarkdownCells<'_, '_, '_> {
-    fn key(&self) -> u64 {
-        egui::util::hash((self.table, &self.context.pills))
+    #[cfg_attr(
+        not(feature = "math"),
+        expect(
+            unused_variables,
+            reason = "only math asks the ui whether it is typeset"
+        )
+    )]
+    fn key(&self, ui: &Ui) -> u64 {
+        let context = &*self.context;
+        // What the host's resolver and the math's renderer answered so far takes room too.
+        let chips: Vec<_> = context
+            .chips
+            .iter()
+            .map(|chip| chip.as_ref().map(|(label, shown)| chip_room(label, shown)))
+            .collect();
+        #[cfg(feature = "math")]
+        let math = context.typeset_math(ui);
+        #[cfg(not(feature = "math"))]
+        let math = [false; 0];
+        egui::util::hash((self.table, &context.pills, chips, math))
     }
 
     fn plain(&self, at: CellAt) -> String {
@@ -803,6 +907,11 @@ impl TableCells for MarkdownCells<'_, '_, '_> {
         job
     }
 
+    fn has_stops(&self, ui: &Ui, at: CellAt) -> bool {
+        let piece = self.piece(ui, at, false);
+        !(piece.links.is_empty() && piece.icons.is_empty() && piece.menus.is_empty())
+    }
+
     fn paint(&mut self, ui: &mut Ui, at: CellAt, galley: Arc<egui::Galley>, origin: egui::Pos2) {
         let strong = at.part == Part::Head;
         let piece = self.piece(ui, at, strong);
@@ -814,6 +923,7 @@ impl TableCells for MarkdownCells<'_, '_, '_> {
         let rect = Rect::from_min_size(origin, galley.size());
         let text = selectable_text(ui, self.context.id.with("text"), rect);
         draw_text_piece(ui, self.context, &piece, galley, (origin, &text));
+        hide_letters(ui, &text);
         self.context.id = id;
         self.context.next = next;
     }
@@ -901,7 +1011,8 @@ enum Piece {
 }
 
 /// Lays inline nodes out and draws them, images between runs of text when they show; answers
-/// the text's response.
+/// the block's response and, when it is one run of text, that text's own, whose node holds its
+/// letters. The text of several runs is told by the block alone.
 fn draw_inlines(
     ui: &mut Ui,
     context: &mut Context<'_, '_>,
@@ -909,9 +1020,11 @@ fn draw_inlines(
     size: f32,
     line_height: f32,
     base: InlineStyle,
-) -> Response {
-    let pieces = layout_inlines(ui, context, nodes, size, line_height, base);
+) -> (Response, Option<Response>) {
+    let pieces = layout_inlines(ui, context, nodes, (size, line_height), base, false);
     let width = ui.available_width();
+    let one_run = pieces.len() == 1;
+    let mut own_text = None;
     let mut response = None;
     for piece in pieces {
         match piece {
@@ -920,13 +1033,21 @@ fn draw_inlines(
                 job.wrap.max_width = width;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                 let (rect, line) = ui.allocate_exact_size(
-                    vec2(width, galley.size().y.max(size * line_height)),
+                    vec2(
+                        galley.size().x.min(width),
+                        galley.size().y.max(size * line_height),
+                    ),
                     Sense::hover(),
                 );
                 // Dragging across the text selects it (RC-MARKDOWN-2.20), over the text alone.
                 let text =
                     selectable_text(ui, line.id, Rect::from_min_size(rect.min, galley.size()));
                 draw_text_piece(ui, context, &piece, galley, (rect.min, &text));
+                if one_run {
+                    own_text = Some(text);
+                } else {
+                    hide_letters(ui, &text);
+                }
                 response = Some(response.map_or(line.clone(), |all: Response| all.union(line)));
             }
             Piece::Image { src, alt } => {
@@ -935,7 +1056,7 @@ fn draw_inlines(
                 // image's name and role be (RC-MARKDOWN-2.14).
                 let own = response
                     .take()
-                    .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
+                    .unwrap_or_else(|| ui.allocate_exact_size(egui::Vec2::ZERO, Sense::hover()).1);
                 let image = Image::new(key, src, alt.clone()).fallback(alt);
                 let shown = image.show(ui).response;
                 response = Some(own.union(shown));
@@ -945,34 +1066,43 @@ fn draw_inlines(
                 // The block keeps a response of its own, so naming it leaves the math's name be.
                 let own = response
                     .take()
-                    .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
+                    .unwrap_or_else(|| ui.allocate_exact_size(egui::Vec2::ZERO, Sense::hover()).1);
                 context.stops += 1;
                 let shown = math::draw_display(ui, id, &token, context.math.renderer);
                 response = Some(own.union(shown));
             }
         }
     }
-    response.unwrap_or_else(|| {
-        let (_, empty) = ui.allocate_exact_size(vec2(width, size * line_height), Sense::hover());
+    let response = response.unwrap_or_else(|| {
+        let (_, empty) = ui.allocate_exact_size(vec2(0.0, size * line_height), Sense::hover());
         empty
-    })
+    });
+    (response, own_text)
 }
 
-/// Draws a laid-out run of text at `origin`, with what draws over it: chip washes, links, chip
-/// icons and menus and inline math, through egui's label selection, so a drag across it, chips
-/// included, selects its text (RC-MARKDOWN-2.20). `text` is the run's response, which senses
-/// drags.
-/// What text in `rect` senses: drags that select it while egui's `selectable_labels` is on,
-/// else only the pointer over it, so a pressable row around it keeps its presses.
+/// Keeps the node egui writes for selectable `text` out of the tree: another one says its words.
+fn hide_letters(ui: &Ui, text: &Response) {
+    if ui.style().interaction.selectable_labels {
+        accesskit_node(ui.ctx(), text.id, &mut egui::accesskit::Node::set_hidden);
+    }
+}
+
+/// What text in `rect` senses: the mouse's drags, which select it, while egui's
+/// `selectable_labels` is on, else only the pointer over it, so a pressable row around it keeps
+/// its presses. A finger's drag scrolls what is behind the text.
 fn selectable_text(ui: &Ui, id: egui::Id, rect: Rect) -> Response {
     let sense = if ui.style().interaction.selectable_labels {
-        Sense::DRAG
+        drag_sense(ui)
     } else {
         Sense::hover()
     };
     ui.interact(rect, id.with("selectable"), sense)
 }
 
+/// Draws a laid-out run of text at `origin`, with what draws over it: chip washes, links, chip
+/// icons and menus and inline math, through egui's label selection, so a drag across it, chips
+/// included, selects its text (RC-MARKDOWN-2.20). `text` is the run's response, which senses
+/// drags.
 fn draw_text_piece(
     ui: &mut Ui,
     context: &mut Context<'_, '_>,
@@ -1069,21 +1199,18 @@ fn citation_number(href: &str) -> Option<usize> {
 }
 
 /// The inline nodes as pieces: a layout job per run of text, with its links, broken at images
-/// that show.
+/// that show and at display math. With `one_run` nothing breaks it: an image is a link to its
+/// source and display math stands in the line.
 fn layout_inlines(
     ui: &Ui,
     context: &Context<'_, '_>,
     nodes: &[MarkdownInline],
-    size: f32,
-    line_height: f32,
+    (size, line_height): (f32, f32),
     base: InlineStyle,
+    one_run: bool,
 ) -> Vec<Piece> {
     let theme = context.theme;
-    let text_color = ui
-        .style()
-        .visuals
-        .override_text_color
-        .unwrap_or_else(|| theme.text());
+    let text_color = running_color(ui, theme);
     let mut pieces = Vec::new();
     let mut run = Run::default();
     let format = |style: InlineStyle, code: bool| {
@@ -1155,7 +1282,7 @@ fn layout_inlines(
                                 let renderer = context.math.renderer;
                                 let typeset = math::typeset(ui, id, token, renderer);
                                 match typeset {
-                                    Some(_) if token.display && !in_link => {
+                                    Some(_) if token.display && !in_link && !one_run => {
                                         run.flush(&mut pieces);
                                         pieces.push(Piece::Math(token.clone(), id));
                                     }
@@ -1242,10 +1369,15 @@ fn layout_inlines(
                 }
             }
             MarkdownInline::InlineCode(code) => {
-                // `.ui-markdown__code { padding: 0.1em 0.35em }`, as thin spaces either side.
                 let code = restore_pill_text(code.as_str(), &context.pills);
-                let padded = format!("\u{2009}{code}\u{2009}");
-                run.append(&padded, format(style, true));
+                let mut boxed = format(style, true);
+                // `.ui-markdown__code { padding: 0.1em 0.35em; border-radius: var(--ref-radius) }`:
+                // room beside the code, no part of its text.
+                let pad = |ems: f32| (ems * boxed.font_id.size).round() as i8;
+                boxed.background_margin = egui::Margin::symmetric(pad(0.35), pad(0.1));
+                boxed.background_corner_radius = rusty_theme::radius(theme.tokens.radius);
+                boxed.expand_bg = 0.0;
+                run.append(&code, boxed);
             }
             MarkdownInline::LineBreak => {
                 run.append("\n", format(style, false));
@@ -1291,7 +1423,7 @@ fn layout_inlines(
             }
             MarkdownInline::Image { src, alt, title } => {
                 let in_link = run.in_link();
-                if context.images == MarkupImagePolicy::Show && !in_link {
+                if context.images == MarkupImagePolicy::Show && !in_link && !one_run {
                     run.flush(&mut pieces);
                     if is_safe_url(src, &["http", "https"]) || !src.contains(':') {
                         pieces.push(Piece::Image {

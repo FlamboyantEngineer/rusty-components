@@ -102,6 +102,10 @@ fn sides_list_items_in_order_with_counts() {
     harness.get_by_role_and_label(Role::SearchInput, "Filter Chosen");
     assert_eq!(transfer_count_text(1, 0), "1 item");
     assert_eq!(transfer_count_text(8, 2), "8 items, 2 selected");
+    assert_eq!(
+        transfer_count_text(12_345, 1_234),
+        "12,345 items, 1,234 selected"
+    );
 }
 
 // RC-TRANSFER-LIST-2.1, RC-TRANSFER-LIST-2.2, RC-TRANSFER-LIST-2.6: selected rows move with the
@@ -339,4 +343,55 @@ fn long_sides_draw_only_the_rows_in_view() {
     );
     let all = many(150, |list| list.virtualized(Some(false)));
     assert_eq!(rows(&all), 150, "virtualized(false) draws every row");
+}
+
+// RC-TRANSFER-LIST-1.1: a row with a label alone is 32 px tall, less than a list view's own 40.
+#[test]
+fn rows_are_as_dense_as_the_reference() {
+    let harness = harness(&[], |list| list);
+    let height = harness
+        .get_by_role_and_label(Role::Row, "Apple")
+        .rect()
+        .height();
+    assert!((height - 32.0).abs() < 0.5, "{height}");
+}
+
+// RC-TRANSFER-LIST-2.7: the rows of a read-only list take focus and its filters work, and nothing
+// is selected, moved or reordered.
+#[test]
+fn a_read_only_list_is_read_and_filtered_only() {
+    let mut harness = harness(&["apple", "date"], |list| {
+        list.read_only(true).reordering(true)
+    });
+    harness.run();
+    for name in [
+        "Move selected to Chosen",
+        "Move all to Chosen",
+        "Move selected to Available",
+        "Move all to Available",
+        "Move up",
+        "Move down",
+    ] {
+        assert!(harness.is_disabled(Role::Button, name), "{name}");
+    }
+    assert!(!harness.is_disabled(Role::Row, "Banana"));
+    harness.click(Role::Row, "Banana").run();
+    harness.press(Key::ArrowDown).run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("Cherry"));
+    harness.press(Key::Enter).run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
+    assert!(harness.shows_label("3 items"));
+    let (from, to) = (
+        harness.rect_of(Role::Row, "Date").center(),
+        harness.rect_of(Role::Row, "Apple").center_top(),
+    );
+    super::support::drag(&mut harness, from, to, 5);
+    harness.run();
+    harness.focus(Role::SearchInput, "Filter Available").run();
+    harness
+        .type_in(Role::SearchInput, "Filter Available", "crem")
+        .run();
+    assert_eq!(rows_of(&harness, TransferSide::Available), ["Crème"]);
+    assert_eq!(harness.state().value, ["apple", "date"]);
+    assert_eq!(harness.state().changes, 0);
 }

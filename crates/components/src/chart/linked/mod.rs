@@ -247,6 +247,16 @@ impl LinkedMemory {
             .any(|(key, hidden)| key == channel && *hidden == layer)
     }
 
+    /// Leaves out the lines and ranges that are no number: they have no place, and never equal
+    /// what they were, which would read as a move in every frame.
+    fn drop_no_numbers(&mut self) {
+        for lines in [&mut self.cursors, &mut self.markers].into_iter().flatten() {
+            lines.retain(|line| !line.value.is_nan());
+        }
+        self.y_ranges
+            .retain(|(_, (low, high))| !(low.is_nan() || high.is_nan()));
+    }
+
     /// Moves a line to `value`.
     pub fn move_mark(&mut self, (kind, id): &MarkId, value: f64) {
         let mut lines = self.lines_mut(*kind).iter_mut();
@@ -555,6 +565,7 @@ impl LinkedLineChart {
         if let Some(ranges) = &self.y_ranges {
             linked.y_ranges.clone_from(ranges);
         }
+        linked.drop_no_numbers();
         let before = (
             linked.cursors.clone(),
             linked.markers.clone(),

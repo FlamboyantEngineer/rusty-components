@@ -379,6 +379,7 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
         .focus(Role::Button, "Review, 10:00 – 11:00 AM")
         .run();
     harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    assert!(harness.shows(Role::Menu, "Review actions"));
     harness.click_label("Edit").run();
     assert_eq!(
         harness.state().menu,
@@ -664,6 +665,7 @@ fn the_focused_day_stops_at_the_ends() {
 fn the_day_view_shows_one_day() {
     let mut harness = calendar(book(CalendarViewKind::Day));
     harness.run();
+    harness.get_by_role_and_label(Role::Group, "Team");
     assert_eq!(harness.query_all_by_role(Role::ColumnHeader).count(), 1);
     harness.get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM");
     assert!(harness.query_by_label_contains("Retro").is_none());
@@ -821,4 +823,150 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
         at("2026-03-11", 12, 15),
     );
     assert_eq!(changes, [landed.when]);
+}
+
+/// The painted order of the first shape that `found` picks.
+fn painted_at<S>(harness: &Harness<'_, S>, found: impl Fn(&egui::Shape) -> bool) -> Option<usize> {
+    let shapes = &harness.output().shapes;
+    shapes.iter().position(|clipped| found(&clipped.shape))
+}
+
+// RC-CALENDAR-VIEW-2.3: an event over several days lies on the lines between them, in one piece.
+#[test]
+fn day_lines_lie_under_the_events_that_cross_them() {
+    for view in [CalendarViewKind::Month, CalendarViewKind::Week] {
+        let mut harness = calendar(book(view));
+        harness.run();
+        let bar = harness
+            .get_all_by_role(Role::Button)
+            .find(|node| {
+                node.accesskit_node()
+                    .label()
+                    .is_some_and(|label| label.contains("Sprint"))
+            })
+            .map(|node| node.rect())
+            .expect("the bar");
+        let fill = painted_at(&harness, |shape| {
+            matches!(shape, egui::Shape::Rect(rect)
+                if rect.rect.contains(bar.center()) && rect.rect.height() < bar.height() + 2.0)
+        })
+        .expect("the bar's fill");
+        let crossing = |shape: &egui::Shape| {
+            matches!(shape, egui::Shape::LineSegment { points: [a, b], .. }
+                if (a.x - b.x).abs() < 0.01
+                    && a.x > bar.left() + 1.0
+                    && a.x < bar.right() - 1.0
+                    && egui::Rangef::new(a.y, b.y).contains(bar.center().y))
+        };
+        let shapes = &harness.output().shapes;
+        let last = shapes.iter().rposition(|clipped| crossing(&clipped.shape));
+        assert!(last.expect("a day line") < fill, "{view:?}");
+    }
+}
+
+// RC-CALENDAR-VIEW-2.5: a short event shows no part of a line that does not fit.
+#[test]
+fn a_half_hour_event_cuts_no_letters() {
+    let mut harness = calendar(book(CalendarViewKind::Week));
+    harness.run();
+    let event = harness
+        .get_all_by_role(Role::Button)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.contains("Standup"))
+        })
+        .map(|node| node.rect())
+        .expect("the event");
+    let lines = harness.output().shapes.iter().filter_map(|clipped| {
+        let egui::Shape::Text(text) = &clipped.shape else {
+            return None;
+        };
+        event
+            .contains(text.pos)
+            .then_some((text, clipped.clip_rect))
+    });
+    let mut drawn = 0;
+    for (text, clip) in lines {
+        drawn += 1;
+        assert!(clip.bottom() <= event.bottom() - 1.0, "{clip:?} {event:?}");
+        for row in &text.galley.rows {
+            let top = text.pos.y + row.pos.y;
+            assert!(
+                drawn == 1 || top + row.height() <= event.bottom(),
+                "{:?} hangs out",
+                text.galley.text()
+            );
+        }
+    }
+    assert!(drawn > 0);
+}
+
+// RC-CALENDAR-VIEW-1.4: the week's column header and the agenda's heading draw today in the accent
+// ink and the other days muted.
+#[test]
+fn today_stands_out_in_the_week_and_the_agenda() {
+    for (kind, today, other) in [
+        (CalendarViewKind::Week, "Wed", "Tue"),
+        (CalendarViewKind::Agenda, "Wednesday, March 11, 2026", ""),
+    ] {
+        let mut harness = calendar(book(kind));
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let texts = super::drawing::painted_texts(&harness);
+        let color = |name: &str| {
+            let mut found = texts.iter().filter(|painted| painted.text == name);
+            found.next().map(|painted| painted.color)
+        };
+        assert_eq!(color(today), Some(theme.accent_ink()), "{kind:?}");
+        if !other.is_empty() {
+            assert_eq!(color(other), Some(theme.muted()), "{kind:?}");
+        }
+    }
+}
+
+// RC-CALENDAR-VIEW-6.2: while an event is dragged, dashes in the accent color outline the place
+// where it would land.
+#[test]
+fn a_dragged_event_shows_a_dashed_preview() {
+    let mut harness = calendar(book(CalendarViewKind::Week));
+    harness.run();
+    let accent = rusty_components::Theme::of_ctx(&harness.ctx).accent();
+    let dashes = |harness: &Harness<'_, Book>| {
+        let mut places = egui::Rect::NOTHING;
+        for clipped in &harness.output().shapes {
+            if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == accent
+                && (stroke.width - 2.0).abs() < 0.01
+                && points[0].distance(points[1]) < 5.0
+            {
+                places.extend_with(points[0]);
+                places.extend_with(points[1]);
+            }
+        }
+        places
+    };
+    assert_eq!(dashes(&harness), egui::Rect::NOTHING);
+    let block = harness.rect_of(Role::Button, "Review, 10:00 – 11:00 AM");
+    let from = block.center();
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(primary(from, true));
+    harness.run();
+    for down in [20.0, 40.0] {
+        harness.event(Event::PointerMoved(from + egui::vec2(0.0, down)));
+        harness.run();
+    }
+    let preview = dashes(&harness);
+    assert!(
+        (preview.center().y - block.center().y - 40.0).abs() < 2.0,
+        "an hour on: {preview:?} from {block:?}"
+    );
+    assert!(
+        (preview.height() - block.height()).abs() < 4.0,
+        "{preview:?}"
+    );
+    harness.event(primary(from + egui::vec2(0.0, 40.0), false));
+    harness.run();
+    assert_eq!(dashes(&harness), egui::Rect::NOTHING, "gone once dropped");
 }

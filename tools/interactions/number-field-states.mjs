@@ -11,6 +11,8 @@ const at = async (page, x, y, keys) => {
   }
 };
 
+export const height = 1500;
+
 export default async function interact(page, lab) {
   if (lab !== 'number-field') return;
   // Where the inputs sit: shadcn/ui's taller controls and looser field spacing move them down.

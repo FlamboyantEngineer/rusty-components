@@ -1,7 +1,7 @@
 //! Behaviour of scroll regions, outlines, navigation rails and carousels, driven through their
 //! accessibility tree.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Color32, Key, Role};
 use egui_kittest::{
@@ -9,9 +9,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Carousel, CurrentReason, NavigationRail, NumberOptions, NumberStyle, Outline, OutlineHeading,
-    OverviewMarker, RailItem, ScrollAxis, ScrollRegion, ScrollbarMode, ScrollbarVisibility,
-    carousel_step, format_outline_number, overview_segments, rail_count_text, scroll_spy,
+    Carousel, CurrentReason, ListView, ListViewEntry, ListViewItem, NavigationRail, NumberOptions,
+    NumberStyle, Outline, OutlineHeading, OverviewMarker, RailItem, ScrollAxis, ScrollRegion,
+    ScrollbarMode, ScrollbarVisibility, Tree, TreeNode, TreeState, carousel_step,
+    format_outline_number, overview_segments, rail_count_text, scroll_spy,
 };
 
 use super::drawing::fills_in;
@@ -187,6 +188,8 @@ fn outline_follows_entries() {
     assert_eq!(harness.state().followed, ["model"]);
     assert_eq!(harness.state().current.as_deref(), Some("model"));
     assert_eq!(harness.state().reasons, [CurrentReason::Follow]);
+    // RC-OUTLINE-5.1: the arrows go on from the entry that was pressed.
+    assert!(harness.has_focus(Role::Link, "Model"));
 }
 
 // RC-OUTLINE-2.2: a tracked heading becomes current for scroll, and a followed entry holds until
@@ -1102,4 +1105,348 @@ fn an_outline_draws_the_entries_in_view() {
     assert!(height > 200.0 * 20.0, "{height}");
     assert!(all > 400, "a reader meets every entry: {all}");
     assert!(few < all / 4, "{few} of {all} widgets");
+}
+
+/// How high `show` draws after `space` px of a page 700 px high that scrolls, and in a box of
+/// `height` there.
+fn height_on_a_page(space: f32, height: Option<f32>, show: fn(&mut egui::Ui)) -> f32 {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, drawn: &mut f32| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(space);
+                    let shown = egui::Frame::new().inner_margin(8.0).show(ui, |ui| {
+                        if let Some(height) = height {
+                            ui.allocate_ui(egui::vec2(400.0, height), show);
+                        } else {
+                            show(ui);
+                        }
+                    });
+                    *drawn = shown.response.rect.height();
+                });
+            },
+            0.0,
+        );
+    harness.run_steps(4);
+    *harness.state()
+}
+
+fn page_rows() -> Vec<String> {
+    (0..10).map(|row| format!("Row {row}")).collect()
+}
+
+fn check_height_on_a_page(what: &str, show: fn(&mut egui::Ui)) {
+    let top = height_on_a_page(0.0, None, show);
+    assert!(top > 200.0, "{what}: ten rows are {top} px high");
+    for space in [500.0, 1200.0] {
+        let drawn = height_on_a_page(space, None, show);
+        assert_eq!(drawn, top, "{what} after {space} px");
+    }
+    let boxed = height_on_a_page(1200.0, Some(150.0), show);
+    assert!(boxed <= 170.0, "{what} in a box 150 px high: {boxed}");
+}
+
+// RC-LIST-ROW-3.6, RC-TREE-4.5: a list and a tree on a page that scrolls take their own height
+// wherever they start; a box with a height of its own still bounds them.
+#[test]
+fn a_list_and_a_tree_keep_their_height_down_a_page() {
+    check_height_on_a_page("list", |ui| {
+        let entries: Vec<ListViewEntry> = page_rows()
+            .into_iter()
+            .map(|name| ListViewItem::new(name.clone(), name).into())
+            .collect();
+        ListView::new("list").show(ui, &entries, &mut BTreeSet::new(), |_, _| {});
+    });
+    check_height_on_a_page("tree", |ui| {
+        let nodes: Vec<TreeNode> = page_rows()
+            .into_iter()
+            .map(|name| TreeNode::new(name.clone(), name))
+            .collect();
+        Tree::new("tree", "Rows").show(ui, &nodes, &mut TreeState::default(), |_, _| {});
+    });
+}
+
+// RC-LIST-ROW-3.6: past what shows of the page a list scrolls inside.
+#[test]
+fn a_long_list_down_a_page_takes_what_shows() {
+    let drawn = height_on_a_page(1200.0, None, |ui| {
+        let entries: Vec<ListViewEntry> = (0..400)
+            .map(|row| ListViewItem::new(format!("{row}"), format!("Row {row}")).into())
+            .collect();
+        ListView::new("list").show(ui, &entries, &mut BTreeSet::new(), |_, _| {});
+    });
+    assert!((600.0..=716.0).contains(&drawn), "{drawn}");
+}
+
+// RC-TABLE-7.2, RC-RELATION-MATRIX-1.1: so do a table and a matrix.
+#[cfg(feature = "data-views")]
+#[test]
+fn a_table_and_a_matrix_keep_their_height_down_a_page() {
+    use rusty_components::{MatrixItem, RelationMatrix, Table, TableColumn, TableState};
+
+    check_height_on_a_page("table", |ui| {
+        let columns = [TableColumn::new("name", "Name", |row: &String| {
+            row.as_str().into()
+        })];
+        Table::new("Rows", &page_rows(), &columns, Clone::clone)
+            .show(ui, &mut TableState::default());
+    });
+    check_height_on_a_page("matrix", |ui| {
+        let rows: Vec<MatrixItem> = page_rows()
+            .into_iter()
+            .map(|name| MatrixItem::new(name.clone(), name))
+            .collect();
+        RelationMatrix::new("Coverage", &rows, &rows, &[]).show(ui);
+    });
+}
+
+// RC-SCROLL-REGION-4.3, RC-SCROLL-REGION-4.4: a region that follows added content down was never
+// away from its end, so it reports no end reached; a reader who scrolls back to it does.
+#[test]
+fn content_added_at_the_end_is_no_end_reached() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, (rows, reached, offset): &mut (usize, u32, f32)| {
+                let response = ScrollRegion::new("log")
+                    .stick_to_bottom(true)
+                    .max_height(100.0)
+                    .show(ui, |ui| {
+                        for row in 0..*rows {
+                            ui.label(format!("Row {row}"));
+                        }
+                    });
+                *reached += u32::from(response.bottom_reached);
+                *offset = response.offset.y;
+            },
+            (5, 0, 0.0),
+        );
+    harness.run_steps(3);
+    let mut offset = harness.state().2;
+    for rows in [20, 30, 31, 60] {
+        harness.state_mut().0 = rows;
+        harness.run_steps(4);
+        assert!(harness.state().2 > offset, "{rows} rows are followed");
+        offset = harness.state().2;
+        assert_eq!(harness.state().1, 0, "{rows} rows");
+    }
+    let middle = harness.get_by_label("Row 59").rect().center();
+    harness.event(egui::Event::PointerMoved(middle));
+    harness.event(wheel_event(egui::vec2(0.0, 60.0)));
+    harness.run_steps(20);
+    assert!(harness.state().2 < offset);
+    harness.event(wheel_event(egui::vec2(0.0, -90.0)));
+    harness.run_steps(20);
+    assert_eq!(harness.state().1, 1);
+}
+
+// RC-CAROUSEL-1.1: the tallest slide sets the height, whichever shows.
+#[test]
+fn the_tallest_slide_sets_a_carousels_height() {
+    let mut harness = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _ = Carousel::new("heights", "Pictures", 2)
+                .index(index)
+                .show(ui, |ui, slide| {
+                    ui.allocate_space(egui::vec2(80.0, if slide == 0 { 40.0 } else { 160.0 }));
+                });
+            ui.label("Below");
+        },
+        0_usize,
+    );
+    harness.run();
+    let low = harness.rect_of_label("Below").top();
+    assert!(low >= 160.0, "{low}");
+    harness.click(Role::Button, "Next slide").run();
+    assert_eq!(harness.rect_of_label("Below").top(), low);
+}
+
+// RC-OUTLINE-5.1: typed letters find an entry whatever its accents, its first letter's too.
+#[test]
+fn typing_in_an_outline_ignores_accents() {
+    let headings = ["Alps", "Évora", "Trip"].map(|name| OutlineHeading::new(name, name, 1));
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = Outline::new("places", &headings).show(ui);
+    });
+    harness.run();
+    harness.focus(Role::Link, "Alps").run();
+    harness.type_in(Role::Link, "Alps", "e").run();
+    assert!(harness.has_focus(Role::Link, "Évora"));
+}
+
+// RC-OUTLINE-2.2: a key pressed outside the outline, as one that scrolls the page, ends the hold of
+// a followed entry; one that moves along the outline does not.
+#[test]
+fn a_key_outside_the_outline_ends_the_hold() {
+    let mut harness = outline_harness();
+    harness.state_mut().tracked = Some("intro");
+    harness.run();
+    harness.click(Role::Link, "Testing").run();
+    harness.press(Key::ArrowUp).run();
+    harness.state_mut().tracked = Some("design");
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("testing"));
+    harness.ctx.memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
+        }
+    });
+    harness.run();
+    harness.press(Key::PageDown).run();
+    harness.state_mut().tracked = Some("model");
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("model"));
+}
+
+// RC-OUTLINE-1.1: entries follow each other without a gap, each a line of 13 px text in 3 px of
+// padding.
+#[test]
+fn outline_entries_stand_a_line_apart() {
+    let mut harness = outline_harness();
+    harness.run();
+    let tops: Vec<f32> = ["Introduction", "Design", "Model", "Views", "Testing"]
+        .iter()
+        .map(|label| {
+            super::drawing::painted_text(&harness, label)
+                .rect
+                .center()
+                .y
+        })
+        .collect();
+    for pair in tops.windows(2) {
+        assert!((pair[1] - pair[0] - 24.0).abs() < 1.0, "{tops:?}");
+    }
+}
+
+/// A four-slide carousel with a button on each slide, beside a text field. The host keeps its
+/// own `index` when `holds`.
+fn swiped(holds: bool) -> Harness<'static, (usize, Option<usize>, String)> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, (index, changed, text): &mut (usize, Option<usize>, String)| {
+            let mut shown = *index;
+            let out = Carousel::new("pictures", "Pictures", 4)
+                .index(&mut shown)
+                .swiping(true)
+                .show(ui, |ui, slide| {
+                    ui.set_min_height(120.0);
+                    let _open = ui.button(format!("Open {}", slide + 1));
+                });
+            *changed = out.changed.or(*changed);
+            if !holds {
+                *index = shown;
+            }
+            let name = ui.label("Note");
+            ui.text_edit_singleline(text).labelled_by(name.id);
+        },
+        (0, None, String::new()),
+    );
+    harness.run();
+    harness
+}
+
+// RC-CAROUSEL-2.2: a swipe takes the focus of the slide it leaves to the slide it shows.
+#[test]
+fn a_swipe_carries_the_focus() {
+    let mut harness = swiped(false);
+    harness.focus(Role::Button, "Open 1").run();
+    let from = harness.rect_of(Role::Group, "1 of 4").right_bottom() - egui::vec2(12.0, 12.0);
+    super::support::drag(&mut harness, from, from - egui::vec2(200.0, 0.0), 10);
+    assert_eq!(harness.state().0, 1);
+    assert!(harness.has_focus(Role::Group, "2 of 4"));
+}
+
+// RC-CAROUSEL-2.2: a page turn the host refuses owes no focus later.
+#[test]
+fn a_refused_page_turn_takes_no_focus_later() {
+    let mut harness = swiped(true);
+    harness.focus(Role::Button, "Open 1").run();
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(harness.state().1, Some(1), "the turn is reported");
+    assert!(harness.shows(Role::Group, "1 of 4"), "and refused");
+    harness.get_by_role(Role::TextInput).focus();
+    harness.run();
+    harness.state_mut().0 = 1;
+    harness.run();
+    assert!(harness.shows(Role::Group, "2 of 4"));
+    assert!(harness.get_by_role(Role::TextInput).is_focused());
+}
+
+// RC-CAROUSEL-1.1, RC-CAROUSEL-1.3, RC-CAROUSEL-3.1: a slide's content stands in the slide, the slide in the
+// polite live region, so a move is announced; the current picker is current, not pressed.
+#[test]
+fn a_slide_stands_in_the_live_viewport() {
+    let mut harness = swiped(false);
+    for slide in 1..=2 {
+        let mut chain = Vec::new();
+        let (open, dot) = (format!("Open {slide}"), format!("Slide {slide}"));
+        let mut node = Some(
+            harness
+                .get_by_role_and_label(Role::Button, &open)
+                .accesskit_node(),
+        );
+        while let Some(at) = node {
+            if at.role() == Role::Group {
+                chain.push((at.label(), at.live()));
+            }
+            node = at.parent();
+        }
+        let polite = egui::accesskit::Live::Polite;
+        assert_eq!(chain.len(), 2, "{chain:?}");
+        assert_eq!(chain[0].0, Some(format!("{slide} of 4")));
+        assert_eq!(chain[1], (None, polite));
+        let picker = harness.get_by_role_and_label(Role::Button, &dot);
+        assert_eq!(picker.accesskit_node().toggled(), None);
+        harness.click(Role::Button, "Next slide").run();
+    }
+}
+
+// RC-OUTLINE-4.2: a toggle is forgotten with its heading: one that comes back starts as
+// `collapse_below_level` says.
+#[test]
+fn an_outline_forgets_the_toggle_of_a_heading_that_left() {
+    let mut harness = Harness::new_ui_state(
+        |ui, there: &mut bool| {
+            let mut headings = headings();
+            headings.retain(|heading| *there || heading.id != "model" && heading.id != "views");
+            let _ = Outline::new("forgetful", &headings)
+                .collapse_below_level(2)
+                .show(ui);
+        },
+        true,
+    );
+    harness.run();
+    harness.click(Role::Button, "Sections in Model").run();
+    assert!(harness.shows_label("Views"));
+    *harness.state_mut() = false;
+    harness.run();
+    assert!(!harness.shows_label("Model"));
+    *harness.state_mut() = true;
+    harness.run();
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Sections in Model"),
+        Some(false)
+    );
+    assert!(!harness.shows_label("Views"));
+}
+
+// RC-OUTLINE-1.2, RC-OUTLINE-1.3: each level stands 14 px further in, its number muted before it.
+#[test]
+fn an_outline_steps_14_px_a_level_with_muted_numbers() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Outline::new("steps", &headings())
+            .numbered(NumberOptions::default())
+            .show(ui);
+    });
+    harness.run();
+    let muted = rusty_theme::Theme::of_ctx(&harness.ctx).muted();
+    let numbers =
+        ["2", "2.1", "2.1.1"].map(|number| crate::drawing::painted_text(&harness, number));
+    for pair in numbers.windows(2) {
+        let step = pair[1].rect.left() - pair[0].rect.left();
+        assert!((step - 14.0).abs() < 0.5, "{step}");
+    }
+    for number in &numbers {
+        assert_eq!(number.color, muted, "{}", number.text);
+    }
 }

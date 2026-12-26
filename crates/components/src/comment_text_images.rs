@@ -24,8 +24,9 @@ pub type ImageResolver<'a> = &'a dyn Fn(&str) -> Option<String>;
 /// A run of a comment's text as it draws: text (with its inline images), or a line of images only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ImageBlock {
-    /// Text, its line breaks kept, without the line breaks a row takes.
-    Text(String),
+    /// Text, its line breaks kept, without the line breaks a row takes, from byte `at` of the text
+    /// as written on.
+    Text { text: String, at: usize },
     /// The images of a line holding only images and spaces.
     Row(Vec<CommentImageData>),
 }
@@ -56,11 +57,15 @@ pub(crate) fn image_blocks(text: &str) -> Vec<ImageBlock> {
         }
     }
     let mut blocks = Vec::new();
-    let mut text: Option<String> = None;
+    let mut text: Option<(String, usize)> = None;
+    // Where the next line starts in the text as written.
+    let mut next = 0;
     for line in lines {
+        let at = next;
+        next += line.iter().map(|part| part.text().len()).sum::<usize>() + 1;
         if is_image_line(&line) {
-            if let Some(run) = text.take() {
-                blocks.push(ImageBlock::Text(run));
+            if let Some((text, at)) = text.take() {
+                blocks.push(ImageBlock::Text { text, at });
             }
             let images = line
                 .into_iter()
@@ -74,15 +79,15 @@ pub(crate) fn image_blocks(text: &str) -> Vec<ImageBlock> {
         }
         let joined: String = line.iter().map(CommentImageSegment::text).collect();
         match text.as_mut() {
-            Some(run) => {
+            Some((run, _)) => {
                 run.push('\n');
                 run.push_str(&joined);
             }
-            None => text = Some(joined),
+            None => text = Some((joined, at)),
         }
     }
-    if let Some(run) = text {
-        blocks.push(ImageBlock::Text(run));
+    if let Some((text, at)) = text {
+        blocks.push(ImageBlock::Text { text, at });
     }
     blocks
 }
@@ -93,7 +98,7 @@ pub(crate) fn gallery_images(blocks: &[ImageBlock]) -> Vec<CommentImageData> {
     for block in blocks {
         match block {
             ImageBlock::Row(row) => images.extend(row.iter().cloned()),
-            ImageBlock::Text(text) => {
+            ImageBlock::Text { text, .. } => {
                 images.extend(
                     parse_comment_images(text)
                         .into_iter()
@@ -430,19 +435,26 @@ pub(crate) fn paint_inline(ui: &Ui, rect: Rect, texture: Option<egui::load::Size
 mod tests {
     use super::*;
 
+    fn text_at(text: &str, at: usize) -> ImageBlock {
+        ImageBlock::Text {
+            text: text.to_owned(),
+            at,
+        }
+    }
+
     // RC-COMMENT-THREAD-3.6: a line of images only becomes a row, the line breaks around it go
     // with it, and an image inside a sentence stays in the text.
     #[test]
     fn rows_take_their_lines() {
         let blocks = image_blocks("Before\n![A](a) ![B|small](b)\nAfter ![C](c) here");
         assert_eq!(blocks.len(), 3);
-        assert_eq!(blocks[0], ImageBlock::Text("Before".to_owned()));
+        assert_eq!(blocks[0], text_at("Before", 0));
         let ImageBlock::Row(row) = &blocks[1] else {
             panic!("expected a row");
         };
         assert_eq!(row.len(), 2);
         assert_eq!(row[1].size, Some(CommentImageSize::Small));
-        assert_eq!(blocks[2], ImageBlock::Text("After ![C](c) here".to_owned()));
+        assert_eq!(blocks[2], text_at("After ![C](c) here", 29));
         assert_eq!(gallery_images(&blocks).len(), 3);
     }
 
@@ -453,7 +465,7 @@ mod tests {
         assert_eq!(blocks.len(), 3);
         assert!(matches!(&blocks[0], ImageBlock::Row(row) if row.len() == 1));
         assert!(matches!(&blocks[1], ImageBlock::Row(row) if row.len() == 1));
-        assert_eq!(blocks[2], ImageBlock::Text("\nText".to_owned()));
+        assert_eq!(blocks[2], text_at("\nText", 16));
     }
 
     // RC-COMMENT-THREAD-3.6: sized images take their size; the rest share what is left.

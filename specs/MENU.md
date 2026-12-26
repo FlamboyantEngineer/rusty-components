@@ -27,7 +27,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **2.5** `badge` draws a small info [Badge](TEXT.md) 6 px after the label (`<Badge size="sm"
   tone="info">`).
 - **2.6** `focusable_when_disabled` keeps a disabled row reachable by keyboard so its description
-  can be read; it still refuses presses. A row's description is its accessible description.
+  can be read; it still refuses presses. A row's description and trailing text are its accessible
+  description, and its shortcut its accessible keyboard shortcut.
 - **2.7** `chip` draws any [Badge](TEXT.md), small, after the label, chips 6 px apart in the order
   given, with their tone and glyph (chips in labels, as ui-components' Chat Model Picker draws
   "Recommended" or a usage warning); `badge` is an info chip.
@@ -73,7 +74,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 ## RC-MENU-4 Context menu
 
 - **4.1** A secondary click on the widget opens the menu at the pointer. One longer than the window is
-  tall scrolls.
+  tall scrolls. Assistive technology reads it as `Context menu`, or by its widget's name for it: a
+  tree row's `Row actions`.
 - **4.2** While the widget has focus, Shift+F10 and the Context Menu key open the menu below it, with
   focus on the first row.
 - **4.3** Its rows, keys, focus and closing are those of a dropdown menu (RC-MENU-3.6, 3.8, 3.9). A
@@ -81,7 +83,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 
 ## RC-MENU-5 Menubar
 
-- **5.1** Menu titles are small ghost buttons in a row; while one menu is open, hovering another
+- **5.1** Menu titles are small ghost buttons in a row, the menu items of a menu bar for assistive
+  technology; while one menu is open, hovering another
   title opens that menu instead.
 - **5.2** Arrow Right and Arrow Left in an open menu open the next and previous title's menu, wrapping,
   with focus on its first row; on a submenu row Arrow Right opens the submenu.
@@ -95,7 +98,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   matches) and a chevron; it keeps the widest option's width so picking never resizes it. Role
   combo box, valued with the current label.
 - **1.2** Its list opens under it, at least as wide as the button, with a check on the current
-  option; choosing one sets the bound value and reports a change.
+  option; choosing one sets the bound value and reports a change. Assistive technology reads it as
+  a list box named like the select, whose options say which is selected.
 - **1.3** The list opens with focus on the current option, scrolled into view; without one, a key
   opens it on the first. Its keys are a menu's (RC-MENU-3.6).
 - **1.4** Closing gives focus back to the button (RC-MENU-3.8); a disabled one closes its list

@@ -55,13 +55,9 @@ impl<'a> ChatStatusLine<'a> {
         }
     }
 
-    /// What the assistant does now, such as "Searching trains…"; "Thinking…" without one.
-    pub fn text(mut self, text: Option<&'a str>) -> Self {
-        self.text = text.filter(|text| !text.is_empty());
-        self
-    }
-
     setters! {
+        /// What the assistant does now, such as "Searching trains…"; "Thinking…" without one.
+        text(text: Option<&'a str>) = text.filter(|text| !text.is_empty());
         /// The line shows while running (the default); it draws nothing otherwise.
         running(running: bool) = running;
         /// Thinking (the default) or writing.

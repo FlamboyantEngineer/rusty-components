@@ -33,3 +33,6 @@
 - **1.8** `pending` shows the spinner in place of the chevron, refuses presses and is named with
   "Loading" after its name.
 - **1.9** `glyph` replaces the chevron in both states.
+
+Not ported: an expand toggle that takes its state from the disclosure around it, as that
+disclosure's own trigger (UIC-EXPAND-TOGGLE-1.7); the caller binds both to one `bool`.

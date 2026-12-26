@@ -232,9 +232,14 @@ pub(crate) fn step(marks: &[Mark], selection: &Range<usize>, forward: bool) -> O
 pub(crate) fn squiggle(painter: &Painter, rect: Rect, color: Color32) {
     let y = rect.bottom() - 1.5;
     let mut points: Vec<Pos2> = Vec::new();
-    let mut x = rect.left();
+    // Only the waves in view, in step with the first: a line of text may be far longer.
+    let seen = rect.x_range().intersection(painter.clip_rect().x_range());
+    if seen.span() < 0.0 {
+        return;
+    }
+    let mut x = rect.left() + ((seen.min - rect.left()) / 4.0).floor() * 4.0;
     let mut up = false;
-    while x <= rect.right() {
+    while x <= seen.max + 2.0 && x <= rect.right() {
         points.push(pos2(x, if up { y - 1.5 } else { y }));
         up = !up;
         x += 2.0;

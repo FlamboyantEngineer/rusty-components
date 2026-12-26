@@ -4,6 +4,7 @@
 pub(crate) mod chips;
 pub(crate) mod list;
 pub mod tree;
+pub(crate) mod window;
 
 use std::sync::Arc;
 
@@ -290,6 +291,11 @@ pub(crate) enum RowKey {
 }
 
 impl Row<'_> {
+    /// Whether it is an option or the add row, which count in the list's places.
+    pub(crate) fn is_choice(&self) -> bool {
+        matches!(self, Row::Option(_) | Row::Create(_))
+    }
+
     /// The key of a row the highlight can rest on: an enabled option or the add row.
     pub(crate) fn key(&self) -> Option<RowKey> {
         match self {
@@ -497,7 +503,15 @@ pub(crate) fn option_row(
         if tree.branch.is_some() {
             let button = Rect::from_min_size(pos2(x, first_line - 10.0), Vec2::splat(20.0));
             // Pressing the expand button never chooses, so it is no tab stop of its own.
-            expand = Some(ui.interact(button, id.with("expand"), Sense::CLICK));
+            let mut button = ui.interact(button, id.with("expand"), Sense::CLICK);
+            if crate::common::access::asked_open(ui.ctx(), id)
+                .is_some_and(|open| Some(open) != tree.branch)
+            {
+                button
+                    .flags
+                    .insert(egui::response::Flags::FAKE_PRIMARY_CLICKED);
+            }
+            expand = Some(button);
         }
         x += 20.0 + 4.0;
     }
@@ -687,7 +701,7 @@ fn describe_row(
     accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_selected(look.selected);
         if let Some(tree) = tree {
-            node.set_level(tree.depth + 1);
+            crate::common::access::set_level(node, tree.depth + 1);
             if let Some(expanded) = tree.branch {
                 node.set_expanded(expanded);
             }

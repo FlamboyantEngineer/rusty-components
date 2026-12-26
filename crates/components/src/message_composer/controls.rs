@@ -84,10 +84,10 @@ impl ComposerMenuItem {
         shortcut(shortcut: impl Into<String>) = Some(shortcut.into());
     }
 
-    /// Disables the item, saying why.
-    pub fn disabled(mut self, reason: Option<&str>) -> Self {
-        self.enabled = false;
-        self.disabled_reason = reason.map(str::to_owned);
+    /// Disables the item, with an optional reason shown in place of the description.
+    pub fn disabled(mut self, disabled: bool, reason: Option<&str>) -> Self {
+        self.enabled = !disabled;
+        self.disabled_reason = reason.filter(|_| disabled).map(str::to_owned);
         self
     }
 
@@ -175,10 +175,10 @@ impl ComposerOption {
         description(description: impl Into<String>) = Some(description.into());
     }
 
-    /// Disables the option, saying why.
-    pub fn disabled(mut self, reason: Option<&str>) -> Self {
-        self.enabled = false;
-        self.disabled_reason = reason.map(str::to_owned);
+    /// Disables the option, with an optional reason shown in place of the description.
+    pub fn disabled(mut self, disabled: bool, reason: Option<&str>) -> Self {
+        self.enabled = !disabled;
+        self.disabled_reason = reason.filter(|_| disabled).map(str::to_owned);
         self
     }
 }
@@ -281,6 +281,9 @@ pub(crate) struct ControlEvents {
 /// (`useMessageComposerControls`, RC-MESSAGE-COMPOSER-6.5).
 pub struct ComposerControls<'c> {
     pub(crate) compact: bool,
+    /// How much wider the controls drawn so far are at full size than compact, as they and the
+    /// host's own ([`Self::left_out`]) tell (RC-MESSAGE-COMPOSER-6.4).
+    pub(crate) saved: f32,
     pub(crate) enabled: bool,
     pub(crate) accepts_files: bool,
     pub(crate) own_sections: &'c [ComposerMenuSection],
@@ -299,6 +302,28 @@ impl ComposerControls<'_> {
     /// Whether the row is too narrow for its controls: they show their icon alone.
     pub fn compact(&self) -> bool {
         self.compact
+    }
+
+    /// Reports that a host's own control draws `width` narrower than at full size because the row
+    /// is compact, gaps included: call it wherever the control drops a part. The row then returns
+    /// to full size as soon as everything fits; without the report it waits until the row is as
+    /// wide as the control was before it shortened (RC-MESSAGE-COMPOSER-6.4).
+    pub fn left_out(&mut self, width: f32) {
+        self.saved += crate::layout::bound(width).unwrap_or_default();
+    }
+
+    /// Adds a button that shows its icon alone while the row is compact, `button` its form for a
+    /// compact row or a full one, and counts the difference.
+    fn add_shortening(
+        &mut self,
+        ui: &mut Ui,
+        button: impl Fn(bool) -> Button,
+        add: impl FnOnce(&mut Ui, Button) -> Response,
+    ) -> Response {
+        let other = button(!self.compact).natural_width(ui);
+        let response = add(ui, button(self.compact));
+        self.saved += (response.rect.width() - other).abs();
+        response
     }
 
     /// Whether the composer is enabled.
@@ -442,24 +467,24 @@ impl ComposerControls<'_> {
             .or_else(|| options.first())?;
         let enabled = enabled && self.enabled;
         let name = strings::composer_select_trigger(&label, &current.label);
-        let button = match current.glyph {
-            Some(glyph) if self.compact => Button::icon(glyph, current.label.clone()),
-            Some(glyph) => Button::new(current.label.clone()).start_glyph(glyph),
-            None => Button::new(current.label.clone()),
-        }
-        .variant(Variant::Ghost)
-        .size(Size::Sm)
-        .name(name.clone())
-        .tooltip(name)
-        .enabled(enabled);
         let popup_id = ui.next_auto_id().with("composer-select");
         let open = Popup::is_id_open(ui.ctx(), popup_id);
-        let button = if button.is_icon_only() {
-            button
-        } else {
-            button.end_glyph(Glyph::ChevronDown)
+        let button = |compact: bool| {
+            match current.glyph {
+                Some(glyph) if compact => Button::icon(glyph, current.label.clone()),
+                Some(glyph) => Button::new(current.label.clone())
+                    .start_glyph(glyph)
+                    .end_glyph(Glyph::ChevronDown),
+                None => Button::new(current.label.clone()).end_glyph(Glyph::ChevronDown),
+            }
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .name(name.clone())
+            .tooltip(name.clone())
+            .enabled(enabled)
+            .selected(open)
         };
-        let response = ui.add(button.selected(open));
+        let response = self.add_shortening(ui, button, Ui::add);
         if !enabled {
             Popup::close_id(ui.ctx(), popup_id);
             return Some(response);
@@ -523,7 +548,7 @@ impl ComposerControls<'_> {
         if self.assistant && picker.menu_style.is_none() {
             picker.menu_style = Some(crate::ChatModelMenuStyle::Submenus);
         }
-        picker.show(ui)
+        picker.show_in_row(ui, &mut self.saved)
     }
 
     /// A toggle (RC-MESSAGE-COMPOSER-8): pressed while on; its icon alone while the row is
@@ -535,15 +560,20 @@ impl ComposerControls<'_> {
             on,
             enabled,
         } = toggle;
-        let button = match glyph {
-            Some(glyph) if self.compact => Button::icon(glyph, label.clone()).tooltip(label),
-            Some(glyph) => Button::new(label).start_glyph(glyph),
-            None => Button::new(label),
-        }
-        .variant(Variant::Ghost)
-        .size(Size::Sm)
-        .enabled(enabled && self.enabled);
-        ui.add(crate::ToggleButton::from_button(on, button))
+        let enabled = enabled && self.enabled;
+        let button = |compact: bool| {
+            match glyph {
+                Some(glyph) if compact => Button::icon(glyph, label.clone()).tooltip(label.clone()),
+                Some(glyph) => Button::new(label.clone()).start_glyph(glyph),
+                None => Button::new(label.clone()),
+            }
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .enabled(enabled)
+        };
+        self.add_shortening(ui, button, |ui, button| {
+            ui.add(crate::ToggleButton::from_button(on, button))
+        })
     }
 
     /// Places the send button here (RC-MESSAGE-COMPOSER-6.3), Cancel before it while editing;
@@ -587,7 +617,7 @@ impl ComposerControls<'_> {
         let mut button = Button::icon(glyph, name)
             .variant(Variant::Primary)
             .round(self.chat)
-            .size(Size::Sm)
+            .size(Size::Md)
             .pending(state.busy || state.spinner)
             .enabled(self.enabled && (state.stop || state.can_send))
             .focusable_when_disabled(true);

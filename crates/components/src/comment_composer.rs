@@ -217,15 +217,8 @@ impl<'a> CommentComposer<'a> {
         enabled(enabled: bool) = enabled;
         /// Focuses the text box when the composer first shows.
         auto_focus(auto_focus: bool) = auto_focus;
-    }
-
-    /// The rows the text box shows at least; it grows with its text from there. 2 by default.
-    pub fn min_rows(mut self, rows: usize) -> Self {
-        self.min_rows = rows.max(1);
-        self
-    }
-
-    setters! {
+        /// The rows the text box shows at least; it grows with its text from there. 2 by default.
+        min_rows(rows: usize) = rows.max(1);
         /// Shows the buttons only while focus is in the composer, the draft is not blank or a submit
         /// is pending (RC-COMMENT-COMPOSER-1.8).
         actions_on_focus(on_focus: bool) = on_focus;
@@ -245,7 +238,7 @@ impl<'a> CommentComposer<'a> {
         /// a [`crate::pending_image_source`] until stored, or images the host already keeps.
         insert_images(images: Vec<CommentImageData>) => insert = images;
         /// The width; the space available by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Draws the composer.
@@ -258,7 +251,7 @@ impl<'a> CommentComposer<'a> {
         let list_id = id.with("list");
         let memory_id = id.with("memory");
         let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let theme = Theme::of(ui);
 
         // The draft: the host's, or the composer's own, read from storage the first time.
@@ -320,6 +313,9 @@ impl<'a> CommentComposer<'a> {
             memory.composing = false;
         }
         if memory.text_focused && enabled {
+            if list_open && !memory.composing {
+                crate::completion::leave_back(ui, control_id);
+            }
             let mut choice_at = None;
             ui.input(|input| {
                 for (index, event) in input.events.iter().enumerate() {
@@ -363,7 +359,8 @@ impl<'a> CommentComposer<'a> {
                 }
             });
         }
-        let mut dismiss_list = false;
+        let mut dismiss_list = memory.list_shown
+            && crate::common::access::asked_open(ui.ctx(), control_id) == Some(false);
         if escape {
             // The list's Escape comes first, whatever it shows (RC-COMMENT-COMPOSER-2.2).
             if memory.list_shown {
@@ -438,7 +435,7 @@ impl<'a> CommentComposer<'a> {
                         }),
                         ..TextBox::new(control_id, frame)
                     };
-                    ui.add_enabled_ui(enabled, |ui| {
+                    crate::common::enabled_ui(ui, enabled, |ui| {
                         text_box(ui, &mut draft, width, &options, None, None)
                     })
                     .inner
@@ -658,7 +655,11 @@ impl<'a> CommentComposer<'a> {
                     accesskit_node(ui.ctx(), submit.id, &mut |node| {
                         node.set_keyboard_shortcut(submit_keys.clone());
                     });
-                    memory.actions_width = Some(child.min_rect().width());
+                    let drawn = child.min_rect().width();
+                    let first = memory.actions_width.replace(drawn).is_none();
+                    if (drawn - row_width).abs() > 0.5 {
+                        crate::common::lay_out_again(ui.ctx(), first, "a comment's buttons");
+                    }
                 }
                 if memory.failed {
                     // `.ui-comment-composer__error`.

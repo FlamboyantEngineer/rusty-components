@@ -87,7 +87,9 @@ marked `custom_page` instead of a callback per section.
   and may tidy it first. `Err(SettingsError { section, message })` refuses the Save: the dialog
   stays open with its draft, the values stay as they were, `saved` is false and `refused` holds
   the error, and the view opens `section` (clearing a search) and shows `message` under its
-  page's header as an inline error (RC-FEEDBACK, role alert). The message stays until the reader
+  page's header as an inline error (RC-FEEDBACK, role alert). A section without a page of its own
+  shows it on the page it opens, and an id no section has on the page that shows. The page shows
+  from its top and its heading takes the focus. The message stays until the reader
   changes a setting, saves or closes the dialog; `state.refusal()` reads it. Without `validate`,
   Save always writes the draft.
 

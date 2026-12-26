@@ -17,13 +17,19 @@ use crate::common::{access::Describe as _, setters};
 use crate::{
     Button, Glyph, InlineError, ProgressBar, Variant,
     common::{
-        focus_visible, focus_within,
+        focus_visible,
         memory::{keep_drawn, recall_drawn},
         paint_focus_inset,
     },
     file_upload::{file_glyph, format_bytes},
     strings,
 };
+
+/// The tag of the `Ui` that holds a message composer's attachments, which are small there.
+pub(crate) const COMPOSER_FILES: &str = "composer-files";
+
+/// A chip's whole width (`.ui-attachment { width: 220px }`).
+const CHIP_WIDTH: f32 = 220.0;
 
 /// The kind of file an attachment is (`data-kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -165,6 +171,13 @@ const SCHEMES: [&str; 6] = [
 /// The scheme of the addresses a composer serves pasted pictures from (RC-MESSAGE-COMPOSER-3.12).
 pub(crate) const PASTED_IMAGE_SCHEME: &str = "pasted-image";
 
+/// Whether `uri` is the address of a pasted picture.
+#[cfg(feature = "conversation")]
+pub(crate) fn is_pasted(uri: &str) -> bool {
+    uri.strip_prefix(PASTED_IMAGE_SCHEME)
+        .is_some_and(|rest| rest.starts_with("://"))
+}
+
 /// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
 /// the shared check reads it (control characters ignored first). A blank address is none.
 fn is_safe_url(url: &str, extra: &[String]) -> bool {
@@ -235,6 +248,8 @@ pub struct Attachment<'a> {
     host_downloads: bool,
     schemes: &'a [String],
     in_row: bool,
+    /// The list it stands in, which its id counts from: two lists may show one file.
+    list: Option<Id>,
     focus_remove: bool,
 }
 
@@ -249,6 +264,7 @@ impl<'a> Attachment<'a> {
             host_downloads: false,
             schemes: &[],
             in_row: false,
+            list: None,
             focus_remove: false,
         }
     }
@@ -275,7 +291,10 @@ impl<'a> Attachment<'a> {
 
     /// Shows the attachment.
     pub fn show(self, ui: &mut Ui) -> AttachmentResponse {
-        let id = ui.make_persistent_id(("attachment", &self.data.id));
+        let id = self
+            .list
+            .unwrap_or_else(|| ui.scope_id())
+            .with(("attachment", &self.data.id));
         let data = self.data;
         let kind = data.kind();
         let status = data.upload_status();
@@ -288,12 +307,28 @@ impl<'a> Attachment<'a> {
         let failed_id = id.with("failed");
         let failed: Option<String> = memory::load(ui.ctx(), failed_id);
         let thumbnail = thumbnail.filter(|uri| failed.as_deref() != Some(*uri));
+        let picture = thumbnail.and_then(|uri| self.picture(ui, id, uri));
+        // In a wrapping row an attachment without room for its width goes to the next line.
+        let wanted = picture.as_ref().map_or(CHIP_WIDTH, |picture| {
+            // Its 1px border on each side.
+            picture.size.x + 2.0
+        });
+        if ui.layout().main_wrap()
+            && ui.cursor().min.x > ui.max_rect().left() + 0.5
+            && wanted > ui.available_size_before_wrap().x
+        {
+            next_row(ui);
+        }
         let mut events = AttachmentEvents::default();
-        let ui_response = ui.push_id(id, |ui| match thumbnail {
-            Some(uri) => self.tile(ui, id, uri, status, &mut events),
+        let ui_response = ui.scope_builder(crate::common::keyed(ui, id), |ui| match picture {
+            Some(picture) => self.tile(ui, id, picture, status, &mut events),
             None => self.chip(ui, kind, status, &mut events),
         });
         let (response, remove, shown) = ui_response.inner;
+        // RC-FOCUS-1.5: Retry goes once pressed, and leaves the focus to the remove button.
+        let heir = remove.as_ref().map(|remove| remove.id);
+        crate::focus::recover(ui, id, response.rect, heir);
+        crate::focus::watch_area(ui, response.rect, id);
         AttachmentResponse {
             response,
             events,
@@ -332,17 +367,19 @@ impl<'a> Attachment<'a> {
             })
             .show(ui, |ui| {
                 // 220px wide, less the padding and the border.
-                let width = 220.0 - 16.0 - 2.0;
+                let width = CHIP_WIDTH - 16.0 - 2.0;
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 let name_font = theme.font(tokens.font_size_md, Weight::Medium);
-                let line = ui.fonts_mut(|fonts| fonts.row_height(&name_font));
-                let small = ui.fonts_mut(|fonts| {
-                    fonts.row_height(&egui::FontId::proportional(tokens.font_size_sm))
-                });
+                let texts = Texts {
+                    title: &data.name,
+                    font: name_font,
+                    detail: data.size.map(|size| (format_bytes(size), theme.muted())),
+                    // `gap: 4px 8px`.
+                    gap: 4.0,
+                };
                 let control = Size::Sm.control_height(tokens);
-                let row_height =
-                    (line + if data.size.is_some() { small } else { 0.0 }).max(control);
+                let row_height = texts.height(&theme).max(control);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.allocate_ui_with_layout(
                         vec2(width, row_height),
@@ -362,27 +399,7 @@ impl<'a> Attachment<'a> {
                                 + f32::from(u8::from(self.removes));
                             let text_width =
                                 (ui.available_width() - controls * (control + 8.0)).max(40.0);
-                            ui.allocate_ui_with_layout(
-                                vec2(text_width, 0.0),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| {
-                                    ui.set_min_width(text_width);
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    crate::common::text_cut(
-                                        ui,
-                                        &data.name,
-                                        name_font.clone(),
-                                        theme.text(),
-                                    );
-                                    if let Some(size) = data.size {
-                                        ui.label(
-                                            egui::RichText::new(format_bytes(size))
-                                                .size(tokens.font_size_sm)
-                                                .color(theme.muted()),
-                                        );
-                                    }
-                                },
-                            );
+                            texts.show(ui, &theme, text_width, true);
                             if self.has_download(status) {
                                 self.download(ui, events);
                             }
@@ -397,38 +414,32 @@ impl<'a> Attachment<'a> {
         (inner.response, remove, false)
     }
 
-    /// An image as a tile in its own shape, scaled to fit 320 by 240 (or 160 tall in a row of
-    /// several), cropped past 3:1 or 1:2; Download and remove float over its top corners.
-    fn tile(
-        &self,
-        ui: &mut Ui,
-        id: Id,
-        uri: &str,
-        status: AttachmentStatus,
-        events: &mut AttachmentEvents,
-    ) -> (Response, Option<Response>, bool) {
-        let theme = Theme::of(ui);
-        let tokens = theme.tokens;
-        let data = self.data;
+    /// The image at `uri` and the size of its tile: its own shape, scaled to fit 320 by 240, or
+    /// 160 tall in a row of several and 112 in a message composer, cropped past 3:1 or 1:2.
+    fn picture(&self, ui: &Ui, id: Id, uri: &str) -> Option<Picture> {
         let poll = EguiImage::new(ImageSource::Uri(uri.to_owned().into()))
             .load_for_size(ui.ctx(), vec2(480.0, 240.0));
         let (texture, natural) = match poll {
             Ok(TexturePoll::Ready { texture }) => (Some(texture), Some(texture.size)),
-            Ok(TexturePoll::Pending { size }) => (None, size.or(data.dimensions)),
+            Ok(TexturePoll::Pending { size }) => (None, size),
             Err(_) => {
                 // RC-ATTACHMENT-1.2: only the address that failed gives way to the chip.
                 memory::store(ui.ctx(), id.with("failed"), uri.to_owned());
                 ui.ctx().request_repaint();
-                return self.chip(ui, data.kind(), status, events);
+                return None;
             }
         };
         let natural = natural
-            .or(data.dimensions)
+            .or(self.data.dimensions)
             .filter(|size| size.x >= 1.0 && size.y >= 1.0 && size.is_finite())
             .unwrap_or(vec2(160.0, 107.0));
-        let size = if self.in_row {
-            let height = 160.0;
-            vec2((natural.x * height / natural.y).clamp(80.0, 480.0), height)
+        let across = |height: f32| natural.x * height / natural.y;
+        let size = if in_composer(ui) {
+            // `.ui-message-composer__attachments .ui-attachment__thumbnail { height: 112px;
+            // min-width: 56px; max-width: 336px }`.
+            vec2(across(112.0).clamp(56.0, 336.0), 112.0)
+        } else if self.in_row {
+            vec2(across(160.0).clamp(80.0, 480.0), 160.0)
         } else {
             let scale = (320.0 / natural.x).min(240.0 / natural.y).min(1.0);
             vec2(
@@ -436,6 +447,22 @@ impl<'a> Attachment<'a> {
                 (natural.y * scale).clamp(107.0, 240.0),
             )
         };
+        Some(Picture { texture, size })
+    }
+
+    /// An image as a tile; Download and remove float over its top corners.
+    fn tile(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        picture: Picture,
+        status: AttachmentStatus,
+        events: &mut AttachmentEvents,
+    ) -> (Response, Option<Response>, bool) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let data = self.data;
+        let Picture { texture, size } = picture;
         let size = vec2(size.x.min(ui.available_width()), size.y);
         let corner = rusty_theme::radius(tokens.radius);
         let mut remove = None;
@@ -455,10 +482,15 @@ impl<'a> Attachment<'a> {
                     ui.set_width(size.x);
                     ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
                     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                    let image_corner = CornerRadius {
-                        sw: 0,
-                        se: 0,
-                        ..corner
+                    // Its progress or error goes on under the picture.
+                    let image_corner = if status == AttachmentStatus::Complete {
+                        corner
+                    } else {
+                        CornerRadius {
+                            sw: 0,
+                            se: 0,
+                            ..corner
+                        }
                     };
                     if let Some(texture) = texture {
                         let uv = cover_uv(texture.size, size);
@@ -540,12 +572,7 @@ impl<'a> Attachment<'a> {
     /// Download: a small ghost button that opens the file's address in a new tab, which a
     /// browser or the platform saves; or, for a host that saves files itself, reports it.
     fn download(&self, ui: &mut Ui, events: &mut AttachmentEvents) {
-        let label = strings::download_file(&self.data.name);
-        let response = ui.add(
-            Button::icon(Glyph::ArrowDownTray, label)
-                .variant(Variant::Ghost)
-                .size(Size::Sm),
-        );
+        let response = ui.add(Button::download(&Theme::of(ui), &self.data.name));
         if response.clicked() {
             if self.host_downloads {
                 events.downloaded = true;
@@ -592,7 +619,7 @@ impl<'a> Attachment<'a> {
                     .error
                     .clone()
                     .unwrap_or_else(|| strings::attachment_failed(&data.name));
-                let mut error = InlineError::new(message);
+                let mut error = InlineError::new(message).small();
                 if self.retries {
                     error = error.retry();
                 }
@@ -603,6 +630,67 @@ impl<'a> Attachment<'a> {
             AttachmentStatus::Complete => {}
         }
     }
+}
+
+/// A loaded, or still loading, picture and the size its tile wants.
+#[derive(Clone, Copy)]
+struct Picture {
+    texture: Option<egui::load::SizedTexture>,
+    size: Vec2,
+}
+
+/// Whether `ui` lies in the attachments of a message composer.
+fn in_composer(ui: &Ui) -> bool {
+    ui.stack()
+        .iter()
+        .any(|part| part.tags().contains(COMPOSER_FILES))
+}
+
+/// A title over a detail, one line each, in a block of a known height: a row centres it by the
+/// height it asks for.
+struct Texts<'t> {
+    title: &'t str,
+    font: egui::FontId,
+    detail: Option<(String, Color32)>,
+    gap: f32,
+}
+
+impl Texts<'_> {
+    fn height(&self, theme: &Theme) -> f32 {
+        let detail = self.gap + theme.line_height(theme.tokens.font_size_sm);
+        theme.line_height(self.font.size) + self.detail.as_ref().map_or(0.0, |_| detail)
+    }
+
+    /// Draws the texts at most `width` wide, or that wide when `fills`.
+    fn show(self, ui: &mut Ui, theme: &Theme, width: f32, fills: bool) {
+        let block = vec2(width, self.height(theme));
+        ui.allocate_ui_with_layout(block, egui::Layout::top_down(egui::Align::Min), |ui| {
+            if fills {
+                ui.set_min_width(width);
+            }
+            ui.spacing_mut().item_spacing.y = self.gap;
+            let line = |ui: &mut Ui, text: &str, font: egui::FontId, color: Color32| {
+                let height = theme.line_height(font.size);
+                let row = egui::Layout::left_to_right(egui::Align::Center);
+                ui.allocate_ui_with_layout(vec2(width, height), row, |ui| {
+                    ui.set_min_height(height);
+                    crate::common::text_cut(ui, text, font, color);
+                });
+            };
+            line(ui, self.title, self.font, theme.text());
+            if let Some((detail, color)) = &self.detail {
+                let small = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+                line(ui, detail, small, *color);
+            }
+        });
+    }
+}
+
+/// Starts the next row of a wrapping layout. egui would place a child halfway between the rows,
+/// where the room it knows of ends above the new row.
+fn next_row(ui: &mut Ui) {
+    ui.end_row();
+    ui.expand_to_include_y(ui.cursor().top());
 }
 
 /// The part of an image of `natural` size that covers a box of `size`, keeping its middle
@@ -707,12 +795,8 @@ impl<'a> AttachmentList<'a> {
         /// Where focus goes when the last attachment is removed from its remove button, such as the
         /// composer's input.
         final_focus(id: Id) = Some(id);
-    }
-
-    /// Names the list's kept state; its place by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
+        /// Names the list's kept state; its place by default.
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(egui::IdSalt::new(id_salt));
     }
 
     /// Shows the list; an empty list draws nothing.
@@ -724,7 +808,7 @@ impl<'a> AttachmentList<'a> {
     fn show_upright(self, ui: &mut Ui) -> AttachmentListResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("attachment-list", salt)),
-            None => ui.make_persistent_id("attachment-list"),
+            None => memory::own_id(ui, "attachment-list"),
         };
         let mut memory: ListMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let ids: Vec<String> = self.attachments.iter().map(|a| a.id.clone()).collect();
@@ -745,8 +829,16 @@ impl<'a> AttachmentList<'a> {
         }
         let mut out = AttachmentListResponse::default();
         if self.attachments.is_empty() {
-            memory.ids = ids;
-            memory::store(ui.ctx(), id, memory);
+            if memory.gallery.is_some()
+                && let Some(target) = self.final_focus
+            {
+                ui.memory_mut(|m| m.request_focus(target));
+            }
+            let emptied = ListMemory {
+                ids,
+                ..ListMemory::default()
+            };
+            memory::store(ui.ctx(), id, emptied);
             return out;
         }
         let in_row = self.attachments.len() > 1;
@@ -756,6 +848,7 @@ impl<'a> AttachmentList<'a> {
         let schemes = self.schemes;
         let focused = memory.focused.take();
         let focused = focused.and_then(|focused| ids.iter().position(|id| *id == focused));
+        let members = crate::common::access::Members::of(ui);
         let inner = ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 0.0),
             egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
@@ -770,15 +863,16 @@ impl<'a> AttachmentList<'a> {
                         .host_downloads(self.host_downloads)
                         .schemes(self.schemes);
                     attachment.in_row = in_row;
+                    attachment.list = Some(id);
                     attachment.focus_remove = focus_next.as_ref() == Some(&data.id);
-                    // A frame's width is known only once drawn, so wrap by last frame's width.
+                    // One out of view is not drawn: it wraps by the width it drew last.
                     let drawn_id = id.with(("drawn", &data.id));
                     let last: Option<Drawn> = recall_drawn(ui.ctx(), drawn_id);
-                    let width = last.map_or(220.0, |last| last.size.x);
-                    // A wrapping row's available width ignores the cursor, so measure the rest.
-                    let left = ui.max_rect().right() - ui.cursor().min.x;
-                    if ui.cursor().min.x > ui.max_rect().left() + 0.5 && width > left {
-                        ui.end_row();
+                    let left = ui.available_size_before_wrap().x;
+                    if ui.cursor().min.x > ui.max_rect().left() + 0.5
+                        && last.is_some_and(|last| last.size.x > left)
+                    {
+                        next_row(ui);
                     }
                     let shape = shape_of(data);
                     // Those around the one with the focus stay, so that Tab goes on to them.
@@ -805,7 +899,7 @@ impl<'a> AttachmentList<'a> {
                         thumbnail: shown.thumbnail,
                     };
                     keep_drawn(ui.ctx(), drawn_id, drawn);
-                    if focus_within(ui.ctx(), Some(shown.response.rect)) {
+                    if crate::focus::inside(ui, Some(shown.response.rect)) {
                         memory.focused = Some(data.id.clone());
                     }
                     if shown.remove.as_ref().is_some_and(Response::has_focus) {
@@ -832,6 +926,7 @@ impl<'a> AttachmentList<'a> {
             .unwrap_or_else(|| strings::ATTACHMENT_LIST.to_owned());
         let list = ui.interact(inner.response.rect, id.with("list"), Sense::hover());
         list.describe(&|| WidgetInfo::labeled(Role::List, true, &label));
+        members.join(&list);
         memory.ids = ids;
         memory.focused_remove = focused_remove;
         if let Some(pressed) = &out.previewed {
@@ -840,6 +935,20 @@ impl<'a> AttachmentList<'a> {
                 .position(|item| item.id == *pressed)
                 .unwrap_or(0);
             memory.gallery = Some((pressed.clone(), at));
+        }
+        let area = inner.response.rect;
+        let kept = crate::focus::recover(ui, id, area, None);
+        crate::focus::watch_area(ui, area, id);
+        // RC-ATTACHMENT-2.2: the viewer ends with its gallery's last image.
+        let ended = memory.gallery.is_some() && gallery.is_empty();
+        let heir = if ended {
+            self.final_focus
+                .or_else(|| crate::focus::first_in(ui, area))
+        } else {
+            self.final_focus.filter(|_| !kept)
+        };
+        if let Some(target) = heir {
+            ui.memory_mut(|m| m.request_focus(target));
         }
         if let Some(downloaded) = show_gallery(ui, id, &gallery, self.host_downloads, &mut memory) {
             out.downloaded = Some(downloaded);
@@ -969,22 +1078,13 @@ impl AttachmentParts {
         }
     }
 
-    /// A detail under the title, such as the file's size.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph as the media.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.media = Some(Media::Glyph(glyph));
-        self
-    }
-
-    /// An image as the media, covering its box.
-    pub fn image(mut self, source: impl Into<ImageSource<'static>>) -> Self {
-        self.media = Some(Media::Image(source.into()));
-        self
+    setters! {
+        /// A detail under the title, such as the file's size.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph as the media.
+        glyph(glyph: Glyph) => media = Some(Media::Glyph(glyph));
+        /// An image as the media, covering its box.
+        image(source: impl Into<ImageSource<'static>>) => media = Some(Media::Image(source.into()));
     }
 
     /// One more command at the end: a small ghost icon button named `label`.
@@ -1036,6 +1136,24 @@ impl AttachmentParts {
                 if self.vertical {
                     ui.set_width(140.0 - 14.0);
                 }
+                let ink = if error {
+                    tokens.danger.color()
+                } else {
+                    theme.muted()
+                };
+                let texts = Texts {
+                    title: &self.title,
+                    font: theme.font(font_size, Weight::Medium),
+                    detail: self.description.clone().map(|text| (text, ink)),
+                    gap: 0.0,
+                };
+                let control = if self.actions.is_empty() {
+                    0.0
+                } else {
+                    Size::Sm.control_height(tokens)
+                };
+                let shown_media = self.media.as_ref().map_or(0.0, |_| media);
+                let row_height = texts.height(&theme).max(shown_media).max(control);
                 let body = |ui: &mut Ui| {
                     let media_size = if self.vertical {
                         Vec2::splat(ui.available_width())
@@ -1087,57 +1205,41 @@ impl AttachmentParts {
                     } else {
                         (ui.available_width() - actions_width - gap).max(60.0)
                     };
-                    ui.allocate_ui_with_layout(
-                        vec2(content_width, 0.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            crate::common::text_cut(
-                                ui,
-                                &self.title,
-                                theme.font(font_size, Weight::Medium),
-                                theme.text(),
-                            );
-                            if let Some(description) = &self.description {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(description)
-                                            .size(tokens.font_size_sm)
-                                            .color(if error {
-                                                tokens.danger.color()
-                                            } else {
-                                                theme.muted()
-                                            }),
-                                    )
-                                    .truncate(),
-                                );
+                    texts.show(ui, &theme, content_width, false);
+                    let actions = |ui: &mut Ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        for (index, (glyph, label)) in self.actions.iter().enumerate() {
+                            let pressed = ui
+                                .add(
+                                    Button::icon(*glyph, label.as_str())
+                                        .variant(Variant::Ghost)
+                                        .size(Size::Sm),
+                                )
+                                .clicked();
+                            if pressed {
+                                action = Some(index);
                             }
-                        },
-                    );
+                        }
+                    };
                     if !self.actions.is_empty() {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            for (index, (glyph, label)) in self.actions.iter().enumerate() {
-                                let pressed = ui
-                                    .add(
-                                        Button::icon(*glyph, label.as_str())
-                                            .variant(Variant::Ghost)
-                                            .size(Size::Sm),
-                                    )
-                                    .clicked();
-                                if pressed {
-                                    action = Some(index);
-                                }
-                            }
-                        });
+                        if self.vertical {
+                            ui.horizontal(actions);
+                        } else {
+                            ui.scope(actions);
+                        }
                     }
                 };
-                // In egui's own rows, which centre on the row's height: a layout centred on the
-                // whole space grows with a parent that grows with it (a scrolling group).
                 if self.vertical {
                     ui.vertical(body);
                 } else {
-                    ui.horizontal(body);
+                    // Its own height: a layout centred on the whole space grows with a parent
+                    // that grows with it (a scrolling group).
+                    let row = vec2(ui.available_width(), row_height);
+                    ui.allocate_ui_with_layout(
+                        row,
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        body,
+                    );
                 }
             });
         AttachmentPartsResponse {

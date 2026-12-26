@@ -220,3 +220,66 @@ fn a_swipe_over_a_linked_charts_axis_or_cursor_scrolls_the_page() {
     assert!(harness.state().offset.abs() < 1.0);
     assert!(harness.state().cursors[0] > before[0]);
 }
+
+/// How far a finger that swipes 90 points up from the middle of `text` moves it.
+#[cfg(feature = "conversation")]
+fn swiped<S>(harness: &mut Harness<'_, S>, role: Role, text: &str) -> f32 {
+    harness.run_steps(6);
+    tap(harness, pos2(299.0, 399.0));
+    let from = middle(harness, role, text);
+    swipe(harness, from, vec2(0.0, -90.0), 0);
+    from.y - middle(harness, role, text).y
+}
+
+// RC-MARKDOWN-2.20: a finger that swipes over Markdown text scrolls what is behind it.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_swipe_over_markdown_scrolls_the_page() {
+    let text: String = (0..60).fold(String::new(), |text, n| text + &format!("Line {n}\n\n"));
+    let mut harness = Harness::builder()
+        .with_size(vec2(300.0, 400.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                rusty_components::Markdown::new("doc", &text).show(ui);
+            });
+        });
+    let moved = swiped(&mut harness, Role::Label, "Line 7");
+    assert!(moved > 60.0, "the text follows the finger: {moved}");
+}
+
+// RC-MARKDOWN-2.20: so does one over an answer in a chat.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_swipe_over_an_answer_scrolls_the_chat() {
+    use rusty_components::{
+        Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset, ChatTextPart,
+    };
+    let messages: Vec<ChatMessageData> = (0..40)
+        .map(|n| {
+            let text = ChatTextPart {
+                text: format!("Answer {n}"),
+                ..ChatTextPart::default()
+            };
+            let at = "2026-03-02T09:40:00Z";
+            ChatMessageData::new(format!("m{n}"), Some("bot"), at, vec![ChatPart::Text(text)])
+        })
+        .collect();
+    let people = [
+        ChatParticipant::new("me", "Sam"),
+        ChatParticipant::assistant("bot", "Planner"),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(vec2(300.0, 400.0))
+        .build_ui(move |ui| {
+            Chat::new("chat", &messages, &people, "me")
+                .preset(ChatPreset::Assistant)
+                .height(380.0)
+                .show(ui);
+        });
+    harness.run_steps(6);
+    tap(&mut harness, pos2(299.0, 399.0));
+    let from = middle(&harness, Role::Label, "Answer 39");
+    swipe(&mut harness, from, vec2(0.0, 80.0), 0);
+    let moved = harness.rect_of(Role::Label, "Answer 39").center().y - from.y;
+    assert!(moved > 50.0, "the transcript follows the finger: {moved}");
+}

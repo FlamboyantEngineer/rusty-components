@@ -27,13 +27,9 @@ impl Spinner {
         Self::default()
     }
 
-    /// Its width and height.
-    pub fn size(mut self, size: f32) -> Self {
-        self.size = crate::layout::bound(size).filter(|size| size.is_finite());
-        self
-    }
-
     setters! {
+        /// Its width and height.
+        size(size: f32) = crate::layout::bound(size).filter(|size| size.is_finite());
         /// Its color.
         color(color: Color32) = Some(color);
         /// Holds the arc still: the reduced-motion drawing.
@@ -146,7 +142,7 @@ impl ProgressBar {
         /// The fill's tone; neutral fills with the accent, and success once complete.
         tone(tone: Tone) = tone;
         /// The bar's width; the available width by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 }
 
@@ -160,15 +156,16 @@ impl Widget for ProgressBar {
             Size::Md => 6.0,
             Size::Lg => 8.0,
         };
-        let value_text = self.value.filter(|_| self.show_value).map(|value| {
+        // By the digits of the caller's number, not of its nearest f64.
+        let digits = |value: f32| value.to_string().parse::<f64>().unwrap_or(0.0);
+        let percent = self.value.map(|value| {
             // 100% only once the work is done, so 299 of 300 reads 99%.
             let value = if value < 1.0 { value.min(0.99) } else { value };
-            crate::common::galley(
-                ui,
-                // By the digits of the caller's number, not of its nearest f64.
-                crate::format::percent_with(value.to_string().parse().unwrap_or(0.0), 0),
-                theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
-            )
+            crate::format::percent_with(digits(value), 0)
+        });
+        let value_text = percent.as_ref().filter(|_| self.show_value).map(|percent| {
+            let font = theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular);
+            crate::common::galley(ui, percent.as_str(), font)
         });
         // `grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px`: the label wraps in what
         // the percentage leaves.
@@ -194,14 +191,20 @@ impl Widget for ProgressBar {
         let (rect, response) =
             ui.allocate_exact_size(vec2(width, head + gap + track), Sense::hover());
         crate::common::access::widget_info(&response, &|| {
-            let mut info = WidgetInfo::labeled(
+            WidgetInfo::labeled(
                 Role::ProgressIndicator,
                 true,
                 self.label.as_deref().unwrap_or(""),
-            );
-            info.value = self.value.map(|value| f64::from(value) * 100.0);
-            info
+            )
         });
+        if let (Some(value), Some(percent)) = (self.value, &percent) {
+            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_numeric_value((digits(value) * 1000.0).round() / 10.0);
+                node.set_min_numeric_value(0.0);
+                node.set_max_numeric_value(100.0);
+                node.set_value(percent.as_str());
+            });
+        }
         if !ui.is_rect_visible(rect) {
             return response;
         }

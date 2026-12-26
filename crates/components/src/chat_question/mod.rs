@@ -23,6 +23,7 @@ use crate::common::{
     memory::{self, memo},
     setters,
 };
+use crate::markdown::document_plain_text;
 use crate::{
     Announcer, Button, Glyph, InlineError, MarkdownBlock, MarkdownDocument, Politeness, Tabs,
     Variant, markdown_plain_text, parse_markdown, strings,
@@ -114,29 +115,47 @@ pub(crate) const OTHER: &str = "\u{0}other";
 
 /// A question split into its title and the blocks after it.
 pub(crate) struct SplitQuestion {
-    /// The words of its opening paragraph or heading.
+    /// The words of its opening paragraph or heading, or of the whole question when it opens with
+    /// another block.
     pub title: String,
-    /// The blocks after it, which say more.
+    /// Whether the title is drawn as a heading; else `body` stands in its place.
+    pub heads: bool,
+    /// The blocks after it, which say more, or the whole question.
     pub body: Option<MarkdownDocument>,
 }
 
 /// The title of a question: the words of its opening paragraph or heading, and the blocks after
-/// it, which say more (RC-CHAT-QUESTION-1.2). Parsed once while the question is drawn.
+/// it, which say more. One that opens with a list, a table, a quote or code is all title: its words
+/// name it and it is drawn as Markdown (RC-CHAT-QUESTION-1.2). Parsed once while the question is
+/// drawn.
 pub(crate) fn split_question(ctx: &Context, question: &str) -> Arc<SplitQuestion> {
     let id = Id::unique(("chat-question-split", question));
     memo(ctx, id, question, || {
         let document = parse_markdown(question);
+        let opens_as_text = matches!(
+            document.children.first(),
+            Some(MarkdownBlock::Paragraph(_) | MarkdownBlock::Heading { .. })
+        );
+        if !opens_as_text {
+            return Arc::new(SplitQuestion {
+                title: document_plain_text(&document),
+                heads: document.children.is_empty(),
+                body: (!document.children.is_empty()).then_some(document),
+            });
+        }
         let mut blocks = document.children.into_iter();
         Arc::new(match blocks.next() {
             Some(MarkdownBlock::Paragraph(children) | MarkdownBlock::Heading { children, .. }) => {
                 let rest: Vec<MarkdownBlock> = blocks.collect();
                 SplitQuestion {
                     title: markdown_plain_text(&children).replace('\n', " "),
+                    heads: true,
                     body: (!rest.is_empty()).then_some(MarkdownDocument { children: rest }),
                 }
             }
             _ => SplitQuestion {
                 title: question.trim().to_owned(),
+                heads: true,
                 body: None,
             },
         })
@@ -220,7 +239,8 @@ impl<'a> ChatQuestion<'a> {
             .inner_margin(Margin::symmetric(18, 16));
         let shown = crate::common::column(ui, width, |ui| {
             frame.show(ui, |ui| {
-                ui.set_width((width - 36.0).max(0.0));
+                // The padding and the 1 px border.
+                ui.set_width((width - 38.0).max(0.0));
                 ui.spacing_mut().item_spacing.y = 12.0;
                 match self.data.status {
                     ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),
@@ -252,7 +272,7 @@ impl<'a> ChatQuestion<'a> {
         }
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;
-        kept.focus_inside = crate::common::focus_within(ui.ctx(), Some(rect));
+        kept.focus_inside = crate::focus::inside(ui, Some(rect));
         memory::store(ui.ctx(), id, kept);
         out.response = root;
         out

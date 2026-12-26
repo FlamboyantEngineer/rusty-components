@@ -5,9 +5,13 @@
 mod decimal;
 mod rules;
 mod stepper;
-mod text;
+pub(crate) mod text;
 
-use egui::{EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{
+    EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Ui, WidgetInfo,
+    accesskit::{Action, Role},
+    pos2, vec2,
+};
 use rusty_theme::{Size, Theme, Weight};
 
 pub use decimal::{Decimal, DecimalError, Rounding};
@@ -15,7 +19,10 @@ pub use rules::CommitBehavior;
 pub use stepper::Stepper;
 
 use crate::common::text_edit::{BareText, set_caret};
-use crate::common::{access::Describe as _, setters};
+use crate::common::{
+    access::{self, Describe as _},
+    setters,
+};
 use crate::{
     field::{
         Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
@@ -26,6 +33,9 @@ use crate::{
 use rules::{Breach, Rules};
 use stepper::StepButton;
 use text::Format;
+
+/// The most steps taken for one frame's requests of assistive technology.
+const MOST_STEPS: u64 = 100;
 
 /// The input's text and whether the reader edited it since it last showed the value, kept in
 /// egui memory under the field's id so the draft lives across frames.
@@ -153,20 +163,12 @@ impl<'a> NumberField<'a> {
         }
     }
 
-    /// Names the field's state, which keeps the draft; the label names it by default.
-    pub fn id_salt(mut self, id_salt: impl egui::AsIdSalt) -> Self {
-        self.id_salt = Some(egui::IdSalt::new(id_salt));
-        self
-    }
-
-    /// The committed value (`committedValue`), which the field is dirty against. Without it the
-    /// field keeps its own, starting at the value and moving on each commit.
-    pub fn committed_value(mut self, committed: Option<Decimal>) -> Self {
-        self.committed = Committed::Is(committed);
-        self
-    }
-
     setters! {
+        /// Names the field's state, which keeps the draft; the label names it by default.
+        id_salt(id_salt: impl egui::AsIdSalt) = Some(egui::IdSalt::new(id_salt));
+        /// The committed value (`committedValue`), which the field is dirty against. Without it the
+        /// field keeps its own, starting at the value and moving on each commit.
+        committed_value(committed: Option<Decimal>) => committed = Committed::Is(committed);
         /// The smallest value (`minValue`), also the origin of the step grid.
         min(min: impl Into<Decimal>) => rules.min = Some(min.into());
         /// The largest value (`maxValue`).
@@ -244,22 +246,15 @@ impl<'a> NumberField<'a> {
         label_layout(layout: LabelLayout) => layout = layout;
         /// How much room the field keeps for its message.
         density(density: Density) = density;
-    }
-
-    /// The field's width; 280 by default, as ui-components' `.ui-field`.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = crate::layout::bound(width);
-        self
+        /// The field's width; 280 by default, as ui-components' `.ui-field`.
+        width(width: f32) = crate::layout::bound(width);
     }
 
     /// Draws the field.
-    pub fn show(self, ui: &mut Ui) -> NumberFieldResponse {
-        let enabled = self.enabled && ui.is_enabled();
-        ui.add_enabled_ui(enabled, |ui| self.show_enabled(ui)).inner
-    }
-
-    fn show_enabled(mut self, ui: &mut Ui) -> NumberFieldResponse {
+    pub fn show(mut self, ui: &mut Ui) -> NumberFieldResponse {
+        self.read_only |= crate::form::read_only(ui);
         let mut field = Field::new(self.label.clone())
+            .enabled(self.enabled)
             .label_layout(self.layout)
             .required(self.required)
             .size(self.size)
@@ -273,7 +268,7 @@ impl<'a> NumberField<'a> {
         }
         let salt = self
             .id_salt
-            .unwrap_or_else(|| egui::IdSalt::new(&self.label));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, &self.label));
         field
             .show(ui, salt, |ui, context| {
                 let (out, actual) = self.control(ui, context.id, context.control_id);
@@ -360,7 +355,12 @@ impl<'a> NumberField<'a> {
 
         // The adornments, in the number's type (`margin-inline: 8px`).
         let font = theme.control_font(self.size, Weight::Regular);
-        let text_color = theme.faded(theme.text(), ui.is_enabled());
+        // `.ui-number-field[data-disabled] .ui-number-field__group { color: var(--ref-muted) }`.
+        let text_color = if ui.is_enabled() {
+            theme.text()
+        } else {
+            theme.muted()
+        };
         let mut adornment = |ui: &mut Ui, text: &Option<String>, start: bool| {
             let Some(text) = text else { return };
             let galley = crate::common::galley(ui, text.as_str(), font.clone());
@@ -391,11 +391,10 @@ impl<'a> NumberField<'a> {
         adornment(ui, &start, true);
         adornment(ui, &end, false);
 
-        // `.ui-number-field__input { padding: 0 8px }`, the text centred on the frame's line.
-        let row_height = crate::common::edit_line(ui, &font);
+        // `.ui-number-field__input { padding: 0 8px }`, the text centred in the frame.
         let text_rect = Rect::from_center_size(
             input_rect.center(),
-            vec2((input_rect.width() - 16.0).max(0.0), row_height),
+            vec2((input_rect.width() - 16.0).max(0.0), group.height()),
         );
         let before = draft.text.clone();
         // Shown read-only, the text offers assistive technology no edit (RC-NUMBER-FIELD-4.4).
@@ -410,15 +409,14 @@ impl<'a> NumberField<'a> {
             }),
             enabled: editable || self.read_only && ui.is_enabled(),
             locked: self.read_only,
+            min_size: text_rect.size(),
+            align: Some(egui::Align2::LEFT_CENTER),
             frame: Some(group),
             ..BareText::new(control_id, &font, text_rect.width())
         };
-        let mut response = ui.put(text_rect, |ui: &mut Ui| {
-            // egui makes an input at least a control's height, which would reach out of a small
-            // field's frame.
-            ui.spacing_mut().interact_size.y = row_height;
-            look.show(ui, &mut draft.text).response.response
-        });
+        // In a child of its own: the field's cursor stays under the frame.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
+        let mut response = look.show(&mut child, &mut draft.text).response.response;
         let parsed = if draft.edited || draft.text != before {
             text::read(&draft.text)
         } else {
@@ -467,12 +465,28 @@ impl<'a> NumberField<'a> {
             crate::form::request_submit(ui);
         }
 
+        // Assistive technology sets a number, or steps, with or without focus
+        // (RC-NUMBER-FIELD-2.7).
+        let asked = if editable {
+            access::asked_steps(&response)
+        } else {
+            0
+        };
+        if editable
+            && let Some(number) = access::asked_number(&response)
+            && let Ok(number) = number.to_string().parse::<Decimal>()
+        {
+            changed |= self.settle_draft(&mut draft, Some(number));
+            commit(*self.value, &mut draft, &mut out_committed);
+        }
+
         // Steps the decimal the input shows, or the value while its text spells none.
         let shown = parsed.unwrap_or(*self.value);
         let (rules, format) = (self.rules, self.format);
         // Where no step is left the draft and its issue stay (RC-NUMBER-FIELD-3.5).
         let mut step = |up: bool, draft: &mut Draft, value: &mut Option<Decimal>| {
-            let next = Some(rules.move_from(shown, up, increment)?);
+            let from = if draft.edited { shown } else { *value };
+            let next = Some(rules.move_from(from, up, increment)?);
             if next != *value {
                 *value = next;
                 changed = true;
@@ -483,9 +497,13 @@ impl<'a> NumberField<'a> {
             draft.edited = false;
             next
         };
-        if let Some(up) = step_key
-            && let Some(next) = step(up, &mut draft, self.value)
-        {
+        let asked = (0..asked.unsigned_abs().min(MOST_STEPS)).map(|_| asked > 0);
+        let stepped = step_key
+            .into_iter()
+            .chain(asked)
+            .map_while(|up| step(up, &mut draft, self.value))
+            .last();
+        if let Some(next) = stepped {
             commit(Some(next), &mut draft, &mut out_committed);
         }
         if self.show_stepper {
@@ -499,7 +517,7 @@ impl<'a> NumberField<'a> {
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
-                button.describe(&|| WidgetInfo::labeled(egui::Role::Button, active, &name));
+                button.describe(&|| WidgetInfo::labeled(Role::Button, active, &name));
                 let look = StepButton {
                     glyph: self.stepper.glyph(up),
                     at_start,
@@ -527,6 +545,11 @@ impl<'a> NumberField<'a> {
         if draft.text != typed_text {
             caret_to_end(ui, control_id, &draft.text);
         }
+        let told = if draft.edited { shown } else { *self.value };
+        access::accesskit_node(ui.ctx(), control_id, &mut |node| {
+            node.set_role(Role::SpinButton);
+            describe_number(node, told, &rules, editable);
+        });
         let committed = committed_of(&draft);
         let dirty = editable && *self.value != committed;
 
@@ -647,6 +670,33 @@ impl FieldKeys {
                 },
             }
         })
+    }
+}
+
+/// The number, bounds and step assistive technology reads beside the text, which stays exact, and
+/// the steps it may ask for (RC-NUMBER-FIELD-2.7).
+fn describe_number(
+    node: &mut egui::accesskit::Node,
+    value: Option<Decimal>,
+    rules: &Rules,
+    editable: bool,
+) {
+    let told = |value: Decimal| value.to_string().parse::<f64>().ok();
+    if let Some(value) = value.and_then(told) {
+        node.set_numeric_value(value);
+    }
+    if let Some(min) = rules.min.and_then(told) {
+        node.set_min_numeric_value(min);
+    }
+    if let Some(max) = rules.max.and_then(told) {
+        node.set_max_numeric_value(max);
+    }
+    if let Some(step) = rules.step.and_then(told) {
+        node.set_numeric_value_step(step);
+    }
+    if editable {
+        node.add_action(Action::Increment);
+        node.add_action(Action::Decrement);
     }
 }
 

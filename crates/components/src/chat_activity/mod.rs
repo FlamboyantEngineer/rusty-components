@@ -12,7 +12,7 @@ use rusty_theme::Theme;
 
 use crate::common::memory;
 use crate::common::{access::accesskit_node, setters};
-use crate::{AnimatedGlyph, Glyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
+use crate::{AnimatedGlyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
 
 pub use plan::{ChatPlan, ChatPlanStep, PlanStepStatus};
 pub use status_line::{ChatStatusLine, StatusLineActivity, StatusLineIcon};
@@ -37,20 +37,6 @@ pub enum ChatToolKind {
 }
 
 impl ChatToolKind {
-    /// The kind's drawn glyph (`toolCallKindGlyphs`). Succeeded calls and ended groups draw the
-    /// first frame of [`Self::animated_glyph`] instead (RC-GLYPH-3.5).
-    #[must_use]
-    pub fn glyph(self) -> Glyph {
-        match self {
-            Self::Read => Glyph::BookOpen,
-            Self::Edit => Glyph::PencilSquare,
-            Self::Command => Glyph::CommandLine,
-            Self::Search => Glyph::MagnifyingGlass,
-            Self::Fetch => Glyph::GlobeAlt,
-            Self::Other => Glyph::Wrench,
-        }
-    }
-
     /// The kind's animated glyph, shown while a call of the kind runs (`animatedKindGlyphs`,
     /// RC-GLYPH-3.4): a read turns the pages of an open book; an edit writes a document, so it
     /// shows the document being generated.
@@ -179,7 +165,7 @@ impl Expansion<'_> {
         let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut own = kept.choice;
         let choice = own.follow(choice, default_expanded);
-        let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
+        let focus_within = crate::focus::inside(ui, kept.panel);
         let mut open = choice.unwrap_or((automatic && active) || focus_within);
         let before = open;
         let mut panel_rect = None;
@@ -224,23 +210,14 @@ impl Expansion<'_> {
 /// The builder options reasoning and steps share.
 macro_rules! expansion_options {
     () => {
-        /// Holds the reader's choice (`isExpanded`): `None` follows the progress, `Some` wins
-        /// over it, and the reader's presses write it. Without it the widget keeps the choice.
-        pub fn expanded(mut self, choice: &'a mut Option<bool>) -> Self {
-            self.choice = Some(choice);
-            self
-        }
-
-        /// Starts open or closed whatever the progress, as if the reader had chosen.
-        pub fn default_expanded(mut self, expanded: bool) -> Self {
-            self.default_expanded = Some(expanded);
-            self
-        }
-
-        /// Opens on its own while the work goes on (`expandsAutomatically`, the default).
-        pub fn expands_automatically(mut self, automatic: bool) -> Self {
-            self.automatic = automatic;
-            self
+        $crate::common::setters! {
+            /// Holds the reader's choice (`isExpanded`): `None` follows the progress, `Some` wins
+            /// over it, and the reader's presses write it. Without it the widget keeps the choice.
+            expanded(choice: &'a mut Option<bool>) => choice = Some(choice);
+            /// Starts open or closed whatever the progress, as if the reader had chosen.
+            default_expanded(expanded: bool) = Some(expanded);
+            /// Opens on its own while the work goes on (`expandsAutomatically`, the default).
+            expands_automatically(automatic: bool) => automatic = automatic;
         }
     };
 }
@@ -280,19 +257,11 @@ impl<'a> ChatReasoning<'a> {
         }
     }
 
-    /// Streaming (the default) or complete.
-    pub fn status(mut self, status: ReasoningStatus) -> Self {
-        self.status = status;
-        self
-    }
-
-    /// What the reasoning is about now; labels it while it streams.
-    pub fn title(mut self, title: Option<&'a str>) -> Self {
-        self.title = title.filter(|title| !title.is_empty());
-        self
-    }
-
     setters! {
+        /// Streaming (the default) or complete.
+        status(status: ReasoningStatus) = status;
+        /// What the reasoning is about now; labels it while it streams.
+        title(title: Option<&'a str>) = title.filter(|title| !title.is_empty());
         /// How long it took, in milliseconds, once complete.
         duration_ms(duration: Option<u64>) = duration;
         /// Markdown (the default) or plain text.
@@ -420,16 +389,9 @@ impl<'a> ChatSteps<'a> {
         running_kind(kind: Option<ChatToolKind>) = kind;
         /// Unless false, the running kind's animated glyph replaces the spinner (`animatesGlyph`).
         animates_glyph(animates: bool) = animates;
-    }
-
-    /// Labels the run once it ended, in place of the summary of its actions (`completeLabel`,
-    /// RC-CHAT-ACTIVITY-2.6).
-    pub fn complete_label(mut self, label: Option<&'a str>) -> Self {
-        self.complete_label = label.filter(|label| !label.is_empty());
-        self
-    }
-
-    setters! {
+        /// Labels the run once it ended, in place of the summary of its actions (`completeLabel`,
+        /// RC-CHAT-ACTIVITY-2.6).
+        complete_label(label: Option<&'a str>) = label.filter(|label| !label.is_empty());
         /// The kind whose glyph leads the line, in place of the first action's (`glyphKind`,
         /// RC-CHAT-ACTIVITY-2.6): animated while the run goes on, with no busy indicator after the
         /// label, and still once it ended. Where the glyph cannot move (`animates_glyph` false,
@@ -437,15 +399,8 @@ impl<'a> ChatSteps<'a> {
         glyph_kind(kind: Option<ChatToolKind>) = kind;
         /// The run goes on: open and busy.
         running(running: bool) = running;
-    }
-
-    /// What the run is doing now; labels it while it runs.
-    pub fn title(mut self, title: Option<&'a str>) -> Self {
-        self.title = title.filter(|title| !title.is_empty());
-        self
-    }
-
-    setters! {
+        /// What the run is doing now; labels it while it runs.
+        title(title: Option<&'a str>) = title.filter(|title| !title.is_empty());
         /// How long the run took; labels a run that ended without actions.
         duration_ms(duration: Option<u64>) = duration;
         /// What the run did, by kind of tool call in order. A kind with the count 0 is not told; the
@@ -541,7 +496,7 @@ fn activity_line(ui: &Ui, label: &str, active: bool) -> TraceLine {
 
 /// A duration in milliseconds as whole seconds, rounded.
 fn whole_seconds(duration_ms: Option<u64>) -> Option<u64> {
-    duration_ms.map(|ms| (ms + 500) / 1000)
+    duration_ms.map(|ms| ms.saturating_add(500) / 1000)
 }
 
 pub(crate) use announce::{show_announcements, throttled_announce};

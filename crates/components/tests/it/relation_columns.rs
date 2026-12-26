@@ -168,8 +168,8 @@ fn resolving_and_choosing() {
     assert_eq!(chosen.upstream, ["gone"]);
 }
 
-// RC-RELATION-COLUMNS-3.1: the host is asked for the relations of the rows drawn, not of the whole
-// column.
+// RC-RELATION-COLUMNS-3.2: the host is asked for the relations of the rows drawn, not of the whole
+// column, also in a short one.
 #[test]
 fn counts_are_asked_for_the_rows_drawn() {
     let start = item("start");
@@ -187,7 +187,7 @@ fn counts_are_asked_for_the_rows_drawn() {
                         if direction == RelationDirection::Upstream {
                             Vec::new()
                         } else if of.id == "start" {
-                            (0..300).map(|n| item(&format!("row {n}"))).collect()
+                            (0..50).map(|n| item(&format!("row {n}"))).collect()
                         } else {
                             vec![item("end")]
                         }
@@ -200,5 +200,49 @@ fn counts_are_asked_for_the_rows_drawn() {
     harness.get_by_role_and_label(Role::Row, "ROW 0, 1 downstream");
     asked.set(0);
     harness.step();
-    assert!(asked.get() < 60, "asked {} times", asked.get());
+    assert!(asked.get() < 25, "asked {} times", asked.get());
+}
+
+/// The height of the first row and how many rows are drawn of a column of `count` items.
+fn drawn_rows(count: usize) -> (f32, usize) {
+    let start = item("start");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 600.0))
+        .build_ui_state(
+            move |ui, path: &mut RelationPath| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let _ = RelationColumns::new("walk", "Links", &start).show(
+                    ui,
+                    path,
+                    |of, direction| {
+                        if direction == RelationDirection::Downstream && of.id == "start" {
+                            (0..count).map(|n| item(&format!("row {n}"))).collect()
+                        } else {
+                            Vec::new()
+                        }
+                    },
+                );
+            },
+            RelationPath::default(),
+        );
+    harness.run();
+    let first = harness.get_by_role_and_label(Role::Row, "ROW 0, 0 downstream");
+    let height = first.rect().height();
+    let rows = names_of(&harness, Role::Row).len();
+    (height, rows)
+}
+
+// RC-RELATION-COLUMNS-3.2: a row is as high in a long column as in a short one, two lines and its
+// padding, and a column holds only the rows near the view at every size.
+#[test]
+fn columns_draw_the_rows_near_the_view_at_every_size() {
+    let (short, few) = drawn_rows(3);
+    let (middle, near) = drawn_rows(50);
+    let (long, nearby) = drawn_rows(150);
+    // Two lines of text and 8 px, not the 48 px of a list windowed by itself.
+    assert!((40.0..=43.0).contains(&short), "{short}");
+    assert_eq!([middle, long], [short, short]);
+    // The start item's row is drawn too.
+    assert_eq!(few, 4);
+    assert!(near < 12 && nearby < 12, "{near} and {nearby} rows");
 }

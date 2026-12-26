@@ -27,15 +27,18 @@ const files = {
   shadcnTokens: 'labs/shadcn/tokens.css',
   bridge: 'labs/shadcn/bridge.css',
 };
-// The glyph modules of ui-components (see Glyphs below).
+// The glyph modules of ui-components (see Glyphs below): the glyphs beside the paths they draw, and
+// the glyphs drawn from several strokes, which the path modules import.
 const pathModules = [
   'src/core/glyphs.tsx',
-  'src/core/file-glyphs.tsx',
-  'src/core/table-glyphs.tsx',
   'src/core/text-glyphs.tsx',
   'src/core/view-glyphs.tsx',
+  'src/core/table-glyphs.tsx',
+  'src/core/file-glyphs.tsx',
 ];
 const strokeModules = ['src/core/glyph-strokes.ts', 'src/core/file-glyph-strokes.ts'];
+// In the order they are evaluated: a module after those it imports from.
+const glyphModules = [...strokeModules, ...pathModules];
 const css = Object.fromEntries(Object.entries(files).map(([key, path]) => [key, read(path)]));
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim();
 
@@ -131,7 +134,8 @@ function resolveTokens(tokens) {
     if (kind === 'color') out[name] = rgba(`var(${name})`);
     else if (kind === 'length') out[name] = parseFloat(computed('width', name));
     else if (kind === 'number') out[name] = parseFloat(raw);
-    else if (kind === 'percent') out[name] = parseFloat(raw) / 100;
+    // Through a computed property: a token may name another one.
+    else if (kind === 'percent') out[name] = parseFloat(computed('opacity', name));
     else if (kind === 'seconds')
       out[name] = raw.endsWith('ms') ? parseFloat(raw) / 1000 : parseFloat(raw);
     else if (kind === 'family')
@@ -166,7 +170,7 @@ for (const [flavor, style] of Object.entries(flavors)) {
 await browser.close();
 
 const record = {
-  source: { repository: 'FlamboyantEngineer/ui-components', commit, files: [...Object.values(files), ...pathModules] },
+  source: { repository: 'FlamboyantEngineer/ui-components', commit, files: [...Object.values(files), ...glyphModules] },
   tokens: Object.fromEntries(tokens),
   values,
 };
@@ -218,38 +222,34 @@ for (const [flavor, themes] of Object.entries(values)) {
   }
 }
 
-// Glyphs: every path of the glyph modules of src/core (each glyph beside the path it draws), with
-// the notice of the icons they carry, then the glyphs drawn from several strokes of their own width,
-// dashes and colors (src/core/glyph-strokes.ts, src/core/file-glyph-strokes.ts). The modules are
-// evaluated together with their types and imports stripped, the stroke modules first because the
-// glyph modules draw from them, and `createGlyph` stubbed, so paths built from another path resolve.
-// Then the provider names of every `createGlyph` call in the glyph modules (RC-GLYPH-2).
-const glyphModules = [...pathModules, ...strokeModules];
+// Glyphs: every path of the modules that keep one beside the glyph it draws, with the notice of the
+// icons the first one carries, and the glyphs drawn from several strokes of their own width, dashes
+// and colors (the two `*-strokes.ts`). Each module is evaluated with its types stripped and
+// what the ones before it export in place of its imports (the stroke modules first, because the
+// path modules draw from them), so paths built from another path resolve.
+// Then the provider names the modules give their glyphs (RC-GLYPH-2).
 const { stripTypeScriptTypes } = await import('node:module');
-const glyphSource = read(glyphModules[0]);
-const notice = glyphSource
-  .slice(0, glyphSource.indexOf('\nimport '))
+const notice = read('src/core/glyphs.tsx')
+  .split(/^import/m, 1)[0]
   .split('\n')
   .filter((line) => line.startsWith('//'))
   .join('\n');
-const exported = [];
-const moduleText = (path) =>
-  stripTypeScriptTypes(read(path))
-    .replaceAll(/^import[^;]*;/gm, '')
-    .replaceAll(/^['"]use client['"];/gm, '');
+const glyphScope = vm.createContext({ createGlyph: () => null });
+const glyphValues = {};
 for (const path of glyphModules) {
-  for (const [, name] of moduleText(path).matchAll(/^export const ([a-zA-Z0-9]+(?:Path|Strokes))\b/gm)) {
-    exported.push(name);
-  }
+  const text = stripTypeScriptTypes(read(path)).replaceAll(/^import[^;]*;/gm, '');
+  const names = Array.from(text.matchAll(/^export const ([a-zA-Z0-9]+)\b/gm), ([, name]) => name);
+  const script = text.replaceAll(/^export const/gm, 'const').replaceAll(/^export [^;]*;/gm, '');
+  const values = vm.runInContext(`(() => { ${script}\nreturn { ${names.join(', ')} }; })()`, glyphScope);
+  Object.assign(glyphScope, values);
+  Object.assign(glyphValues, values);
 }
-let glyphScript = 'const createGlyph = () => null;\n';
-for (const path of [...strokeModules, ...pathModules]) {
-  glyphScript += `${moduleText(path).replaceAll(/^export const/gm, 'const')}\n`;
-}
-const glyphValues = vm.runInNewContext(`${glyphScript}\n({ ${exported.join(', ')} })`, {});
 const pascal = (name) => name[0].toUpperCase() + name.slice(1);
-const glyphs = exported.map((name) => {
-  const value = glyphValues[name];
+// The strokes come first in evaluation, last in the list.
+const listed = Object.entries(glyphValues).filter(([name]) => !name.endsWith('Glyph'));
+const ofPath = (name) => name.endsWith('Path');
+listed.sort(([a], [b]) => Number(ofPath(b)) - Number(ofPath(a)));
+const glyphs = listed.map(([name, value]) => {
   if (name.endsWith('Path') && typeof value === 'string') {
     return { name: pascal(name.slice(0, -4)), source: name, strokes: [{ d: value }], single: true };
   }
@@ -290,7 +290,8 @@ const strokeRust = (stroke) => {
   const dashes = stroke.dashArray === undefined ? [] : stroke.dashArray.split(/[\s,]+/).map(Number);
   return `GlyphStroke { d: ${JSON.stringify(stroke.d)}, width: ${optionalFloat(stroke.strokeWidth)}, dashes: &[${dashes.map(float).join(', ')}], dash_offset: ${float(stroke.dashOffset ?? 0)}, color: ${glyphColor(stroke.color)}, fill: ${glyphColor(stroke.fill)} }`;
 };
-let glyphRust = `// @generated by tools/sync.mjs from ${glyphModules.map((path) => `\`${path}\``).join(', ')} of
+let glyphRust = `// @generated by tools/sync.mjs from
+// ${glyphModules.map((path) => `\`${path}\``).join(',\n// ')} of
 // ${record.source.repository}@${commit}. Do not edit.
 //
 ${notice.replaceAll('createGlyph', 'Glyph::paint')}

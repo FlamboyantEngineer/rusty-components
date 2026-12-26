@@ -1,7 +1,7 @@
 //! Announcer: messages for screen readers in live regions (`specs/ANNOUNCER.md`).
 
-use crate::common::access::{accesskit_node, info_labeled, widget_info};
-use egui::{Context, Id, Rect, Sense, Ui, Vec2, WidgetInfo, accesskit::Live, accesskit::Role};
+use crate::common::access::{accesskit_node, info_labeled};
+use egui::{Context, Id, Rect, Sense, Ui, Vec2, accesskit::Live, accesskit::Role};
 
 /// How urgently a message is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -67,8 +67,8 @@ impl Announcer {
         })
     }
 
-    /// Keeps the two live regions in the accessibility tree, invisible and taking no room; each
-    /// message leaves its region seven seconds after it was added.
+    /// Puts each message into the accessibility tree while it lasts, seven seconds from when it was
+    /// added: invisible, and taking no room.
     pub fn show(self, ui: &mut Ui) {
         let now = ui.input(|input| input.time);
         let items = ui.data_mut(|data| {
@@ -83,25 +83,18 @@ impl Announcer {
                 ));
         }
         let rect = Rect::from_min_size(ui.next_widget_position(), Vec2::ZERO);
-        for (politeness, role, live) in [
-            (Politeness::Polite, Role::Status, Live::Polite),
-            (Politeness::Assertive, Role::Alert, Live::Assertive),
-        ] {
-            let region = self.id.with(role as u8);
-            let response = ui.interact(rect, region, Sense::hover());
-            widget_info(&response, &|| WidgetInfo::new(role));
-            accesskit_node(ui.ctx(), region, &mut |node| node.set_live(live));
-            for (key, text, kind, _) in &items {
-                if *kind != politeness {
-                    continue;
-                }
-                let message = ui.interact(rect, region.with(key), Sense::hover());
-                info_labeled(&message, Role::Label, true, text);
-                accesskit_node(ui.ctx(), message.id, &mut |node| {
-                    node.set_live(live);
-                    node.set_live_atomic();
-                });
-            }
+        for (key, text, politeness, _) in &items {
+            let (role, live) = match politeness {
+                Politeness::Polite => (Role::Status, Live::Polite),
+                Politeness::Assertive => (Role::Alert, Live::Assertive),
+            };
+            let id = self.id.with(role as u8).with(key);
+            let message = ui.interact(rect, id, Sense::hover());
+            info_labeled(&message, role, true, text);
+            accesskit_node(ui.ctx(), id, &mut |node| {
+                node.set_live(live);
+                node.set_live_atomic();
+            });
         }
     }
 }

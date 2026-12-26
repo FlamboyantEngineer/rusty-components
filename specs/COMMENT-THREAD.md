@@ -43,7 +43,7 @@ caller attributes.
 - **1.9** A thread with no comments labels its composer "Add a comment" and its button "Comment";
   otherwise both read "Reply". `ReplyOptions.label` and `submit_label` override them.
 - **1.10** `indent_replies` indents every reply 32 px under the opening comment.
-- **1.11** `status_icon_only` draws the Resolved status as a small check badge, a focusable image
+- **1.11** `status_icon_only` draws the Resolved status as a small round check badge, a focusable image
   named "Resolved" with that tooltip.
 - **1.12** `activity` rows follow the comments: a spinner for `Pending` and `Typing`, danger text
   for `Error`, the label in the small size, and ghost Cancel and Retry buttons as each row allows,
@@ -92,6 +92,9 @@ caller attributes.
   shows an error under the comment.
 - **2.5** `body` draws a comment's content in place of its text (returning true when it did), and
   `reactions` draws after it, for a `ReactionBar` or the like.
+- **2.6** An open editor and an open delete confirmation close when the thread turns `read_only` or
+  their comment stops being editable or deletable; a draft goes with its editor, unless its save is
+  under way. Focus moves to the comment's menu button, else to the nearest control.
 
 ## RC-COMMENT-THREAD-3 Text and mentions
 

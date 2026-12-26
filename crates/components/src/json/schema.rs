@@ -165,26 +165,18 @@ impl JsonSchema {
         self
     }
 
-    /// `additionalProperties: false` refuses keys `properties` does not name (`true`, the
-    /// default, allows them).
-    #[must_use]
-    pub fn additional_properties(mut self, allowed: bool) -> Self {
-        self.additional = if allowed {
+    setters! {
+        /// `additionalProperties: false` refuses keys `properties` does not name (`true`, the
+        /// default, allows them).
+        #[must_use]
+        additional_properties(allowed: bool) => additional = if allowed {
             Additional::Any
         } else {
             Additional::Refused
         };
-        self
-    }
-
-    /// `additionalProperties` as a schema, for every key `properties` does not name.
-    #[must_use]
-    pub fn additional_schema(mut self, schema: JsonSchema) -> Self {
-        self.additional = Additional::Schema(Box::new(schema));
-        self
-    }
-
-    setters! {
+        /// `additionalProperties` as a schema, for every key `properties` does not name.
+        #[must_use]
+        additional_schema(schema: JsonSchema) => additional = Additional::Schema(Box::new(schema));
         /// `items`: the schema of every array item.
         #[must_use]
         items(schema: JsonSchema) = Some(Box::new(schema));
@@ -200,19 +192,12 @@ impl JsonSchema {
         /// `maxLength`, in characters.
         #[must_use]
         max_length(length: usize) = Some(length);
-    }
-
-    /// `pattern`: a regular expression a string must match somewhere. A pattern that is not a
-    /// valid expression is ignored.
-    #[must_use]
-    pub fn pattern(mut self, pattern: &str) -> Self {
-        self.pattern = Regex::new(pattern)
+        /// `pattern`: a regular expression a string must match somewhere. A pattern that is not a
+        /// valid expression is ignored.
+        #[must_use]
+        pattern(pattern: &str) = Regex::new(pattern)
             .ok()
             .map(|compiled| (pattern.to_owned(), compiled));
-        self
-    }
-
-    setters! {
         /// `minItems`.
         #[must_use]
         min_items(count: usize) = Some(count);

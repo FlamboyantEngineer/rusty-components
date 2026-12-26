@@ -213,6 +213,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     if run.has_menu(event) {
         // The entries are built only while the menu shows.
         let chosen = crate::menu::context_menu_keyed(&response, response.has_focus(), |menu| {
+            crate::menu::name_menu(menu, &crate::strings::event_actions(&event.title));
             crate::menu_entries::show_entries(menu, &run.menu_entries(event))
         })
         .flatten();
@@ -360,10 +361,22 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
             let font = theme.font(tokens.font_size_xs, Weight::Regular);
             let width = rect.max.x - text_left - 8.0;
             let mut top = rect.min.y + 1.0;
-            let clip = ui.painter_at(rect);
+            // The outer pixel is the edge that parts events; a line that does not fit whole is
+            // left out, but for the first.
+            let inside = rect.shrink(1.0);
+            let clip = ui.painter_at(inside);
             for (line, color) in [(time.as_deref(), muted), (Some(event.title.as_str()), text)] {
                 let Some(line) = line else { continue };
-                let galley = wrapped(ui, line, font.clone(), color, width);
+                let mut galley = wrapped(ui, line, font.clone(), color, width);
+                let room = inside.max.y - top;
+                if galley.size().y > room {
+                    let first = galley.rows.first().map_or(1.0, |row| row.height());
+                    let lines = (room / first.max(1.0) + 0.01) as usize;
+                    if lines == 0 && top > inside.min.y + 1.0 {
+                        break;
+                    }
+                    galley = cut(ui, line, font.clone(), color, width, lines.max(1));
+                }
                 let height = galley.size().y;
                 clip.galley(pos2(text_left + 4.0, top), galley, color);
                 top += height;
@@ -424,6 +437,22 @@ fn wrapped(
     width: f32,
 ) -> std::sync::Arc<egui::Galley> {
     ui.fonts_mut(|fonts| fonts.layout(text.to_owned(), font, color, width.max(1.0)))
+}
+
+/// `text` wrapped to `width`, its first `lines` lines.
+fn cut(
+    ui: &Ui,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    width: f32,
+    lines: usize,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, width.max(1.0));
+    job.wrap.max_rows = lines;
+    // CSS cuts the text without a mark.
+    job.wrap.overflow_character = None;
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// Minutes in a day, as drawn on a time grid.

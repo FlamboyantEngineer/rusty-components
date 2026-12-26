@@ -39,14 +39,20 @@ related items in a direction; the owner keeps the `RelationPath`.
 
 - **2.1** Arrow Up and Arrow Down move between a column's items, choosing them in a side column.
   Arrow Left and Right move focus to the column before or after, onto its chosen item or else its
-  first; at the first and last columns focus stays. When a shorter path closes the column holding
-  focus, focus moves to the deepest column left on the same side, onto its chosen item or else its
-  first, else to the middle column; focus that had left the columns stays where it is.
+  first; at the first and last columns focus stays. When the column holding focus closes or has no
+  items left, as after a shorter path or a walk from another item, focus moves to the deepest column
+  with items on the same side, onto its chosen item or else its first, else to the middle column;
+  focus that had left the columns stays where it is. A crumb pressed by keyboard hands its focus to
+  the middle column.
 
 ## RC-RELATION-COLUMNS-3 Accessibility
 
 - **3.1** Each column is a group and a grid named by its title, one tab stop; counts are read as
   text, not as bare numbers.
+- **3.2** A side column draws only the rows near the view, whatever its length, each as high as a
+  title line and a meta line with the row's padding (at least 40 px), and asks `related` for the
+  counts of those rows alone; assistive technology meets those rows, as in a long list view
+  (RC-LIST-ROW-3.6).
 
 ## Not ported
 

@@ -280,8 +280,6 @@ impl<'a> FileUpload<'a> {
             => rules.validate = Some(Box::new(validate));
         /// The files to list below the command.
         files(files: &'a [FileUploadItem]) = files;
-        /// Names the list of files; `Attachments` by default.
-        files_label(label: impl Into<String>) = Some(label.into());
         /// The files the owner's chooser returned this frame, checked like dropped files.
         offer(files: Vec<OfferedFile>) = files;
         /// Shows a remove button on each listed file; [`FileUploadResponse::removed`] reports it.
@@ -296,16 +294,18 @@ impl<'a> FileUpload<'a> {
         /// Marks the upload invalid with this message (`isInvalid` and `errorMessage`).
         error(message: impl Into<String>) = Some(message.into());
         /// The upload's width; 360 pixels by default (`.ui-file-upload { width: 360px }`).
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
     }
 
-    /// Names the upload's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
+    /// Names the list of files, for a field that names it as itself.
+    pub(crate) fn files_label(mut self, label: impl Into<String>) -> Self {
+        self.files_label = Some(label.into());
         self
     }
 
     setters! {
+        /// Names the upload's kept state; its label by default.
+        id_salt(id_salt: impl std::hash::Hash + std::fmt::Debug) = Some(IdSalt::new(id_salt));
         /// Draws a listed file's trailing actions, such as an open link (`renderFileActions`);
         /// return whether it drew any.
         file_actions(actions: impl Fn(&mut Ui, &FileUploadItem) -> bool + 'a)
@@ -318,16 +318,17 @@ impl<'a> FileUpload<'a> {
 
     /// Draws the upload.
     pub fn show(mut self, ui: &mut Ui) -> FileUploadResponse {
+        self.read_only |= crate::form::read_only(ui);
         let salt = self
             .id_salt
-            .unwrap_or_else(|| IdSalt::new(self.label.as_str()));
+            .unwrap_or_else(|| crate::common::memory::own_salt(ui, self.label.as_str()));
         let id = ui.make_persistent_id(salt);
         let width = self.width.unwrap_or(360.0).min(ui.available_width());
         let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let locked = !enabled || self.read_only;
         // A drag let go while no list drew is over (RC-FOCUS-3.3).
-        if crate::common::drag::over(ui.ctx()) {
+        if crate::common::drag::over(ui) {
             memory.drag.retain(|_| false);
         }
         // A new list is the owner's answer: the files handed on count again from it.
@@ -429,11 +430,7 @@ impl<'a> FileUpload<'a> {
             .rules
             .max_files
             .is_some_and(|max| self.files.len() + memory.handed >= max);
-        let focus_within = ui
-            .ctx()
-            .memory(egui::Memory::focused)
-            .and_then(|focused| ui.ctx().read_response(focused))
-            .is_some_and(|focused| inner.response.rect.contains_rect(focused.rect));
+        let focus_within = crate::focus::inside(ui, Some(inner.response.rect));
         memory::store(ui.ctx(), id, memory);
         let response = command.or(list).unwrap_or_else(|| inner.response.clone());
         FileUploadResponse {
@@ -555,7 +552,7 @@ impl<'a> FileUpload<'a> {
             ui.set_width(ui.available_width());
             ui.set_min_height(56.0 - 16.0);
             if !enabled {
-                ui.set_opacity(tokens.disabled_opacity);
+                ui.multiply_opacity(theme.disabled_opacity());
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -567,17 +564,29 @@ impl<'a> FileUpload<'a> {
                 let browse_id = id.with("browse-width");
                 let browse_width = remembered(ui, browse_id);
                 let text_width = (ui.available_width() - browse_width - 10.0).max(0.0);
+                let title = galley(
+                    ui,
+                    self.label.as_str(),
+                    theme.font(tokens.font_size_md, Weight::Strong),
+                );
+                // The row centres the block by the height it asks for.
+                let gap = 2.0;
+                let mut text_height = title.size().y;
+                if !description.is_empty() {
+                    let lines = egui::WidgetText::from(description.as_str()).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Wrap),
+                        text_width,
+                        theme.font(tokens.font_size_sm, Weight::Regular),
+                    );
+                    text_height += gap + lines.size().y;
+                }
                 ui.allocate_ui_with_layout(
-                    vec2(text_width, 0.0),
+                    vec2(text_width, text_height),
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(text_width);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        let title = galley(
-                            ui,
-                            self.label.as_str(),
-                            theme.font(tokens.font_size_md, Weight::Strong),
-                        );
+                        ui.spacing_mut().item_spacing.y = gap;
                         let (rect, _) = ui.allocate_exact_size(title.size(), Sense::hover());
                         ui.painter().galley(rect.min, title, theme.text());
                         if !description.is_empty() {
@@ -651,9 +660,12 @@ fn hint(ui: &mut Ui, text: &str, whole: bool) {
     let theme = Theme::of(ui);
     ui.add(
         egui::Label::new(
-            egui::RichText::new(text)
-                .size(theme.tokens.font_size_sm)
-                .color(theme.muted()),
+            crate::common::rich(
+                &theme,
+                text,
+                theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+            .color(theme.muted()),
         )
         .wrap_mode(if whole {
             egui::TextWrapMode::Extend

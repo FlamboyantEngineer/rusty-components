@@ -10,7 +10,10 @@ use rusty_components::{
     TreeState,
 };
 
-use super::support::{Drive as _, focused_label, names_of};
+use super::{
+    drawing::{assert_draws_glyph, outline, painted_text},
+    support::{Drive as _, focused_label, names_of},
+};
 
 fn nodes() -> Vec<TreeNode> {
     vec![
@@ -38,6 +41,7 @@ struct Lab {
     revealed: Option<Result<(), RevealMiss>>,
     error: Option<String>,
     menu: Vec<(String, String)>,
+    expanded_changes: usize,
 }
 
 fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
@@ -56,6 +60,7 @@ fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
             lab.loads.extend(response.load);
             lab.renamed.extend(response.renamed);
             lab.menu.extend(response.menu_action);
+            lab.expanded_changes += usize::from(response.expanded_changed);
             if response.reveal.is_some() {
                 lab.revealed = response.reveal;
             }
@@ -73,7 +78,7 @@ fn branches_expand_and_collapse() {
     harness.get_by_role_and_label(Role::Tree, "Produce");
     let fruit = harness.get_by_role_and_label(Role::TreeItem, "Fruit");
     assert_eq!(fruit.accesskit_node().data().is_expanded(), Some(false));
-    assert_eq!(fruit.accesskit_node().data().level(), Some(1));
+    assert_eq!(fruit.accesskit_node().data().level(), Some(0));
     harness.click(Role::Button, "Expand Fruit").run();
     assert!(harness.state().state.expanded.contains("fruit"));
     assert_eq!(
@@ -82,7 +87,7 @@ fn branches_expand_and_collapse() {
             .accesskit_node()
             .data()
             .level(),
-        Some(2)
+        Some(1)
     );
     harness.click(Role::TreeItem, "Roots").run();
     harness.get_by_role_and_label(Role::TreeItem, "Beet");
@@ -256,6 +261,7 @@ fn row_menu_reports_the_entry() {
         .get_by_role_and_label(Role::TreeItem, "Roots")
         .click_secondary();
     harness.run();
+    assert!(harness.shows(Role::Menu, "Row actions"));
     harness.click(Role::MenuItem, "Rename Roots").run();
     assert_eq!(
         harness.state().menu,
@@ -773,12 +779,14 @@ fn row_menus_expand_and_collapse_every_branch_by_default() {
     assert!(expansion_entry_disabled(&harness, "Collapse all"));
     harness.click(Role::MenuItem, "Expand all").run();
     assert_eq!(expanded(&harness), ["fruit", "roots"]);
+    assert_eq!(harness.state().expanded_changes, 1);
     harness.get_by_role_and_label(Role::TreeItem, "Beet");
     assert_eq!(harness.state().menu, []);
     open_row_menu(&mut harness, "Roots");
     assert!(expansion_entry_disabled(&harness, "Expand all"));
     harness.click(Role::MenuItem, "Collapse all").run();
     assert_eq!(expanded(&harness), Vec::<String>::new());
+    assert_eq!(harness.state().expanded_changes, 2);
     assert!(!harness.shows(Role::TreeItem, "Beet"));
 }
 
@@ -863,7 +871,7 @@ fn label_color(harness: &Harness<'_, Lab>, text: &str) -> Option<egui::Color32> 
         })
 }
 
-// RC-TREE-4.3: rows are 28 px high at `Sm`, the default, 32 at `Md` and 40 at `Lg`; a picker
+// RC-TREE-4.3: rows are 23 px high at `Sm`, the default, 29 at `Md` and 35 at `Lg`; a picker
 // fades a disabled row as a whole instead of greying its text.
 /// Sizes one tree case.
 type TreeCase = fn(Tree<'_>) -> Tree<'_>;
@@ -871,9 +879,9 @@ type TreeCase = fn(Tree<'_>) -> Tree<'_>;
 #[test]
 fn tree_sizes_and_picker_rows() {
     let sizes: [(TreeCase, f32); 3] = [
-        (sized_small, 28.0),
-        (sized_medium, 32.0),
-        (sized_large, 40.0),
+        (sized_small, 23.0),
+        (sized_medium, 29.0),
+        (sized_large, 35.0),
     ];
     for (configure, height) in sizes {
         let mut harness = harness(configure);
@@ -1037,7 +1045,7 @@ fn page_keys_move_by_a_view_of_tree_rows() {
         .first()
         .and_then(|label| label.trim_start_matches("Row ").parse().ok())
         .expect("a row's number");
-    assert!((4..=7).contains(&by), "a page of {by} rows");
+    assert!((5..=9).contains(&by), "a page of {by} rows");
     assert_eq!(
         stops,
         [by, 2 * by, by, 0].map(|row| format!("Row {row}")),
@@ -1152,7 +1160,7 @@ fn rc_tree_8_1_sections() {
                 .accesskit_node()
                 .data()
                 .level(),
-            Some(1),
+            Some(0),
             "levels unchanged"
         );
     }
@@ -1228,5 +1236,215 @@ fn a_shrinking_range_leaves_no_descendants_selected() {
     for expected in [&["a", "b", "b1", "b2"][..], &["a"]] {
         harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
         assert_eq!(selected(&harness), expected);
+    }
+}
+
+/// Where the painted text `text` starts.
+fn text_left<S>(harness: &Harness<'_, S>, text: &str) -> Option<f32> {
+    harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape
+            && shape.galley.text() == text
+        {
+            Some(shape.pos.x)
+        } else {
+            None
+        }
+    })
+}
+
+// RC-TREE-1.2, 4.2: a row's icon is 16 px, 4 px before its label, and the notice of an empty tree
+// is a muted description, not a title.
+#[test]
+fn row_icons_and_the_empty_notice_look_like_the_reference() {
+    let mut harness = Harness::new_ui_state(
+        |ui, _: &mut Lab| {
+            let nodes = [
+                TreeNode::new("plain", "Plain"),
+                TreeNode::new("leaf", "Leaf").icon(rusty_components::Glyph::Star),
+            ];
+            let mut state = TreeState::default();
+            let _ = Tree::new("icons", "Icons").show(ui, &nodes, &mut state, |_, _| {});
+            let _ = Tree::new("empty", "Empty").empty_text("No folders").show(
+                ui,
+                &[],
+                &mut state,
+                |_, _| {},
+            );
+        },
+        Lab::default(),
+    );
+    harness.run();
+    let muted = rusty_theme::Theme::of_ctx(&harness.ctx).muted();
+    let left = |text| text_left(&harness, text);
+    assert_eq!(
+        left("Leaf")
+            .zip(left("Plain"))
+            .map(|(leaf, plain)| leaf - plain),
+        Some(20.0)
+    );
+    assert_eq!(label_color(&harness, "No folders"), Some(muted));
+}
+
+// RC-TREE-3.1, RC-TREE-3.9, RC-TREE-3.10: a menu entry that hides its row, or whose owner removes it, hands
+// the focus to the row that takes its place.
+#[test]
+fn a_menu_entry_that_takes_its_row_away_keeps_the_keyboard() {
+    for keyed in [true, false] {
+        let mut harness = harness(|tree| tree);
+        harness
+            .state_mut()
+            .state
+            .expanded
+            .insert("fruit".to_owned());
+        harness.run();
+        harness.focus(Role::TreeItem, "Pear").run();
+        if keyed {
+            harness.press_with(Modifiers::SHIFT, Key::F10).run();
+        } else {
+            open_row_menu(&mut harness, "Pear");
+        }
+        harness.click(Role::MenuItem, "Collapse all").run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Fruit"));
+        harness.press(Key::ArrowDown).run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Roots"));
+    }
+
+    let mut removing = Harness::new_ui_state(
+        |ui, (nodes, state): &mut (Vec<TreeNode>, TreeState)| {
+            let out = Tree::new("rows", "Rows")
+                .item_menu(|_| vec![("delete".to_owned(), "Delete".to_owned())])
+                .show(ui, nodes, state, |_, _| {});
+            if let Some((row, _)) = out.menu_action {
+                nodes.retain(|node| node.id != row);
+            }
+        },
+        (vec![leaf("a"), leaf("b"), leaf("c")], TreeState::default()),
+    );
+    removing.run();
+    removing.focus(Role::TreeItem, "Node b").run();
+    removing.press_with(Modifiers::SHIFT, Key::F10).run();
+    removing.click(Role::MenuItem, "Delete").run();
+    assert!(!removing.shows(Role::TreeItem, "Node b"));
+    assert_eq!(focused_label(&removing).as_deref(), Some("Node c"));
+}
+
+// RC-TREE-4.5: beside a page, in a row that grows with its content, a tree shows every row.
+#[test]
+fn a_tree_in_a_row_takes_its_full_height() {
+    let nodes: Vec<TreeNode> = (0..20).map(|n| leaf(&n.to_string())).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 800.0))
+        .build_ui_state(
+            move |ui, (state, box_of_tree): &mut (TreeState, egui::Rect)| {
+                ui.horizontal_top(|ui| {
+                    let side = ui.allocate_ui(egui::vec2(200.0, 0.0), |ui| {
+                        Tree::new("side", "Side").show(ui, &nodes, state, |_, _| {});
+                    });
+                    *box_of_tree = side.response.rect;
+                    ui.label("Page");
+                });
+            },
+            (TreeState::default(), egui::Rect::NOTHING),
+        );
+    harness.run();
+    let last = harness.rect_of(Role::TreeItem, "Node 19");
+    let tree = harness.state().1;
+    assert!(tree.bottom() >= last.bottom(), "{tree:?} {last:?}");
+}
+
+// RC-TREE-7.1: a rename nobody typed follows the owner's name and changes nothing; a draft stays.
+#[test]
+fn an_untouched_rename_follows_the_owner() {
+    let mut harness = grove(vec![leaf("a"), leaf("b")], |tree| tree.renamable(true));
+    let owner_renames = |harness: &mut Harness<'_, Grove>, name: &str| {
+        harness.state_mut().nodes[0] = TreeNode::new("a", name);
+        harness.run_steps(3);
+    };
+    focus(&mut harness, "a");
+    harness.press(Key::F2).run_steps(3);
+    owner_renames(&mut harness, "Pear new");
+    assert_eq!(
+        harness.value_of(Role::TextInput, "Rename").as_deref(),
+        Some("Pear new")
+    );
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().renamed, []);
+    // Still selected whole, so typing replaces the newer name too.
+    harness.press(Key::F2).run_steps(3);
+    owner_renames(&mut harness, "Pear newer");
+    harness.type_in(Role::TextInput, "Rename", "Plum").run();
+    owner_renames(&mut harness, "Pear newest");
+    harness.press(Key::Enter).run();
+    assert_eq!(
+        harness.state().renamed,
+        [("a".to_owned(), "Plum".to_owned())]
+    );
+}
+
+// RC-TREE-7.1: a row disabled while it is renamed keeps its name; the nearest row takes the focus.
+#[test]
+fn a_disabled_row_is_not_renamed() {
+    let mut harness = grove(vec![leaf("a"), leaf("b"), leaf("c")], |tree| {
+        tree.renamable(true)
+    });
+    focus(&mut harness, "b");
+    harness.press(Key::F2).run_steps(3);
+    harness.type_in(Role::TextInput, "Rename", "Zed").run();
+    harness.state_mut().nodes[1].disabled = true;
+    harness.run_steps(3);
+    assert!(!harness.shows(Role::TextInput, "Rename"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node c"));
+    harness.press(Key::Enter).run();
+    assert_eq!(harness.state().renamed, []);
+}
+
+// RC-TREE-1.2: a row draws 16 px icons and body text, and controls taller than its line raise every
+// row alike.
+#[test]
+fn rows_take_the_body_text_and_grow_with_their_controls() {
+    let mut harness = Harness::new_ui_state(
+        |ui, control: &mut f32| {
+            let nodes = [
+                TreeNode::new("a", "Pear").icon(rusty_components::Glyph::Folder),
+                TreeNode::new("b", "Plum"),
+            ];
+            let control = *control;
+            Tree::new("rows", "Rows").show(ui, &nodes, &mut TreeState::default(), |ui, node| {
+                if node.id == "a" && control > 0.0 {
+                    ui.allocate_response(egui::vec2(24.0, control), egui::Sense::hover());
+                }
+            });
+        },
+        0.0,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    assert_eq!(
+        painted_text(&harness, "Pear").format.font_id.size,
+        tokens.font_size
+    );
+    let row = harness.rect_of(Role::TreeItem, "Pear");
+    let shapes: Vec<egui::epaint::ClippedShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| row.contains_rect(clipped.shape.visual_bounding_rect()))
+        .cloned()
+        .collect();
+    assert_draws_glyph(
+        &outline(&shapes, theme.text()),
+        rusty_components::Glyph::Folder,
+        tokens.icon_size_lg,
+        theme.text(),
+        "the row's icon",
+    );
+    for (control, height) in [(28.0, 30.0), (0.0, 23.0)] {
+        *harness.state_mut() = control;
+        harness.run_steps(4);
+        for name in ["Pear", "Plum"] {
+            let row = harness.rect_of(Role::TreeItem, name);
+            assert!((row.height() - height).abs() < 0.5, "{name}: {row:?}");
+        }
     }
 }

@@ -165,6 +165,10 @@ struct Memory {
     recall: Recall,
     /// The row is compact (RC-MESSAGE-COMPOSER-6.4).
     compact: bool,
+    /// The row's width at full size as it turned compact, until the compact row is measured.
+    turned_at: Option<f32>,
+    /// What the host's own controls left out without a word when the row turned compact.
+    unreported: f32,
     end_width: f32,
     root: Rect,
     /// The host placed a "+" menu last frame.
@@ -199,6 +203,8 @@ impl Default for Memory {
             composing: false,
             recall: Recall::default(),
             compact: false,
+            turned_at: None,
+            unreported: 0.0,
             end_width: 0.0,
             root: Rect::NOTHING,
             host_menu: false,
@@ -209,6 +215,35 @@ impl Default for Memory {
             list_message: false,
             reported: None,
         }
+    }
+}
+
+impl Memory {
+    /// Turns the row compact when its content is wider than `room`, and back once the content at
+    /// full size fits (RC-MESSAGE-COMPOSER-6.4); answers whether it turned. The content was drawn
+    /// `shown` wide, the end group `end_saved` of the `saved` between its full and compact forms.
+    fn follow_row(&mut self, shown: f32, saved: f32, end_saved: f32, room: f32) -> bool {
+        if !self.compact {
+            if shown <= room + 0.5 {
+                return false;
+            }
+            self.compact = true;
+            self.turned_at = Some(shown);
+            self.end_width -= end_saved;
+            return true;
+        }
+        // What the row lacks of its full width beyond what the controls told is a control of the
+        // host's that shortened itself.
+        if let Some(full) = self.turned_at.take() {
+            self.unreported = (full - shown - saved).max(0.0);
+        }
+        if shown + saved + self.unreported > room {
+            return false;
+        }
+        self.compact = false;
+        self.unreported = 0.0;
+        self.end_width += end_saved;
+        true
     }
 }
 
@@ -382,21 +417,10 @@ impl<'a> MessageComposer<'a> {
         label(label: impl Into<String>) = Some(label.into());
         /// The text shown while the box is empty.
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
-    }
-
-    /// The rows the box shows while short; 1 by default.
-    pub fn min_rows(mut self, rows: usize) -> Self {
-        self.min_rows = rows.max(1);
-        self
-    }
-
-    /// The rows it grows to before it scrolls; 8 by default.
-    pub fn max_rows(mut self, rows: usize) -> Self {
-        self.max_rows = rows.max(1);
-        self
-    }
-
-    setters! {
+        /// The rows the box shows while short; 1 by default.
+        min_rows(rows: usize) = rows.max(1);
+        /// The rows it grows to before it scrolls; 8 by default.
+        max_rows(rows: usize) = rows.max(1);
         /// The most characters the box holds.
         max_length(length: usize) = Some(length);
         /// The chords that send, queue and send now.
@@ -516,7 +540,7 @@ impl<'a> MessageComposer<'a> {
         /// own, first in the row, when the host places none (RC-MESSAGE-COMPOSER-5.6).
         menu_sections(sections: Vec<ComposerMenuSection>) = sections;
         /// The composer's width; the space left by default.
-        width(width: f32) = Some(width);
+        width(width: f32) = crate::layout::bound(width);
         /// Whether the device has a touch screen, where a bare Enter breaks the line
         /// (RC-MESSAGE-COMPOSER-1.7); by default on Android and iOS.
         touch(touch: bool) = Some(touch);
@@ -566,7 +590,7 @@ impl<'a> MessageComposer<'a> {
         let ids = self.ids(ui);
         self.keep_focus(ui, &ids);
         let mut memory: Memory = memory::load(ui.ctx(), ids.memory).unwrap_or_default();
-        let enabled = self.enabled && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled() && !crate::form::read_only(ui);
         let now = ui.input(|i| i.time);
         let touch = self.touch.unwrap_or_else(|| {
             matches!(
@@ -661,9 +685,12 @@ impl<'a> MessageComposer<'a> {
             banner_row(&mut inner, &theme, banner);
         }
         if let Some(attachments) = self.attachments.take() {
-            inner.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-                attachments(ui);
+            let slot = egui::UiStackInfo::default().with_tag(crate::attachment::COMPOSER_FILES);
+            inner.scope_builder(UiBuilder::new().ui_stack_info(slot), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+                    attachments(ui);
+                });
             });
         }
 
@@ -943,6 +970,9 @@ impl<'a> MessageComposer<'a> {
         let mut taken = Vec::new();
         let mut choice_at = None;
         let shortcuts = &self.shortcuts;
+        if memory.active.is_some() && !memory.composing {
+            crate::completion::leave_back(ui, control_id);
+        }
         ui.input(|input| {
             for (index, event) in input.events.iter().enumerate() {
                 if choice_at.is_some() {
@@ -1084,7 +1114,8 @@ impl<'a> MessageComposer<'a> {
     ) -> Response {
         let (control_id, enabled) = (pass.ids.control, pass.enabled);
         let theme = Theme::of(inner);
-        let font = theme.control_font(Size::Md, Weight::Regular);
+        // `font: var(--ref-font-size)/1.4`: a message is typed in the size it is read in.
+        let font = theme.font(theme.tokens.font_size, Weight::Regular);
         let color = if enabled { theme.text() } else { theme.muted() };
         let look = TokenLook::new(&theme, &font, color);
         let look = &look;
@@ -1093,60 +1124,58 @@ impl<'a> MessageComposer<'a> {
         let min_rows = self.min_rows;
         let max_length = self.max_length;
         // An edit of this frame leaves the text the pills were read from behind.
-        inner
-            .add_enabled_ui(enabled, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt(control_id.with("scroll"))
-                    .auto_shrink([false, true])
-                    .max_height(max_height)
-                    .show(ui, |ui| {
-                        let mut layouter =
-                            |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
-                                let measure = |font: &egui::FontId, c: char| {
-                                    ui.fonts_mut(|fonts| fonts.glyph_width(font, c))
-                                };
-                                let current = follow_tokens(pills, read, buffer.as_str());
-                                let mut job = token_job(buffer.as_str(), &current, look, &measure);
-                                job.wrap.max_width = wrap_width;
-                                ui.fonts_mut(|fonts| fonts.layout_job(job))
-                            };
-                        let behind = ui.painter().add(Shape::Noop);
-                        let hint =
-                            crate::common::placeholder(ui, &placeholder, &font, theme.muted());
-                        crate::common::typing::before_edit(ui, control_id, text);
-                        let mut edit = TextEdit::multiline(text)
-                            .id(control_id)
-                            .interactive(ui.is_enabled())
-                            .frame(egui::Frame::NONE)
-                            .margin(INPUT_PAD)
-                            .font(font.clone())
-                            .text_color(color)
-                            .desired_rows(min_rows)
-                            .desired_width(f32::INFINITY)
-                            .hint_text(hint);
-                        if !pills.is_empty() {
-                            edit = edit.layouter(&mut layouter);
-                        }
-                        if let Some(limit) = max_length {
-                            edit = edit.char_limit(limit);
-                        }
-                        let output = edit.show(ui);
-                        if !pills.is_empty() {
-                            let shown = output.galley.job.text.as_str();
-                            let shapes = pill_shapes(
-                                &output.galley,
-                                output.galley_pos,
-                                shown,
-                                &follow_tokens(pills, read, shown),
-                                look,
-                            );
-                            ui.painter().set(behind, Shape::Vec(shapes));
-                        }
-                        output.response.response
-                    })
-                    .inner
-            })
-            .inner
+        crate::common::enabled_ui(inner, enabled, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(control_id.with("scroll"))
+                .auto_shrink([false, true])
+                .max_height(max_height)
+                .show(ui, |ui| {
+                    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+                        let measure = |font: &egui::FontId, c: char| {
+                            ui.fonts_mut(|fonts| fonts.glyph_width(font, c))
+                        };
+                        let current = follow_tokens(pills, read, buffer.as_str());
+                        let mut job = token_job(buffer.as_str(), &current, look, &measure);
+                        job.wrap.max_width = wrap_width;
+                        ui.fonts_mut(|fonts| fonts.layout_job(job))
+                    };
+                    let behind = ui.painter().add(Shape::Noop);
+                    let hint = crate::common::placeholder(ui, &placeholder, &font, theme.muted());
+                    let before = crate::common::typing::before_edit(ui, control_id, text);
+                    let mut edit = TextEdit::multiline(text)
+                        .id(control_id)
+                        .interactive(ui.is_enabled())
+                        .frame(egui::Frame::NONE.inner_margin(INPUT_PAD))
+                        .font(font.clone())
+                        .text_color(color)
+                        .desired_rows(min_rows)
+                        .desired_width(f32::INFINITY)
+                        .hint_text(hint);
+                    if !pills.is_empty() {
+                        edit = edit.layouter(&mut layouter);
+                    }
+                    if let Some(limit) = max_length {
+                        edit = edit.char_limit(limit);
+                    }
+                    let mut output = edit.show(ui);
+                    before.settle(&mut output.response.response, text);
+                    crate::common::keys::note_lines(&output.response.response);
+                    if !pills.is_empty() {
+                        let shown = output.galley.job.text.as_str();
+                        let shapes = pill_shapes(
+                            &output.galley,
+                            output.galley_pos,
+                            shown,
+                            &follow_tokens(pills, read, shown),
+                            look,
+                        );
+                        ui.painter().set(behind, Shape::Vec(shapes));
+                    }
+                    output.response.response
+                })
+                .inner
+        })
+        .inner
     }
 
     /// Mention and command completions (RC-MESSAGE-COMPOSER-4.4). Returns the command picked
@@ -1161,7 +1190,8 @@ impl<'a> MessageComposer<'a> {
         let ids = &pass.ids;
         crate::completion::hold_dismissal(
             &mut memory.dismissed,
-            completing.keys.dismiss,
+            completing.keys.dismiss
+                || crate::common::access::asked_open(ui.ctx(), ids.control) == Some(false),
             &message.text,
             completing.caret,
         );
@@ -1386,14 +1416,8 @@ impl<'a> MessageComposer<'a> {
     ) -> ControlEvents {
         let theme = Theme::of(inner);
         let own_menu = !self.menu_sections.is_empty() && !memory.host_menu;
-        let row_height = Size::Sm.control_height(theme.tokens);
-        // Compact controls tell nothing of their full width, and shown ones may shorten to the
-        // room they get, while the full width changes with them: a list that loads, a shorter
-        // caption, more controls. So the row measures its groups at full size first, unseen, and
-        // is compact this pass when they do not fit (RC-MESSAGE-COMPOSER-6.4).
-        let place = Rect::from_min_size(inner.cursor().min, vec2(inner_rect.width(), row_height));
-        let full = self.full_width(inner, pass, memory, &action, own_menu, place);
-        memory.compact = full > place.width() + 0.5;
+        // As tall as the action, the row's one medium button.
+        let row_height = Size::Md.control_height(theme.tokens);
         let mut controls = row_controls(
             (self.chat, self.assistant, self.accepts_files),
             &self.menu_sections,
@@ -1416,6 +1440,8 @@ impl<'a> MessageComposer<'a> {
         if let Some(start) = self.start.as_mut() {
             start(&mut start_ui, &mut controls);
         }
+        let start_width = start_ui.min_rect().width();
+        let start_saved = controls.saved;
         let end_left = (row.right() - memory.end_width).max(row.left());
         let mut end_ui = inner.new_child(
             UiBuilder::new()
@@ -1436,58 +1462,14 @@ impl<'a> MessageComposer<'a> {
             crate::common::lay_out_again(inner.ctx(), first, "a message composer's end controls");
         }
         memory.host_menu = controls.placed_menu;
-        controls.events
-    }
-
-    /// How wide the row's content is at full size: its groups drawn in a sizing pass, unseen and
-    /// disabled, before the shown ones, with `compact()` false. Nothing done in them counts.
-    fn full_width(
-        &mut self,
-        inner: &mut Ui,
-        pass: &Pass,
-        memory: &Memory,
-        action: &ActionState,
-        own_menu: bool,
-        row: Rect,
-    ) -> f32 {
-        let wide = Rect::from_min_size(row.min, vec2(row.width() * 4.0 + 4096.0, row.height()));
-        let mut widths = [0.0; 2];
-        for (group, width) in widths.iter_mut().enumerate() {
-            let mut controls = row_controls(
-                (self.chat, self.assistant, self.accepts_files),
-                &self.menu_sections,
-                (pass, memory),
-                action.clone(),
-                false,
-            );
-            let mut measure = inner.new_child(
-                UiBuilder::new()
-                    .id_salt(("full-size controls", group))
-                    .max_rect(wide)
-                    .layout(Layout::left_to_right(egui::Align::Center))
-                    .invisible()
-                    .sizing_pass(),
-            );
-            measure.spacing_mut().item_spacing = vec2(GAP, 0.0);
-            if group == 0 {
-                if own_menu {
-                    controls.menu(&mut measure, &[]);
-                }
-                if let Some(start) = self.start.as_mut() {
-                    start(&mut measure, &mut controls);
-                }
-            } else {
-                if let Some(end) = self.end.as_mut() {
-                    end(&mut measure, &mut controls);
-                }
-                if !controls.placed_send {
-                    controls.send(&mut measure);
-                }
-            }
-            *width = measure.min_rect().width();
+        let shown = start_width + GAP + end_width;
+        let end_saved = controls.saved - start_saved;
+        // The composer's own menu goes once the host places one: the row is measured without it.
+        let two_menus = own_menu && controls.placed_menu;
+        if two_menus || memory.follow_row(shown, controls.saved, end_saved, row.width()) {
+            crate::common::lay_out_again(inner.ctx(), true, "a message composer's row of controls");
         }
-        let [start, end] = widths;
-        start + GAP + end
+        controls.events
     }
 
     /// The frame: the field's, accented while editing, dashed while files hover. In a chat the
@@ -1782,6 +1764,7 @@ fn row_controls<'c>(
         compact,
         enabled: pass.enabled,
         accepts_files,
+        saved: 0.0,
         own_sections,
         root: memory.root,
         action,
@@ -1844,10 +1827,14 @@ fn banner_row(ui: &mut Ui, theme: &Theme, banner: Slot<'_>) {
         // `padding: 4px 6px`.
         .inner_margin(Margin::symmetric(6, 4))
         .corner_radius(rusty_theme::radius(tokens.radius_sm))
-        .fill(theme.tint(theme.accent(), tokens.tint_subtle))
+        .fill(Theme::mix(
+            theme.surface(),
+            theme.accent(),
+            tokens.tint_subtle,
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            crate::common::line_row(ui, 0.0, |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                 ui.style_mut().override_font_id =
                     Some(theme.font(tokens.font_size_sm, Weight::Regular));
@@ -2060,9 +2047,7 @@ mod tests {
                 let id = Id::unique("composer");
                 store_draft(ui, id, key, &draft);
                 assert_eq!(load_draft(ui, id, key).as_ref(), Some(&draft));
-                let file = ui
-                    .data(|d| serde_json::to_string(d))
-                    .expect("the saved memory");
+                let file = ui.data(serde_json::to_string).expect("the saved memory");
                 assert_eq!(file.contains("private words"), saved, "{key:?}");
             });
         }

@@ -9,11 +9,15 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use super::dialog::SettingsError;
 use super::model::{
-    SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
-    prune_sections, search_settings, section_path,
+    LastSearch, SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
+    prune_sections, section_path,
 };
-use crate::common::{access::accesskit_node, setters};
+use crate::common::{
+    access::{self, accesskit_node, placed_at},
+    setters,
+};
 use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
 use crate::heading::Heading;
 use crate::text_match::match_job;
@@ -46,6 +50,17 @@ enum FocusRing {
     Hidden,
 }
 
+impl FocusRing {
+    /// For focus that moves on this pass's input: hidden after a click.
+    fn after_input(ctx: &egui::Context) -> Self {
+        if ctx.input(|input| input.pointer.any_click()) {
+            Self::Hidden
+        } else {
+            Self::Shown
+        }
+    }
+}
+
 /// What a settings view keeps between frames: the owner holds it, so it can open a section,
 /// set the query or persist the tree's expansion.
 #[derive(Clone, Debug, Default)]
@@ -65,14 +80,49 @@ pub struct SettingsViewState {
     /// The page whose branches were opened last.
     revealed: Option<String>,
     focus_current: bool,
-    /// A refused Save's section and message, shown on its page (RC-SETTINGS-DIALOG-4.3).
-    pub(super) refusal: Option<super::dialog::SettingsError>,
+    /// A refused Save, shown on a page (RC-SETTINGS-DIALOG-4.3).
+    pub(super) refusal: Option<Refusal>,
     focus_search: bool,
+    /// What the query found last.
+    searched: LastSearch,
     /// The page's heading takes the focus next, with its ring or without.
     focus_title: Option<FocusRing>,
 }
 
+/// A refused Save: what the host said, and the page that shows it.
+#[derive(Clone, Debug)]
+pub(super) struct Refusal {
+    pub(super) error: SettingsError,
+    page: Option<String>,
+}
+
 impl SettingsViewState {
+    /// The section whose page shows: the current one's, or the first with a page.
+    fn page<'s>(&self, sections: &'s [SettingsSection]) -> Option<&'s SettingsSection> {
+        self.current
+            .as_deref()
+            .and_then(|current| section_path(sections, current).last().copied())
+            .and_then(SettingsSection::page_section)
+            .or_else(|| first_page_section(sections))
+    }
+
+    /// Shows a refused Save under the heading of the page its section opens, or of the one that
+    /// shows when no section has that id, and gives that heading the focus
+    /// (RC-SETTINGS-DIALOG-4.3).
+    pub(super) fn refuse(
+        &mut self,
+        ctx: &egui::Context,
+        sections: &[SettingsSection],
+        error: SettingsError,
+    ) {
+        self.open(sections, &error.section);
+        self.pane = SettingsPane::Page;
+        self.query.clear();
+        self.focus_title = Some(FocusRing::after_input(ctx));
+        let page = self.page(sections).map(|page| page.id.clone());
+        self.refusal = Some(Refusal { error, page });
+    }
+
     /// Opens the page of section `id`, or of its first descendant with a page, expanding the
     /// branches above it; a narrow view shows the page (RC-SETTINGS-DIALOG-1.2).
     pub fn open(&mut self, sections: &[SettingsSection], id: &str) {
@@ -192,15 +242,17 @@ impl<V> Rows<'_, V> {
                 rows.changed = Some(setting.id.clone());
             }
         };
+        // The setting's own scope keeps the unnamed controls of two settings apart.
+        let own = UiBuilder::new().scope_id(id.with("control"));
         if setting.wide {
             ui.scope(text);
             // `.ui-property-row[data-wide] .ui-property-row__control { padding-top: 8px }`.
             ui.add_space(8.0);
-            ui.scope(|ui| control(ui, self));
+            ui.scope_builder(own, |ui| control(ui, self));
         } else {
             // `column-gap: 16px`; the control at the end, beside the label and description.
             row_with_trail(ui, id, Align::Center, 0.0, 16.0, text, |ui| {
-                control(ui, self);
+                ui.scope_builder(own, |ui| control(ui, self));
             });
         }
         ui.add_space(12.0);
@@ -220,13 +272,15 @@ impl<V> Rows<'_, V> {
     fn group(&mut self, ui: &mut Ui, heading: Option<&str>, settings: &[&SettingsItem]) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        ui.scope(|ui| {
+        let mut builder = UiBuilder::new();
+        if let Some(heading) = heading {
+            builder = builder
+                .accessibility_role(accesskit::Role::Group)
+                .accessibility_label(heading.to_owned());
+        }
+        access::scope(ui, builder, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if let Some(heading) = heading {
-                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                    node.set_role(accesskit::Role::Group);
-                    node.set_label(heading.to_owned());
-                });
                 // `.ui-settings-view .ui-property-group { margin-top: 20px }`, its heading the
                 // medium strong text with 4 pixels below.
                 ui.add_space(20.0);
@@ -387,15 +441,10 @@ impl<'a> SettingsView<'a> {
             .clone()
             .unwrap_or_else(|| strings::SETTINGS.to_owned());
         let before = state.current.clone();
-        let page = state
-            .current
-            .as_deref()
-            .and_then(|current| section_path(self.sections, current).last().copied())
-            .and_then(SettingsSection::page_section)
-            .or_else(|| first_page_section(self.sections));
+        let page = state.page(self.sections);
         state.expand_new(self.sections, page.map(|page| page.id.as_str()));
         let searching = !state.query.trim().is_empty();
-        let search = search_settings(self.sections, &state.query);
+        let search = state.searched.search(self.sections, &state.query);
         let width = ui.available_width();
         let height = self
             .height
@@ -418,6 +467,7 @@ impl<'a> SettingsView<'a> {
             node.set_role(accesskit::Role::Region);
             node.set_label(label.clone());
         });
+        placed_at(view.ctx(), view.unique_id(), rect);
         // The search box: `padding: 12px 12px 8px`, the nav column's width when wide.
         let column = if wide { NAV_WIDTH } else { width };
         let search_rect = Rect::from_min_max(
@@ -427,6 +477,7 @@ impl<'a> SettingsView<'a> {
         let mut search_ui =
             view.new_child(UiBuilder::new().id_salt("search").max_rect(search_rect));
         let typed = SearchField::new(strings::SEARCH_SETTINGS, &mut state.query)
+            .of_view()
             .placeholder(strings::SEARCH)
             .width(search_rect.width())
             .show(&mut search_ui);
@@ -453,6 +504,7 @@ impl<'a> SettingsView<'a> {
                 node.set_role(accesskit::Role::Navigation);
                 node.set_label(label.clone());
             });
+            placed_at(nav_ui.ctx(), nav_ui.unique_id(), nav_rect);
             let shown = if searching {
                 prune_sections(self.sections, &search.section_ids)
             } else {
@@ -475,6 +527,8 @@ impl<'a> SettingsView<'a> {
                 };
                 let mut tree = Tree::new(id.with("tree"), label)
                     .actions(true)
+                    // `.ui-settings-view__tree.ui-tree { font-size: inherit }`.
+                    .inherit_size(theme.tokens.font_size_md)
                     .current(current)
                     .max_height(nav_rect.height());
                 if state.focus_current {
@@ -483,13 +537,7 @@ impl<'a> SettingsView<'a> {
                         tree = tree.reveal(current, true);
                     }
                 }
-                let response = ScrollArea::vertical()
-                    .id_salt("nav-scroll")
-                    .auto_shrink([false, false])
-                    .show(&mut nav_ui, |ui| {
-                        tree.show(ui, &nodes, &mut tree_state, |_, _| {})
-                    })
-                    .inner;
+                let response = tree.show(&mut nav_ui, &nodes, &mut tree_state, |_, _| {});
                 if !searching {
                     state.tree = tree_state;
                 }
@@ -544,9 +592,9 @@ impl<'a> SettingsView<'a> {
                             if let Some(refusal) = state
                                 .refusal
                                 .as_ref()
-                                .filter(|refusal| refusal.section == page.id)
+                                .filter(|refusal| refusal.page.as_ref() == Some(&page.id))
                             {
-                                let _ = crate::InlineError::new(refusal.message.as_str()).show(ui);
+                                let _ = crate::InlineError::new(&refusal.error.message).show(ui);
                                 ui.add_space(8.0);
                             }
                             match page_fn.filter(|_| page.custom_page) {
@@ -568,13 +616,8 @@ impl<'a> SettingsView<'a> {
             }
             state.open(self.sections, &key);
             // The page takes the place of the tree and of its focused row (RC-SETTINGS-DIALOG-5.1).
-            state.focus_title = (!wide && state.pane == SettingsPane::Page).then(|| {
-                if ui.input(|input| input.pointer.any_click()) {
-                    FocusRing::Hidden
-                } else {
-                    FocusRing::Shown
-                }
-            });
+            state.focus_title = (!wide && state.pane == SettingsPane::Page)
+                .then(|| FocusRing::after_input(ui.ctx()));
         }
         let response = ui.allocate_rect(rect, Sense::hover());
         SettingsViewResponse {
@@ -690,11 +733,10 @@ fn results<V>(
         });
         return;
     }
-    ui.scope(|ui| {
-        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-            node.set_role(accesskit::Role::Group);
-            node.set_label(strings::SEARCH_RESULTS);
-        });
+    let results = UiBuilder::new()
+        .accessibility_role(accesskit::Role::Group)
+        .accessibility_label(strings::SEARCH_RESULTS);
+    access::scope(ui, results, |ui| {
         let separator = format!(" {} ", strings::SETTINGS_PATH_SEPARATOR);
         for group in &search.groups {
             rows.group(ui, Some(&group.heading.join(&separator)), &group.settings);

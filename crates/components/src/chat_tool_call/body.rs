@@ -1,7 +1,7 @@
 //! A tool call's body: its error, then its arguments and result as copyable JSON, or the host's
 //! own body (RC-CHAT-TOOL-CALL-2).
 
-use egui::{Align, Frame, Layout, Margin, RichText, Sense, Stroke, Ui, accesskit::Role, vec2};
+use egui::{Align, Frame, Layout, Margin, Sense, Stroke, Ui, accesskit::Role, vec2};
 use rusty_theme::{Theme, Weight};
 
 use super::{ToolCallData, ToolCallStatus, format_tool_value};
@@ -20,10 +20,11 @@ pub(super) fn show(ui: &mut Ui, data: &ToolCallData, row: bool, custom: Option<s
             bottom: 2,
         })
     } else {
-        // .ui-chat-tool-call__body { padding-inline: 10px } > :last-child { margin-bottom: 6px }
+        // .ui-disclosure__panel { padding-inline: 28px 6px }, which wins over the body's own 10px;
+        // .ui-chat-tool-call__body > :last-child { margin-bottom: 6px }
         Frame::new().inner_margin(Margin {
-            left: 10,
-            right: 10,
+            left: 28,
+            right: 6,
             top: 0,
             bottom: 6,
         })
@@ -64,7 +65,9 @@ pub(super) fn show(ui: &mut Ui, data: &ToolCallData, row: bool, custom: Option<s
             }
         }
         if !any {
-            ui.label(RichText::new(strings::TOOL_CALL_NO_DETAILS).color(theme.muted()));
+            ui.label(
+                crate::common::rich_body(ui, strings::TOOL_CALL_NO_DETAILS).color(theme.muted()),
+            );
         }
     });
     if row {
@@ -88,7 +91,7 @@ fn error_line(ui: &mut Ui, error: &str) {
         let size = tokens.icon_size_lg;
         let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
         Glyph::ExclamationCircle.paint(ui.painter(), rect, danger);
-        ui.add(egui::Label::new(RichText::new(error).color(danger)).wrap());
+        ui.add(egui::Label::new(crate::common::rich_body(ui, error).color(danger)).wrap());
     });
 }
 
@@ -122,11 +125,9 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
         let height = tokens.control_height_sm;
         let (header, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        let title_galley = crate::common::galley(
-            ui,
-            RichText::new(title).color(theme.muted()),
-            theme.font(tokens.font_size_sm, Weight::Strong),
-        );
+        let font = theme.font(tokens.font_size_sm, Weight::Strong);
+        let heading = crate::common::rich(&theme, title, font.clone());
+        let title_galley = crate::common::galley(ui, heading.color(theme.muted()), font);
         ui.painter().galley(
             egui::pos2(
                 header.min.x,
@@ -154,6 +155,7 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
                 .corner_radius(rusty_theme::radius(tokens.radius_sm))
                 .fill(theme.canvas())
         };
+        let members = crate::common::access::Members::of(ui);
         let inner = boxed.show(ui, |ui| {
             ScrollRegion::new((id, title))
                 .axis(ScrollAxis::Both)
@@ -166,9 +168,12 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
                         .show(ui, |ui| {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(&text)
-                                        .font(theme.mono(tokens.font_size_sm))
-                                        .color(theme.text()),
+                                    crate::common::rich(
+                                        &theme,
+                                        &text,
+                                        theme.mono(tokens.font_size_sm),
+                                    )
+                                    .color(theme.text()),
                                 )
                                 .extend(),
                             );
@@ -177,5 +182,6 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
         });
         let group = inner.response;
         crate::common::access::info_labeled(&group, Role::Group, true, title);
+        members.join(&group);
     });
 }

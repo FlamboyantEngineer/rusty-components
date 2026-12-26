@@ -3,6 +3,13 @@
 
 use crate::common::part::str_part;
 
+/// A clock part of exactly two digits.
+pub(crate) fn two_digits<N: std::str::FromStr>(text: &str) -> Option<N> {
+    (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
 /// The English month names, January first; the short name is the first three letters (`Jan`).
 pub(crate) const MONTH_NAMES: [&str; 12] = [
     "January",
@@ -83,6 +90,12 @@ impl Date {
         Self::new(year.parse().ok()?, month.parse().ok()?, day.parse().ok()?)
     }
 
+    /// Reads a `YYYY-MM-DD` day in years 1 to 9999.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn real(text: &str) -> Option<Self> {
+        Self::parse(text).filter(|day| day.ymd().0 >= 1)
+    }
+
     /// The day `days` days after 1970-01-01, held to the days of the years an `i32` counts.
     pub fn from_days(days: i64) -> Self {
         Self {
@@ -156,6 +169,24 @@ impl Date {
     pub fn medium(self) -> String {
         let (year, month, day) = self.ymd();
         format!("{} {day}, {year}", short_month(month))
+    }
+
+    /// `Mar 1 – 7, 2026`, `Feb 22 – Mar 7, 2026` or `Dec 28, 2025 – Jan 3, 2026`: the days from this
+    /// one to `last`; one day reads as [`Self::medium`].
+    #[cfg(feature = "data-views")]
+    pub(crate) fn medium_range(self, last: Self) -> String {
+        let (first_year, first_month, _) = self.ymd();
+        let (last_year, last_month, last_number) = last.ymd();
+        if self == last {
+            return self.medium();
+        }
+        if first_year != last_year {
+            return format!("{} – {}", self.medium(), last.medium());
+        }
+        if first_month == last_month {
+            return format!("{} – {last_number}, {last_year}", self.month_day());
+        }
+        format!("{} – {}, {last_year}", self.month_day(), last.month_day())
     }
 
     /// `Mar 5`.

@@ -337,25 +337,13 @@ impl<'a> CalendarView<'a> {
         self
     }
 
-    /// The first day of the week, 0 for Sunday (the default, as in English) to 6.
-    pub fn first_day_of_week(mut self, day: u32) -> Self {
-        self.first_day_of_week = day % 7;
-        self
-    }
-
-    /// The most rows of events a month cell shows, the `+n more` row included (3 by default).
-    pub fn max_events(mut self, count: usize) -> Self {
-        self.max_events = count.max(1);
-        self
-    }
-
-    /// The fewest minutes a timed event is drawn over on the time grid (30 by default).
-    pub fn min_event_minutes(mut self, minutes: u32) -> Self {
-        self.min_event_minutes = minutes.min(1440);
-        self
-    }
-
     setters! {
+        /// The first day of the week, 0 for Sunday (the default, as in English) to 6.
+        first_day_of_week(day: u32) = day % 7;
+        /// The most rows of events a month cell shows, the `+n more` row included (3 by default).
+        max_events(count: usize) = count.max(1);
+        /// The fewest minutes a timed event is drawn over on the time grid (30 by default).
+        min_event_minutes(minutes: u32) = minutes.min(1440);
         /// The period an agenda lists.
         agenda_range(range: AgendaRange) = range;
         /// Lists every day of the agenda's period, those without events under their heading
@@ -381,7 +369,7 @@ impl<'a> CalendarView<'a> {
 
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui) -> CalendarViewResponse {
-        let id = ui.make_persistent_id(("calendar-view", &self.label));
+        let id = crate::common::memory::own_id(ui, ("calendar-view", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         // A view that is not allowed draws the default view, else the first allowed one.
         let view = if self.views.contains(&self.state.view) {
@@ -429,7 +417,7 @@ impl<'a> CalendarView<'a> {
                     && !event.read_only
                     && self.editable
             }) && view != CalendarViewKind::Agenda
-                && !crate::common::drag::over(ui.ctx());
+                && !crate::common::drag::over(ui);
             if !keep {
                 memory.drag = None;
             }
@@ -468,6 +456,7 @@ impl<'a> CalendarView<'a> {
             places: Vec::new(),
             listed: Vec::new(),
         };
+        let members = crate::common::access::Members::of(ui);
         // `.ui-calendar-view { gap: 8px }`.
         let previous_spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -491,6 +480,7 @@ impl<'a> CalendarView<'a> {
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
         response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
+        members.join(&response);
         let Run {
             mut memory,
             cells,
@@ -531,7 +521,7 @@ impl<'a> CalendarView<'a> {
 fn period_title(view: CalendarViewKind, focus: Date, first_day: u32, range: AgendaRange) -> String {
     let week = || {
         let days = layout::week_days(focus, first_day);
-        layout::format_week(days[0], days[6])
+        days[0].medium_range(days[6])
     };
     match view {
         CalendarViewKind::Month => crate::date_time_field::month_heading(focus),
@@ -589,11 +579,8 @@ fn toolbar(
         let font = theme.font(theme.tokens.font_size_lg, Weight::Strong);
         let galley = crate::common::galley(ui, title, font);
         // The title takes the room the choice of view leaves, as measured last pass.
-        let views_width = if views.len() > 1 {
-            memory::load::<f32>(ui.ctx(), views_key).unwrap_or(220.0) + 4.0
-        } else {
-            0.0
-        };
+        let laid = memory::load::<f32>(ui.ctx(), views_key).unwrap_or(220.0);
+        let views_width = if views.len() > 1 { laid + 4.0 } else { 0.0 };
         let width = (ui.available_width() - views_width).max(galley.size().x);
         let (rect, response) =
             ui.allocate_exact_size(vec2(width, galley.size().y.max(28.0)), Sense::hover());
@@ -610,10 +597,11 @@ fn toolbar(
             let choice = ui.add(
                 SegmentedChoice::new(&mut current, views.iter().map(|view| (*view, view.label())))
                     .label(strings::CALENDAR_VIEWS)
+                    .of_view()
                     .size(Size::Sm),
             );
             let measured = choice.rect.width();
-            memory::store(ui.ctx(), views_key, measured);
+            crate::common::keep_size(ui, views_key, laid, measured, "the views of a calendar");
             *chosen = current;
         }
     });

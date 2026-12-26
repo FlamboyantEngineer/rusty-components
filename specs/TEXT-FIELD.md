@@ -27,7 +27,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
 - **1.3** A read-only field keeps its text selectable and copyable and refuses every change; a
   disabled one takes no focus or text. Neither commits, reverts or shows dirty state.
 - **1.4** Each field keeps its own state (committed value, focus, reveal) under its label, or
-  `id_salt`, so fields with different labels or ids never share a draft.
+  `id_salt`, so fields with different labels or ids never share a draft; nor do two
+  of one label ([RC-FIELD-6.8](FIELD.md)).
 - **1.5** Typed text sits on the baseline of the placeholder it replaces, on one line and on several.
   A maximum of rows shows that many whole rows.
 
@@ -56,7 +57,7 @@ rule (no regular expressions in the library: a caller checks a format with `vali
 - **2.4** A field is dirty while its value differs from its committed value: its border takes
   the dirty color. With `show_restore_button`, a dirty field shows a restore button (`Restore
   <label>`, the arrow-path glyph) inside the end of its frame, which puts the committed value back
-  and returns focus to the text.
+  and returns focus to the text. Tab from the text reaches the button without committing.
 
 ## RC-TEXT-FIELD-3 Frame and helpers
 

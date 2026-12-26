@@ -23,7 +23,7 @@ use super::{
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     order::{OrderCache, order_rows},
     rows::next_sort,
-    sizing::{ColumnWidth, Track, track_widths},
+    sizing::{ColumnWidth, Track, track_widths, whole_widths},
     tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
 };
 use crate::common::access::Describe as _;
@@ -32,19 +32,19 @@ use crate::common::memory;
 use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
-    ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
-    InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
-    SelectionMode,
+    ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, FacetOption,
+    Glyph, InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField,
+    SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{
         auto_scroll::{auto_scroll, auto_scroll_around},
-        drag_abandoned, drag_dropped, drop_spot, focus_visible, lay_out_again,
+        drag_abandoned, drag_dropped, drop_spot, focus_is_free, focus_visible, lay_out_again,
         memory::{keep_drawn, recall_drawn},
         paint_focus_inset, press,
         selection::{Range, Select, Selecting, between, clear, toggles},
-        touch,
+        take_escape_key, touch,
     },
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_row_keys, one_line},
+    fit::{TYPEAHEAD_PAUSE, Typeahead, hold_row_keys, one_line},
     strings,
 };
 
@@ -165,7 +165,7 @@ struct Memory {
     /// The column whose filter dialog is open.
     filter_open: Option<String>,
     /// The options of the set filter whose dialog is open, kept while the owner's revision holds.
-    filter_options: Option<(OptionsKey, Vec<String>)>,
+    filter_options: Option<(OptionsKey, Arc<Vec<FacetOption>>)>,
     /// The rows a pointer drag moves, and the spot it would drop them at.
     row_drag: Option<Vec<String>>,
     row_drop: Option<usize>,
@@ -268,7 +268,7 @@ pub(super) fn show<T>(
     let id = table.id(ui);
     let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
     // A drag let go while no table drew is over (RC-FOCUS-3.3).
-    if crate::common::drag::over(ui.ctx()) {
+    if crate::common::drag::over(ui) {
         memory.row_drag = None;
         memory.column_drag = None;
         memory.resize.take_if(|resize| resize.origin.is_some());
@@ -301,6 +301,7 @@ pub(super) fn show<T>(
                         .unwrap_or_else(|| strings::FILTER_ROWS.to_owned());
                     let width = FILTER_WIDTH.min(ui.available_width());
                     let search = SearchField::new(label.clone(), &mut state.query)
+                        .of_view()
                         .placeholder(label)
                         .width(width)
                         .id_salt(id.with("filter"))
@@ -357,9 +358,7 @@ pub(super) fn show<T>(
         (response, out)
     });
     let (response, mut done) = outer.inner;
-    let reset = (done.sort_changed && !table.owner_sorts)
-        || ((query_changed || done.filter_changed) && !table.owner_filters);
-    if (reset || query_changed || done.filter_changed)
+    if (done.sort_changed || query_changed || done.filter_changed)
         && table.page_size.is_some()
         && state.page != 1
     {
@@ -1037,7 +1036,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn layout_columns(&mut self, ui: &Ui) {
-        let available = (ui.available_width() - 2.0).max(0.0);
+        // What the frame's border leaves, in whole points.
+        let available = (ui.available_width() - 2.0).max(0.0).floor();
         let tracks: Vec<Track> = self
             .lanes
             .iter()
@@ -1057,10 +1057,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .map_or_else(Track::default, |column| self.track(ui, column)),
             })
             .collect();
-        self.widths = track_widths(&tracks, available)
-            .into_iter()
-            .map(f32::round)
-            .collect();
+        self.widths = whole_widths(track_widths(&tracks, available));
         let mut left = 0.0;
         self.lefts = self
             .widths
@@ -1299,7 +1296,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    /// Ends a keyboard drag whose handle lost focus (RC-TABLE-5.1).
+    /// Ends a keyboard drag whose handle lost focus, also to an Escape (RC-TABLE-5.1).
     fn end_key_drag(&mut self, ui: &Ui) {
         let Some(drag) = &self.memory.key_drag else {
             return;
@@ -1312,6 +1309,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let focused = self.refocus || ui.memory(|memory| memory.has_focus(id));
         if !(on_handle && focused) {
             self.memory.key_drag = None;
+            // egui drops focus on Escape before the pass: the handle takes it back.
+            if on_handle && focus_is_free(ui, id) && take_escape_key(ui) {
+                self.refocus = true;
+            }
         }
     }
 
@@ -1415,18 +1416,23 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .corner_radius(rusty_theme::radius(theme.tokens.radius));
         let content = vec2(self.content_width(), self.content_height());
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
+        let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
-            ScrollArea::both()
+            let area = ScrollArea::both()
                 .id_salt(self.id.with("scroll"))
                 .max_height(max_height)
-                .auto_shrink([false, true])
-                .show_viewport_revealing(ui, |ui, viewport| {
+                .auto_shrink([false, true]);
+            crate::common::sized_in_page(ui, area, max_height).show_viewport_revealing(
+                ui,
+                |ui, viewport| {
                     let origin = ui.max_rect().min;
                     ui.set_min_size(content);
                     self.draw(ui, origin, viewport, cell);
-                });
+                },
+            );
         });
         let response = inner.response;
+        members.join(&response);
         if self.memory.row_drag.is_some() {
             auto_scroll_around(ui, response.rect, &mut self.memory.owed);
         }
@@ -1507,11 +1513,27 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .max(1.0) as usize;
         self.view_rows = view_rows;
 
+        // Assistive technology meets the headings before the rows, which they are drawn over
+        // (RC-TABLE-3.5).
+        let header_rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
+        let header_id = self.id.with("header-row");
+        let header_row =
+            (!self.lanes.is_empty()).then(|| ui.interact(header_rect, header_id, Sense::hover()));
+        if let Some(row) = &header_row {
+            accesskit_node(ui.ctx(), header_id, &mut |node| {
+                node.set_role(accesskit::Role::Row);
+                node.set_row_index(0);
+            });
+            crate::common::access::placed(row);
+        }
+
         let body_end;
         if let Some(notice) = self.notice.clone() {
             let height = self.memory.notice_height.max(self.row_height);
             let rect = Rect::from_min_size(pos2(origin.x, body_top), vec2(width, height));
+            let members = crate::common::access::Members::of(ui);
             self.notice_row(ui, &notice, rect);
+            members.join_id(ui.ctx(), self.notice_id());
             body_end = body_top + height;
         } else {
             let start = viewport.min.y - header;
@@ -1570,11 +1592,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 end
             };
             let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
+            let members = crate::common::access::Members::of(ui);
             self.footer_row(ui, rect);
+            members.join_id(ui.ctx(), self.id.with("footer"));
         }
         // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
-        let rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
-        self.header_row(ui, rect);
+        let members = crate::common::access::Members::of(ui);
+        self.header_row(ui, header_rect);
+        if let Some(row) = &header_row {
+            members.join(row);
+        }
     }
 
     /// Answers [`Table::reveal`]: a row the page draws scrolls into view, with focus when asked;
@@ -1771,9 +1798,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .unwrap_or_default();
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         accesskit_node(ui.ctx(), id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
-            node.set_level(level);
+            crate::common::access::set_level(node, level);
         });
         // `.ui-table__detail-cell { padding: 12px 16px; background: var(--ref-surface) }`.
         self.paint_surface(ui, rect, rect.bottom() - 0.5);
@@ -1783,6 +1809,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let inner = Rect::from_x_y_ranges(left..=right, rect.y_range()).shrink2(vec2(16.0, 12.0));
         let mut child = ui.new_child(
             UiBuilder::new()
+                .scope_id(id.with("content"))
                 .max_rect(inner)
                 .layout(Layout::top_down(Align::Min)),
         );
@@ -1806,6 +1833,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() && self.current != Some(spot) {
             self.next = Some(spot);
@@ -1901,15 +1930,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The rows a drag of `key` moves: the selected movable rows when it is selected, else it.
     fn drag_keys(&self, key: &str) -> Vec<String> {
-        if self.state.selected.contains(key) {
+        if self.holds(key) {
             self.order
                 .iter()
-                .filter(|known| self.state.selected.contains(*known) && self.movable(known))
+                .filter(|known| self.holds(known) && self.movable(known))
                 .cloned()
                 .collect()
         } else {
             vec![key.to_owned()]
         }
+    }
+
+    /// Whether the row of `key` is selected.
+    fn holds(&self, key: &str) -> bool {
+        self.table.selection_mode.holds(&self.state.selected, key)
     }
 
     fn start_drag(&mut self, key: &str) {
@@ -1977,14 +2011,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.start_drag(&key);
             }
         }
-        let key_dragging = self.memory.key_drag.is_some();
-        if is_current && key_dragging && ui.input(|input| input.key_pressed(Key::Escape)) {
-            // Escape cancels a keyboard drag; egui drops focus on Escape, so the handle takes
-            // it back.
-            self.memory.key_drag = None;
-            self.memory.refocus = true;
-            self.refocus = true;
-        }
         if is_current {
             self.focus_spot(ui, &response, rect, spot);
             if response.has_focus() {
@@ -1994,6 +2020,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     self.keys(ui, spot);
                 }
             }
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() && response.has_focus() && keyed(ui) == Some(Key::Enter) && enabled {
             // Enter starts a keyboard drag at the first spot past the row, and drops it there.
@@ -2135,6 +2163,18 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// Opens or closes the row `at` as assistive technology asks (RC-FOCUS-2.4).
+    fn follow_asked_open(&mut self, ui: &Ui, at: usize, row_id: Id) {
+        if let Some(open) = crate::common::access::asked_open(ui.ctx(), row_id)
+            && let Some(node) = self.node(at)
+            && node.expandable
+            && node.expanded != open
+        {
+            let key = node.key.clone();
+            self.set_expanded(&key, open);
+        }
+    }
+
     fn set_expanded(&mut self, key: &str, expanded: bool) {
         if self.is_group(key) {
             self.set_group_open(key, expanded);
@@ -2162,7 +2202,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
         accesskit_node(ui.ctx(), id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(1);
         });
         if is_current {
@@ -2272,21 +2311,35 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
+        let Some((kind, id)) = self
+            .node(at)
+            .map(|node| (node.kind, self.row_id(&node.key)))
+        else {
+            return;
+        };
+        let members = crate::common::access::Members::of(ui);
+        match kind {
+            NodeKind::Detail => self.detail_row(ui, at, rect, cell),
+            NodeKind::Group => self.group_header_row(ui, at, rect),
+            NodeKind::Data => self.data_row(ui, at, rect, cell),
+        }
+        members.join_id(ui.ctx(), id);
+    }
+
+    fn data_row(
+        &mut self,
+        ui: &mut Ui,
+        at: usize,
+        rect: Rect,
+        cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) {
         let Some(node) = self.node(at) else {
             return;
         };
-        if node.kind == NodeKind::Detail {
-            self.detail_row(ui, at, rect, cell);
-            return;
-        }
-        if node.kind == NodeKind::Group {
-            self.group_header_row(ui, at, rect);
-            return;
-        }
         let row: &'a T = node.row;
         let key = node.key.clone();
         let spot_row = at + 1;
-        let selected = self.state.selected.contains(&key);
+        let selected = self.holds(&key);
         let disabled = self.is_disabled(&key);
         let mark = self.row_mark(row);
         let theme = self.theme;
@@ -2297,6 +2350,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
         // The row: focusable when it holds the tab stop with no cell focused.
         let row_id = self.row_id(&key);
+        self.follow_asked_open(ui, at, row_id);
         let row_current = current.is_some_and(|spot| spot.lane.is_none());
         let row_response = crate::common::press::once(ui.interact(
             rect,
@@ -2314,10 +2368,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
         let nests = self.tree_lane.is_some();
         accesskit_node(ui.ctx(), row_id, &mut |node| {
-            node.set_role(accesskit::Role::Row);
             node.set_row_index(spot_row);
             if nests {
-                node.set_level(level);
+                crate::common::access::set_level(node, level);
                 if expandable {
                     node.set_expanded(expanded);
                 }
@@ -2384,7 +2437,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if drags_by_row && touch::drag_started(ui, &response) {
                 self.start_drag(&key);
             }
-            self.cell_node(ui, &response, kind, row, spot_row, lane, selected, disabled);
+            self.cell_node(
+                ui,
+                &response,
+                kind,
+                (row, &name),
+                spot_row,
+                lane,
+                selected,
+                disabled,
+            );
+            let members = crate::common::access::Members::of(ui);
             if let Some(last) = mark.last_cell
                 && Some(lane) == last_data
             {
@@ -2419,8 +2482,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     cell,
                 );
             }
+            members.join_id(ui.ctx(), id);
             if is_current {
                 self.hold_spot(ui, &response, cell_rect, spot);
+            } else {
+                self.offer_focus(ui, &response, spot);
             }
             if response.clicked() || response.double_clicked() {
                 let via = if response.has_focus() {
@@ -2455,6 +2521,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if row_response.clicked() {
                 pressed = Some((spot, false, keyed(ui), false));
             }
+        } else {
+            let spot = Spot {
+                row: spot_row,
+                lane: None,
+                part: Part::Cell,
+            };
+            self.offer_focus(ui, &row_response, spot);
         }
         match pressed {
             // egui presses a focused widget on Space and Enter: Space selects, Enter acts.
@@ -2496,7 +2569,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         ui: &Ui,
         response: &Response,
         kind: Lane,
-        row: &T,
+        (row, name): (&T, &str),
         spot_row: usize,
         lane: usize,
         selected: bool,
@@ -2510,7 +2583,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // The name is read only when egui asks for it (a screen reader or an event).
         response.describe(&|| {
             let label = match kind {
-                Lane::Select => strings::SELECT_ROW.to_owned(),
+                Lane::Select => strings::select_named(name),
                 Lane::Data(_) | Lane::Actions => self
                     .column_of(kind)
                     .and_then(|column| column.text_of(row))
@@ -2598,7 +2671,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                         }
                         ColumnAlign::End => Layout::right_to_left(Align::Center),
                     };
-                    let builder = UiBuilder::new().max_rect(inner).layout(layout);
+                    // The cell's own scope: a control of one name in every row is not one control.
+                    let builder = UiBuilder::new()
+                        .scope_id(id.with("content"))
+                        .max_rect(inner)
+                        .layout(layout);
                     add(&mut ui.new_child(builder));
                     return;
                 }
@@ -2662,6 +2739,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// Lets assistive technology focus `spot`, which is not the tab stop: asked for, it becomes
+    /// the tab stop and takes the focus when the grid draws next (RC-TABLE-3.4).
+    fn offer_focus(&mut self, ui: &Ui, response: &Response, spot: Spot) {
+        let focus = accesskit::Action::Focus;
+        accesskit_node(ui.ctx(), response.id, &mut |node| node.add_action(focus));
+        if ui.input(|input| input.has_accesskit_action_request(response.id, focus)) {
+            self.next = Some(spot);
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Fills `rect` with the surface and draws a border line across it at `line`.
     fn paint_surface(&self, ui: &Ui, rect: Rect, line: f32) {
         let theme = self.theme;
@@ -2684,7 +2772,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let node = ui.interact(cell, id, Sense::hover());
         node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
         accesskit_node(ui.ctx(), node.id, &mut |node| {
-            node.set_role(accesskit::Role::Cell);
             node.set_row_index(row);
             node.set_column_index(lane);
         });
@@ -2785,7 +2872,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let response = ui.interact(cell, id, Sense::hover());
             response.describe(&|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
             accesskit_node(ui.ctx(), id, &mut |node| {
-                node.set_role(accesskit::Role::ColumnHeader);
                 node.set_column_index(first);
                 node.set_column_span(count);
             });
@@ -2854,7 +2940,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             (false, false)
         };
-        response.describe(&|| WidgetInfo::labeled(role, true, &label));
+        let enabled = kind != Lane::Select || self.can_select_all();
+        response.describe(&|| WidgetInfo::labeled(role, enabled, &label));
         accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(role);
             node.set_row_index(0);
@@ -2894,8 +2981,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                         CheckMark {
                             checked: all,
                             indeterminate: some && !all,
-                            hovered,
-                            enabled: true,
+                            hovered: hovered && enabled,
+                            enabled,
                             ..CheckMark::default()
                         },
                         &theme,
@@ -2921,6 +3008,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() {
             let via = if response.has_focus() {
@@ -3070,6 +3159,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         );
         if is_current {
             self.hold_spot(ui, &response, rect, spot);
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
         if response.clicked() {
             if self.current != Some(spot) {
@@ -3081,8 +3172,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let options = match kind {
             ColumnFilter::Set(given) => self.filter_options(column, given),
-            ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Vec::new(),
+            ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Arc::default(),
         };
+        let opened = response.clicked() && !open;
         let mut value = self.state.filters.get(&column_id).cloned();
         let now = self.table.now;
         let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
@@ -3096,7 +3188,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 anchor,
                 |ui, _close| {
                     ui.set_min_width(FIELD_WIDTH);
-                    filter_fields(ui, &column.header, kind, &options, now, &mut value)
+                    let times = (now, opened);
+                    filter_fields(ui, &column.header, kind, &options, times, &mut value)
                 },
             );
         if shown.inner == Some(true) {
@@ -3325,10 +3418,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 });
             }
         }
-        if is_current
-            && self.key_resizing(&column_id)
-            && ui.input(|input| input.key_pressed(Key::Escape))
-        {
+        if is_current && self.key_resizing(&column_id) && take_escape_key(ui) {
             // Escape returns to the width the resize began at. egui drops focus on Escape
             // before the pass, so the resizer takes it back.
             self.memory.resize = None;
@@ -3343,6 +3433,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 // Leaving the resizer keeps the width.
                 self.end_resize(&column_id, min, max);
             }
+        } else {
+            self.offer_focus(ui, &response, spot);
         }
 
         // `.ui-table__resizer::after`: a 2px line, the full height and accent while in use.
@@ -3432,7 +3524,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn activate_header(&mut self, ui: &Ui, kind: Lane) {
         match kind {
-            Lane::Select => self.toggle_all(),
+            Lane::Select if self.can_select_all() => self.toggle_all(),
             Lane::Data(_)
                 if let Some(column) = self.column_of(kind).filter(|column| column.sortable) =>
             {
@@ -3441,8 +3533,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.state.sort = next_sort(&self.state.sort, &column, keep);
                 self.out.sort_changed = true;
             }
-            Lane::Data(_) | Lane::Actions => {}
+            Lane::Data(_) | Lane::Select | Lane::Actions => {}
         }
+    }
+
+    /// Whether the header's checkbox has rows to take: enabled ones, and no notice in their place, so
+    /// that rows are never selected unseen (RC-TABLE-3.1).
+    fn can_select_all(&self) -> bool {
+        self.notice.is_none() && self.selectable_keys().next().is_some()
     }
 
     /// The header checkbox: every enabled row the table presents, on every page, or none.
@@ -3457,7 +3555,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             *selection.range = Range::default();
             let before = selection.selected.len();
             if !keeps {
-                selection.selected.retain(|key| !keys.contains(key));
+                for key in &keys {
+                    selection.selected.remove(key);
+                }
             }
             selection.selected.len() != before
         });
@@ -3537,9 +3637,21 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The options of `column`'s set filter: the `given` ones, else the values of every row given,
     /// nested or not, filtered out or not, on any page.
-    fn filter_options(&mut self, column: &TableColumn<'_, T>, given: &[String]) -> Vec<String> {
+    fn filter_options(
+        &mut self,
+        column: &TableColumn<'_, T>,
+        given: &[String],
+    ) -> Arc<Vec<FacetOption>> {
+        let listed = |texts: Vec<String>| {
+            let options = texts.into_iter();
+            Arc::new(
+                options
+                    .map(|text| FacetOption::new(text.clone(), text))
+                    .collect(),
+            )
+        };
         if !given.is_empty() {
-            return given.to_vec();
+            return listed(given.to_vec());
         }
         let rows = self.table.rows;
         let key = self
@@ -3549,11 +3661,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if let Some((of, options)) = &self.memory.filter_options
             && Some(of) == key.as_ref()
         {
-            return options.clone();
+            return Arc::clone(options);
         }
         let forest = Forest::build(rows, self.table.child_rows.as_ref());
-        let options = set_options(&[], forest.rows.iter().map(|row| (column.value)(row)));
-        self.memory.filter_options = key.map(|key| (key, options.clone()));
+        let options = listed(set_options(
+            &[],
+            forest.rows.iter().map(|row| (column.value)(row)),
+        ));
+        self.memory.filter_options = key.map(|key| (key, Arc::clone(&options)));
         options
     }
 
@@ -3595,14 +3710,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 named.and_then(|column| column.text_of(node.row))
             })
             .collect();
-        let found = self.memory.typeahead.step(
-            ui,
-            TYPEAHEAD_PAUSE,
-            TypeaheadFold::Lowercase,
-            at.row - 1,
-            rows,
-            |index| names.get(index).and_then(Option::as_deref),
-        );
+        let found = self
+            .memory
+            .typeahead
+            .step(ui, TYPEAHEAD_PAUSE, at.row - 1, rows, |index| {
+                names.get(index).and_then(Option::as_deref)
+            });
         if let Some(index) = found
             && index + 1 != at.row
         {
@@ -3880,7 +3993,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Ctrl+A: every enabled row.
     fn toggle_all_on(&mut self) {
         let (all, _) = self.select_all_state();
-        if !all {
+        if !all && self.can_select_all() {
             self.toggle_all();
         }
     }
@@ -4080,18 +4193,26 @@ struct RowFills {
 
 /// Draws `content` left to right in the middle of `rect`, by the width it took last time under its
 /// cell's id, else by what another cell of its column took.
+/// The content has a scope of the cell's, as an aligned cell's has.
 fn centred(ui: &mut Ui, (cell, column): (Id, Id), rect: Rect, content: impl FnOnce(&mut Ui)) {
+    let scope = cell.with("content");
     let [cell, column] = [cell, column].map(|id| id.with("content-width"));
     let ctx = ui.ctx().clone();
     let known: Option<f32> = recall_drawn(&ctx, cell).or_else(|| recall_drawn(&ctx, column));
     let width = known.unwrap_or(rect.width()).min(rect.width());
     let left = rect.center().x - width / 2.0;
     let builder = UiBuilder::new()
+        .scope_id(scope)
         .max_rect(rect.with_min_x(left))
         .layout(Layout::left_to_right(Align::Center));
     let mut child = ui.new_child(builder);
     content(&mut child);
-    let used = child.min_rect().width();
+    // Content that fills the room it got, such as a progress bar, takes the whole cell the next time.
+    let used = if child.min_rect().right() >= rect.right() - 0.5 {
+        rect.width()
+    } else {
+        child.min_rect().width()
+    };
     keep_drawn(&ctx, cell, used);
     keep_drawn(&ctx, column, used);
     if known.is_none_or(|known| (known - used).abs() > 0.5) {

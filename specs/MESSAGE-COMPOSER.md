@@ -15,13 +15,13 @@ frame on, as `onSubmit`'s promise does.
 With `mentions` or `commands` it is the rich composer (`RichMessageComposer`): its value is a
 `ComposerMessage`, Markdown text with its pills (`MessageToken`: byte range, kind, id, label).
 
-Not ported: code blocks and their keys, record reference chips (a reference is a pill of its
-label), the handle's selection and range edits (insertions from outside go through a queue,
-4.10), host triggers, a separate
-pill look for commands (all pills share the mention look), the
-system file chooser (the host opens its own on `attach`), the "+" menu's search field, the
-compact row wrapping its controls, IME key code
-229, `Activity` hiding, hook classes and caller attributes.
+Not ported: code blocks and their keys, record reference chips (a reference is a pill of its label),
+the handle's selection and range edits (insertions from outside go through a queue, 4.10), a
+separate pill look for commands (all pills share the mention look), the system file chooser (the
+host opens its own on `attach`), the "+" menu's search field, the compact row wrapping its controls,
+a reference's links as a menu and a reference drawn as a link (UIC-MESSAGE-COMPOSER-10.6, 10.7: a
+reference draws icon links only), IME key code 229, `Activity` hiding, hook classes and caller
+attributes.
 
 ## RC-MESSAGE-COMPOSER-1 Composing
 
@@ -30,7 +30,7 @@ compact row wrapping its controls, IME key code
   default) with `placeholder`, controlled by `value` or starting at `default_value`, holding at
   most `max_length` characters (an insertion past them is cut between letters, or left out when
   none fits). It grows from `min_rows` (1) to `max_rows` (8) rows, then
-  scrolls.
+  scrolls. The text stands 6 px from the sides of its box and 4 px from its top and bottom.
 - **1.2** Sending: the send button (a primary icon button with the paper airplane, named "Send")
   and the `send` chords report `submitted` with the text; once the host accepts it, the composer
   empties. `shortcuts` (`ComposerShortcuts`) names the chords of `send` (Enter and Ctrl+Enter by
@@ -46,10 +46,14 @@ compact row wrapping its controls, IME key code
   stop glyph) and reports `stopped`; without it the button shows its spinner.
 - **1.4** Disabled: with `enabled(false)` the text box, the send and Cancel buttons and the
   built-in controls are disabled, open menus close, and dropped files and insertions are refused.
-- **1.5** Attachments and controls: `attachments` draws above the text box in a wrapping row,
+- **1.5** Attachments and controls: `attachments` draws above the text box in a wrapping row, where
+  an `Attachment` without room goes to the next line and a picture stays small (RC-ATTACHMENT-1.2),
   and the row of controls below it: `start_controls` at the start, then `end_controls` at the
   end, each laid out by a closure given the `ComposerControls`, followed by the send button
   unless a closure placed it.
+- **1.8** Type and sizes: the text, its placeholder and its pills are in the body size, as a sent
+  message shows them. The action (Send, Stop or Save) is a medium button; the controls beside it
+  are small and centred on it.
 - **1.7** Touch screens: with `touch` (by default on Android and iOS) a bare Enter breaks the
   line whatever `shortcuts` says; when that leaves `send` without a chord, Ctrl+Enter sends, and
   the button advertises it.
@@ -108,8 +112,11 @@ compact row wrapping its controls, IME key code
   `pasted-image` scheme, which an image loader the composer installs serves from a copy of the
   pixels (shrunk by a whole factor to at most 1024 pixels a side, each pixel the average of its
   block), and the picture's `dimensions`. `ChatFile::attachment(id)` gives the attachment with
-  both, so its tile draws before the host stores the file. The copy stays until the host calls
-  `egui::Context::forget_image` with the address; forgetting every image keeps it, since the
+  both, so its tile draws before the host stores the file. The
+  address is good for the run that made it, and no other run gives it to another picture: a host
+  that saves its messages stores the picture and a `thumbnail_url` of its own. The copy stays until the host calls
+  `egui::Context::forget_image` with the address, which `ChatController` does for its own files
+  (RC-CHAT-CONTROLLER-3.7); forgetting every image keeps it, since the
   pixels have no other source. In a web page, where eframe hands egui only a paste's text, a
   composer that accepts files listens to the page's pastes itself: a paste without text whose
   files include images, made while an egui widget has the focus, is decoded by the browser and
@@ -136,7 +143,8 @@ compact row wrapping its controls, IME key code
   query typed after it matches (each word of the query starts a word of the label); people show
   their avatar, commands `/label` and their description. It opens only while the text box has
   focus. While it is open its keys come first: the arrows move the active option, wrapping;
-  Enter or Tab insert it as a pill followed by a space in place of the trigger and query; Escape
+  Enter or Tab insert it as a pill followed by a space in place of the trigger and query;
+  Shift+Tab moves the focus back and picks nothing; Escape
   closes it until the next edit or caret move. Typing that arrives in the same frame after the
   choosing key lands after the pill, the next frame. The text box reports the list as its popup,
   expanded state and active descendant. A command that `runs` (`onRun`) inserts nothing when
@@ -198,7 +206,7 @@ compact row wrapping its controls, IME key code
   and more" opening a menu above the composer, aligned with its start (below when there is no
   room), each `ComposerMenuSection` a group under its title, scrolling past 320 points.
 - **5.2** Items: each `ComposerMenuItem` draws its glyph, label, description and shortcut; one
-  with `items` opens a submenu; a disabled item stays listed and shows its reason in place of its
+  with `items` opens a submenu; a disabled item (`disabled(true, reason)`) stays listed and shows its reason in place of its
   description.
 - **5.3** Actions: choosing an item reports `menu` (`ComposerMenuEvent::Chosen`) and closes the
   menu, then does its `ComposerAction`: `InsertText` inserts at the caret in place of the
@@ -219,15 +227,16 @@ compact row wrapping its controls, IME key code
   closure calls `ComposerControls::send`, which draws it there instead.
 - **6.4** Compact row: the composer turns compact when the row's content at full size is wider
   than the row, and back once it fits; while compact, selects and toggles with an icon show the
-  icon alone, named by their label. `compact` reports it. Each pass the row first draws its groups
-  in a sizing pass, unseen, disabled and with `ComposerControls::compact` false, to measure them at
-  full size, and is compact that pass when they do not fit, so the mode follows controls that
-  change (a list that loads, a shorter caption, controls that come or go), the host's own
-  included, without a pass in the wrong mode. What is done in that drawing counts for nothing,
-  and the host's control closures run twice a pass, the shown drawing last. At a fixed width the
-  mode does not alternate.
+  icon alone, named by their label. `compact` reports it. The host's control closures run once a
+  pass: the row measures what it shows, and while it is compact the selects, toggles and model
+  pickers tell how much they left out, so the mode follows controls that change (a list that
+  loads, a shorter caption, controls that come or go). A pass that finds the row in the wrong mode
+  is laid out again before it shows. A host's own control that shortens itself tells what it left
+  out with `ComposerControls::left_out`; without that, the row stays compact until it also has the
+  room the control gave up as the row turned compact. At a fixed width the mode does not
+  alternate.
 - **6.5** A host's own controls: `ComposerControls::compact` and `enabled` tell a host's control
-  to drop its label or refuse interaction.
+  to drop its label or refuse interaction, and `left_out` takes the width it dropped (6.4).
 
 ## RC-MESSAGE-COMPOSER-7 Select
 

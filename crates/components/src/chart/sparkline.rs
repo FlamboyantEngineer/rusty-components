@@ -81,19 +81,11 @@ impl Sparkline {
         self
     }
 
-    /// Line or area.
-    pub fn variant(mut self, variant: SparklineVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// Marks the lowest, highest or last value.
-    pub fn markers(mut self, markers: impl IntoIterator<Item = SparklineMarker>) -> Self {
-        self.markers = markers.into_iter().collect();
-        self
-    }
-
     setters! {
+        /// Line or area.
+        variant(variant: SparklineVariant) = variant;
+        /// Marks the lowest, highest or last value.
+        markers(markers: impl IntoIterator<Item = SparklineMarker>) = markers.into_iter().collect();
         /// The value at the bottom edge, by default the lowest.
         min_value(value: f64) = Some(value);
         /// The value at the top edge, by default the highest.
@@ -220,9 +212,11 @@ impl Widget for Sparkline {
                 SparklineMarker::Last => (finite.last().copied(), color),
             };
             if let Some((index, value)) = point {
-                painter.circle(
+                // `r={2}`, whose edge straddles it.
+                crate::common::paint_ring(
+                    painter,
                     pos2(x_at(index), y_of(value)),
-                    2.0,
+                    2.5,
                     fill,
                     Stroke::new(1.0, theme.canvas()),
                 );

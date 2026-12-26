@@ -995,20 +995,22 @@ pub fn color_swatch(ui: &mut Ui, state: &mut SimpleFieldState) {
         |ui| {
             ui.horizontal(|ui| {
                 let accent = state.swatches[0].clone();
-                ui.add(ColorSwatchButton::new(Glyph::Bold, "Text color").color(accent.as_deref()));
                 ui.add(
-                    ColorSwatchButton::new(Glyph::PencilSquare, "Fill color")
+                    ColorSwatchButton::new(Glyph::FontColor, "Text color").color(accent.as_deref()),
+                );
+                ui.add(
+                    ColorSwatchButton::new(Glyph::BackgroundColor, "Fill color")
                         .color(Some("#fde047"))
                         .variant(Variant::Secondary),
                 );
-                ui.add(ColorSwatchButton::new(Glyph::Bold, "No color").color(None));
+                ui.add(ColorSwatchButton::new(Glyph::FontColor, "No color").color(None));
                 ui.add(
-                    ColorSwatchButton::new(Glyph::Bold, "Small text color")
+                    ColorSwatchButton::new(Glyph::FontColor, "Small text color")
                         .color(Some("#dc2626"))
                         .size(Size::Sm),
                 );
                 ui.add(
-                    ColorSwatchButton::new(Glyph::Bold, "Disabled color")
+                    ColorSwatchButton::new(Glyph::FontColor, "Disabled color")
                         .color(Some("#16a34a"))
                         .enabled(false),
                 );

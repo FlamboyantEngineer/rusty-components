@@ -14,8 +14,9 @@ press or Enter moves a row, and the chosen side can be reordered. Each side is a
   side has a header with its title (`available_label`, "Available"; `chosen_label`, "Chosen") in
   the strong md font and its count, sm and muted, on the title's baseline; a sm search field named
   and placeholdered "Filter <title>"; and a list view named by the title, framed by the border
-  with the radius on the canvas fill, 220 px tall. Each row shows an item's `label`, its
-  `description` as meta text and its `glyph`.
+  with the radius on the canvas fill, 220 px tall. Each row, at least 32 px tall unless
+  `row_height` says otherwise, shows an item's `label`, its `description` as meta text and its
+  `glyph`.
 - **1.2** The value is the chosen ids. The available side lists the items not chosen, in the
   order of the items; the chosen side lists the chosen items in the value's order. An id matching
   no item shows nowhere; an id the value repeats shows once, at its first place, and the next
@@ -55,6 +56,9 @@ press or Enter moves a row, and the chosen side can be reordered. Each side is a
   politely, "N items moved to <title>" (`1 item moved to …`), through `announcer` or the list's
   own; a move that takes nothing announces nothing, and reordering is not a move across. `changed`
   reports every change of the value.
+- **2.7** With `read_only(true)` both sides can be read: the rows take focus and scroll and the
+  filters work, but no row is selected, every move and reorder button is disabled, and Enter, a
+  double press and a drag move nothing.
 
 ## Not ported
 

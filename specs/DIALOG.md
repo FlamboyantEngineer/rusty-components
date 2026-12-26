@@ -60,7 +60,9 @@
 
 - **6.1** Control+Enter (Command+Enter on macOS) runs the primary action when it can run, once
   however long it is held, and does nothing to the control that has focus: no button is pressed
-  and no list, menu or calendar opens. A text box reads its keys first.
+  and no list, menu or calendar opens. A text box reads its keys first. In a text of several lines
+  (a textarea, a code editor, a rich text editor, a composer) the chord belongs to the text and
+  never runs the action.
 - **6.3** `DialogControl::run_primary_action` runs it from the content as a press would, and
   `DialogControl::close` closes the dialog.
 
@@ -73,19 +75,25 @@
 
 ## RC-DIALOG-21 Confirmation
 
-- **21.1** `ConfirmDialog` asks for a decision: a small alert dialog named by its title, its
-  message below, with Cancel and a confirm action. Pressing either reports the outcome; Cancel
+- **21.1** `ConfirmDialog` asks for a decision: a small alert dialog named by its title and
+  described by its message below, with Cancel and a confirm action. Pressing either reports the outcome; Cancel
   closes it, and the host closes it after confirming, once its work is done (or keeps it open
   with an error).
 - **21.2** Danger makes the confirm action destructive; other tones keep it primary and draw the
   tone's glyph.
 - **21.3** Focus starts on Cancel, the safe choice; `auto_focus_confirm` starts it on the confirm
   action.
-- **21.4** Escape cancels; an outside press cancels only with `outside_dismiss`.
+- **21.4** Escape cancels; an outside press cancels only with `outside_dismiss_disabled(false)`.
 - **21.5** `pending` holds the confirm action pending (RC-DIALOG-5.2); `error` shows a failure.
 - **21.6** A secondary action may sit between Cancel and confirm.
 - **21.8** Without a Cancel label, the dialog only needs acknowledging: the confirm action alone,
   where focus starts.
 
 Differences from ui-components: there is no imperative `confirm()` promise or dialog controller;
-a caller keeps the open flag and reads the outcome the pass it is chosen.
+a caller keeps the open flag and reads the outcome the pass it is chosen. The body is drawn only
+while the dialog is open; what it keeps while closed is the caller's own data.
+
+Not ported: a dialog or confirmation anchored to its trigger (UIC-DIALOG-8.2, 21.9), the ready-made
+alert and prompt with a text field (22.2, 22.3), focus starting on or returning to an element of
+the caller's choice (3.4; `DialogFocus` has four fixed places), and a report once the exit
+animation has ended (1.5).

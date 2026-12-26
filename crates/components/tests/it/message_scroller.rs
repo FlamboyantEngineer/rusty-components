@@ -204,6 +204,12 @@ fn jump_buttons() {
     assert!(harness.has_focus(Role::Region, "Conversation"));
     harness.click(Role::Button, "Jump to latest").run_steps(6);
     assert!(visible(&harness, "m19"));
+    // Where the scroller follows nothing the button brings the end into view too.
+    let mut harness = self::harness(host(20, ScrollerMode::None, ScrollerOpening::Start));
+    harness.run_steps(6);
+    assert!(!visible(&harness, "m19"));
+    harness.click(Role::Button, "Jump to latest").run_steps(6);
+    assert!(visible(&harness, "m19"));
 }
 
 // RC-MESSAGE-SCROLLER-1.2: a completed arrival is announced; a streaming one once it completes.
@@ -225,4 +231,19 @@ fn announces_completed_arrivals() {
     }
     harness.run_steps(4);
     harness.get_by_label_contains("1 new message");
+}
+
+// RC-FOCUS-1.1: the viewport is a Tab stop, so it shows its focus.
+#[test]
+fn a_focused_viewport_draws_a_ring() {
+    let mut harness = harness(host(12, ScrollerMode::Follow, ScrollerOpening::End));
+    harness.run();
+    let focus = rusty_theme::Theme::of_ctx(&harness.ctx).focus();
+    let rings = |harness: &Harness<'_, Host>| {
+        super::drawing::rings_in(&harness.output().shapes, focus).len()
+    };
+    let before = rings(&harness);
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Region, "Conversation"));
+    assert!(rings(&harness) > before);
 }
