@@ -9,7 +9,7 @@
   `view-glyphs.tsx` (views, such as the perspective cube, zoom to fit and vertical centers
   alignment), `table-glyphs.tsx` (tables and measures, such as the diagonal ruler) and
   `file-glyphs.tsx` (the file badges and the documents that carry an emblem, built from another
-  path), and the glyphs drawn from several strokes, `glyph-strokes.ts` (table borders, orbit) and
+  path), and the glyphs drawn from several strokes, `glyph-strokes.ts` (table borders, orbit, the hatched cutaway) and
   `file-glyph-strokes.ts` (the full-color circuit board, schematic, symbol library and footprint
   library). `Glyph::name` is the source export's name without its `Path` or `Strokes` suffix.
 - **1.2** Glyphs are drawn from their SVG path data on a 24 by 24 view box (M, L, H, V, C, S, Q,
