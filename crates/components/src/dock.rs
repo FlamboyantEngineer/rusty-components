@@ -369,6 +369,7 @@ impl<'a> DockPanel<'a> {
         ui.painter()
             .rect_filled(rect, CornerRadius::ZERO, theme.surface());
         let user_menu = self.user_menu.take();
+        let handle = !overlay && !collapse_forced;
         let (inner, foot) = match &user_menu {
             Some(_) => split_foot(rect, self.position, docked_expanded),
             None => (rect, None),
@@ -392,6 +393,11 @@ impl<'a> DockPanel<'a> {
             );
         }
         if let (Some(menu), Some((foot, root))) = (user_menu, foot) {
+            // The foot and its open menu stay off the separator's inner half, or the line drawn
+            // where there is none, as the panel's edge border keeps its content off them
+            // (`--ref-dock-panel-edge`).
+            let body = off_edge(rect, self.position, if handle { HANDLE / 2.0 } else { 1.0 });
+            let (foot, root) = (foot.intersect(body), root.intersect(body));
             // `.ui-dock-panel__user`: a border between the expanded panel's content and its
             // foot; the collapsed rail keeps the space above the avatar without a line
             // (`[data-compact] { border-block-start: 0 }`).
@@ -404,13 +410,12 @@ impl<'a> DockPanel<'a> {
             let placement = Placement {
                 compact: !docked_expanded,
                 can_expand: !overlay && !collapse_forced,
-                panel: rect,
+                panel: body,
             };
             if menu.show(&foot_ui, self.id, root, placement) {
                 state.expanded = true;
             }
         }
-        let handle = !overlay && !collapse_forced;
         if handle {
             self.handle_ui(ui, rect, &mut state, &mut events, max);
         } else {
@@ -1159,6 +1164,16 @@ fn edge_rect(frame: Rect, position: DockPosition, thickness: f32) -> Rect {
             Rect::from_min_max(pos2(frame.min.x, frame.max.y - thickness), frame.max)
         }
     }
+}
+
+/// `rect` less `width` along the panel's inner edge, toward the main content.
+fn off_edge(mut rect: Rect, position: DockPosition, width: f32) -> Rect {
+    match position {
+        DockPosition::Start => rect.max.x -= width,
+        DockPosition::End => rect.min.x += width,
+        DockPosition::Bottom => rect.min.y += width,
+    }
+    rect
 }
 
 /// The coordinate of the panel's inner edge, toward the main content.
