@@ -73,6 +73,20 @@ fn script(messages: &[ChatMessageData], turn: usize) -> VecDeque<Step> {
             denied,
         });
         return steps;
+    } else if asked.contains("test") || asked.contains("build") {
+        // A long command, to steer while it runs: it goes on and finishes in its own reply.
+        let id = format!("command-{turn}");
+        steps.extend(words("Running the route checks now. "));
+        steps.push_back(tool(
+            &id,
+            "run_command",
+            "check-routes",
+            ChatToolKind::Command,
+        ));
+        steps.extend(pause("Running the route checks…", 70));
+        steps.push_back(result(&id, "12 routes checked, all passing"));
+        steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
+        steps.extend(words("All twelve routes pass their checks."));
     } else if asked.contains("day") || asked.contains("when") {
         let id = format!("card-{turn}");
         steps.extend(words("One question first. "));
@@ -153,7 +167,7 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
     section(
         ui,
         "Assistant chat over a controller",
-        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “fail” fails the reply for Retry; “thanks” earns a reaction. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
+        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note; “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “fail” fails the reply for Retry; “thanks” earns a reaction. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
         |ui| {
             let people = [
                 ChatParticipant::new("me", "Sam Rivera"),

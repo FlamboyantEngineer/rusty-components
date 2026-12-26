@@ -290,7 +290,8 @@ fn take_steers(reply: &mut Reply) {
     }
     let mut notes = VecDeque::new();
     for text in &steers {
-        let note = format!("Steered: **{text}**. I'll take that into account as I go on. ");
+        let text = text.trim_end_matches('.');
+        let note = format!("Steered: **{text}**. I'll take that into account as I go on.\n\n");
         notes.extend(words(&note));
     }
     notes.append(&mut reply.script);
