@@ -228,7 +228,7 @@ Measured with a minimal eframe app (release, stripped, x86-64 Linux; the app wit
 are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
 
 "Crates" counts what a feature alone adds on Linux to the 65 crates of a build without features,
-egui's included; features share crates, and `full` comes to 170.
+egui's included; features share crates, and `full` comes to 171.
 
 | Feature | What it adds | Dependencies | Crates | Size |
 | --- | --- | --- | ---: | --- |
@@ -245,7 +245,7 @@ egui's included; features share crates, and `full` comes to 170.
 | `codes` | QR code, barcode |  | 0 |  |
 | `rich-text` | the rich text editor | canvist, serde_json | 46 |  |
 | `math` | the math preview, with its script, Fraktur, double-struck and bold Greek letters | pulldown-latex | 2 | 54 kB for the letters |
-| `code` | code block, code editor, JSON editing, expression field | regex-lite, serde_json | 6 |  |
+| `code` | code block, code editor, JSON editing, expression field | regex-automata, serde_json | 7 |  |
 | `conversation` | Markdown, chat, comments, composers, message scroller (with `code` and `compare`) | pulldown-cmark, jiff | 11 | Markdown alone 1.0 MB |
 | `time-zones` | the IANA time zone database on every platform, for `data-views` and `conversation` | jiff's bundle | 0 | 0.2 MB once zones are read |
 | `pdf` | the PDF viewer | hayro | 35 |  |

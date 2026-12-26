@@ -4,7 +4,7 @@
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use regex_lite::Regex;
+use regex_automata::meta::Regex;
 use serde_json::Value;
 
 use super::{
@@ -192,9 +192,9 @@ impl JsonSchema {
         /// `maxLength`, in characters.
         #[must_use]
         max_length(length: usize) = Some(length);
-        /// `pattern`: a regular expression in the `regex_lite` crate's syntax (ASCII `\w`, `\d`,
-        /// `\s` and `\b`, no Unicode classes such as `\p{L}`) a string must match somewhere. A
-        /// pattern that is not a valid expression is ignored.
+        /// `pattern`: a regular expression in the `regex` crate's syntax (Unicode classes
+        /// included) a string must match somewhere. A pattern that is not a valid expression is
+        /// ignored.
         #[must_use]
         pattern(pattern: &str) = Regex::new(pattern)
             .ok()
@@ -547,14 +547,14 @@ mod tests {
             problems("\"x\"", &JsonSchema::string().pattern("(")),
             Vec::<(String, String)>::new()
         );
-        // The pattern's classes are ASCII ones, and a Unicode class does not compile.
+        // The pattern's classes are Unicode ones, as in ui-components' `u` patterns.
         assert_eq!(
             problems("\"é\"", &JsonSchema::string().pattern(r"^\w+$")),
-            [pair("\"é\"", "Enter a value in the expected format.")]
+            Vec::<(String, String)>::new()
         );
         assert_eq!(
             problems("\"1\"", &JsonSchema::string().pattern(r"\p{L}")),
-            Vec::<(String, String)>::new()
+            [pair("\"1\"", "Enter a value in the expected format.")]
         );
     }
 

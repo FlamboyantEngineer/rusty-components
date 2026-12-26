@@ -6,7 +6,7 @@ use crate::common::part::{slice_part, str_part};
 use std::{ops::Range, sync::OnceLock};
 
 use egui::{Color32, FontId, Stroke, text::TextFormat};
-use regex_lite::Regex;
+use regex_automata::{Anchored, Input, meta::Regex};
 use rusty_theme::Theme;
 
 mod scan;
@@ -219,48 +219,24 @@ impl Pattern {
     }
 }
 
-/// A caller's pattern, compiled to match only where it starts, with the character before it in
-/// view for `\b` and `(?m)^`: `regex_lite` has no anchored search at an offset, but a search
-/// that begins with `^` stops as soon as nothing can match at its start.
+/// A caller's pattern, matched only where it starts, with the whole code in view for `\b` and
+/// `(?m)^`.
 #[derive(Debug)]
-struct Custom {
-    /// `^(?:pattern)`, at the start of the code.
-    at_start: Regex,
-    /// `^(?s:.)(?:pattern)`, from the character before the offset.
-    after: Regex,
-}
+struct Custom(Regex);
 
 impl Custom {
     fn new(pattern: &str) -> Result<Self, String> {
-        let refused = |error: regex_lite::Error| format!("{pattern}: {error}");
-        Regex::new(pattern).map_err(refused)?;
-        // In verbose mode (`(?x)`) a comment may run to the pattern's end: a line break ends it.
-        let anchored = |prefix: &str| {
-            Regex::new(&format!("{prefix}(?:{pattern})"))
-                .or_else(|_| Regex::new(&format!("{prefix}(?:{pattern}\n)")))
-                .map_err(refused)
-        };
-        Ok(Self {
-            at_start: anchored("^")?,
-            after: anchored("^(?s:.)")?,
-        })
+        Regex::new(pattern)
+            .map(Self)
+            .map_err(|error| format!("{pattern}: {error}"))
     }
 
     /// The end of the match that starts at `offset`, reading no further than `reach`.
     fn end(&self, source: &str, offset: usize, reach: usize) -> Option<usize> {
-        let before = str_part(source, ..offset)
-            .chars()
-            .next_back()
-            .map_or(0, char::len_utf8);
-        let regex = if offset == 0 {
-            &self.at_start
-        } else {
-            &self.after
-        };
-        let from = offset - before;
-        regex
-            .find(str_part(source, from..reach))
-            .map(|found| from + found.end())
+        let input = Input::new(source)
+            .range(offset..reach)
+            .anchored(Anchored::Yes);
+        self.0.find(input).map(|found| found.end())
     }
 }
 
@@ -285,9 +261,8 @@ pub struct CodeSyntax {
 }
 
 impl CodeSyntax {
-    /// Custom rules, each a type and a pattern in the `regex_lite` crate's syntax (ASCII `\w`,
-    /// `\d`, `\s` and `\b`, no Unicode classes), tried in order. A match may be at most 10,000
-    /// bytes long.
+    /// Custom rules, each a type and a pattern in the `regex` crate's syntax (Unicode classes
+    /// included), tried in order. A match may be at most 10,000 bytes long.
     ///
     /// # Errors
     ///
@@ -1053,10 +1028,10 @@ mod tests {
         CodeSyntax::new([("bad", "(")]).expect_err("an unclosed group is refused");
     }
 
-    // RC-CODE-BLOCK-1.4: a custom rule matches only where it starts, seeing the character before
-    // it, in regex-lite's syntax: ASCII classes, no Unicode classes, a verbose comment may end it.
+    // RC-CODE-BLOCK-1.4: a custom rule matches only where it starts, seeing the code before it,
+    // in the regex crate's syntax with its Unicode classes.
     #[test]
-    fn custom_rules_read_regex_lite_syntax() {
+    fn custom_rules_read_regex_syntax() {
         let syntax = CodeSyntax::new([
             ("keyword", r"\bplot\b"),
             ("line", r"(?m)^#\w+"),
@@ -1069,12 +1044,16 @@ mod tests {
             [("go", "start"), ("plot", "keyword"), ("#a", "line")]
                 .map(|(text, kind)| (text.to_owned(), kind.to_owned()))
         );
-        let ascii = CodeSyntax::new([("word", r"\w+")]).expect("compiles");
+        let words = CodeSyntax::new([("word", r"\w+")]).expect("compiles");
         assert_eq!(
-            kinds("éa1", &ascii.tokenize("éa1")),
-            [("a1".to_owned(), "word".to_owned())]
+            kinds("éa1", &words.tokenize("éa1")),
+            [("éa1".to_owned(), "word".to_owned())]
         );
-        CodeSyntax::new([("letter", r"\p{L}")]).expect_err("no Unicode classes");
+        let letters = CodeSyntax::new([("letter", r"\p{L}+")]).expect("Unicode classes compile");
+        assert_eq!(
+            kinds("1Ωé", &letters.tokenize("1Ωé")),
+            [("Ωé".to_owned(), "letter".to_owned())]
+        );
         let verbose = CodeSyntax::new([("x", "(?x) a b # a comment (")]).expect("compiles");
         assert_eq!(
             kinds("ab", &verbose.tokenize("ab")),

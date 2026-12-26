@@ -32,9 +32,13 @@ png = { version = "0.18", optional = true }
 # The picture loader decodes PNG, JPEG, GIF, BMP and WebP pictures.
 image = { version = "0.25", default-features = false, optional = true }
 # A code block's custom syntax rules and a JSON schema's `pattern` are the caller's regular
-# expressions, matched where a token starts; the preset rules are matched by hand. regex-lite has
-# no Unicode tables: its classes are ASCII ones.
-regex-lite = { version = "0.1", optional = true }
+# expressions, with Unicode classes as in ui-components, matched anchored where a token starts; the
+# preset rules are matched by hand.
+# Without the lazy and full DFAs: the patterns are matched anchored, one token at a time.
+regex-automata = { version = "0.4", default-features = false, features = [
+  "std", "syntax", "meta", "nfa-pikevm", "nfa-backtrack", "dfa-onepass", "perf-inline",
+  "perf-literal-substring", "unicode",
+], optional = true }
 # A math preview typesets LaTeX to MathML, as ui-components does with KaTeX.
 pulldown-latex = { version = "0.8", optional = true }
 # Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
@@ -103,7 +107,7 @@ rich-text = ["dep:canvist", "dep:serde_json"]
 # The math preview, typesetting LaTeX, and the letters it styles (54 kB).
 math = ["dep:pulldown-latex", "rusty-theme/math"]
 # Code blocks, the code editor and its JSON editing, and the expression field.
-code = ["dep:regex-lite", "dep:serde_json"]
+code = ["dep:regex-automata", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message
 # scrollers. Chat draws fenced code and tool calls with the code widgets, and a change to a file
 # with the text diff.

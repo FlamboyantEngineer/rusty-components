@@ -29,9 +29,9 @@ caller attributes and hook classes.
   `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml` and `shell` (`sh`, `bash`…); any other
   name leaves the code plain. The presets match ui-components' patterns by hand, with Unicode's
   word characters, decimal digits and white space. `CodeSyntax::new([(type, pattern)])` makes custom
-  ordered rules in regex-lite's syntax (ASCII `\w`, `\d`, `\s` and `\b`, no Unicode classes such
-  as `\p{L}`), each matched only where it starts, with the character before it in view. Lines
-  over 5,000 bytes stay plain, and a custom rule's match is at most 10,000 bytes long. Highlighting
+  ordered rules in the regex crate's syntax (Unicode classes included), each matched only where it
+  starts, with the code before it in view. Lines over 5,000 bytes stay plain, and a custom rule's
+  match is at most 10,000 bytes long. Highlighting
   takes time in proportion to the code's length, and code that grows at its end is read again from
   the line above its end only (from 10,000 bytes before it for `html` and custom rules).
 - **1.5** `line_numbers(true)` numbers the lines, from `first_line_number` (1), in a muted gutter
