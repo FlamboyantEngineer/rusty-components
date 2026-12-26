@@ -6,7 +6,9 @@
   own with `python3 tools/clean-build.py run -p rusty-labs -- <lab>`; `python3 tools/clean-build.py run -p rusty-labs` opens the first one.
   Either way the picker reaches all of them.
 - **1.2** A lab's bar switches the flavor (Reference, shadcn/ui) and the theme (light, dark,
-  system) live. `--theme` and `--flavor` set them at launch. The window's title names the
+  system) live. A window too narrow for the bar's title and controls on one line wraps them onto
+  more, down to 360 px wide, and none lies on another. `--theme` and `--flavor` set them at launch.
+  The window's title names the
   shown lab. On the web so does the browser tab's, and the address follows what is shown
   (`?lab=…&theme=…&flavor=…`, its other parameters kept), so a copied link or a reload opens it.
 - **1.4** The picker is a filterable select field: its labs sit under the groups of
