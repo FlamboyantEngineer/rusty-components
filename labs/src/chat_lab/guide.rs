@@ -46,7 +46,7 @@ minutes = 15
 
 ---
 
-![The seed tray on the bench](bytes://lab-guide-tray.png)
+![The seed tray on the bench](lab-guide-tray.png)
 
 The photo below shows the south beds in late summer."#;
 
@@ -116,17 +116,19 @@ fn photos(pictures: &[Picture]) -> ChatPart {
     })
 }
 
-/// Puts the pictures in the byte loader once.
+/// Puts the pictures in the byte loader once, with the loader that decodes them.
 fn include_pictures(ctx: &Context) {
+    rusty_components::install_picture_loader(ctx);
     let id = Id::unique("lab-guide-pictures");
     if ctx.data(|data| data.get_temp::<bool>(id)).unwrap_or(false) {
         return;
     }
+    // Attachments name a picture by `bytes://`; Markdown, which takes relative and web addresses
+    // only, by its bare key.
     for (key, size, colors) in PICTURES {
-        ctx.include_bytes(
-            format!("bytes://{key}"),
-            Arc::<[u8]>::from(picture(size, colors)),
-        );
+        let bytes = Arc::<[u8]>::from(picture(size, colors));
+        ctx.include_bytes(format!("bytes://{key}"), Arc::clone(&bytes));
+        ctx.include_bytes(key, bytes);
     }
     ctx.data_mut(|data| data.insert_temp(id, true));
 }
