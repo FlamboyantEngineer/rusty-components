@@ -1084,6 +1084,27 @@ fn a_group_counts_the_calls_not_done_apart() {
     }
 }
 
+// RC-CHAT-PARTS-5.2: a call that runs keeps its group running in a message that no longer streams,
+// as in a reply the reader steered, so it never reads as a step not done.
+#[test]
+fn a_running_call_runs_after_the_message_stops_streaming() {
+    let mut harness = harness(host(vec![
+        call(
+            "c1",
+            "run_tests",
+            ChatToolKind::Command,
+            ToolCallStatus::Running,
+        ),
+        ChatPart::text("Steered."),
+    ]));
+    harness.run_steps(3);
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Working\u{2026}"),
+        Some(true)
+    );
+    assert_eq!(harness.query_all_by_label("1 step not done").count(), 0);
+}
+
 // RC-CHAT-PARTS-2.7: a link of a record reference in plain text, and a citation, are reported as
 // a link in Markdown is.
 #[test]
