@@ -3256,6 +3256,7 @@ dependencies = [
  "hayro",
  "image",
  "jiff",
+ "png",
  "pulldown-cmark",
  "pulldown-latex",
  "regex-lite",

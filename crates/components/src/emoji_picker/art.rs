@@ -162,11 +162,12 @@ mod images {
     /// Decodes a bundled PNG.
     #[cfg(feature = "color-emoji")]
     fn decode(bytes: &[u8]) -> Result<ColorImage, LoadError> {
-        let rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-            .map_err(|error| LoadError::Loading(error.to_string()))?
-            .to_rgba8();
-        let size = [rgba.width() as usize, rgba.height() as usize];
-        Ok(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
+        let image = super::super::pixels::decode_png(bytes)
+            .ok_or_else(|| LoadError::Loading("a bundled image does not decode".to_owned()))?;
+        Ok(ColorImage::from_rgba_unmultiplied(
+            [image.width, image.height],
+            &image.pixels,
+        ))
     }
 
     #[cfg(not(feature = "color-emoji"))]
@@ -429,20 +430,14 @@ fn system_bitmap(cluster: &str, px: f32) -> Option<egui::ColorImage> {
 fn twemoji_bitmap(cluster: &str, px: f32, side: f32) -> Option<egui::ColorImage> {
     #[cfg(feature = "color-emoji")]
     {
-        let source =
-            image::load_from_memory_with_format(images::asset(cluster)?, image::ImageFormat::Png)
-                .ok()?
-                .to_rgba8();
-        let em = px.round().max(1.0) as u32;
-        let scaled =
-            image::imageops::resize(&source, em, em, image::imageops::FilterType::Triangle);
-        let side = side as u32;
-        let mut square = image::RgbaImage::new(side, side);
-        let at = i64::from((side - em.min(side)) / 2);
-        image::imageops::overlay(&mut square, &scaled, at, at);
+        let source = super::pixels::decode_png(images::asset(cluster)?)?;
+        let em = px.round().max(1.0) as usize;
+        let scaled = super::pixels::resize(&source, em, em);
+        let side = side as usize;
+        let square = super::pixels::centred_in(&scaled, side, (side - em.min(side)) / 2);
         Some(egui::ColorImage::from_rgba_unmultiplied(
-            [side as usize, side as usize],
-            square.as_raw(),
+            [side, side],
+            &square,
         ))
     }
     #[cfg(not(feature = "color-emoji"))]

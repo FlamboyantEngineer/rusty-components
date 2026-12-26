@@ -235,7 +235,7 @@ egui's included; features share crates, and `full` comes to 174.
 | `geist` (default) | Geist and Geist Mono, installed by `theme::install` |  | 0 | 0.56 MB |
 | `fallback-fonts` (default) | egui's Hack and Ubuntu Light behind Geist, for the glyphs it lacks |  | 1 | 0.7 MB in apps without egui's `default_fonts` |
 | `monochrome-emoji` | egui's emoji fonts, for the monochrome emoji drawing |  | 1 | 0.74 MB |
-| `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, image | 13 | 4.9 MB once emoji are drawn |
+| `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, png | 9 | 4.9 MB once emoji are drawn |
 | `system-emoji` | emoji drawn with the system's color emoji font | fontdb, swash | 9 |  |
 | `picture-loader` | `install_picture_loader`, which decodes the PNG, JPEG, GIF, BMP and WebP pictures of images, avatars and comments; without it the host installs a loader of its own | image | 19 |  |
 | `charts` | the charts, sparklines, heatmap and linked line charts |  | 0 |  |

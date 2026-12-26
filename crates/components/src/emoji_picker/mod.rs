@@ -9,6 +9,11 @@
 
 mod art;
 pub mod catalog;
+#[cfg(any(
+    feature = "color-emoji",
+    all(feature = "system-emoji", not(target_arch = "wasm32"))
+))]
+mod pixels;
 pub mod search;
 #[cfg(feature = "system-emoji")]
 mod system;

@@ -26,9 +26,11 @@ unicode-segmentation = "1"
 jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform", "tz-system", "js"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 # The emoji picker draws the color Twemoji images (graphics CC-BY 4.0, Twitter and contributors),
-# decoded from PNG.
+# decoded from PNG with `png` and scaled by this crate.
 twemoji-assets = { version = "1.5", default-features = false, features = ["png"], optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+png = { version = "0.18", optional = true }
+# The picture loader decodes PNG, JPEG, GIF, BMP and WebP pictures.
+image = { version = "0.25", default-features = false, optional = true }
 # A code block's custom syntax rules and a JSON schema's `pattern` are the caller's regular
 # expressions, matched where a token starts; the preset rules are matched by hand. regex-lite has
 # no Unicode tables: its classes are ASCII ones.
@@ -128,7 +130,7 @@ pdf = ["dep:hayro"]
 pdf-cmaps = ["pdf", "hayro/embed-cmaps"]
 # Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
 # draws the font's monochrome glyphs.
-color-emoji = ["dep:twemoji-assets", "dep:image"]
+color-emoji = ["dep:twemoji-assets", "dep:png"]
 # Draws emoji from the system's color emoji font when there is one, as ui-components does, falling
 # back to the bundled images (`color-emoji`) for an emoji the font lacks.
 system-emoji = ["dep:fontdb", "dep:swash", "dep:web-sys", "dep:wasm-bindgen"]
