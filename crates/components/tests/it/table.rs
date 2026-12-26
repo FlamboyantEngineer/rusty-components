@@ -3058,3 +3058,64 @@ fn a_set_filter_of_many_values_folds_and_searches_them() {
         "as wide as the other filters: {field:?}"
     );
 }
+
+// RC-TABLE-1.5: a marked cell and a marked row take the tone's fill at the reference sheet's tint
+// (`color-mix(in srgb, var(--ref-warning-fill) var(--ref-tint), transparent)`), in every look, and
+// a selected row's fill shows through the cell's.
+#[test]
+fn row_marks_tint_with_the_tones_fill_in_every_look() {
+    use rusty_components::{Flavor, RowMark, Tone};
+    for (flavor, mode) in [
+        (Flavor::Reference, egui::Theme::Light),
+        (Flavor::Reference, egui::Theme::Dark),
+        (Flavor::Shadcn, egui::Theme::Light),
+        (Flavor::Shadcn, egui::Theme::Dark),
+    ] {
+        let mut harness = built_table(fruit(), |table| {
+            table.row_mark(|row| match row.id.as_str() {
+                "apple" => RowMark {
+                    tint: Some(Tone::Warning),
+                    ..RowMark::default()
+                },
+                "date" => RowMark {
+                    last_cell: Some(Tone::Warning),
+                    ..RowMark::default()
+                },
+                _ => RowMark::default(),
+            })
+        });
+        rusty_components::theme::install(&harness.ctx, flavor);
+        harness.ctx.set_theme(mode);
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let tokens = theme.tokens;
+        let gold = tokens.warning_fill.color();
+        let fills = |name: &str| -> Vec<egui::Color32> {
+            let row = harness.rect_of(Role::Row, name).expand(0.5);
+            harness
+                .output()
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill != egui::Color32::TRANSPARENT
+                            && row.contains_rect(rect.rect) =>
+                    {
+                        Some(rect.fill)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            fills("Date"),
+            [gold.gamma_multiply(tokens.tint)],
+            "{flavor:?} {mode:?}: the flagged cell"
+        );
+        assert_eq!(
+            fills("Apple"),
+            [gold.gamma_multiply(tokens.tint_subtle)],
+            "{flavor:?} {mode:?}: the marked row"
+        );
+    }
+}

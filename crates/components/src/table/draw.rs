@@ -2288,7 +2288,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let theme = self.theme;
         let round = self.round(rect);
         if let Some(tone) = fills.tint {
-            let tint = theme.tint(tone.color(&theme), theme.tokens.tint_subtle);
+            // `color-mix(in srgb, var(--ref-success) var(--ref-tint-subtle), transparent)`.
+            let tint = tone.fill(&theme).gamma_multiply(theme.tokens.tint_subtle);
             painter.rect_filled(rect, round, tint);
         }
         if fills.hovered {
@@ -2454,7 +2455,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 ui.painter().rect_filled(
                     cell_rect,
                     self.round(cell_rect),
-                    theme.tint(last.color(&theme), tokens.tint),
+                    // `color-mix(in srgb, var(--ref-warning-fill) var(--ref-tint), transparent)`.
+                    last.fill(&theme).gamma_multiply(tokens.tint),
                 );
             }
             let mut room = 0.0;
