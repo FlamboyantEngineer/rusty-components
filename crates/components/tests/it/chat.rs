@@ -2817,3 +2817,56 @@ fn rc_chat_transcript_1_9_markdown_and_photos_hold_still_while_resized() {
         }
     }
 }
+
+// RC-MESSAGE-COMPOSER-1.5, RC-CHAT-4.8: the composer's files start at its padding, with no room
+// above them, and share one row.
+#[test]
+fn composer_files_start_at_the_padding() {
+    let mut harness = harness(host(conversation(), ChatPreset::Assistant));
+    harness.run_steps(4);
+    // Files the reader attaches to a composer already on screen.
+    harness.state_mut().attachments = (1..=4)
+        .map(|index| {
+            AttachmentData::new(
+                format!("f{index}"),
+                format!("Connector drawing {index}.pdf"),
+                "application/pdf",
+            )
+        })
+        .collect();
+    harness.run_steps(4);
+    let removes: Vec<egui::Rect> = (1..=4)
+        .map(|index| {
+            harness.rect_of(
+                Role::Button,
+                &format!("Remove Connector drawing {index}.pdf"),
+            )
+        })
+        .collect();
+    let outlines = crate::drawing::outlines(&harness.output().shapes);
+    let first = removes[0];
+    // The chip around the first remove button, and the composer's frame around that chip.
+    let smallest_around = |inside: egui::Rect| {
+        outlines
+            .iter()
+            .filter(|outline| outline.contains_rect(inside) && **outline != inside)
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .copied()
+    };
+    let chip = smallest_around(first);
+    let frame = chip.and_then(smallest_around);
+    // `.ui-chat__composer.ui-message-composer { padding: 8px }` inside its 1px border.
+    let above = chip
+        .zip(frame)
+        .map(|(chip, frame)| chip.top() - frame.top());
+    assert!(
+        above.is_some_and(|above| (above - 9.0).abs() < 0.5),
+        "{above:?}: {chip:?} {frame:?}"
+    );
+    assert!(
+        removes
+            .iter()
+            .all(|rect| (rect.top() - removes[0].top()).abs() < 0.5),
+        "one row: {removes:?}"
+    );
+}

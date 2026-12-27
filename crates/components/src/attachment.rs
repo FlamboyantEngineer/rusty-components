@@ -31,6 +31,13 @@ pub(crate) const COMPOSER_FILES: &str = "composer-files";
 /// A chip's whole width (`.ui-attachment { width: 220px }`).
 const CHIP_WIDTH: f32 = 220.0;
 
+/// The narrowest a chip gets in a composer's row (`.ui-message-composer__attachments
+/// .ui-attachment-list__item { flex: 0 1 220px; min-width: 180px }`).
+const MIN_CHIP_WIDTH: f32 = 180.0;
+
+/// The room between the attachments of a list (`.ui-attachment-list { gap: 8px }`).
+const LIST_GAP: f32 = 8.0;
+
 /// The kind of file an attachment is (`data-kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AttachmentKind {
@@ -248,6 +255,8 @@ pub struct Attachment<'a> {
     host_downloads: bool,
     schemes: &'a [String],
     in_row: bool,
+    /// A chip's whole width: narrower in a composer's row of several.
+    chip_width: f32,
     /// The list it stands in, which its id counts from: two lists may show one file.
     list: Option<Id>,
     focus_remove: bool,
@@ -264,6 +273,7 @@ impl<'a> Attachment<'a> {
             host_downloads: false,
             schemes: &[],
             in_row: false,
+            chip_width: CHIP_WIDTH,
             list: None,
             focus_remove: false,
         }
@@ -309,7 +319,7 @@ impl<'a> Attachment<'a> {
         let thumbnail = thumbnail.filter(|uri| failed.as_deref() != Some(*uri));
         let picture = thumbnail.and_then(|uri| self.picture(ui, id, uri));
         // In a wrapping row an attachment without room for its width goes to the next line.
-        let wanted = picture.as_ref().map_or(CHIP_WIDTH, |picture| {
+        let wanted = picture.as_ref().map_or(self.chip_width, |picture| {
             // Its 1px border on each side.
             picture.size.x + 2.0
         });
@@ -367,7 +377,7 @@ impl<'a> Attachment<'a> {
             })
             .show(ui, |ui| {
                 // 220px wide, less the padding and the border.
-                let width = CHIP_WIDTH - 16.0 - 2.0;
+                let width = self.chip_width - 16.0 - 2.0;
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 let name_font = theme.font(tokens.font_size_md, Weight::Medium);
@@ -639,6 +649,24 @@ struct Picture {
     size: Vec2,
 }
 
+/// The width of each chip in a composer's row of `attachments`: the room the pictures leave, shared
+/// out, from 220 down to 180 points. A picture takes the width it drew last frame.
+fn row_chip_width(ctx: &egui::Context, list: Id, attachments: &[AttachmentData], room: f32) -> f32 {
+    let mut pictures = 0.0;
+    let mut chips = 0_u16;
+    for data in attachments {
+        match recall_drawn::<Drawn>(ctx, list.with(("drawn", &data.id))) {
+            Some(drawn) if drawn.thumbnail => pictures += drawn.size.x,
+            Some(_) | None => chips = chips.saturating_add(1),
+        }
+    }
+    if chips == 0 {
+        return CHIP_WIDTH;
+    }
+    let gaps = attachments.len().saturating_sub(1) as f32 * LIST_GAP;
+    ((room - pictures - gaps) / f32::from(chips)).clamp(MIN_CHIP_WIDTH, CHIP_WIDTH)
+}
+
 /// Whether `ui` lies in the attachments of a message composer.
 fn in_composer(ui: &Ui) -> bool {
     ui.stack()
@@ -849,82 +877,100 @@ impl<'a> AttachmentList<'a> {
         let focused = memory.focused.take();
         let focused = focused.and_then(|focused| ids.iter().position(|id| *id == focused));
         let members = crate::common::access::Members::of(ui);
-        let inner = ui.allocate_ui_with_layout(
-            vec2(ui.available_width(), 0.0),
-            egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
-            |ui| {
-                // `.ui-attachment-list { gap: 8px }`.
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                for (index, data) in self.attachments.iter().enumerate() {
-                    let mut attachment = Attachment::new(data)
-                        .previews(true)
-                        .retries(self.retries)
-                        .removes(self.removes)
-                        .host_downloads(self.host_downloads)
-                        .schemes(self.schemes);
-                    attachment.in_row = in_row;
-                    attachment.list = Some(id);
-                    attachment.focus_remove = focus_next.as_ref() == Some(&data.id);
-                    // One out of view is not drawn: it wraps by the width it drew last.
-                    let drawn_id = id.with(("drawn", &data.id));
-                    let last: Option<Drawn> = recall_drawn(ui.ctx(), drawn_id);
-                    let left = ui.available_size_before_wrap().x;
-                    if ui.cursor().min.x > ui.max_rect().left() + 0.5
-                        && last.is_some_and(|last| last.size.x > left)
-                    {
-                        next_row(ui);
-                    }
-                    let shape = shape_of(data);
-                    // Those around the one with the focus stay, so that Tab goes on to them.
-                    let held = attachment.focus_remove
-                        || focused.is_some_and(|focused| focused.abs_diff(index) <= 1);
-                    if self.attachments.len() > WINDOWED
-                        && !held
-                        && let Some(last) = last.filter(|last| last.shape == shape)
-                    {
-                        let rect = Rect::from_min_size(ui.cursor().min, last.size);
-                        if !ui.clip_rect().expand(last.size.y).intersects(rect) {
-                            ui.allocate_space(last.size);
-                            // The viewer pages through every image, in view or not.
-                            if last.thumbnail {
-                                gallery.push(gallery_item(data, schemes, self.host_downloads));
-                            }
-                            continue;
-                        }
-                    }
-                    let shown = attachment.show(ui);
-                    let drawn = Drawn {
-                        shape,
-                        size: shown.response.rect.size(),
-                        thumbnail: shown.thumbnail,
-                    };
-                    keep_drawn(ui.ctx(), drawn_id, drawn);
-                    if crate::focus::inside(ui, Some(shown.response.rect)) {
-                        memory.focused = Some(data.id.clone());
-                    }
-                    if shown.remove.as_ref().is_some_and(Response::has_focus) {
-                        focused_remove = Some(data.id.clone());
-                    }
-                    let events = shown.events;
-                    let mark = |flag: bool, slot: &mut Option<String>| {
-                        if flag {
-                            *slot = Some(data.id.clone());
-                        }
-                    };
-                    mark(events.previewed && shown.thumbnail, &mut out.previewed);
-                    if shown.thumbnail {
-                        gallery.push(gallery_item(data, schemes, self.host_downloads));
-                    }
-                    mark(events.retried, &mut out.retried);
-                    mark(events.removed, &mut out.removed);
-                    mark(events.downloaded, &mut out.downloaded);
+        // RC-ATTACHMENT-2.6: a composer's files stand in one row that scrolls sideways.
+        let one_row = in_composer(ui);
+        let chip_width = if one_row {
+            row_chip_width(ui.ctx(), id, self.attachments, ui.available_width())
+        } else {
+            CHIP_WIDTH
+        };
+        let body = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing = vec2(LIST_GAP, LIST_GAP);
+            for (index, data) in self.attachments.iter().enumerate() {
+                let mut attachment = Attachment::new(data)
+                    .previews(true)
+                    .retries(self.retries)
+                    .removes(self.removes)
+                    .host_downloads(self.host_downloads)
+                    .schemes(self.schemes);
+                attachment.in_row = in_row;
+                attachment.chip_width = chip_width;
+                attachment.list = Some(id);
+                attachment.focus_remove = focus_next.as_ref() == Some(&data.id);
+                // One out of view is not drawn: it wraps by the width it drew last.
+                let drawn_id = id.with(("drawn", &data.id));
+                let last: Option<Drawn> = recall_drawn(ui.ctx(), drawn_id);
+                let left = ui.available_size_before_wrap().x;
+                if !one_row
+                    && ui.cursor().min.x > ui.max_rect().left() + 0.5
+                    && last.is_some_and(|last| last.size.x > left)
+                {
+                    next_row(ui);
                 }
-            },
-        );
+                let shape = shape_of(data);
+                // Those around the one with the focus stay, so that Tab goes on to them.
+                let held = attachment.focus_remove
+                    || focused.is_some_and(|focused| focused.abs_diff(index) <= 1);
+                if self.attachments.len() > WINDOWED
+                    && !held
+                    && let Some(last) = last.filter(|last| last.shape == shape)
+                {
+                    let rect = Rect::from_min_size(ui.cursor().min, last.size);
+                    if !ui.clip_rect().expand(last.size.y).intersects(rect) {
+                        ui.allocate_space(last.size);
+                        // The viewer pages through every image, in view or not.
+                        if last.thumbnail {
+                            gallery.push(gallery_item(data, schemes, self.host_downloads));
+                        }
+                        continue;
+                    }
+                }
+                let shown = attachment.show(ui);
+                let drawn = Drawn {
+                    shape,
+                    size: shown.response.rect.size(),
+                    thumbnail: shown.thumbnail,
+                };
+                keep_drawn(ui.ctx(), drawn_id, drawn);
+                if crate::focus::inside(ui, Some(shown.response.rect)) {
+                    memory.focused = Some(data.id.clone());
+                }
+                if shown.remove.as_ref().is_some_and(Response::has_focus) {
+                    focused_remove = Some(data.id.clone());
+                }
+                let events = shown.events;
+                let mark = |flag: bool, slot: &mut Option<String>| {
+                    if flag {
+                        *slot = Some(data.id.clone());
+                    }
+                };
+                mark(events.previewed && shown.thumbnail, &mut out.previewed);
+                if shown.thumbnail {
+                    gallery.push(gallery_item(data, schemes, self.host_downloads));
+                }
+                mark(events.retried, &mut out.retried);
+                mark(events.removed, &mut out.removed);
+                mark(events.downloaded, &mut out.downloaded);
+            }
+        };
+        let area = if one_row {
+            egui::ScrollArea::horizontal()
+                .id_salt(id.with("row"))
+                .show_revealing(ui, |ui| ui.horizontal_top(body))
+                .inner_rect
+        } else {
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), 0.0),
+                egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
+                body,
+            )
+            .response
+            .rect
+        };
         let label = self
             .label
             .unwrap_or_else(|| strings::ATTACHMENT_LIST.to_owned());
-        let list = ui.interact(inner.response.rect, id.with("list"), Sense::hover());
+        let list = ui.interact(area, id.with("list"), Sense::hover());
         list.describe(&|| WidgetInfo::labeled(Role::List, true, &label));
         members.join(&list);
         memory.ids = ids;
@@ -936,7 +982,6 @@ impl<'a> AttachmentList<'a> {
                 .unwrap_or(0);
             memory.gallery = Some((pressed.clone(), at));
         }
-        let area = inner.response.rect;
         let kept = crate::focus::recover(ui, id, area, None);
         crate::focus::watch_area(ui, area, id);
         // RC-ATTACHMENT-2.2: the viewer ends with its gallery's last image.

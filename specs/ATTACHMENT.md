@@ -68,6 +68,10 @@ fetch), caller attributes and hook classes.
 - **2.5** A list of more than 100 attachments draws only those in view, the one with the focus and
   its neighbours; the others keep last frame's size and are left out of the accessibility tree. Tab
   still walks through every attachment, and the viewer still pages through every image.
+- **2.6** In a message composer's attachments (RC-MESSAGE-COMPOSER-1.5) a list keeps its
+  attachments in one row: its chips share the room its pictures leave, from 220 down to 180 points
+  wide, cutting their names and sizes short, and past that the row scrolls sideways instead of
+  wrapping, showing the control that takes focus.
 
 ## RC-ATTACHMENT-3 Composed attachments
 

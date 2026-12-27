@@ -686,8 +686,11 @@ impl<'a> MessageComposer<'a> {
         }
         if let Some(attachments) = self.attachments.take() {
             let slot = egui::UiStackInfo::default().with_tag(crate::attachment::COMPOSER_FILES);
+            // Tops aligned, as a flex row's items start: a centred row set its first line half
+            // a row below the top (RC-MESSAGE-COMPOSER-1.5).
+            let row = Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
             inner.scope_builder(UiBuilder::new().ui_stack_info(slot), |ui| {
-                ui.horizontal_wrapped(|ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 0.0), row, |ui| {
                     ui.spacing_mut().item_spacing = vec2(GAP, GAP);
                     attachments(ui);
                 });

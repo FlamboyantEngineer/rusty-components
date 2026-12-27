@@ -210,6 +210,27 @@ pub(crate) fn rings_in(shapes: &[ClippedShape], color: Color32) -> Vec<(Rect, f3
         .collect()
 }
 
+/// Every stroked rectangle painted, in any color, also those inside a list of shapes.
+#[cfg(feature = "conversation")]
+pub(crate) fn outlines(shapes: &[ClippedShape]) -> Vec<Rect> {
+    fn walk(shape: &Shape, out: &mut Vec<Rect>) {
+        if let Shape::Vec(inner) = shape {
+            for shape in inner {
+                walk(shape, out);
+            }
+        } else if let Shape::Rect(rect) = shape
+            && rect.stroke.width > 0.0
+        {
+            out.push(rect.rect);
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
 /// Where the first run of `text` was painted in the last frame.
 #[track_caller]
 pub(crate) fn assert_painted<S>(harness: &Harness<'_, S>, text: &str) -> Rect {

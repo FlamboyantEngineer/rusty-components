@@ -709,3 +709,78 @@ fn a_row_of_attachments_scrolls_to_its_end() {
     }
     assert!(end(&narrow) <= 150.0, "{}", end(&narrow));
 }
+
+/// A message composer `width` wide holding `count` PDFs as a list, and its frame's color.
+#[cfg(feature = "conversation")]
+fn composer_with_files(width: f32, count: usize) -> Harness<'static, ()> {
+    let files: Vec<AttachmentData> = (0..count)
+        .map(|index| pdf(&index.to_string(), &format!("Wiring diagram {index}.pdf")))
+        .collect();
+    Harness::builder()
+        .with_size(egui::vec2(width + 40.0, 400.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ = rusty_components::MessageComposer::new("composer")
+                .width(width)
+                .attachments(|ui| {
+                    let _ = AttachmentList::new(&files).removes(true).show(ui);
+                })
+                .show(ui);
+        })
+}
+
+// RC-ATTACHMENT-2.6, RC-MESSAGE-COMPOSER-1.5: a composer's files share one row, their chips
+// narrowing from 220 to 180 points, and past that the row scrolls sideways instead of wrapping;
+// the first row starts at the composer's padding.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_composers_files_share_one_row() {
+    let remove = |harness: &Harness<'_, ()>, index: usize| {
+        harness.rect_of(Role::Button, &format!("Remove Wiring diagram {index}.pdf"))
+    };
+    // Two chips in a 420-point composer: 406 points inside, 199 each.
+    let mut two = composer_with_files(420.0, 2);
+    two.run_steps(4);
+    let (first, second) = (remove(&two, 0), remove(&two, 1));
+    assert_eq!(first.top(), second.top(), "one row");
+    assert!(
+        (second.left() - first.left() - (199.0 + 8.0)).abs() < 0.5,
+        "{first:?} {second:?}"
+    );
+    let border = rusty_theme::Theme::of_ctx(&two.ctx).border();
+    let chip = crate::drawing::rings_in(&two.output().shapes, border)[0].0;
+    // The composer's frame is the widest outline drawn.
+    let composer = crate::drawing::outlines(&two.output().shapes)
+        .into_iter()
+        .fold(egui::Rect::NOTHING, |widest, rect| {
+            if rect.width() > widest.width() {
+                rect
+            } else {
+                widest
+            }
+        });
+    assert_eq!(chip.top() - composer.top(), 7.0, "{composer:?} {chip:?}");
+
+    // Five at 180 points are wider than the composer: one row, the last ones out of view.
+    let mut five = composer_with_files(420.0, 5);
+    five.run_steps(4);
+    let tops: Vec<f32> = (0..5).map(|index| remove(&five, index).top()).collect();
+    assert!(
+        tops.iter().all(|top| (top - tops[0]).abs() < 0.5),
+        "{tops:?}"
+    );
+    assert!(
+        (remove(&five, 1).left() - remove(&five, 0).left() - 188.0).abs() < 0.5,
+        "180-point chips"
+    );
+    let row_end = five
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.stroke.color == border))
+        .map(|clipped| (clipped.shape.visual_bounding_rect().right(), clipped.clip_rect.right()))
+        .fold((0.0_f32, f32::INFINITY), |(end, clip), (right, edge)| {
+            (end.max(right), clip.min(edge))
+        });
+    assert!(row_end.0 > 420.0 && row_end.1 <= 430.0, "{row_end:?}");
+}
