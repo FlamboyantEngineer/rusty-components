@@ -122,12 +122,19 @@ impl ChatController {
         }
     }
 
+    /// A steer goes into the running reply now rather than waiting in the queue.
+    fn delivers_steers(&self) -> bool {
+        self.run
+            .as_ref()
+            .is_some_and(|run| run.shared.takes_steers())
+    }
+
     /// Sends the reader's message at once without stopping anything (RC-CHAT-CONTROLLER-1.9):
     /// into the running reply when its host takes steers, else first in the queue, which goes
     /// out as soon as the reply ends; with no reply running, it goes out now.
     fn steer_with(&mut self, outgoing: ChatQueuedMessage) {
         match &self.run {
-            Some(run) if run.shared.takes_steers() => self.insert_steer(outgoing),
+            Some(_) if self.delivers_steers() => self.insert_steer(outgoing),
             Some(_) => self.queue.insert(0, outgoing),
             None => {
                 self.dismiss_waiting();
@@ -141,25 +148,66 @@ impl ChatController {
     /// Sends the reader's message at once, ahead of the queue, as a steer: the running reply goes
     /// on (`sendNow`, RC-CHAT-CONTROLLER-1.5, RC-CHAT-CONTROLLER-1.9).
     pub fn send_now(&mut self, message: ChatOutgoingMessage, options: ChatSendOptions) {
+        let Ok(()) = self.try_send_now(message, options, |_| Ok::<_, std::convert::Infallible>(()));
+    }
+
+    /// Like [`Self::send_now`], with a chance to prepare the exact message (including completed
+    /// uploads) before it goes into a running reply whose host takes steers.
+    /// An idle send, a steer that waits in the queue or a blank message that would be dropped
+    /// needs no preparation (RC-CHAT-CONTROLLER-1.10).
+    ///
+    /// # Errors
+    /// Returns the error from `prepare` and keeps the message first in the queue, where a steer
+    /// the reply cannot take waits.
+    pub fn try_send_now<E>(
+        &mut self,
+        message: ChatOutgoingMessage,
+        options: ChatSendOptions,
+        prepare: impl FnOnce(&ChatQueuedMessage) -> Result<(), E>,
+    ) -> Result<(), E> {
         self.drain();
         if let Some(outgoing) = self.take_outgoing(message, options) {
+            if self.delivers_steers()
+                && let Err(error) = prepare(&outgoing)
+            {
+                self.queue.insert(0, outgoing);
+                return Err(error);
+            }
             self.steer_with(outgoing);
         }
+        Ok(())
     }
 
     /// Takes the queued message `id` out of the queue and steers with it as
     /// [`ChatController::send_now`] does; the message the reader edits does not steer
     /// (RC-CHAT-CONTROLLER-1.5).
     pub fn steer(&mut self, id: &str) {
+        let Ok(()) = self.try_steer(id, |_| Ok::<_, std::convert::Infallible>(()));
+    }
+
+    /// Like [`Self::steer`], preparing the selected message before it goes into a running reply
+    /// whose host takes steers. Missing or edited rows are left alone (RC-CHAT-CONTROLLER-1.10).
+    ///
+    /// # Errors
+    /// Returns the error from `prepare` and keeps the message in place with its files.
+    pub fn try_steer<E>(
+        &mut self,
+        id: &str,
+        prepare: impl FnOnce(&ChatQueuedMessage) -> Result<(), E>,
+    ) -> Result<(), E> {
         self.drain();
         if self.editing_queued.as_deref() == Some(id) {
-            return;
+            return Ok(());
         }
-        let Some(at) = self.queue.iter().position(|message| message.id == id) else {
-            return;
+        let Some((at, row)) = self.queue.iter().enumerate().find(|(_, row)| row.id == id) else {
+            return Ok(());
         };
+        if self.delivers_steers() {
+            prepare(row)?;
+        }
         let outgoing = self.queue.remove(at);
         self.steer_with(outgoing);
+        Ok(())
     }
 
     /// Stops the running reply, keeping what it streamed (RC-CHAT-CONTROLLER-1.3).

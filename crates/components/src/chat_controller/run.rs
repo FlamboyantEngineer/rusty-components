@@ -469,12 +469,49 @@ impl ChatController {
         {
             run.awaited.remove(&target.part_id);
             run.shared.resolve(&target.part_id, response);
+        } else if continues
+            && matches!(response, ChatReaderResponse::Question { .. })
+            && self
+                .run
+                .as_ref()
+                .is_some_and(|run| run.holds(&message_id) && run.shared.takes_steers())
+        {
+            self.steer_answer(&message_id, &target.part_id);
         } else if continues {
             self.continuations
                 .insert(&message_id, target.part_id.clone());
             if self.run.is_none() {
                 self.settle(&message_id, true);
             }
+        }
+    }
+
+    /// Hands the reader's response to a question card in the running reply to the host's steer
+    /// handler at once, so the reply goes on with it (RC-CHAT-CONTROLLER-2.6): a steer by the
+    /// reader that quotes the reply and carries the card as answered or dismissed. It joins no
+    /// transcript, where the card already shows the answer, and the reply does not split; once
+    /// delivered, nothing continues the reply for it.
+    fn steer_answer(&mut self, message_id: &str, part_id: &str) {
+        let Some(card) = self
+            .index_of(message_id)
+            .and_then(|index| self.messages.get(index))
+            .and_then(|message| message.parts.iter().find(|part| part.id() == Some(part_id)))
+            .cloned()
+        else {
+            return;
+        };
+        let id = self.new_id();
+        let mut answer = ChatMessageData::new(
+            id,
+            Some(&self.current_user),
+            self.now().to_string(),
+            vec![card],
+        );
+        answer.steer = true;
+        answer.reply_to = Some(message_id.to_owned());
+        if let Some(run) = self.run.as_ref() {
+            let shared = Arc::clone(&run.shared);
+            shared.steer(&answer);
         }
     }
 

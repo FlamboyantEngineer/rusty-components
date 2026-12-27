@@ -78,6 +78,30 @@ fn chosen(harness: &Harness<'_, Host>, role: Role, label: &str) -> Option<Toggle
     harness.toggled(role, label)
 }
 
+#[test]
+fn rc_chat_question_1_5_pressing_the_label_selects_its_row() {
+    let mut harness = harness(loaves(), true);
+    harness.run_steps(3);
+    let row = harness.rect_of(Role::RadioButton, "Spelt");
+    // Press on the word itself, well away from both the centre and the mark.
+    let pos = row.left_center() + egui::vec2(20.0, 0.0);
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.run_steps(2);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(2);
+    }
+    assert_eq!(
+        chosen(&harness, Role::RadioButton, "Spelt"),
+        Some(Toggled::True)
+    );
+}
+
 // RC-CHAT-QUESTION-1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 3.4: the card is named by its first question;
 // one question shows at a time under tabs and a counter; Next waits for an answer; Submit sends
 // one answer per question.

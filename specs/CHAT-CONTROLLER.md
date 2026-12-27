@@ -87,6 +87,13 @@ and the stream adapter examples of UIC-CHAT-15.2.
   ends, the earlier replies stay complete; a stop or a failure cancels their unfinished calls
   and shows on the current reply. Without a handler, the steer waits first in the queue and goes
   out as soon as the reply finishes. The handler ends with the run.
+- **1.10** Preparing a steer: `try_send_now` and `try_steer` let the host prepare the exact
+  message once before it goes into a running reply whose host takes steers, including completed
+  files (3.2), even without text. On success 1.9 applies. On error the host gets the reason, a
+  new message waits first in the queue, as a steer the reply cannot take does, and a queued one
+  keeps its place. Nothing reaches the handler or transcript until sent. An idle send, a steer
+  without a handler (it waits in the queue and goes out as the next turn), an ignored blank, a
+  missing row or the row being edited skips preparation.
 
 ## RC-CHAT-CONTROLLER-2 Reader responses
 
@@ -114,6 +121,12 @@ and the stream adapter examples of UIC-CHAT-15.2.
   denies the approval requests waiting in the controller's reply, without continuing it, and
   cancels its unfinished calls.
 - **2.5** `is_awaiting_reader(part)` tells whether a part waits for the reader (UIC-CHAT-13.5).
+- **2.6** Answers steer (UIC-CHAT-13.6): answering or dismissing a question card that does not
+  await, in the running reply whose host takes steers (1.9), records the response on the card
+  and hands the steer handler a message at once: by the reader, `steer: true`, `reply_to` the
+  reply holding the card, its one part the card as answered or dismissed. That message joins no
+  transcript, where the card shows the answer, the reply does not split, and nothing continues
+  the reply for the answer once it ends. Without a handler, or for an approval, 2.2 applies.
 
 ## RC-CHAT-CONTROLLER-3 Files and integration
 
