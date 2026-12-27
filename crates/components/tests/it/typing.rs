@@ -6,9 +6,10 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, CodeEditor, Combobox, Command, CommandEntry, CommandPalette, DateTimeField, Decimal,
     ExpressionField, InlineEdit, InlineTextField, InputGroup, MaskedTextField, NumberField,
-    PickerOption, RichTextDocument, RichTextEditor, SearchField, SelectField, TagsInput, TextField,
-    Textarea,
+    PickerOption, SearchField, SelectField, TagsInput, TextField, Textarea,
 };
+#[cfg(feature = "rich-text")]
+use rusty_components::{RichTextDocument, RichTextEditor};
 
 use super::support::{Drive as _, calendar_button, key_event, preedit};
 
@@ -489,11 +490,13 @@ fn choosing_another_record_commits_the_draft_to_the_first() {
 /// Two records of a document and a date, and the commits with the record shown at that time.
 struct Pages {
     shown: usize,
+    #[cfg(feature = "rich-text")]
     documents: [RichTextDocument; 2],
     dates: [Option<String>; 2],
     commits: Vec<(usize, String)>,
 }
 
+#[cfg(feature = "rich-text")]
 fn document(text: &str) -> RichTextDocument {
     let read = RichTextDocument::from_json(serde_json::json!({
         "type": "doc",
@@ -504,6 +507,7 @@ fn document(text: &str) -> RichTextDocument {
     document
 }
 
+#[cfg(feature = "rich-text")]
 fn text_of(document: &RichTextDocument) -> String {
     let json = document.json();
     let text = json.pointer("/content/0/content/0/text");
@@ -524,6 +528,7 @@ fn start(form: impl Fn(&mut egui::Ui, &mut Pages) + 'static) -> Harness<'static,
         },
         Pages {
             shown: 0,
+            #[cfg(feature = "rich-text")]
             documents: ["alpha", "beta"].map(document),
             dates: ["2026-03-05", "2026-04-06"].map(|date| Some(date.to_owned())),
             commits: Vec::new(),
@@ -539,6 +544,7 @@ fn choose(harness: &mut Harness<'_, Pages>) {
 }
 
 // RC-FIELD-6.4: a document commits to the record it was edited in.
+#[cfg(feature = "rich-text")]
 #[test]
 fn choosing_another_record_commits_the_document_to_the_first() {
     let mut harness = start(|ui, state| {
