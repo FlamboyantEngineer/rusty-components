@@ -91,17 +91,38 @@ pub(crate) fn last_words(messages: &[ChatMessageData]) -> String {
         .unwrap_or_default()
 }
 
-/// Describe the reader's note even when they steer with a file alone.
+/// The reader's note as the agent reads it: its text, the names of its files and the options
+/// an answered card chose, so a steer with a file or an answer alone still says something.
 fn message_text(message: &ChatMessageData) -> String {
-    let mut parts = Vec::new();
+    let mut words = Vec::new();
     for part in &message.parts {
-        if let ChatPart::Files(files) = part {
-            parts.extend(files.attachments.iter().map(|file| file.name.as_str()));
-        } else if let ChatPart::Text(text) = part {
-            parts.push(text.text.trim());
+        match part {
+            ChatPart::Text(text) => words.push(text.text.trim()),
+            ChatPart::Files(files) => {
+                words.extend(files.attachments.iter().map(|file| file.name.as_str()));
+            }
+            ChatPart::Question(card) => {
+                for answer in &card.answers {
+                    let options = card
+                        .questions
+                        .iter()
+                        .filter(|item| item.id == answer.question_id)
+                        .flat_map(|item| &item.options)
+                        .filter(|option| answer.option_ids.contains(&option.id));
+                    words.extend(options.map(|option| option.label.as_str()));
+                    words.extend(answer.other_text.as_deref());
+                }
+            }
+            ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => {}
         }
     }
-    parts.join(" ")
+    words.join(" ")
 }
 
 /// The reader's steers a reply took while it ran, by text, as the host's agent reads them.
@@ -178,7 +199,13 @@ impl ScriptedAgent {
                 let inbox = Arc::clone(&steers);
                 context.on_steer(move |message| {
                     let mut inbox = inbox.lock().unwrap_or_else(PoisonError::into_inner);
-                    inbox.push(message_text(message));
+                    // A dismissed card says nothing to note.
+                    let text = message_text(message);
+                    inbox.push(if text.is_empty() {
+                        "No answer".to_owned()
+                    } else {
+                        text
+                    });
                 });
             }
             let mut service = sends.borrow_mut();
