@@ -697,8 +697,19 @@ fn links_of_the_hosts_own_are_reported() {
     }
 }
 
+// RC-CHAT-PARTS-2.5: the message keeps the formula as text without a math renderer.
+#[cfg(not(feature = "math"))]
+#[test]
+fn a_formula_stays_readable_without_math() {
+    let mut harness = harness(host(vec![ChatPart::text("see $x^2$ here")]));
+    harness.run();
+    harness.get_by_label_contains("$x^2$");
+    assert_eq!(harness.query_all_by_role(Role::Math).count(), 0);
+}
+
 // RC-MATH-PREVIEW-1.4, RC-CHAT-PARTS-2.5: math that grows by its macros is typeset over several
 // passes, its source showing until its turn.
+#[cfg(feature = "math")]
 #[test]
 fn a_message_of_heavy_math_typesets_over_passes() {
     let formula = format!(
@@ -719,6 +730,7 @@ fn a_message_of_heavy_math_typesets_over_passes() {
 }
 
 // RC-MATH-PREVIEW-1.6: a negative space never draws inline math outside its message.
+#[cfg(feature = "math")]
 #[test]
 #[expect(
     clippy::wildcard_enum_match_arm,
