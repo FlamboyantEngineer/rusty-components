@@ -212,8 +212,9 @@ impl ChatController {
 
     /// Stops the running reply, keeping what it streamed (RC-CHAT-CONTROLLER-1.3).
     pub fn stop(&mut self) {
-        self.drain();
         if let Some(serial) = self.run_serial() {
+            // A pending Finish can start the next queued turn during the drain.
+            self.drain();
             self.end_run(serial, &ChatReplyOutcome::Cancelled);
         }
     }

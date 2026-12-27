@@ -215,11 +215,17 @@ impl ChatController {
         }
         let index = route(&self.messages, run, event);
         let request = reply::event_request(event);
-        if request.is_some()
+        if let ChatStreamEvent::ToolResult { id, .. } = event
+            && run.awaited.get(id) == Some(&ResponseKind::Approval)
+        {
+            return Err(());
+        }
+        if let Some(details) = request
             && !reply::register_request(
                 &mut self.requests,
                 index.and_then(|index| self.messages.get(index)),
-                event,
+                run.earlier.iter().chain([&run.reply_id]),
+                details,
             )
         {
             return Err(());
@@ -230,24 +236,22 @@ impl ChatController {
             return Ok(());
         };
         let allowed = self.held_allowed.as_deref().unwrap_or(&self.own_allowed);
-        if let ChatStreamEvent::ToolCall(call) = event {
-            // A host's or the stream's change to a requested call is refused whole.
+        if let ChatStreamEvent::ToolCall(call) = event
+            && let Some(original) = self
+                .requests
+                .get(&reply.id)
+                .and_then(|known| known.get(&call.id))
+                .and_then(Option::as_ref)
+        {
+            // Only a previously requested call needs a copy to check against its saved inputs.
             let mut next = reply.clone();
             with_context(allowed, &run.starts, now, |context| {
                 reduce_chat_stream(&mut next, event, context)
             })
             .map_err(|_changed_approved_call| ())?;
-            let original = self
-                .requests
-                .get(&reply.id)
-                .and_then(|known| known.get(&call.id))
-                .and_then(Option::as_ref);
-            if let Some(original) = original {
-                let mut calls = next.parts.iter().filter_map(ChatPart::as_tool_call);
-                let same = calls.any(|next| next.id == call.id && original.same_as(next));
-                if !same {
-                    return Err(());
-                }
+            let mut calls = next.parts.iter().filter_map(ChatPart::as_tool_call);
+            if !calls.any(|next| next.id == call.id && original.same_as(next)) {
+                return Err(());
             }
             *reply = next;
             return Ok(());
@@ -258,10 +262,6 @@ impl ChatController {
         .map_err(|_changed_approved_call| ())?;
         if let Some((id, awaits, kind)) = request {
             self.note_request(index, id, awaits, kind);
-        } else if let ChatStreamEvent::ToolResult { id, .. } = event
-            && run.awaited.get(id) == Some(&ResponseKind::Approval)
-        {
-            return Err(());
         }
         Ok(())
     }

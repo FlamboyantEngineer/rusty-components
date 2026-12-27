@@ -253,6 +253,20 @@ fn rc_chat_controller_1_3_stop_keeps_the_text_and_fires_the_signal() {
 }
 
 #[test]
+fn rc_chat_controller_1_3_stop_cannot_cancel_a_queued_successor() {
+    let mut f = Fixture::new();
+    f.send("First");
+    f.send("Second");
+    f.stream(0).emit(ChatStreamEvent::Finish);
+    f.controller.stop();
+    assert_eq!(f.controller.messages()[1].status, ChatStatus::Complete);
+    assert!(!f.stream(1).is_stopped());
+    assert!(f.controller.is_pending());
+    f.emit(1, [delta("Second answer"), ChatStreamEvent::Finish]);
+    assert_eq!(text_of(f.last()), "Second answer");
+}
+
+#[test]
 fn rc_chat_controller_1_4_errors_and_retry_in_place() {
     let mut f = Fixture::new();
     f.send("Hello");
@@ -819,6 +833,50 @@ fn rc_chat_controller_2_1_a_repeated_request_fails_the_run() {
     f.emit(0, [question("card", false), question("card", false)]);
     assert_eq!(f.last().status, ChatStatus::Error);
     assert!(f.stream(0).is_stopped());
+}
+
+#[test]
+fn rc_chat_controller_2_1_a_steer_does_not_free_a_waiter_id() {
+    let mut f = Fixture::new();
+    f.send("Go");
+    let _steers = take_steers(&f.stream(0));
+    f.emit(0, [call("c1", "save"), approval("c1", true)]);
+    let waiter = f.stream(0).wait_for("c1");
+    f.controller
+        .send_now(outgoing("One more thing"), ChatSendOptions::default());
+    f.emit(0, [question("c1", true)]);
+    assert_eq!(f.last().status, ChatStatus::Error);
+    assert_eq!(waiter.try_take(), Some(Err(ChatReplyEnded)));
+    assert!(f.last().parts.is_empty());
+
+    f.send("Start again");
+    f.emit(1, [question("c1", true)]);
+    assert!(f.last().parts.iter().any(is_awaiting_reader));
+}
+
+#[test]
+fn rc_chat_controller_2_1_a_premature_result_cannot_complete_an_unapproved_call() {
+    let mut f = Fixture::new();
+    f.send("Save");
+    f.emit(
+        0,
+        [
+            call("c1", "save"),
+            approval("c1", true),
+            ChatStreamEvent::ToolResult {
+                id: "c1".to_owned(),
+                result: Some("Saved".to_owned()),
+                error: None,
+                duration_ms: None,
+            },
+        ],
+    );
+    assert_eq!(f.last().status, ChatStatus::Error);
+    assert_eq!(call_status(f.last(), "c1"), ToolCallStatus::Cancelled);
+    assert!(matches!(
+        &f.last().parts[0],
+        ChatPart::ToolCall(tool) if tool.call.result.is_none()
+    ));
 }
 
 #[test]
