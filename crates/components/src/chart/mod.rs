@@ -8,6 +8,7 @@
 //! tone's color.
 
 mod bar;
+mod color_legend;
 mod donut;
 mod event;
 pub(crate) use crate::format;
@@ -28,6 +29,7 @@ use rusty_theme::Theme;
 use crate::Tone;
 pub use crate::date::Date;
 pub use bar::{BarChart, BarLayout, BarOrientation, BarSeries};
+pub use color_legend::ColorLegend;
 pub use donut::{DonutChart, DonutSegment};
 pub use event::{ChartEvent, EventChart};
 pub use frame::{ChartResponse, ValueRef};

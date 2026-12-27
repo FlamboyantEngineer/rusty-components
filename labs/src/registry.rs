@@ -416,6 +416,9 @@ labs! {
     Chart "chart" "Chart" ChartsAndDiagrams chart_labs::chart(ui, &mut state.chart),
         "Bar, line, donut and scatter charts: legends, tooltips, keyboard values, references and a table view.";
 
+    ColorLegend "color-legend" "Color legend" ChartsAndDiagrams chart_labs::color_legend(ui),
+        "Continuous color ramps with labeled ticks and swatches for exceptional values.";
+
     CalendarHeatmap "calendar-heatmap" "Calendar heatmap" ChartsAndDiagrams chart_labs::heatmap(ui, &mut state.chart),
         "Daily values as shaded squares, a week per column.";
 

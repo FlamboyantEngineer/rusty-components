@@ -612,3 +612,89 @@ fn linked(ui: &mut Ui, state: &mut ChartState, layout: LinkedLayout) {
         log_change(ui, format!("{name}: cursors {}", cursors.join(", ")));
     }
 }
+
+/// Continuous keys in two orientations, with all labels and colors supplied here.
+pub fn color_legend(ui: &mut Ui) {
+    use rusty_components::{ColorLegend, series_color, theme::Theme};
+    let theme = Theme::of(ui);
+    let color = |slot| series_color(&theme, slot, None);
+    let warm = [(0.0, color(2)), (0.5, color(3)), (1.0, color(4))];
+    let split = [(0.0, color(1)), (0.5, theme.border()), (1.0, color(4))];
+    let looped = [
+        (0.0, color(5)),
+        (0.25, color(7)),
+        (0.5, color(3)),
+        (0.75, color(2)),
+        (1.0, color(5)),
+    ];
+    section(
+        ui,
+        "Vertical",
+        "Coordinates and formatted ticks come from the data. Hover to read every label.",
+        |ui| {
+            row(ui, |ui| {
+                ui.set_row_height(200.0);
+                ui.add(
+                    ColorLegend::new("Room", warm)
+                        .unit("°C")
+                        .ticks([
+                            (0.0, "15"),
+                            (0.25, "20"),
+                            (0.5, "25"),
+                            (0.75, "30"),
+                            (1.0, "35"),
+                        ])
+                        .swatch("Below 15", color(2))
+                        .swatch("Above 35", color(4))
+                        .swatch("Missing", theme.muted()),
+                );
+                ui.add(
+                    ColorLegend::new("Signal", split)
+                        .unit("mV")
+                        .ticks([
+                            (0.0, "−2"),
+                            (0.25, "−1"),
+                            (0.5, "0"),
+                            (0.75, "+1"),
+                            (1.0, "+2"),
+                        ])
+                        .lines([0.25, 0.5, 0.75]),
+                );
+                ui.add(ColorLegend::new("Frequency", warm).unit("Hz").ticks([
+                    (0.0, "1"),
+                    (1.0 / 3.0, "10"),
+                    (2.0 / 3.0, "100"),
+                    (1.0, "1,000"),
+                ]));
+                ui.add(ColorLegend::new("Phase", looped).unit("°").ticks([
+                    (0.0, "0"),
+                    (0.25, "90"),
+                    (0.5, "180"),
+                    (0.75, "270"),
+                    (1.0, "360"),
+                ]));
+                ui.add(ColorLegend::new("Empty", []).size(90.0, 200.0));
+            });
+        },
+    );
+    section(
+        ui,
+        "Horizontal",
+        "The ends keep their labels as space shrinks.",
+        |ui| {
+            let ticks = (0..=12).map(|i| (f32::from(i) / 12.0, (i - 6_i16).to_string()));
+            row(ui, |ui| {
+                ui.set_row_height(66.0);
+                for width in [360.0, 130.0] {
+                    ui.add(
+                        ColorLegend::new("Offset", split)
+                            .unit("mV")
+                            .ticks(ticks.clone())
+                            .horizontal()
+                            .size(width, 66.0),
+                    );
+                }
+            });
+        },
+    );
+}
