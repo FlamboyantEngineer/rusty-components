@@ -407,6 +407,11 @@ class CleanBuild(unittest.TestCase):
         self.assertTrue(any("full,persistence" in stage and "--tests" in stage
                             for stage in self.m.batch("lint")))
 
+    def test_lint_checks_native_screen_reader(self):
+        self.seed_features()
+        self.assertTrue(any("rusty-labs" in stage and "a11y" in stage and "--target" not in stage
+                            for stage in self.m.batch("lint")))
+
     def seed_features(self):
         self.seed(self.root / "crates/components/Cargo.toml",
                   '[features]\ndefault = ["fonts"]\nfull = ["charts", "pdf", "fonts"]\n'

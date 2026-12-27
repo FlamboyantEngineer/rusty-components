@@ -1,0 +1,16 @@
+[package]
+name = "accesskit_unix"
+version = "0.24.2"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Match the runtime features requested by accesskit_winit. Keep the implementation
+# on crates.io so cargo-deny audits it and Cargo.lock records its checksum.
+[features]
+default = ["async-io"]
+async-io = ["nexaccess-unix/async-io"]
+tokio = ["nexaccess-unix/tokio"]
+
+[dependencies]
+nexaccess-unix = { version = "=0.3.11", default-features = false }

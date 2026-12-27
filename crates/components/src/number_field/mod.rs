@@ -728,7 +728,7 @@ fn describe_number(
     rules: &Rules,
     editable: bool,
 ) {
-    let told = |value: Decimal| value.to_string().parse::<f64>().ok();
+    let told = |value: Decimal| Some(value.to_f64()).filter(|n| n.is_finite());
     if let Some(value) = value.and_then(told) {
         node.set_numeric_value(value);
     }

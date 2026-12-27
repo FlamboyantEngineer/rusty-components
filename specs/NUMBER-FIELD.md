@@ -15,11 +15,12 @@ and glyphs of the caller's own on the step buttons (3.6).
 
 ## RC-NUMBER-FIELD-1 Contract
 
-- **1.1** `Decimal` is exact (`units / 10^scale` in an `i128`, at most 36 digits), never a float:
-  `9007199254740993` and `0.1 + 0.2 = 0.3` stay exact. It parses plain decimal text
+- **1.1** `Decimal` keeps exact integer units divided by `10^scale`. Both `9007199254740993` and
+  `0.1 + 0.2 = 0.3` stay exact. It parses up to 36 digits of plain decimal text
   (`[+-]digits[.digits]`, `.5`, `7.`) and writes its canonical text: no exponent, no leading or
   trailing zeros, no `-0`. Decimals that spell the same number are equal. `from_scaled` and
-  `to_scaled` convert to and from scaled integers without rounding.
+  `to_scaled` convert to and from scaled integers without rounding. `from_scaled` accepts any
+  `i128` units and `u32` scale. Zero has no fraction digits and converts to zero at every scale.
 - **1.2** The field keeps its draft in egui memory under its id (the label, or `id_salt`), so
   any number of fields keep their own drafts across frames.
 - **1.3** The control is one frame as tall as a control of its size: the field fill and border
@@ -74,12 +75,17 @@ and glyphs of the caller's own on the step buttons (3.6).
   the grid stops at the last grid value inside it. With a `scale` it settles only on values that
   fit it: grid values with more fraction digits are passed over (`0`, `0.5`, `1` for a step of
   0.25 at scale 1), and without a step the bounds move inside the range onto the scale.
+  When the origin fits, the field can skip any number of intermediate steps. For example, a
+  step of 3 × 10⁻³⁹ from zero at scale 0 gives the whole numbers …, −3, 0, 3, ….
 - **3.3** `scale` is the fraction digits the value keeps at most; a typed or stepped value with
   more is rounded by `Rounding`: `HalfExpand` (default), `HalfEven` or `Trunc`.
+  `Decimal::round` also handles scales beyond the text limit. Dropping 39 or more fraction
+  digits gives zero in all three modes for any `i128` units.
   `CommitBehavior::Validate` keeps a read value as typed, rounded to the scale, and reports it.
 - **3.4** A value below `min` reports `rangeUnderflow` (`Enter 10 or more.`), above `max`
   `rangeOverflow`, off the grid or with more fraction digits than the scale `stepMismatch` with
-  the step (or `0.01` for scale 2), the bound written as the value is. These come after the
+  the spacing between reachable grid values (or `0.01` for scale 2), the bound written as the
+  value is. These come after the
   draft's issue and before the caller's.
 - **3.5** Steps are exact and land on the values 3.2 settles on. A value off the grid steps to the next grid value that way; one at
   the last grid value inside an end stays. Arrow Up does not move a
@@ -87,7 +93,8 @@ and glyphs of the caller's own on the step buttons (3.6).
   left nothing happens, and text that spells no decimal stays with its error. An empty field starts at `min`, or 0 within the
   bounds.
 - **3.6** When no value meets the bounds, step and scale together (a minimum above the maximum, a
-  grid that never meets the scale), the field says `strings::DECIMAL_NO_VALUES` whatever it
+  grid that never meets the scale), or the field cannot compute the first offset exactly,
+  the field says `strings::DECIMAL_NO_VALUES` whatever it
   holds, keeps what is typed, rounded to the scale, and steps nowhere.
 
 ## RC-NUMBER-FIELD-4 Field
