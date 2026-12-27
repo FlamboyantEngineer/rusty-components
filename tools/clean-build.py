@@ -681,6 +681,8 @@ def batch(name):
                 ["clippy", "--locked", "--workspace", "--lib", *full,
                  "--features", "rusty-components/persistence", *library],
                 [*components, "--tests", "--features", "full,persistence", *deny],
+                # Compile the optional screen reader on its native platform, including AT-SPI on Linux.
+                ["clippy", "--locked", "-p", "rusty-labs", "--all-targets", "--features", "a11y", *deny],
                 [*components, "--lib", *library],
                 [*components, "--no-default-features", "--all-targets", *deny],
                 *[[*components, "--lib", "--no-default-features", "--features", f, *library]

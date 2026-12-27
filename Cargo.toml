@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
 members = ["crates/theme", "crates/components", "labs"]
+exclude = ["compat/accesskit_unix"]
+
+# The native labs' optional screen reader uses accesskit_winit, which requests
+# accesskit_unix by name. Use its API-compatible NexAccess fork for zbus 6.9+
+# (RUSTSEC-2026-0724). Remove this bridge when upstream uses a fixed zbus.
+[patch.crates-io]
+accesskit_unix = { path = "compat/accesskit_unix" }
 
 [workspace.package]
 version = "0.1.0"
