@@ -2925,7 +2925,7 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Asking",
-        "One question at a time under tabs. Arrow keys walk the options of a single choice; a focused or chosen option shows its preview; Other takes your own words; Enter in a field goes on. Submit waits a moment as a host would.",
+        "Click a label to select its row. You can still select text in the question above it. Arrow keys move between options in a single choice. Focus or choose an option to see its preview. Other takes your own words. Enter in a field goes on. Submit waits a moment as a host would.",
         |ui| {
             ui.horizontal(|ui| {
                 ui.add(Switch::new(

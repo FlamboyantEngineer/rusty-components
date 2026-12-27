@@ -141,25 +141,64 @@ impl ChatController {
     /// Sends the reader's message at once, ahead of the queue, as a steer: the running reply goes
     /// on (`sendNow`, RC-CHAT-CONTROLLER-1.5, RC-CHAT-CONTROLLER-1.9).
     pub fn send_now(&mut self, message: ChatOutgoingMessage, options: ChatSendOptions) {
+        let Ok(()) = self.try_send_now(message, options, |_| Ok::<_, std::convert::Infallible>(()));
+    }
+
+    /// Like [`Self::send_now`], with a chance to prepare the exact message (including completed
+    /// uploads) before steering a running reply.
+    /// An idle send or a blank message that would be dropped needs no preparation.
+    ///
+    /// # Errors
+    /// Returns the error from `prepare` and keeps the message at the back of the queue.
+    pub fn try_send_now<E>(
+        &mut self,
+        message: ChatOutgoingMessage,
+        options: ChatSendOptions,
+        prepare: impl FnOnce(&ChatQueuedMessage) -> Result<(), E>,
+    ) -> Result<(), E> {
         self.drain();
         if let Some(outgoing) = self.take_outgoing(message, options) {
+            if self.run.is_some()
+                && let Err(error) = prepare(&outgoing)
+            {
+                self.queue.push(outgoing);
+                return Err(error);
+            }
             self.steer_with(outgoing);
         }
+        Ok(())
     }
 
     /// Takes the queued message `id` out of the queue and steers with it as
     /// [`ChatController::send_now`] does; the message the reader edits does not steer
     /// (RC-CHAT-CONTROLLER-1.5).
     pub fn steer(&mut self, id: &str) {
+        let Ok(()) = self.try_steer(id, |_| Ok::<_, std::convert::Infallible>(()));
+    }
+
+    /// Like [`Self::steer`], preparing the selected message before steering a running reply.
+    /// Missing or edited rows are left alone.
+    ///
+    /// # Errors
+    /// Returns the error from `prepare` and keeps the message in place with its files.
+    pub fn try_steer<E>(
+        &mut self,
+        id: &str,
+        prepare: impl FnOnce(&ChatQueuedMessage) -> Result<(), E>,
+    ) -> Result<(), E> {
         self.drain();
         if self.editing_queued.as_deref() == Some(id) {
-            return;
+            return Ok(());
         }
-        let Some(at) = self.queue.iter().position(|message| message.id == id) else {
-            return;
+        let Some((at, row)) = self.queue.iter().enumerate().find(|(_, row)| row.id == id) else {
+            return Ok(());
         };
+        if self.run.is_some() {
+            prepare(row)?;
+        }
         let outgoing = self.queue.remove(at);
         self.steer_with(outgoing);
+        Ok(())
     }
 
     /// Stops the running reply, keeping what it streamed (RC-CHAT-CONTROLLER-1.3).
