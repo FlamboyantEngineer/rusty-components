@@ -219,7 +219,7 @@ pub(crate) fn look(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Look",
-        "An assistant thread as the reference stylesheet draws it: the reader's messages in bubbles on the right, the reply as text, reasoning and commands as trace lines that open onto a ruled panel, code in a rounded card with its copy button, a round button that jumps to the latest message, the composer as one rounded box and queued messages in a box that sits on its top edge, a little narrower than the composer. Press Steer on a queued message to see its steering state.",
+        "An assistant thread as the reference stylesheet draws it: the reader's messages in bubbles on the right, the reply as text, reasoning and commands as trace lines that open onto a ruled panel, code in a rounded card with its copy button, a round button that jumps to the latest message, the composer as one rounded box and queued messages in a box that sits on its top edge, a little narrower than the composer. Press Steer on a queued message to see its steering state, or drag one by its handle.",
         |ui| {
             let people = assistant_people();
             for demo in demos.iter_mut() {

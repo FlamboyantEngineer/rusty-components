@@ -12,7 +12,7 @@ reacted, deleted, rated, approved…) and the host applies it, answering sends w
 `.submission(…)`, or hands it to a [Chat Controller](CHAT-CONTROLLER.md), which sets the chat up
 with `ChatController::chat` and applies the response with `ChatController::apply`.
 
-Not ported: dragging queued messages (Move up and Move down reorder them), marking the search terms
+Not ported: marking the search terms
 inside messages (the current match is tinted), storing the sending options through a storage adapter
 (the host keeps them), the composer handle and range API, host promises (sends settle through
 `Submission`), a controlled rating of `None` (an absent rating keeps the chat's own), custom emoji,
@@ -150,8 +150,8 @@ the transcript overlay, hook classes and caller attributes.
   or edit that was sent and the composer still shows what was sent: words the reader added
   meanwhile stay, with their banner, for another Save or Send, and so does a reply or an edit
   begun since.
-- **4.5** An assistant chat with `queue` lists the queued follow-ups above the composer, under
-  "N queued messages": each row shows its text on one line, a Steer button (with
+- **4.5** An assistant chat with `queue` lists the queued follow-ups above the composer, in a list
+  named "N queued messages" (the count is not drawn): each row shows its text on one line, a Steer button (with
   `queue_steers`; reports `steered`), a menu of Edit, Move up and Move down, and Remove. With
   `queue_changes`, a send while the reply runs is a follow-up the host queues; Edit loads the
   message into the composer under "Editing a queued message", and Up in the empty composer edits
@@ -208,6 +208,12 @@ the transcript overlay, hook classes and caller attributes.
   `on_composer_paste`. A host without a controller can add the files to that conversation's
   `attachments` (4.8) with `ChatFile::attachment`, which keeps a pasted picture's thumbnail
   (RC-MESSAGE-COMPOSER-3.12).
+- **4.13** With `queue_changes`, each queued row starts with a drag handle named "Reorder queued
+  message N" (`.ui-chat__queue-handle`). Dragging it shows an accent line where the message lands
+  (after the row under the pointer when dragged down, before it when dragged up) and the drop
+  reports `queue_change` with a `Reorder`; Escape abandons the drag. Alt+ArrowUp and
+  Alt+ArrowDown on the focused handle move the message one place, and the focus stays on its
+  handle. The dragged row fades to the dragging opacity.
 
 ## RC-CHAT-5 Header
 

@@ -905,6 +905,67 @@ fn rc_chat_4_5_queue_steer_remove_and_reorder() {
     assert_eq!(harness.state().queue.len(), 1);
 }
 
+// RC-CHAT-4.5: the count names the list but is not drawn as a label of its own.
+#[test]
+fn rc_chat_4_5_queue_count_names_the_list_only() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::List, "2 queued messages");
+    assert_eq!(harness.query_all_by_label("2 queued messages").count(), 1);
+}
+
+// RC-CHAT-4.13: Alt with an arrow on a queued row's handle moves it, and the focus follows it.
+#[test]
+fn rc_chat_4_13_alt_arrows_move_a_queued_message() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness.focus_label("Reorder queued message 1").run_steps(2);
+    harness
+        .press_with(egui::Modifiers::ALT, egui::Key::ArrowDown)
+        .run_steps(3);
+    assert_eq!(
+        harness.state().events,
+        ["queue Reorder { ids: [\"q2\", \"q1\"] }"]
+    );
+    assert!(harness.has_focus(Role::Button, "Reorder queued message 2"));
+    // At the end of the queue, Alt+ArrowDown moves nothing.
+    harness
+        .press_with(egui::Modifiers::ALT, egui::Key::ArrowDown)
+        .run_steps(3);
+    assert_eq!(harness.state().events.len(), 1);
+}
+
+// RC-CHAT-4.13: dragging a queued row's handle past the next row drops it after that row.
+#[test]
+fn rc_chat_4_13_drag_a_queued_message_by_its_handle() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    let from = harness
+        .get_by_role_and_label(Role::Button, "Reorder queued message 1")
+        .rect()
+        .center();
+    let below = harness
+        .get_by_role_and_label(Role::Button, "Reorder queued message 2")
+        .rect()
+        .center();
+    let to = egui::pos2(from.x, below.y + 2.0);
+    super::support::drag(&mut harness, from, to, 6);
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().events,
+        ["queue Reorder { ids: [\"q2\", \"q1\"] }"]
+    );
+}
+
 #[test]
 fn rc_chat_4_5_edit_a_queued_message() {
     let mut host = host(conversation(), ChatPreset::Assistant);

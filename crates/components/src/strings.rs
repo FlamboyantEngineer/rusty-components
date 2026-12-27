@@ -1756,6 +1756,11 @@ pub fn chat_edit_queued(position: usize) -> String {
     format!("Edit queued message {}", grouped(position))
 }
 
+/// `chatReorderQueued`: names the drag handle of the queued message at `position` (from 1).
+pub fn chat_reorder_queued(position: usize) -> String {
+    format!("Reorder queued message {}", grouped(position))
+}
+
 /// `chatRemoveQueued`: names the Remove button of the queued message at `position` (from 1).
 pub fn chat_remove_queued(position: usize) -> String {
     format!("Remove queued message {}", grouped(position))
