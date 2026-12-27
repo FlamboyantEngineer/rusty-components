@@ -262,23 +262,23 @@ pub(super) fn event_request(event: &ChatStreamEvent) -> Option<(&str, bool, Resp
 
 /// Registers the request an event makes against its reply; `false` refuses it: a repeated id, an
 /// awaited request in a deleted reply, or an awaited approval of a call that is not live.
-pub(super) fn register_request(
+pub(super) fn register_request<'a>(
     requests: &mut Requests,
     reply: Option<&ChatMessageData>,
-    event: &ChatStreamEvent,
+    mut replies: impl Iterator<Item = &'a String>,
+    (id, awaits, kind): (&str, bool, ResponseKind),
 ) -> bool {
-    let Some((id, awaits, kind)) = event_request(event) else {
-        return true;
-    };
+    // A steer splits the transcript, but waiters still share one namespace for the run.
+    if replies.any(|key| {
+        requests
+            .get(key)
+            .is_some_and(|known| known.contains_key(id))
+    }) {
+        return false;
+    }
     let Some(reply) = reply else {
         return !awaits;
     };
-    if requests
-        .get(&reply.id)
-        .is_some_and(|known| known.contains_key(id))
-    {
-        return false;
-    }
     if awaits && reply.deleted {
         return false;
     }

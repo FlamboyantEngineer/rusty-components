@@ -47,8 +47,9 @@ and the stream adapter examples of UIC-CHAT-15.2.
   which `Status` events set; none once it ends.
 - **1.3** Stop (UIC-CHAT-12.3): `stop()` ends the reply at once as `Cancelled`, keeping what it
   streamed, cancelling unfinished calls and approvals and dismissing pending questions; the
-  context's stop signal fires (`is_stopped`, `on_stop`). Dropping the controller stops the
-  running reply and the uploads.
+  context's stop signal fires (`is_stopped`, `on_stop`). If the reply finished just before
+  Stop, its queued successor keeps running. Dropping the controller stops the running reply
+  and the uploads.
 - **1.4** Errors and retry (UIC-CHAT-12.4): an `Error` event ends the reply as `Error` with its
   message, or "The reply could not be finished." when it has none. `retry()` runs the failed
   turn again: a new reply in place of the failed one, streamed to the conversation before it,
@@ -98,13 +99,15 @@ and the stream adapter examples of UIC-CHAT-15.2.
 ## RC-CHAT-CONTROLLER-2 Reader responses
 
 - **2.1** Awaited responses (UIC-CHAT-13.1): each approval request or question in a reply needs
-  a unique id; a repeated one fails the run. With `awaits: true` the stream stays open and the
+  a unique id across all replies of a run, including those before a steer. A repeated id fails
+  the run. With `awaits: true` the stream stays open and the
   host waits on `ChatSendContext::wait_for(id)`, a `ChatWaiter` it can poll (`try_take`), block
   a thread on (`wait`) or `.await`. The reader's response (`approve`, `deny`, `always_allow`,
   `answer_question`, `dismiss_question`) is recorded on the part and hands the waiter a
   `ChatReaderResponse`; the reply streams on. A waiter still open when the reply ends fails
   with `ChatReplyEnded`. A host update that takes away an awaited part, or a result for a call
-  the stream awaits approval of, fails the run.
+  the stream awaits approval of, fails the run. The controller discards that premature result
+  and marks the call cancelled.
 - **2.2** Responses that continue the reply (UIC-CHAT-13.2): without `awaits` the turn ends with
   the part waiting; once nothing in the reply waits any more, the send function runs again with
   the conversation ending with that reply, which streams on in place. A response that does not
