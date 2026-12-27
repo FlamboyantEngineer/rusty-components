@@ -917,6 +917,71 @@ fn rc_chat_4_5_queue_count_names_the_list_only() {
     assert_eq!(harness.query_all_by_label("2 queued messages").count(), 1);
 }
 
+// RC-CHAT-4.5, RC-CHAT-4.13: beside the handles, a pointer press reaches each row's buttons.
+#[test]
+fn rc_chat_4_5_queue_buttons_take_pointer_presses() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    let at = harness
+        .get_by_role_and_label(Role::Button, "Remove queued message 2")
+        .rect()
+        .center();
+    harness.event(egui::Event::PointerMoved(at));
+    harness.run_steps(2);
+    super::support::press_at(&mut harness, at, true);
+    super::support::press_at(&mut harness, at, false);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["queue Remove { id: \"q2\" }"]);
+}
+
+// RC-CHAT-4.13: two chats side by side whose queues hold messages of the same ids each keep
+// their own rows, and a press on the second one's button reaches it.
+#[test]
+fn rc_chat_4_13_two_queues_with_the_same_ids() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 800.0))
+        .build_ui_state(
+            |ui, removed: &mut Vec<String>| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = people();
+                let messages = conversation();
+                let queue = queued();
+                for name in ["first", "second"] {
+                    let out = Chat::new(name, &messages, &participants, "me")
+                        .preset(ChatPreset::Assistant)
+                        .now(NOW)
+                        .height(360.0)
+                        .composer(true)
+                        .pending(true)
+                        .queue(&queue)
+                        .queue_changes(true)
+                        .show(ui);
+                    if let Some((_, operation)) = out.queue_change {
+                        removed.push(format!("{name} {operation:?}"));
+                    }
+                }
+            },
+            Vec::new(),
+        );
+    harness.run_steps(4);
+    let buttons: Vec<_> = harness
+        .query_all_by_role_and_label(Role::Button, "Remove queued message 1")
+        .map(|node| node.rect().center())
+        .collect();
+    let Some(&at) = buttons.get(1) else {
+        panic!("each chat lists its queue: {buttons:?}");
+    };
+    harness.event(egui::Event::PointerMoved(at));
+    harness.run_steps(2);
+    super::support::press_at(&mut harness, at, true);
+    super::support::press_at(&mut harness, at, false);
+    harness.run_steps(2);
+    assert_eq!(*harness.state(), ["second Remove { id: \"q1\" }"]);
+}
+
 // RC-CHAT-4.13: Alt with an arrow on a queued row's handle moves it, and the focus follows it.
 #[test]
 fn rc_chat_4_13_alt_arrows_move_a_queued_message() {

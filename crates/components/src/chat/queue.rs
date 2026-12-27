@@ -68,8 +68,9 @@ pub(super) fn show(
             let mut rows = Vec::with_capacity(queue.len());
             for (index, message) in queue.iter().enumerate() {
                 let top = ui.cursor().min.y;
-                // Keyed by the message, so that its handle keeps the focus as it moves.
-                let keyed = crate::common::keyed(ui, ("queued", &message.id));
+                // Keyed by the message within this queue, so that its handle keeps the focus as it
+                // moves; another chat's queue beside this one may list a message of the same id.
+                let keyed = egui::UiBuilder::new().scope_id(drag_id.with(("queued", &message.id)));
                 ui.scope_builder(keyed, |ui| {
                     if drag.is(&message.id) {
                         ui.set_opacity(tokens.dragging_opacity);
