@@ -39,7 +39,8 @@ and caller attributes.
   while it is chosen, a required "Other answer" field follows. Choosing Other by a press or Space
   moves focus to the field; an arrow onto it keeps focus on the radio. In a single choice Other
   replaces the chosen option; in a multiple one it adds to them. The words are kept while another
-  option is chosen.
+  option is chosen. Pressing the label selects its row even when the surrounding transcript
+  allows text selection. The card leaves that surrounding selection behaviour unchanged.
 - **1.6** Previews: while an option with a nonblank `preview` has focus, or else for the first
   chosen option with one, its Markdown shows in a bordered box on the canvas (padding 8px 10px,
   at most 240 px tall, scrolling), named "Preview of <label>", beside the options when the card is

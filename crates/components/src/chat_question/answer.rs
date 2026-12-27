@@ -326,6 +326,9 @@ fn rows(
                     ui.set_width((row_width - (MARK - INSET)).max(0.0));
                     ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
                     ui.horizontal_wrapped(|ui| {
+                        // The label belongs to the clickable row. Leave the question and
+                        // surrounding transcript selectable while the card is open.
+                        ui.style_mut().interaction.selectable_labels = false;
                         ui.label(
                             crate::common::rich(
                                 &theme,

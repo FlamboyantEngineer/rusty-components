@@ -87,6 +87,38 @@ fn script(messages: &[ChatMessageData], turn: usize) -> VecDeque<Step> {
         steps.push_back(result(&id, "12 routes checked, all passing"));
         steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
         steps.extend(words("All twelve routes pass their checks."));
+    } else if asked.contains("pack") {
+        // A card that does not hold the reply: the answer steers it while the check runs on.
+        let card = format!("card-{turn}");
+        let id = format!("tides-{turn}");
+        steps.extend(words("I'll check the tides while you choose. "));
+        steps.push_back(Step::Emit(ChatStreamEvent::Question {
+            id: card,
+            questions: vec![ChatQuestionItem {
+                options: vec![
+                    ChatQuestionOption::new("rain", "Rain"),
+                    ChatQuestionOption::new("sun", "Sun"),
+                ],
+                ..ChatQuestionItem::new(
+                    "weather",
+                    "Pack for which weather?",
+                    QuestionSelection::Single,
+                )
+            }],
+            awaits: false,
+        }));
+        steps.push_back(tool(
+            &id,
+            "check_tides",
+            "second cove",
+            ChatToolKind::Search,
+        ));
+        steps.extend(pause("Checking the tides…", 70));
+        steps.push_back(result(&id, "Low tide at 09:40"));
+        steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
+        steps.extend(words(
+            "Low tide at the second cove is at 09:40, so leave by eight.",
+        ));
     } else if asked.contains("day") || asked.contains("when") {
         let id = format!("card-{turn}");
         steps.extend(words("One question first. "));
@@ -167,7 +199,7 @@ pub fn chat_controller(ui: &mut Ui, lab: &mut Option<ControllerLab>) {
     section(
         ui,
         "Assistant chat over a controller",
-        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note; “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “fail” fails the reply for Retry; “thanks” earns a reaction. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
+        "useChatController's port: the controller keeps the conversation, folds each reply the host streams through its send context, queues messages sent while a reply runs (steer, edit, move or remove them), dismisses a waiting question when the reader sends instead, and lists the reader's messages for Up-arrow recall. Ask anything for a search and an answer; “run the tests” runs a long command: queue a message meanwhile and press its Steer, and the command goes on while the assistant takes your note; “delete the old route” asks to approve a call (Always allow skips the next ask); “which day?” asks a question card; “what to pack” asks one while a check runs, and your answer steers the reply without a message of its own; “fail” fails the reply for Retry; “thanks” earns a reaction. Use the paperclip, paste a screenshot (its thumbnail shows at once, while it uploads) or turn on sample files and paste text into the composer. Each file uploads for a second and a half. Remove any file or send the completed ones with the next message. New chat resets the conversation.",
         |ui| {
             let people = [
                 ChatParticipant::new("me", "Sam Rivera"),
