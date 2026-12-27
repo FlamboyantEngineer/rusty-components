@@ -443,8 +443,9 @@ fn rc_chat_controller_1_10_file_steers_prepare_before_delivery_and_retry_in_plac
     assert_eq!(result, Err("unavailable"));
     assert_eq!(f.controller.attachments()[0].name, "later.txt");
     let queued = f.controller.queue().to_vec();
-    assert_eq!(queued[0].text, "Later");
-    let id = &queued[1].id;
+    // The refused steer waits first, ahead of the message queued before it.
+    assert_eq!(queued[1].text, "Later");
+    let id = &queued[0].id;
     assert_eq!(f.controller.try_steer(id, |_| Err("busy")), Err("busy"));
     assert_eq!(f.controller.queue(), queued);
     assert_eq!(f.controller.messages().len(), 2);
@@ -454,16 +455,16 @@ fn rc_chat_controller_1_10_file_steers_prepare_before_delivery_and_retry_in_plac
     );
     f.controller
         .try_steer(id, |row| {
-            assert_eq!(row, &queued[1]);
+            assert_eq!(row, &queued[0]);
             Ok::<_, ()>(())
         })
         .expect("ready");
     let delivered = received.try_recv().expect("file-only steer");
     assert_eq!(&delivered.id, id);
     assert!(
-        matches!(delivered.parts.as_slice(), [ChatPart::Files(files)] if files.attachments == queued[1].attachments)
+        matches!(delivered.parts.as_slice(), [ChatPart::Files(files)] if files.attachments == queued[0].attachments)
     );
-    assert_eq!(f.controller.queue(), &queued[..1]);
+    assert_eq!(f.controller.queue(), &queued[1..]);
     f.controller
         .try_send_now(outgoing("Next"), ChatSendOptions::default(), |row| {
             assert_eq!(row.text, "Next");
@@ -492,23 +493,26 @@ fn rc_chat_controller_1_10_only_prepares_eligible_steers() {
             .try_send_now(outgoing("Start"), options, |_| Err("idle")),
         Ok(())
     );
+    // Without a steer handler a steer only waits first in the queue: nothing to prepare.
+    assert_eq!(
+        f.controller
+            .try_send_now(outgoing("Now"), options, |_| Err("no handler")),
+        Ok(())
+    );
+    let now = f.controller.queue()[0].id.clone();
+    assert_eq!(f.controller.try_steer(&now, |_| Err("no handler")), Ok(()));
+    assert_eq!(f.controller.queue()[0].id, now);
+    f.stream(0).on_steer(|_| {});
     assert_eq!(
         f.controller
             .try_send_now(outgoing(""), options, |_| Err("blank")),
         Ok(())
     );
     assert_eq!(f.controller.try_steer("gone", |_| Err("missing")), Ok(()));
-    f.send("Later");
-    let id = f.controller.queue()[0].id.clone();
-    f.controller.set_editing_queued(Some(id.clone()));
-    assert_eq!(f.controller.try_steer(&id, |_| Err("editing")), Ok(()));
-    assert_eq!(f.controller.queue()[0].id, id);
-    assert_eq!(
-        f.controller
-            .try_send_now(outgoing("Now"), options, |_| Err("busy")),
-        Err("busy")
-    );
-    assert_eq!(f.controller.queue()[1].text, "Now");
+    f.controller.set_editing_queued(Some(now.clone()));
+    assert_eq!(f.controller.try_steer(&now, |_| Err("editing")), Ok(()));
+    assert_eq!(f.controller.queue().len(), 1);
+    assert_eq!(f.controller.queue()[0].id, now);
 }
 
 #[test]
@@ -701,6 +705,67 @@ fn rc_chat_controller_2_2_a_response_continues_the_reply() {
     assert_eq!(card.status, ChatQuestionStatus::Answered);
     assert_eq!(f.last().id, reply.id);
     assert_eq!(f.last().status, ChatStatus::Streaming);
+}
+
+#[test]
+fn rc_chat_controller_2_6_an_answer_steers_the_running_reply_unseen() {
+    let mut f = Fixture::new();
+    f.send("Plan the day");
+    let (sent, received) = std::sync::mpsc::channel();
+    f.stream(0).on_steer(move |message| {
+        sent.send(message.clone()).expect("listening");
+    });
+    f.emit(0, [delta("Checking"), question("card", false)]);
+    let reply = f.last().clone();
+    let answer = ChatQuestionAnswer {
+        question_id: "q".to_owned(),
+        option_ids: Vec::new(),
+        other_text: Some("Saturday".to_owned()),
+    };
+    f.controller
+        .answer_question(&target(&reply, "card"), vec![answer.clone()]);
+    // The handler has the answer at once, as a steer quoting the reply that holds the card.
+    let steer = received.try_recv().expect("the answer steers");
+    assert!(steer.steer);
+    assert_eq!(steer.author_id.as_deref(), Some("me"));
+    assert_eq!(steer.reply_to.as_deref(), Some(reply.id.as_str()));
+    let [ChatPart::Question(card)] = steer.parts.as_slice() else {
+        panic!("the card alone");
+    };
+    assert_eq!(card.status, ChatQuestionStatus::Answered);
+    assert_eq!(card.answers, [answer]);
+    // The transcript keeps the answered card, with no message for the steer, and the reply
+    // streams on where it is.
+    let messages = f.controller.messages();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].id, reply.id);
+    assert_eq!(messages[1].status, ChatStatus::Streaming);
+    assert!(matches!(
+        messages[1].parts.as_slice(),
+        [_, ChatPart::Question(card)] if card.status == ChatQuestionStatus::Answered
+    ));
+    // Once it finishes nothing continues it for the answer.
+    f.emit(0, [delta(" done"), ChatStreamEvent::Finish]);
+    assert!(!f.controller.is_pending());
+    assert_eq!(f.calls.borrow().len(), 1);
+    assert_eq!(f.controller.messages().len(), 2);
+}
+
+#[test]
+fn rc_chat_controller_2_6_without_a_handler_an_answer_continues_after_the_reply() {
+    let mut f = Fixture::new();
+    f.send("Plan the day");
+    f.emit(0, [question("card", false)]);
+    let reply = f.last().clone();
+    f.controller.dismiss_question(&target(&reply, "card"));
+    assert_eq!(f.calls.borrow().len(), 1);
+    f.emit(0, [ChatStreamEvent::Finish]);
+    // The reply continues in place with the dismissed card.
+    assert_eq!(f.calls.borrow().len(), 2);
+    assert_eq!(
+        f.sent(1).last().map(|m| m.id.as_str()),
+        Some(reply.id.as_str())
+    );
 }
 
 #[test]
