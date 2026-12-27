@@ -498,6 +498,26 @@ fn steps_only_onto_values_that_fit_the_scale() {
     }
 }
 
+// RC-NUMBER-FIELD-3.5: fitting the scale may skip more raw steps than an integer can hold.
+#[test]
+fn arrows_skip_tiny_steps_that_do_not_fit() {
+    let mut harness = harness(Some(Decimal::ZERO), |value| {
+        NumberField::new("Level", value)
+            .step(Decimal::from_scaled(1, 39))
+            .scale(0)
+    });
+    harness.focus(Role::SpinButton, "Level").run();
+    for (key, want) in [
+        (Key::ArrowUp, "1"),
+        (Key::ArrowDown, "0"),
+        (Key::ArrowDown, "-1"),
+    ] {
+        harness.press(key).run();
+        assert_eq!(shown(&harness, "Level"), want);
+        assert_eq!(harness.state().message, None);
+    }
+}
+
 // RC-NUMBER-FIELD-3.5: a step never moves a value the other way: past an end, or at it, nothing
 // happens, and text that spells no number stays with its error.
 #[test]

@@ -109,6 +109,9 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
                 let edit = NumberField::new("Port", &mut state.port)
                     .min(1)
                     .max(65535)
+                    // Whole ports are reachable even when the raw grid has 39 fraction digits.
+                    .step(Decimal::from_scaled(1, 39))
+                    .scale(0)
                     .grouping(false)
                     .required(true)
                     .error(taken.then_some("Port 8080 is in use."))

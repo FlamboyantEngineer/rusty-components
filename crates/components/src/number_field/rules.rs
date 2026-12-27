@@ -117,8 +117,17 @@ impl Rules {
         let Some(step) = self.grid_step() else {
             return clamped;
         };
-        self.count(clamped, step, StepRounding::Nearest)
-            .and_then(|count| self.grid_value(step, count))
+        let Some(mut count) = self.count(clamped, step, StepRounding::Nearest) else {
+            return clamped;
+        };
+        // Limit the count before multiplying: the grid point above an off-grid maximum
+        // can exceed the decimal digit limit even when the last one inside fits.
+        if let Some(max) = self.max
+            && let Some(last) = self.count(max, step, StepRounding::Floor)
+        {
+            count = count.min(last);
+        }
+        self.grid_value(step, count)
             .map_or(clamped, |grid| self.inside(grid, step))
     }
 
@@ -185,9 +194,9 @@ impl Rules {
     /// than the scale (RC-NUMBER-FIELD-3.4); before all of these, that no value meets the rules
     /// (RC-NUMBER-FIELD-3.6).
     pub fn check(&self, value: Option<Decimal>) -> Option<Breach> {
-        if self.reachable().is_none() {
+        let Some(range) = self.reachable() else {
             return Some(Breach::NoValues);
-        }
+        };
         let value = value?;
         match (self.min, self.max) {
             (Some(min), _) if value < min => return Some(Breach::Below(min)),
@@ -199,8 +208,8 @@ impl Rules {
         {
             return Some(Breach::OffStep(Decimal::from_scaled(1, scale)));
         }
-        match self.grid_step() {
-            Some(step) if !self.on_grid(value) => Some(Breach::OffStep(step)),
+        match range.grid_step() {
+            Some(step) if !range.on_grid(value) => Some(Breach::OffStep(step)),
             _ => None,
         }
     }
@@ -297,6 +306,83 @@ mod tests {
             rules(None, Some("100"), None).step_from(Some(d("150")), true),
             None
         );
+    }
+
+    // RC-NUMBER-FIELD-3.2, RC-NUMBER-FIELD-3.5: even when the original step count or its
+    // product with the units overflows, the spacing at the requested scale can be small.
+    #[test]
+    fn scales_the_grid_without_counting_tiny_steps() {
+        for (units, places, scale, spacing) in [
+            (1, 39, 0, "1"),
+            (171, 36, 0, "171"),
+            (12, u32::MAX, 2, "0.03"),
+            (375, 41, 2, "0.03"),
+            (8, 3, 2, "0.04"),
+            (125, 3, 2, "0.25"),
+        ] {
+            let r = Rules {
+                step: Some(Decimal::from_scaled(units, places)),
+                scale: Some(scale),
+                ..Rules::default()
+            };
+            for up in [true, false] {
+                let next = r.step_from(Some(Decimal::ZERO), up);
+                let by = d(spacing);
+                assert_eq!(next, Some(if up { by } else { -by }));
+                assert_eq!(r.check(next), None);
+                assert_eq!(r.step_from(next, !up), Some(Decimal::ZERO));
+            }
+        }
+    }
+
+    // RC-NUMBER-FIELD-3.4: check the grid at the requested scale even if the count of raw
+    // steps to a whole number would overflow.
+    #[test]
+    fn checks_and_snaps_to_the_same_scaled_grid() {
+        let r = Rules {
+            step: Some(Decimal::from_scaled(3, 39)),
+            scale: Some(0),
+            ..Rules::default()
+        };
+        assert_eq!(r.check(Some(d("1"))), Some(Breach::OffStep(d("3"))));
+        assert_eq!(r.settle(d("2"), CommitBehavior::Snap), d("3"));
+        let bounded = Rules {
+            min: Some(d("1")),
+            max: Some(d("6")),
+            ..r
+        };
+        assert_eq!(bounded.step_from(Some(d("1")), true), Some(d("4")));
+        assert_eq!(bounded.step_from(Some(d("4")), true), None);
+    }
+
+    // RC-NUMBER-FIELD-3.2: the second whole grid point would need 37 digits.
+    #[test]
+    fn snaps_inside_the_maximum_before_multiplying_large_steps() {
+        let spacing = 6 * 10i128.pow(35) + 1;
+        let max = Decimal::from_scaled(10i128.pow(36) - 1, 0);
+        let r = Rules {
+            min: Some(Decimal::ZERO),
+            max: Some(max),
+            step: Some(Decimal::from_scaled(spacing, 36)),
+            scale: Some(0),
+            ..Rules::default()
+        };
+        let snapped = r.settle(max, CommitBehavior::Snap);
+        assert_eq!(snapped, Decimal::from_scaled(spacing, 0));
+        assert_eq!(r.check(Some(snapped)), None);
+    }
+
+    // RC-NUMBER-FIELD-3.6: odd multiples of a tiny unit never reach a whole number.
+    #[test]
+    fn refuses_an_unreachable_grid_at_extreme_scale() {
+        let r = Rules {
+            min: Some(Decimal::from_scaled(1, 39)),
+            step: Some(Decimal::from_scaled(2, 39)),
+            scale: Some(0),
+            ..Rules::default()
+        };
+        assert_eq!(r.check(None), Some(Breach::NoValues));
+        assert_eq!(r.step_from(None, true), None);
     }
 
     // RC-NUMBER-FIELD-3.4: what a value breaks, in order.

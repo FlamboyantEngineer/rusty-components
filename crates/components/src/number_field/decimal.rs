@@ -70,7 +70,8 @@ impl Decimal {
     pub const ZERO: Self = Self { units: 0, scale: 0 };
 
     /// The decimal `units / 10^scale`: `from_scaled(1250, 3)` is `1.25`. Units past 36 digits, or
-    /// a scale past 36, still compare exactly, but arithmetic past those digits gives `None`.
+    /// a scale past 36, still compare and round exactly. Checked addition and subtraction need
+    /// units that fit at a common scale and a result with at most 36 digits.
     pub fn from_scaled(units: i128, scale: u32) -> Self {
         Self { units, scale }.normalized()
     }
@@ -78,10 +79,11 @@ impl Decimal {
     /// The value times `10^scale` when that is a whole number that fits: `1.25` at scale 3 is
     /// `1250`; `1.2345` at scale 3 is `None`, since that would round.
     pub fn to_scaled(self, scale: u32) -> Option<i128> {
-        if self.scale > scale {
-            return None;
+        if self.units == 0 {
+            return Some(0);
         }
-        self.units.checked_mul(pow10(scale - self.scale)?)
+        self.units
+            .checked_mul(pow10(scale.checked_sub(self.scale)?)?)
     }
 
     /// The number of fraction digits of the canonical form: `1.250` has 2.
@@ -90,32 +92,29 @@ impl Decimal {
     }
 
     /// The nearest `f64`, as reading its text gives.
-    #[cfg(any(feature = "charts", feature = "data-views"))]
     pub(crate) fn to_f64(self) -> f64 {
-        self.to_string().parse().unwrap_or(f64::NAN)
+        // The exponent lets even a very fine step reach the accessibility tree in bounded space.
+        format!("{}e-{}", self.units, self.scale)
+            .parse()
+            .unwrap_or(f64::NAN)
     }
 
     /// Without trailing fraction zeros.
     fn normalized(mut self) -> Self {
+        if self.units == 0 {
+            return Self::ZERO;
+        }
         while self.scale > 0 && self.units % 10 == 0 {
             self.units /= 10;
             self.scale -= 1;
         }
-        if self.units == 0 {
-            self.scale = 0;
-        }
         self
-    }
-
-    fn at_scale(self, scale: u32) -> Option<i128> {
-        self.units
-            .checked_mul(pow10(scale.checked_sub(self.scale)?)?)
     }
 
     /// Both decimals as units of one scale, the larger of theirs.
     fn align(self, other: Self) -> Option<(i128, i128, u32)> {
         let scale = self.scale.max(other.scale);
-        Some((self.at_scale(scale)?, other.at_scale(scale)?, scale))
+        Some((self.to_scaled(scale)?, other.to_scaled(scale)?, scale))
     }
 
     /// `self + other`, exactly, or `None` past the digits a decimal holds.
@@ -136,7 +135,7 @@ impl Decimal {
     pub(crate) fn round_up(self, scale: u32) -> Self {
         let cut = self.round(scale, Rounding::Trunc);
         if cut < self {
-            Self::from_scaled(cut.at_scale(scale).unwrap_or(cut.units) + 1, scale)
+            Self::from_scaled(cut.to_scaled(scale).unwrap_or(cut.units) + 1, scale)
         } else {
             cut
         }
@@ -152,32 +151,44 @@ impl Decimal {
         if self.scale <= scale {
             return self;
         }
-        // The divisor fits: a decimal holds at most 36 digits.
-        let divisor = pow10(self.scale - scale).unwrap_or(i128::MAX);
+        let Some(divisor) = pow10(self.scale - scale) else {
+            // The divisor is at least 10^39, more than twice the magnitude of any i128.
+            return Self::ZERO;
+        };
         Self::from_scaled(divide_rounded(self.units, divisor, mode), scale)
     }
 }
 
 /// The first of the values `origin + n × step` with at most `digits` fraction digits, and the
-/// distance between such values; `None` when there is none. The step is above zero. Past the
-/// digits a decimal holds both come back as given.
+/// distance between such values. The step is positive. Return `None` if the grid misses the
+/// scale or the offset cannot be computed exactly.
 pub(crate) fn first_multiple(
     origin: Decimal,
     step: Decimal,
     digits: u32,
 ) -> Option<(Decimal, Decimal)> {
-    let given = Some((origin, step));
-    let Some((origin_units, step_units, scale)) = origin.align(step) else {
-        return given;
-    };
-    if scale <= digits {
-        return given;
+    if origin.scale <= digits {
+        if step.scale <= digits {
+            return Some((origin, step));
+        }
+        // The origin already fits. In units of the requested scale the spacing is
+        // step.units / gcd(step.units, 10^(step.scale - digits)). Cancel only factors present
+        // in the positive step, even if the power of ten has billions of digits.
+        let mut units = step.units;
+        for factor in [2, 5] {
+            for _ in digits..step.scale {
+                if units % factor != 0 {
+                    break;
+                }
+                units /= factor;
+            }
+        }
+        return Some((origin, Decimal::from_scaled(units, digits)));
     }
+    let (origin_units, step_units, scale) = origin.align(step)?;
     // In integer units, `origin + n × step` is to be divisible by `unit`. Solved directly, since
     // counting up from the origin may take arbitrarily many steps on a fine grid.
-    let Some(unit) = pow10(scale - digits) else {
-        return given;
-    };
+    let unit = pow10(scale - digits)?;
     // The coefficient of `step` in `gcd = step × coefficient + unit × k`, by extended Euclid.
     let (mut gcd, mut rest) = (step_units, unit);
     let (mut coefficient, mut next) = (1i128, 0i128);
@@ -190,15 +201,12 @@ pub(crate) fn first_multiple(
         return None;
     }
     let period = unit / gcd;
-    let solve = || {
-        let offset = (origin_units.checked_neg()? / gcd).rem_euclid(period);
-        let count = offset.checked_mul(coefficient.rem_euclid(period))? % period;
-        let first = origin_units.checked_add(count.checked_mul(step_units)?)?;
-        let first = Decimal::from_scaled(first, scale);
-        let step = Decimal::from_scaled(period.checked_mul(step_units)?, scale);
-        (first.fits() && step.fits()).then_some((first, step))
-    };
-    solve().or(given)
+    let offset = (origin_units.checked_neg()? / gcd).rem_euclid(period);
+    let count = offset.checked_mul(coefficient.rem_euclid(period))? % period;
+    let first = origin_units.checked_add(count.checked_mul(step_units)?)?;
+    let first = Decimal::from_scaled(first, scale);
+    let step = Decimal::from_scaled(step_units / gcd, digits);
+    (first.fits() && step.fits()).then_some((first, step))
 }
 
 /// How many decimal digits an integer has.
@@ -445,6 +453,37 @@ mod tests {
         assert_eq!(d("1.25").to_scaled(3), Some(1250));
         assert_eq!(d("1.2345").to_scaled(3), None);
         assert_eq!(Decimal::from_scaled(-125, 2).to_string(), "-1.25");
+    }
+
+    // RC-NUMBER-FIELD-1.1: zero converts exactly even when the scale factor exceeds i128.
+    #[test]
+    fn zero_is_exact_at_every_scale() {
+        let zero = Decimal::from_scaled(0, u32::MAX);
+        assert_eq!(zero.fraction_digits(), 0);
+        assert_eq!(zero.to_scaled(u32::MAX), Some(0));
+        assert_eq!(d("1").to_scaled(39), None);
+        let tiny = Decimal::from_scaled(1, 39);
+        assert_eq!(zero.checked_add(tiny), Some(tiny));
+        assert_eq!(tiny.checked_sub(zero), Some(tiny));
+    }
+
+    // RC-NUMBER-FIELD-3.3: crossing the largest representable power of ten.
+    #[test]
+    fn rounds_extreme_units_by_the_difference_in_scales() {
+        for (units, nearest) in [(i128::MIN, -2), (i128::MAX, 2)] {
+            let value = Decimal::from_scaled(units, 39);
+            for mode in [Rounding::HalfExpand, Rounding::HalfEven, Rounding::Trunc] {
+                assert_eq!(value.round(0, mode), Decimal::ZERO);
+            }
+            assert_eq!(
+                value.round(1, Rounding::HalfEven),
+                Decimal::from_scaled(nearest, 1)
+            );
+            assert_eq!(
+                value.round(1, Rounding::Trunc),
+                Decimal::from_scaled(units.signum(), 1)
+            );
+        }
     }
 
     // RC-NUMBER-FIELD-1.1: units and scales past the digits a decimal reads still compare, and
