@@ -91,25 +91,17 @@ pub(crate) fn last_words(messages: &[ChatMessageData]) -> String {
         .unwrap_or_default()
 }
 
-/// The text parts of `message`, joined.
+/// Describe the reader's note even when they steer with a file alone.
 fn message_text(message: &ChatMessageData) -> String {
-    message
-        .parts
-        .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some(text.text.trim()),
-            ChatPart::Reasoning(_)
-            | ChatPart::ToolCall(_)
-            | ChatPart::Question(_)
-            | ChatPart::Plan(_)
-            | ChatPart::Sources(_)
-            | ChatPart::Files(_)
-            | ChatPart::Code(_)
-            | ChatPart::Diff(_)
-            | ChatPart::Custom(_) => None,
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut parts = Vec::new();
+    for part in &message.parts {
+        if let ChatPart::Files(files) = part {
+            parts.extend(files.attachments.iter().map(|file| file.name.as_str()));
+        } else if let ChatPart::Text(text) = part {
+            parts.push(text.text.trim());
+        }
+    }
+    parts.join(" ")
 }
 
 /// The reader's steers a reply took while it ran, by text, as the host's agent reads them.

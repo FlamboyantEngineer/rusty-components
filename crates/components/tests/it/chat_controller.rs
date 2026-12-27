@@ -409,6 +409,109 @@ fn rc_chat_controller_1_9_a_steer_goes_into_the_running_reply() {
 }
 
 #[test]
+fn rc_chat_controller_1_10_file_steers_prepare_before_delivery_and_retry_in_place() {
+    let mut f = Fixture::new();
+    f.send("Start");
+    f.emit(0, [call("c1", "search")]);
+    let (sent, received) = std::sync::mpsc::channel();
+    f.stream(0).on_steer(move |message| {
+        sent.send(message.clone()).expect("listening");
+    });
+    f.send("Later");
+    f.controller.attach(vec![
+        ChatFile::new("preview.png"),
+        ChatFile::new("later.txt"),
+    ]);
+    f.uploads.borrow()[0].1.complete(ChatUploadResult {
+        remote_id: Some("picture".to_owned()),
+        ..ChatUploadResult::default()
+    });
+    f.controller.poll(&f.ctx);
+    let files = f.controller.attachments().to_vec();
+    let result = f.controller.try_send_now(
+        ChatOutgoingMessage {
+            attachments: files,
+            ..outgoing("")
+        },
+        ChatSendOptions::default(),
+        |row| {
+            assert_eq!(row.attachments.len(), 1);
+            assert_eq!(row.attachments[0].remote_id.as_deref(), Some("picture"));
+            Err("unavailable")
+        },
+    );
+    assert_eq!(result, Err("unavailable"));
+    assert_eq!(f.controller.attachments()[0].name, "later.txt");
+    let queued = f.controller.queue().to_vec();
+    assert_eq!(queued[0].text, "Later");
+    let id = &queued[1].id;
+    assert_eq!(f.controller.try_steer(id, |_| Err("busy")), Err("busy"));
+    assert_eq!(f.controller.queue(), queued);
+    assert_eq!(f.controller.messages().len(), 2);
+    assert_eq!(
+        received.try_recv().unwrap_err(),
+        std::sync::mpsc::TryRecvError::Empty
+    );
+    f.controller
+        .try_steer(id, |row| {
+            assert_eq!(row, &queued[1]);
+            Ok::<_, ()>(())
+        })
+        .expect("ready");
+    let delivered = received.try_recv().expect("file-only steer");
+    assert_eq!(&delivered.id, id);
+    assert!(
+        matches!(delivered.parts.as_slice(), [ChatPart::Files(files)] if files.attachments == queued[1].attachments)
+    );
+    assert_eq!(f.controller.queue(), &queued[..1]);
+    f.controller
+        .try_send_now(outgoing("Next"), ChatSendOptions::default(), |row| {
+            assert_eq!(row.text, "Next");
+            Ok::<_, ()>(())
+        })
+        .expect("ready");
+    assert_eq!(text_of(&received.try_recv().expect("next steer")), "Next");
+    assert_eq!(
+        received.try_recv().unwrap_err(),
+        std::sync::mpsc::TryRecvError::Empty
+    );
+    assert_eq!(
+        call_status(&f.controller.messages()[1], "c1"),
+        ToolCallStatus::Running
+    );
+    assert!(!f.stream(0).is_stopped());
+    assert_eq!(f.calls.borrow().len(), 1);
+}
+
+#[test]
+fn rc_chat_controller_1_10_only_prepares_eligible_steers() {
+    let mut f = Fixture::new();
+    let options = ChatSendOptions::default();
+    assert_eq!(
+        f.controller
+            .try_send_now(outgoing("Start"), options, |_| Err("idle")),
+        Ok(())
+    );
+    assert_eq!(
+        f.controller
+            .try_send_now(outgoing(""), options, |_| Err("blank")),
+        Ok(())
+    );
+    assert_eq!(f.controller.try_steer("gone", |_| Err("missing")), Ok(()));
+    f.send("Later");
+    let id = f.controller.queue()[0].id.clone();
+    f.controller.set_editing_queued(Some(id.clone()));
+    assert_eq!(f.controller.try_steer(&id, |_| Err("editing")), Ok(()));
+    assert_eq!(f.controller.queue()[0].id, id);
+    assert_eq!(
+        f.controller
+            .try_send_now(outgoing("Now"), options, |_| Err("busy")),
+        Err("busy")
+    );
+    assert_eq!(f.controller.queue()[1].text, "Now");
+}
+
+#[test]
 fn rc_chat_controller_1_9_stopping_after_a_steer() {
     let mut f = Fixture::new();
     f.send("First");
