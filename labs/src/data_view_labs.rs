@@ -1262,11 +1262,15 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
     section(
         ui,
         "Sort and search",
-        "Press a sortable header, or focus it and press Enter, to sort ascending, descending and back; empty values come first. Type in the search box to keep the rows holding every word, accents ignored.",
+        "Press a sortable header, or focus it and press Enter, to sort ascending, descending and back; empty values come first. This borderless grid keeps its height as you filter. Clear the search to restore the rows.",
         |ui| {
             let _ = Table::new("Fruit", fruit, &columns, |row| row.id.clone())
                 .filterable(true)
                 .filter_label("Filter fruit")
+                .frameless(true)
+                .fill_height(true)
+                .max_height(360.0)
+                .empty_text("")
                 .show(ui, &mut lab.sorted);
             caption(ui, &format!("Sorted by {}.", sort_text(&lab.sorted)));
         },
@@ -1274,11 +1278,14 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
     section(
         ui,
         "Sorting by several columns",
-        "Shift+press (or Shift+Enter) adds a column to the sort; its number shows its place.",
+        "This table opens at the last row. Shift+press or Shift+Enter adds a column to the sort.",
         |ui| {
             let _ = Table::new("Fruit by color", fruit, &columns, |row| row.id.clone())
                 .multiple_sort(true)
                 .size(Size::Sm)
+                .sticky_header(true)
+                .max_height(160.0)
+                .stick_to_bottom(true)
                 .show(ui, &mut lab.multiple);
             caption(ui, &format!("Sorted by {}.", sort_text(&lab.multiple)));
         },

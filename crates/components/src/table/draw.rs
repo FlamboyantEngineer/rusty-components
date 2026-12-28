@@ -773,12 +773,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             // The loader row stands alone in place of the empty notice (RC-TABLE-12.2).
             None
         } else if page.is_empty() {
-            Some(Notice::Empty(
-                table
-                    .empty_text
-                    .clone()
-                    .unwrap_or_else(|| strings::NO_RESULTS.to_owned()),
-            ))
+            let message = table.empty_text.as_deref().unwrap_or(strings::NO_RESULTS);
+            (!message.is_empty()).then(|| Notice::Empty(message.to_owned()))
         } else {
             None
         };
@@ -1035,9 +1031,21 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         (widest + 2.0 * PADDING).ceil()
     }
 
+    fn grid_frame(&self) -> Frame {
+        let frame = Frame::new().fill(self.theme.canvas());
+        if self.table.frameless {
+            frame
+        } else {
+            frame
+                .stroke(Stroke::new(1.0, self.theme.border()))
+                .corner_radius(rusty_theme::radius(self.theme.tokens.radius))
+        }
+    }
+
     fn layout_columns(&mut self, ui: &Ui) {
-        // What the frame's border leaves, in whole points.
-        let available = (ui.available_width() - 2.0).max(0.0).floor();
+        // Reserve exactly the border that the grid will draw.
+        let margin = self.grid_frame().total_margin().sum().x;
+        let available = (ui.available_width() - margin).max(0.0).floor();
         let tracks: Vec<Track> = self
             .lanes
             .iter()
@@ -1409,27 +1417,28 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The scroll area with the grid in it.
     fn grid(&mut self, ui: &mut Ui, cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>)) -> Response {
-        let theme = self.theme;
-        let frame = Frame::new()
-            .fill(theme.canvas())
-            .stroke(Stroke::new(1.0, theme.border()))
-            .corner_radius(rusty_theme::radius(theme.tokens.radius));
+        let frame = self.grid_frame();
         let content = vec2(self.content_width(), self.content_height());
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
         let members = crate::common::access::Members::of(ui);
         let inner = frame.show(ui, |ui| {
+            let fill = self.table.fill_height && ui.available_height().min(max_height).is_finite();
             let area = ScrollArea::both()
                 .id_salt(self.id.with("scroll"))
                 .max_height(max_height)
-                .auto_shrink([false, true]);
-            crate::common::sized_in_page(ui, area, max_height).show_viewport_revealing(
-                ui,
-                |ui, viewport| {
-                    let origin = ui.max_rect().min;
-                    ui.set_min_size(content);
-                    self.draw(ui, origin, viewport, cell);
-                },
-            );
+                .stick_to_bottom(self.table.stick_to_bottom)
+                .auto_shrink([false, !fill]);
+            let area = if fill {
+                // Even a pane shorter than the default scroll minimum owns its exact bounds.
+                area.min_scrolled_height(0.0)
+            } else {
+                crate::common::sized_in_page(ui, area, max_height)
+            };
+            area.show_viewport_revealing(ui, |ui, viewport| {
+                let origin = ui.max_rect().min;
+                ui.set_min_size(content);
+                self.draw(ui, origin, viewport, cell);
+            });
         });
         let response = inner.response;
         members.join(&response);
@@ -2141,6 +2150,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// The corners of a fill at `rect` that meet the grid frame's rounded corners, rounded to
     /// fit inside its border, so square fills never cover it (`.ui-table__grid { border-radius }`).
     fn round(&self, rect: Rect) -> CornerRadius {
+        if self.table.frameless {
+            return CornerRadius::ZERO;
+        }
         let tokens = self.theme.tokens;
         // Inside a 1 point border.
         let inner = rusty_theme::radius((tokens.radius - 1.0).max(0.0)).nw;

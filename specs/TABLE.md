@@ -180,7 +180,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **6.2** `loading` shows a small loading empty state reading `loading_message` (`Loading` by
   default) and marks the grid busy.
 - **6.3** No rows to show (none given, or none matching the search) shows a small empty state
-  reading `empty_text` (`No results` by default).
+  reading `empty_text` (`No results` by default). An explicit empty string omits the entire empty
+  notice row, including its icon. Loading and error notices still take precedence.
 - **6.4** `error(message, retry)` shows an inline error with the message and, with `retry`, a
   Retry link reported in `retry`. When the notice goes while the link has focus, the notice that
   follows takes it, else the row that had it before the failure, else the first one.
@@ -202,6 +203,13 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   the revision, the row count, the columns, the query, the column filters, the sort or the pinned
   rows change; without a revision it works them out on every pass. Either way it presents the same
   rows in the same order.
+- **7.5** `frameless(true)` keeps the canvas, row heights and dividers. It removes the outer stroke
+  and rounded corners, giving the columns the full width. `fill_height(true)` gives the grid the
+  available finite height up to `max_height`, even with empty or short content. Its accessible
+  bounds cover the same space. Both options default to false.
+- **7.6** `stick_to_bottom(true)` starts at the last row and follows appended rows while the user
+  is at the bottom. Scrolling up pauses following until the user returns to the end. By default
+  the table starts at the top.
 
 ## RC-TABLE-8 Column layout
 

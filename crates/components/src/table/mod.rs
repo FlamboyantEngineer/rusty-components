@@ -386,6 +386,9 @@ pub struct Table<'a, T> {
     error: Option<String>,
     retry: bool,
     sticky_header: bool,
+    fill_height: bool,
+    frameless: bool,
+    stick_to_bottom: bool,
     max_height: Option<f32>,
     page_size: Option<usize>,
     row_count: Option<usize>,
@@ -442,6 +445,9 @@ impl<'a, T> Table<'a, T> {
             error: None,
             retry: false,
             sticky_header: false,
+            fill_height: false,
+            frameless: false,
+            stick_to_bottom: false,
             max_height: None,
             page_size: None,
             row_count: None,
@@ -549,6 +555,7 @@ impl<'a, T> Table<'a, T> {
         /// What the loading notice reads (`loadingMessage`); `Loading` by default.
         loading_message(message: impl Into<String>) = Some(message.into());
         /// What the empty notice reads (`emptyState`); `No results` by default (RC-TABLE-6.3).
+        /// Pass an empty string to keep just the header when there are no rows.
         empty_text(text: impl Into<String>) = Some(text.into());
     }
 
@@ -563,7 +570,13 @@ impl<'a, T> Table<'a, T> {
     setters! {
         /// Keeps the header in view while the rows scroll (`stickyHeader`, RC-TABLE-7.2).
         sticky_header(sticky: bool) = sticky;
-        /// Bounds the scroll area's height; the table grows to its rows without it.
+        /// Fills the available finite height up to [`Self::max_height`], even with no rows.
+        fill_height(fill: bool) = fill;
+        /// Omits the outer border and rounded corners when the parent provides the frame.
+        frameless(frameless: bool) = frameless;
+        /// Follows appended rows until the user scrolls up. Resumes at the bottom.
+        stick_to_bottom(stick: bool) = stick;
+        /// Bounds the scroll area's height. By default the table grows to its rows.
         max_height(height: f32) = crate::layout::bound(height);
         /// The owner's revision of the rows: a number that changes whenever the rows, or what the
         /// columns' closures return for them, change. While it holds, the table keeps the rows'
