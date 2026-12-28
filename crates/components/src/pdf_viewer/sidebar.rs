@@ -37,6 +37,7 @@ const THUMB_PADDING: f32 = 6.0;
 enum SidebarTab {
     Pages,
     Outline,
+    Attachments,
 }
 
 /// What the sidebar keeps between frames.
@@ -167,8 +168,10 @@ impl PdfViewer<'_> {
         child.set_clip_rect(panel.intersect(ui.clip_rect()));
         child.spacing_mut().item_spacing = Vec2::ZERO;
         let has_outline = !inner.outline.is_empty();
+        let has_files = !inner.attachments.is_empty();
         let mut tab = match inner.sidebar.tab {
             Some(SidebarTab::Outline) if !has_outline => SidebarTab::Pages,
+            Some(SidebarTab::Attachments) if !has_files => SidebarTab::Pages,
             Some(tab) => tab,
             None if has_outline => SidebarTab::Outline,
             None => SidebarTab::Pages,
@@ -176,6 +179,9 @@ impl PdfViewer<'_> {
         let mut tabs = vec![(SidebarTab::Pages, strings::PAGES)];
         if has_outline {
             tabs.push((SidebarTab::Outline, strings::OUTLINE));
+        }
+        if has_files {
+            tabs.push((SidebarTab::Attachments, strings::ATTACHMENTS));
         }
         let before = tab;
         child.add(
@@ -189,6 +195,7 @@ impl PdfViewer<'_> {
         match tab {
             SidebarTab::Pages => Self::thumbnails(&mut child, id, inner),
             SidebarTab::Outline => Self::outline(&mut child, id, inner, out),
+            SidebarTab::Attachments => Self::attachment_list(&mut child, id, inner, out),
         }
         if tab != SidebarTab::Pages {
             Self::drop_thumbnails(inner);

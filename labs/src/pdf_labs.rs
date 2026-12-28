@@ -16,6 +16,9 @@ use crate::section::{caption, section};
 const REPORT: &[u8] = include_bytes!("../samples/seasonal-report.pdf");
 /// The same report behind the password `orchard`.
 const LOCKED: &[u8] = include_bytes!("../samples/seasonal-report-locked.pdf");
+/// A parts sheet carrying a STEP model, an STL mesh, a drawing, a datasheet and notes, with a
+/// fixture mesh pinned to its page.
+const PARTS: &[u8] = include_bytes!("../samples/parts-sheet.pdf");
 /// The page of the long sample that alone holds the word `quinceberry`.
 const LONG_MARKED_PAGE: usize = 248;
 
@@ -41,6 +44,8 @@ pub struct PdfState {
     going: Going,
     show_note: bool,
     moves_event: String,
+    parts: Arc<[u8]>,
+    parts_event: String,
 }
 
 /// What the links section asks of its viewer for one frame.
@@ -75,6 +80,8 @@ impl Default for PdfState {
             going: Going::default(),
             show_note: true,
             moves_event: String::new(),
+            parts: Arc::from(PARTS),
+            parts_event: String::new(),
         }
     }
 }
@@ -174,6 +181,12 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
         "Links, destinations and overlays",
         "The report's links go to pages and to a web address; the buttons go to its named destinations and reveal a rectangle; the caller draws a note over page 2. The sidebar opens on the outline.",
         |ui| moves(ui, state),
+    );
+    section(
+        ui,
+        "Attached files",
+        "The parts sheet carries five files and pins a sixth to its page: the Attachments tab lists them, and the paperclip opens its file. PDFs and pictures open in the viewer; the lab stands in for the host's reader of the STEP model, the meshes and the notes. Back returns to the sheet.",
+        |ui| attached_files(ui, state),
     );
     section(
         ui,
@@ -484,4 +497,29 @@ fn append(out: &mut String, args: std::fmt::Arguments<'_>) {
         reason = "String's fmt::Write never returns an error"
     )]
     let _ = std::fmt::Write::write_fmt(out, args);
+}
+
+/// The parts sheet, its files opened by the lab's stand-in reader.
+fn attached_files(ui: &mut Ui, state: &mut PdfState) {
+    rusty_components::install_picture_loader(ui.ctx());
+    stage(ui, 560.0, |ui| {
+        let response = PdfViewer::new("lab-parts", Some(&state.parts))
+            .label("Parts sheet")
+            .default_sidebar_open(true)
+            .attachment_reader(crate::pdf_attachment_host::read_lab_attachment)
+            .show(ui);
+        if let Some(saved) = response.save_attachment {
+            state.parts_event = format!(
+                "Save {} ({}, {} bytes).",
+                saved.attachment.name,
+                saved.attachment.media_type,
+                saved.bytes.len()
+            );
+        }
+        if let Some((file, reason)) = response.attachment_error {
+            state.parts_event = format!("{} could not be read: {reason}.", file.name);
+        }
+        ui.add_space(8.0);
+        caption(ui, &state.parts_event);
+    });
 }

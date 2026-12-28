@@ -736,11 +736,11 @@ pub use overlay::{
 pub use pagination::{PageItem, Pagination, pagination_items};
 #[cfg(feature = "pdf")]
 pub use pdf_viewer::{
-    PageAction, PdfDestination, PdfDocument, PdfDownload, PdfLinkTarget, PdfMenuEntries,
-    PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead, PdfPageViewport, PdfPosition,
-    PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchResult, PdfSearchStatus, PdfSelection,
-    PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
-    resolve_zoom_percent, zoom_scale,
+    PageAction, PdfAttachment, PdfAttachmentFile, PdfAttachmentKind, PdfDestination, PdfDocument,
+    PdfDownload, PdfLinkTarget, PdfMenuEntries, PdfMenuTarget, PdfOutlineItem, PdfPageSpot,
+    PdfPageTextRead, PdfPageViewport, PdfPosition, PdfRevealRect, PdfSearch, PdfSearchOptions,
+    PdfSearchResult, PdfSearchStatus, PdfSelection, PdfStatus, PdfViewer, PdfViewerResponse,
+    PdfZoom, pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,

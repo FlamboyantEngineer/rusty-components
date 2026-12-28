@@ -1,7 +1,9 @@
 //! PDF Viewer: reads a PDF drawn by hayro, page after page in a scrolling column, with zoom and
 //! its fit modes, page navigation, a password prompt, the keys of a document reader, a text layer
-//! to find and select text in, and a context menu (RC-PDF-VIEWER-1 to 5, 8, 11).
+//! to find and select text in, a context menu and the files the document carries
+//! (RC-PDF-VIEWER-1 to 5, 8, 11, 12).
 
+mod attachments;
 mod engine;
 mod find;
 mod geometry;
@@ -39,6 +41,7 @@ use crate::theme::radius;
 use crate::zoom_control::{ZoomControl, find_next_zoom_level, zoom_key};
 use crate::{Button, Glyph, LabelLayout, LoadingRegion, Tone, Variant};
 
+pub use attachments::{PdfAttachment, PdfAttachmentFile, PdfAttachmentKind};
 use engine::{Done, Engine, OpenError, RenderKey};
 use find::FindState;
 pub use find::{PdfSearch, PdfSearchResult, PdfSearchStatus};
@@ -87,6 +90,23 @@ mod strings {
     pub const ROTATE_CLOCKWISE: &str = "Rotate clockwise";
     pub const ROTATE_COUNTERCLOCKWISE: &str = "Rotate counterclockwise";
     pub const DOWNLOAD: &str = "Download";
+    pub const ATTACHMENTS: &str = "Attachments";
+
+    pub fn open_attachment(name: &str) -> String {
+        format!("Open attachment {name}")
+    }
+
+    pub fn no_preview(name: &str) -> String {
+        format!("{name} can't be shown here.")
+    }
+
+    pub fn back_to(name: &str) -> String {
+        format!("Back to {name}")
+    }
+
+    pub fn download_file(name: &str) -> String {
+        format!("Download {name}")
+    }
 
     pub fn maps_missing(names: &str) -> String {
         format!(
@@ -190,6 +210,16 @@ pub struct PdfViewerResponse {
     pub page_viewports: Vec<PdfPageViewport>,
     /// The open document, `None` while none is open (`onDocumentChange`, RC-PDF-VIEWER-11.1).
     pub document: Option<PdfDocument>,
+    /// The files the document carries, empty while none is open (RC-PDF-VIEWER-12.1).
+    pub attachments: Arc<[PdfAttachment]>,
+    /// The file shown in place of the pages (RC-PDF-VIEWER-12.4).
+    pub attachment_shown: Option<PdfAttachment>,
+    /// A file to save, once, when the reader chose its Save, with its bytes, for the host to
+    /// write under its name (RC-PDF-VIEWER-12.5).
+    pub save_attachment: Option<PdfAttachmentFile>,
+    /// A file whose bytes could not be read this frame, with the reason (`onAttachmentError`,
+    /// RC-PDF-VIEWER-12.5).
+    pub attachment_error: Option<(PdfAttachment, String)>,
 }
 
 /// Where a navigation request lands.
@@ -327,6 +357,9 @@ struct Inner {
     destination_seen: Option<String>,
     revealed: Option<PdfRevealRect>,
     sidebar: sidebar::SidebarState,
+    /// The files the document carries, and what the viewer read and shows of them.
+    attachments: Arc<[PdfAttachment]>,
+    files: attachments::FilesState,
     /// The reader's quarter turns, and those the column was laid out at.
     turns: Turns,
     laid_turns: Turns,
@@ -469,6 +502,7 @@ type Shared = Arc<Mutex<Inner>>;
 type SelectionMenu<'a> = Box<dyn FnMut(&PdfSelection) -> PdfMenuEntries + 'a>;
 type PageMenu<'a> = Box<dyn FnMut(&PdfPageSpot) -> PdfMenuEntries + 'a>;
 type PageOverlay<'a> = Box<dyn FnMut(&mut Ui, PdfPageViewport) + 'a>;
+type AttachmentReader<'a> = Box<dyn FnMut(&mut Ui, &PdfAttachmentFile) -> bool + 'a>;
 
 /// A PDF reader: the document's pages drawn in a scrolling column under a toolbar of zoom, fit
 /// modes and page navigation (RC-PDF-VIEWER-1 to 4).
@@ -508,6 +542,7 @@ pub struct PdfViewer<'a> {
     destination: Option<&'a str>,
     reveal_rect: Option<PdfRevealRect>,
     page_overlay: Option<PageOverlay<'a>>,
+    attachment_reader: Option<AttachmentReader<'a>>,
 }
 
 impl<'a> PdfViewer<'a> {
@@ -535,6 +570,7 @@ impl<'a> PdfViewer<'a> {
             destination: None,
             reveal_rect: None,
             page_overlay: None,
+            attachment_reader: None,
         }
     }
 
@@ -588,6 +624,12 @@ impl<'a> PdfViewer<'a> {
         /// The caller's content over each page drawn, laid out in the page's rectangle on screen
         /// (`renderPageOverlay`, RC-PDF-VIEWER-7.1).
         page_overlay(overlay: impl FnMut(&mut Ui, PdfPageViewport) + 'a) = Some(Box::new(overlay));
+        /// The caller's reader of the files the viewer does not open itself (3D models and every
+        /// file but PDFs and pictures): it draws the file in the space it is given and returns
+        /// whether it did; `false`, or no reader, shows that the file cannot be shown here
+        /// (`renderAttachment`, RC-PDF-VIEWER-12.4).
+        attachment_reader(read: impl FnMut(&mut Ui, &PdfAttachmentFile) -> bool + 'a)
+            = Some(Box::new(read));
     }
 
     /// Draws the viewer in the space it is given.
@@ -643,15 +685,25 @@ impl<'a> PdfViewer<'a> {
                         .show(ui, |ui| {
                             ui.set_min_size(ui.available_size());
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
-                            self.toolbar(ui, id, &mut inner, &levels, &mut out);
-                            Self::maps_notice(ui, id, &mut inner);
-                            self.stage(ui, id, &mut inner, &levels, &mut out);
+                            // A file takes the toolbar's and the pages' place; they keep the
+                            // reader's place meanwhile (RC-PDF-VIEWER-12.4).
+                            if let Some(index) =
+                                inner.files.shown.filter(|_| inner.phase == Phase::Open)
+                            {
+                                self.attachment_view(ui, id, &mut inner, index, &mut out);
+                            } else {
+                                self.toolbar(ui, id, &mut inner, &levels, &mut out);
+                                Self::maps_notice(ui, id, &mut inner);
+                                self.stage(ui, id, &mut inner, &levels, &mut out);
+                            }
                         })
                         .response
                 },
             )
             .inner;
-        self.keys(ui, id, &mut inner, &levels, rect);
+        if inner.files.shown.is_none() {
+            self.keys(ui, id, &mut inner, &levels, rect);
+        }
         let response = response.interact(Sense::hover());
         let ready = inner.phase == Phase::Open;
         if ready {
@@ -705,6 +757,13 @@ impl<'a> PdfViewer<'a> {
             outline: Arc::clone(&inner.outline),
             page_viewports: std::mem::take(&mut out.page_viewports),
             document: ready.then(|| PdfDocument::new(ui.ctx(), &shared, &inner)),
+            attachments: Arc::clone(&inner.attachments),
+            attachment_shown: inner
+                .files
+                .shown
+                .and_then(|index| inner.attachments.get(index).cloned()),
+            save_attachment: out.save_attachment.take(),
+            attachment_error: out.attachment_error.take(),
         }
     }
 
@@ -738,6 +797,7 @@ impl<'a> PdfViewer<'a> {
                     Ok((sizes, navigation)) => {
                         inner.sizes = sizes;
                         inner.outline = Arc::from(navigation.outline.clone());
+                        inner.attachments = Arc::from(navigation.attachments.clone());
                         inner.navigation = navigation;
                         inner.phase = Phase::Open;
                         inner.password.clear();
@@ -819,7 +879,17 @@ impl<'a> PdfViewer<'a> {
                         }
                     }
                 }
-                Done::Opened { .. } | Done::Rendered { .. } | Done::Text { .. } => {}
+                Done::File {
+                    lifetime,
+                    stream,
+                    result,
+                } if lifetime == inner.lifetime => {
+                    Self::receive_file(inner, stream, result, out);
+                }
+                Done::Opened { .. }
+                | Done::Rendered { .. }
+                | Done::Text { .. }
+                | Done::File { .. } => {}
             }
         }
     }
@@ -1241,6 +1311,7 @@ impl<'a> PdfViewer<'a> {
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
                 Self::page_links(ui, inner, index, page, column.scale, out);
+                Self::attachment_pins(ui, inner, index, page, column.scale, out);
                 let viewport = PdfPageViewport {
                     page: index,
                     rect: page,
@@ -1627,6 +1698,8 @@ struct Report {
     page_viewports: Vec<PdfPageViewport>,
     rotation_changed: Option<u16>,
     download: Option<PdfDownload>,
+    save_attachment: Option<PdfAttachmentFile>,
+    attachment_error: Option<(PdfAttachment, String)>,
 }
 
 /// A group's start in the toolbar: a 1 px rule and 8 px before its controls

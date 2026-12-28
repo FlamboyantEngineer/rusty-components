@@ -41,6 +41,7 @@ mod number_field_lab;
 mod option_labs;
 mod overlay_labs;
 mod parity;
+mod pdf_attachment_host;
 mod pdf_labs;
 mod people_labs;
 mod picker_labs;
