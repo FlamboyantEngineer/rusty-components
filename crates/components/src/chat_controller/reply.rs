@@ -143,6 +143,7 @@ pub(super) fn create_outgoing_message(
         tokens,
         reply_to,
         attachments,
+        ..
     } = outgoing;
     let mut parts = Vec::new();
     if !attachments.is_empty() {

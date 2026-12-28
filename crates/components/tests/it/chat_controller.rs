@@ -328,15 +328,21 @@ fn rc_chat_controller_1_9_a_steer_waits_first_in_the_queue_without_a_handler() {
     assert!(!f.stream(0).is_stopped());
     assert_eq!(f.controller.messages()[1].status, ChatStatus::Streaming);
     assert_eq!(f.controller.queue()[0].text, "Queued two");
+    // It is marked as waiting to steer, so its row shows a spinner (RC-CHAT-4.14).
+    assert!(f.controller.queue()[0].steer);
+    assert!(!f.controller.queue()[1].steer);
     f.controller
         .send_now(outgoing("Right now"), ChatSendOptions::default());
     assert!(!f.stream(0).is_stopped());
     assert_eq!(f.calls.borrow().len(), 1);
     assert_eq!(f.controller.queue()[0].text, "Right now");
+    assert!(f.controller.queue()[0].steer);
     f.emit(0, [delta(" on"), ChatStreamEvent::Finish]);
     assert_eq!(text_of(&f.controller.messages()[1]), "Working on");
     assert_eq!(f.controller.messages()[1].status, ChatStatus::Complete);
     assert_eq!(text_of(&f.sent(1)[2]), "Right now");
+    // It goes out as the next turn, not as a steer of the finished reply.
+    assert!(!f.sent(1)[2].steer);
     f.emit(1, [ChatStreamEvent::Finish]);
     assert_eq!(text_of(&f.sent(2)[4]), "Queued two");
     f.emit(2, [ChatStreamEvent::Finish]);

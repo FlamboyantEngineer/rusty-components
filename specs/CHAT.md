@@ -214,6 +214,10 @@ the transcript overlay, hook classes and caller attributes.
   reports `queue_change` with a `Reorder`; Escape abandons the drag. Alt+ArrowUp and
   Alt+ArrowDown on the focused handle move the message one place, and the focus stays on its
   handle. The dragged row fades to the dragging opacity.
+- **4.14** A queued message with `steer` (UIC-CHAT-3.4), one the reader steered with while the
+  running reply could not take it (RC-CHAT-CONTROLLER-1.9), shows its Steer button pending at
+  once until it leaves the queue: the send glyph gives way to the library spinner, the button is
+  busy and refuses presses, and its menu and Remove stay available.
 
 ## RC-CHAT-5 Header
 

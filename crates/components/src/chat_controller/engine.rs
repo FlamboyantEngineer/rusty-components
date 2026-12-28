@@ -100,6 +100,7 @@ impl ChatController {
             tokens: message.tokens,
             reply_to: message.reply_to,
             attachments,
+            steer: false,
         })
     }
 
@@ -129,13 +130,25 @@ impl ChatController {
             .is_some_and(|run| run.shared.takes_steers())
     }
 
+    /// Puts a steer the running reply cannot take first in the queue, marked as waiting to steer
+    /// (RC-CHAT-CONTROLLER-1.9).
+    fn wait_to_steer(&mut self, outgoing: ChatQueuedMessage) {
+        self.queue.insert(
+            0,
+            ChatQueuedMessage {
+                steer: true,
+                ..outgoing
+            },
+        );
+    }
+
     /// Sends the reader's message at once without stopping anything (RC-CHAT-CONTROLLER-1.9):
     /// into the running reply when its host takes steers, else first in the queue, which goes
     /// out as soon as the reply ends; with no reply running, it goes out now.
     fn steer_with(&mut self, outgoing: ChatQueuedMessage) {
         match &self.run {
             Some(_) if self.delivers_steers() => self.insert_steer(outgoing),
-            Some(_) => self.queue.insert(0, outgoing),
+            Some(_) => self.wait_to_steer(outgoing),
             None => {
                 self.dismiss_waiting();
                 if self.run.is_none() {
@@ -170,7 +183,7 @@ impl ChatController {
             if self.delivers_steers()
                 && let Err(error) = prepare(&outgoing)
             {
-                self.queue.insert(0, outgoing);
+                self.wait_to_steer(outgoing);
                 return Err(error);
             }
             self.steer_with(outgoing);
