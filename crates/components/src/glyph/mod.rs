@@ -289,7 +289,7 @@ mod tests {
     // RC-GLYPH-2.1: every provider name has a glyph, once.
     #[test]
     fn provider_names_find_their_glyphs() {
-        assert_eq!(Glyph::NAMED.len(), 211);
+        assert_eq!(Glyph::NAMED.len(), 213);
         for (name, glyph) in [
             ("source", Glyph::AcSource),
             ("boundary", Glyph::BoundaryWall),
@@ -301,6 +301,8 @@ mod tests {
             ("backward", Glyph::Backward),
             ("forward", Glyph::Forward),
             ("arrow-path-rounded-square", Glyph::ArrowPathRoundedSquare),
+            ("wrench-screwdriver", Glyph::WrenchScrewdriver),
+            ("play-circle", Glyph::PlayCircle),
         ] {
             assert_eq!(Glyph::named(name), Some(glyph));
         }
@@ -310,6 +312,8 @@ mod tests {
                 "{name} twice"
             );
         }
+        assert_ne!(Glyph::WrenchScrewdriver.path(), Glyph::Wrench.path());
+        assert_eq!(Glyph::PlayCircle.path().matches('M').count(), 2);
         assert_eq!(Glyph::named("file-pdf"), Some(Glyph::DocumentPdf));
         assert_eq!(Glyph::named("map-pin"), Some(Glyph::MapPin));
         assert_eq!(Glyph::named("unit"), Some(Glyph::Ruler));
