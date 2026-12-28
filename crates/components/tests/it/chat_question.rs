@@ -720,3 +720,32 @@ fn a_question_card_is_at_most_640_wide() {
         assert!((card - expected).abs() < 1.0, "{card} in {room}");
     }
 }
+
+// RC-CHAT-QUESTION-1.2: the title reads one step above the chat's text, not as a page heading,
+// so a long question wraps into lines of the large size rather than towering over its options.
+#[test]
+fn titles_stay_one_step_above_the_text() {
+    let long = "Should the notes that were edited on two devices while both were offline keep both versions side by side, take the one saved last, or wait for you to choose?";
+    let mut data = loaves();
+    if let Some(first) = data.questions.first_mut() {
+        first.question = long.to_owned();
+    }
+    let mut harness = harness(data, true);
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let row = |size: f32| {
+        let font = theme.font(size, rusty_theme::Weight::Strong);
+        harness.ctx.fonts_mut(|fonts| fonts.row_height(&font))
+    };
+    let (large, extra_large) = (
+        row(theme.tokens.font_size_lg),
+        row(theme.tokens.font_size_xl),
+    );
+    let title = harness.get_by_role_and_label(Role::Heading, long).rect();
+    let lines = (title.height() / large).round();
+    assert!(lines >= 2.0, "a long title wraps: {title:?}");
+    assert!(
+        (title.height() - lines * large).abs() < 1.0,
+        "{lines} lines of {large} px, not of {extra_large} px: {title:?}"
+    );
+}

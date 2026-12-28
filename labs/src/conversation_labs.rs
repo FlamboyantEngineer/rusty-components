@@ -2828,6 +2828,8 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
 #[derive(Debug)]
 struct QuestionSamples {
     cards: Vec<ChatQuestionData>,
+    /// The long and Markdown-heavy questions: pending, answered and dismissed.
+    long: Vec<ChatQuestionData>,
     /// A card's answers being "sent": its index, the answers and when they arrive.
     sending: Option<(usize, Vec<ChatQuestionAnswer>, f64)>,
     fail_next: bool,
@@ -2896,11 +2898,95 @@ impl QuestionSamples {
         };
         Self {
             cards: vec![plan, answered, dismissed],
+            long: long_question_cards(),
             sending: None,
             fail_next: false,
             failed: None,
         }
     }
+}
+
+/// Questions an assistant often asks at length: a title over several lines, one that opens with a
+/// heading and goes on with a table, a quote and code, and one that opens with a list, so the
+/// whole list is its title: the second and third asked alone, then all three pending, answered
+/// and dismissed.
+fn long_question_cards() -> Vec<ChatQuestionData> {
+    let questions = vec![
+        ChatQuestionItem {
+            header: Some("Conflicts".to_owned()),
+            options: vec![
+                ChatQuestionOption::new("both", "Keep both versions")
+                    .description("Saves the second version as a copy beside the first.")
+                    .recommended(true),
+                ChatQuestionOption::new("latest", "Take the latest")
+                    .description("Keeps the version saved last."),
+                ChatQuestionOption::new("ask", "Ask me each time")
+                    .description("Shows both when the note opens."),
+            ],
+            ..ChatQuestionItem::new(
+                "long",
+                "Before I change the import, should the notes that were edited on two devices while both were offline keep both versions side by side, take the one saved last, or wait for you to choose between them the next time you open the note?\n\nMost of the conflicts in the sample folder are small: a word or a line changed on each device.",
+                QuestionSelection::Single,
+            )
+        },
+        ChatQuestionItem {
+            header: Some("Layout".to_owned()),
+            options: vec![
+                ChatQuestionOption::new("per-note", "One file per note").recommended(true),
+                ChatQuestionOption::new("per-folder", "One file per folder"),
+            ],
+            ..ChatQuestionItem::new(
+                "markdown",
+                "## Which of these **storage layouts** should the notes folder use, given the sizes below and the way readers open their notes?\n\n| Layout | Files | Largest |\n| --- | ---: | ---: |\n| One file per note | 1,240 | `5 MB` |\n| One file per folder | 38 | `61 MB` |\n\n> Readers open one note at a time, and most notes are under `20 kB`.\n\n```json\n{ \"layout\": \"per-note\", \"index\": true }\n```\n\n- _Per note_ keeps each change small\n- _Per folder_ keeps the file count low",
+                QuestionSelection::Single,
+            )
+        },
+        ChatQuestionItem {
+            header: Some("Steps".to_owned()),
+            options: vec![
+                ChatQuestionOption::new("first", "Do step 1"),
+                ChatQuestionOption::new("second", "Do step 2"),
+            ],
+            ..ChatQuestionItem::new(
+                "list",
+                "1. Move the shared notes into the new folder and keep their history, links and comments as they are today\n2. Then remove the old folder from every device once each one has synced the move",
+                QuestionSelection::Multiple,
+            )
+        },
+    ];
+    let answer = |question: &str, options: &[&str]| ChatQuestionAnswer {
+        question_id: question.to_owned(),
+        option_ids: options.iter().map(|&option| option.to_owned()).collect(),
+        other_text: None,
+    };
+    let pending = ChatQuestionData {
+        id: "long-pending".to_owned(),
+        questions,
+        status: ChatQuestionStatus::Pending,
+        answers: Vec::new(),
+    };
+    let answered = ChatQuestionData {
+        id: "long-answered".to_owned(),
+        status: ChatQuestionStatus::Answered,
+        answers: vec![
+            answer("long", &["both"]),
+            answer("markdown", &["per-note"]),
+            answer("list", &["first", "second"]),
+        ],
+        ..pending.clone()
+    };
+    let dismissed = ChatQuestionData {
+        id: "long-dismissed".to_owned(),
+        status: ChatQuestionStatus::Dismissed,
+        ..pending.clone()
+    };
+    // Each long question also asked alone, so the heading and the list show without a tab press.
+    let alone = |index: usize| ChatQuestionData {
+        id: format!("long-alone-{index}"),
+        questions: pending.questions.get(index).cloned().into_iter().collect(),
+        ..pending.clone()
+    };
+    vec![alone(1), alone(2), pending, answered, dismissed]
 }
 
 /// Cards of questions: choices with previews and Other, checkboxes, free text, tabs, and the
@@ -2977,6 +3063,39 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
             for card in samples.cards.get(1..).unwrap_or_default() {
                 let _ = ChatQuestion::new(card).show(ui);
                 ui.add_space(12.0);
+            }
+        },
+    );
+    section(
+        ui,
+        "Long questions",
+        "One that opens with a heading and goes on with a table, a quote and code, one that opens with a list, so the whole list is its title, and a title over several lines. Titles stay one step above the chat's text. Then all three behind tabs, in a narrow column, answered and dismissed.",
+        |ui| {
+            let [markdown, list, pending, settled @ ..] = samples.long.as_slice() else {
+                return;
+            };
+            for card in [markdown, list, pending] {
+                let response = ChatQuestion::new(card)
+                    .answerable(true)
+                    .dismissible(true)
+                    .show(ui);
+                if let Some(answers) = response.submitted {
+                    log(ui, format!("submitted {} long answers", answers.len()));
+                }
+                ui.add_space(12.0);
+            }
+            ui.scope(|ui| {
+                // A narrow column, as in a side panel.
+                ui.set_max_width(360.0);
+                let narrow = ChatQuestionData {
+                    id: "long-narrow".to_owned(),
+                    ..pending.clone()
+                };
+                let _ = ChatQuestion::new(&narrow).answerable(true).show(ui);
+            });
+            for card in settled {
+                ui.add_space(12.0);
+                let _ = ChatQuestion::new(card).show(ui);
             }
         },
     );
