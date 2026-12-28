@@ -41,7 +41,7 @@
 //! | Lists and trees | [`ListRow`], [`ListView`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
 //! | Display and feedback | [`Badge`], [`Avatar`], [`Banner`], [`EmptyState`], [`ProgressBar`], [`Steps`], [`Skeleton`] |
 //! | Overlays | [`Popover`], [`HoverCard`], [`Dialog`], [`ConfirmDialog`], [`Drawer`], [`ToastQueue`], [`Tour`], [`tooltip()`] |
-//! | Charts (`charts`) | [`BarChart`], [`LineChart`], [`ScatterChart`], [`DonutChart`], [`EventChart`], [`LinkedLineChart`], [`CalendarHeatmap`], [`Sparkline`] |
+//! | Charts (`charts`) | [`BarChart`], [`LineChart`], [`ScatterChart`], [`DonutChart`], [`EventChart`], [`LinkedLineChart`], [`CalendarHeatmap`], [`Sparkline`], [`ColorLegend`] |
 //! | Data views (`data-views`) | [`Table`], [`PivotTable`], [`Timeline`], [`CalendarView`], [`Board`], [`DashboardGrid`], [`FilterBar`], [`ConditionBuilder`] |
 //! | Canvases (`canvas`) | [`DiagramCanvas`], [`StateMachineGraph`], [`AnnotationLayer`], [`ImageHotspots`], [`SignaturePad`] |
 //! | Comparison (`compare`) | [`TextDiff`], [`TreeCompare`], [`MergeView`], [`RedlineCompare`] |
@@ -384,11 +384,11 @@ pub use character_grid::{
 #[cfg(feature = "charts")]
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap,
-    ChannelState, ChannelStream, ChartCursor, ChartEvent, ChartResponse, ClockEdge, DonutChart,
-    DonutSegment, EventChart, LineChart, LineSeries, LineVariant, LinkedChannel, LinkedLayout,
-    LinkedLineChart, LinkedResponse, Radix, Reference, SampleMark, SampleShape, ScatterChart,
-    ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant, StateStyle,
-    ValueRef, ViewResponse, XValue, series_color,
+    ChannelState, ChannelStream, ChartCursor, ChartEvent, ChartResponse, ClockEdge, ColorLegend,
+    DonutChart, DonutSegment, EventChart, LineChart, LineSeries, LineVariant, LinkedChannel,
+    LinkedLayout, LinkedLineChart, LinkedResponse, Radix, Reference, SampleMark, SampleShape,
+    ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
+    StateStyle, ValueRef, ViewResponse, XValue, series_color,
 };
 #[cfg(feature = "conversation")]
 pub use chat::{

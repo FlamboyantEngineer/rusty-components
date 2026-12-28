@@ -367,6 +367,18 @@ view, the keyboard's value) and returns a `ChartResponse`.
   tab stop with Left, Right, Home and End, and show their details on hover or focus. The summary
   counts the events; the table lists Point, Start and End.
 
+## RC-CHART-19 Numeric color legend
+
+- **19.1** `ColorLegend` draws sampled colors at caller positions, bottom to top or
+  left to right. Stops and labeled ticks ignore nonfinite positions, clamp to 0–1,
+  sort and keep the first at a repeated position. Colors extend to both ends. The
+  host can supply lines across the bar and named swatches, including patterns.
+- **19.2** The title and optional unit name a read-only image. Its description and
+  hover readout list all tick and swatch names. The legend fits the available box,
+  truncates long labels and fits the end ticks before any interior ticks.
+- **19.3** Fewer than two distinct finite stops or no usable tick labels shows
+  “No data”. Invalid size arguments keep the default for that dimension.
+
 ## Not ported yet
 
 Linked charts: differential cursor pairs, host measurement rows and highlights, editing positions

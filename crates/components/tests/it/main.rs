@@ -57,6 +57,8 @@ mod code_fields;
 mod codes;
 mod collections;
 mod color_field;
+#[cfg(feature = "charts")]
+mod color_legend;
 mod combobox;
 mod command_palette;
 #[cfg(feature = "conversation")]
