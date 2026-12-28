@@ -5,7 +5,9 @@ use std::borrow::Cow;
 
 use egui::Ui;
 
-use super::model::{awaits_reader, has_written_text, message_excerpt, read_message_text};
+use super::model::{
+    awaits_reader, has_written_text, message_excerpt, read_message_text, shown_parts,
+};
 use super::{Chat, ChatResponse, State, ThinkingUntil};
 use crate::{
     Avatar, ChatAuthor, ChatDelivery, ChatMessage, ChatMessageActions, ChatMessageData, ChatOrigin,
@@ -38,7 +40,7 @@ pub(super) fn draw(
     let display = &chat.display;
     let streaming = message.status == ChatStatus::Streaming;
     let waiting = streaming && awaits_reader(message);
-    let written = has_written_text(message);
+    let written = has_written_text(message, chat.updates);
     let show_avatars = display.show_avatars.unwrap_or(!assistant_preset(chat));
     let show_names = display.show_author_names.unwrap_or(!assistant_preset(chat));
     // A time shows only on the last message of a group, unless every time shows (RC-CHAT-1.4).
@@ -51,11 +53,11 @@ pub(super) fn draw(
         && !sent
         && streaming
         && message.status_text.is_none()
-        && matches!(message.parts.last(), Some(ChatPart::Text(text)) if !text.text.trim().is_empty())
+        && matches!(shown_parts(message, chat.updates).next_back(), Some(ChatPart::Text(text)) if !text.text.trim().is_empty())
         && line.is_none();
 
     // The commands (RC-CHAT-2.1).
-    let text = read_message_text(message);
+    let text = read_message_text(message, chat.updates);
     let salt = egui::Id::unique((row.id, state.conversation));
     let actions = actions_of(chat, message, salt, &text, assistant, sent, system);
     let mut bar = None;
@@ -135,9 +137,10 @@ pub(super) fn draw(
 
     let expansion = state.expansions.entry(message.id.clone()).or_default();
     let shown = view.show(ui, |ui| {
-        let parts = shown_parts(chat, message);
+        let parts = drawn_parts(chat, message);
         let mut part_view = ChatParts::new(&message.id, &parts)
             .streaming(streaming)
+            .updates(chat.updates)
             .text_format(chat.text_format)
             .math(chat.math)
             .images(chat.images)
@@ -171,7 +174,8 @@ pub(super) fn draw(
         {
             part_view = part_view.apply_code(Some(label));
         }
-        let parts_out = (!parts.is_empty()).then(|| part_view.show(ui));
+        let draws = parts.iter().any(|part| chat.updates || !part.is_update());
+        let parts_out = draws.then(|| part_view.show(ui));
         if let Some((text, activity)) = line {
             ChatStatusLine::new(("chat-thinking", &message.id))
                 .text(text.as_deref().or(chat.thinking_text.as_deref()))
@@ -301,7 +305,7 @@ pub(super) fn is_shown(chat: &Chat<'_>, message: &ChatMessageData) -> bool {
 
 /// The parts a message shows: a standard chat draws no reasoning, tool calls, questions or
 /// plans (RC-CHAT-1.6).
-fn shown_parts<'m>(chat: &Chat<'_>, message: &'m ChatMessageData) -> Cow<'m, [ChatPart]> {
+fn drawn_parts<'m>(chat: &Chat<'_>, message: &'m ChatMessageData) -> Cow<'m, [ChatPart]> {
     if chat.drives_assistant() || !message.parts.iter().any(assistant_work) {
         return Cow::Borrowed(&message.parts);
     }
@@ -351,7 +355,7 @@ fn actions_of<'m>(
     if !assistant && offered {
         actions = actions
             .react(commands.react)
-            .edit(commands.edit && composer && sent && has_written_text(message))
+            .edit(commands.edit && composer && sent && has_written_text(message, chat.updates))
             .delete(commands.delete && sent);
     }
     actions
@@ -373,13 +377,13 @@ fn thinking(
     } else {
         ThinkingUntil::Text
     });
-    if message.parts.is_empty() {
+    let Some(latest) = shown_parts(message, chat.updates).next_back() else {
         return Some((None, StatusLineActivity::Thinking));
-    }
+    };
     // Until content, a running group at the reply's end says what it does itself (RC-CHAT-3.2).
     if until == ThinkingUntil::Content
         && matches!(
-            crate::chat_parts::group_chat_parts(&message.parts).last(),
+            crate::chat_parts::group_chat_parts(&message.parts, chat.updates).last(),
             Some(crate::chat_parts::PartsItem::Steps { .. })
         )
     {
@@ -388,7 +392,7 @@ fn thinking(
     if message.status_text.is_some() {
         return Some((message.status_text.clone(), StatusLineActivity::Thinking));
     }
-    let latest_text = matches!(message.parts.last(), Some(ChatPart::Text(_)));
+    let latest_text = matches!(latest, ChatPart::Text(_));
     match until {
         ThinkingUntil::Content => None,
         ThinkingUntil::Text => (!latest_text).then_some((None, StatusLineActivity::Thinking)),
@@ -455,7 +459,10 @@ fn quote_of(
         .map(|id| chat.name_of(id))
         .unwrap_or_default();
     Some(
-        ChatQuoteData::new(author, message_excerpt(ctx, quoted, chat.text_format))
-            .message_id(quoted.id.clone()),
+        ChatQuoteData::new(
+            author,
+            message_excerpt(ctx, quoted, chat.text_format, chat.updates),
+        )
+        .message_id(quoted.id.clone()),
     )
 }

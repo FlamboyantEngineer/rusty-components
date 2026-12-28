@@ -41,6 +41,9 @@ pub struct ChatTextPart {
     pub status: TextStatus,
     /// Mentions and commands, as byte ranges of the text, drawn as pills.
     pub tokens: Vec<MessageToken>,
+    /// The assistant's word on its work between its steps, rather than its answer: a chat can
+    /// leave it out (RC-CHAT-PARTS-1.2).
+    pub update: bool,
 }
 
 /// The agent's reasoning, shown as a disclosure.
@@ -191,6 +194,12 @@ impl ChatPart {
             text: text.into(),
             ..ChatTextPart::default()
         })
+    }
+
+    /// Whether this is an update between the assistant's steps ([`ChatTextPart::update`]).
+    #[must_use]
+    pub fn is_update(&self) -> bool {
+        matches!(self, Self::Text(part) if part.update)
     }
 
     /// The part's kind, as ui-components' `type`.

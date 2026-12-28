@@ -215,9 +215,23 @@ pub(crate) fn complete_files<'f>(
         .collect()
 }
 
+/// The message's parts, without its updates unless the chat shows `updates` (RC-CHAT-1.14).
+pub(crate) fn shown_parts(
+    message: &ChatMessageData,
+    updates: bool,
+) -> impl DoubleEndedIterator<Item = &ChatPart> {
+    message
+        .parts
+        .iter()
+        .filter(move |part| updates || !part.is_update())
+}
+
 /// The blocks [`read_message_text`] joins.
-pub(crate) fn message_text_blocks(message: &ChatMessageData) -> impl Iterator<Item = &str> {
-    message.parts.iter().filter_map(|part| match part {
+pub(crate) fn message_text_blocks(
+    message: &ChatMessageData,
+    updates: bool,
+) -> impl Iterator<Item = &str> {
+    shown_parts(message, updates).filter_map(|part| match part {
         ChatPart::Text(text) => Some(text.text.as_str()),
         ChatPart::Code(code) => Some(code.code.as_str()),
         ChatPart::Reasoning(_)
@@ -231,9 +245,10 @@ pub(crate) fn message_text_blocks(message: &ChatMessageData) -> impl Iterator<It
     })
 }
 
-/// A message's text: its text parts, then its code, one block each (`readMessageText`).
-pub(crate) fn read_message_text(message: &ChatMessageData) -> Cow<'_, str> {
-    let mut blocks = message_text_blocks(message);
+/// A message's text as the chat shows it: its text parts, then its code, one block each
+/// (`readMessageText`).
+pub(crate) fn read_message_text(message: &ChatMessageData, updates: bool) -> Cow<'_, str> {
+    let mut blocks = message_text_blocks(message, updates);
     let Some(first) = blocks.next() else {
         return Cow::Borrowed("");
     };
@@ -268,10 +283,9 @@ pub(crate) fn message_excerpt(
     ctx: &egui::Context,
     message: &ChatMessageData,
     format: ChatTextFormat,
+    updates: bool,
 ) -> String {
-    let said: Vec<_> = message
-        .parts
-        .iter()
+    let said: Vec<_> = shown_parts(message, updates)
         .filter_map(|part| match part {
             ChatPart::Text(text) => Some((text.format.unwrap_or(format), text.text.as_str())),
             ChatPart::Code(code) => Some((ChatTextFormat::Plain, code.code.as_str())),
@@ -320,10 +334,8 @@ fn excerpt_of(said: &[(ChatTextFormat, &str)]) -> String {
 }
 
 /// Whether the message has written text: a text part holding more than spaces.
-pub(crate) fn has_written_text(message: &ChatMessageData) -> bool {
-    message
-        .parts
-        .iter()
+pub(crate) fn has_written_text(message: &ChatMessageData, updates: bool) -> bool {
+    shown_parts(message, updates)
         .any(|part| matches!(part, ChatPart::Text(text) if !text.text.trim().is_empty()))
 }
 

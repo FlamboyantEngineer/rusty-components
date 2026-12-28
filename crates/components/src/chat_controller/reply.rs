@@ -243,6 +243,7 @@ pub(super) fn event_request(event: &ChatStreamEvent) -> Option<(&str, bool, Resp
         }
         ChatStreamEvent::Question { id, awaits, .. } => Some((id, *awaits, ResponseKind::Question)),
         ChatStreamEvent::TextDelta(_)
+        | ChatStreamEvent::UpdateDelta { .. }
         | ChatStreamEvent::ReasoningDelta { .. }
         | ChatStreamEvent::ReasoningEnd { .. }
         | ChatStreamEvent::ToolCall(_)
