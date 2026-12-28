@@ -25,6 +25,7 @@ struct Host {
     shown: Option<PdfAttachment>,
     drawn: Vec<(String, usize)>,
     saved: Vec<PdfAttachmentFile>,
+    errors: Vec<(PdfAttachment, String)>,
 }
 
 impl Host {
@@ -38,6 +39,7 @@ impl Host {
             shown: None,
             drawn: Vec::new(),
             saved: Vec::new(),
+            errors: Vec::new(),
         }
     }
 }
@@ -74,6 +76,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 host.shown = response.attachment_shown;
                 host.drawn.extend(drawn);
                 host.saved.extend(response.save_attachment);
+                host.errors.extend(response.attachment_error);
             },
             host,
         );
@@ -252,6 +255,63 @@ fn rc_pdf_viewer_12_5_save_hands_the_file_to_the_host() {
         |harness| harness.state().saved.len() == 2,
     );
     assert!(harness.state().saved[1].bytes.starts_with(b"\x89PNG"));
+}
+
+// RC-PDF-VIEWER-12.5: the host receives downloads and failed reads inside an attached PDF.
+#[test]
+fn rc_pdf_viewer_12_5_nested_downloads_and_errors_reach_the_host() {
+    let nested = super::catalog_pdf(
+        "/Names << /EmbeddedFiles << /Names [
+            (broken.txt) << /F (broken.txt) /EF << /F 5 0 R >> >>
+            (notes.txt) << /F (notes.txt) /EF << /F 6 0 R >> >>
+        ] >> >>",
+        [
+            "<< /Length 3 /Filter /ASCIIHexDecode >>\nstream\nZZ>\nendstream".to_owned(),
+            "<< /Length 8 >>\nstream\nRead me.\nendstream".to_owned(),
+        ],
+    );
+    let mut host = Host::new();
+    host.source = super::catalog_pdf(
+        "/Names << /EmbeddedFiles << /Names [
+            (guide.pdf) << /F (guide.pdf) /EF << /F 5 0 R >> >>
+        ] >> >>",
+        [format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            nested.len(),
+            str::from_utf8(&nested).expect("the generated PDF is ASCII")
+        )],
+    );
+    let mut harness = harness(host);
+    harness.click(Role::Tab, "Attachments").run_steps(2);
+    press_until(&mut harness, (Role::Button, "guide.pdf"), |harness| {
+        harness.shows(Role::Toolbar, "guide.pdf controls") && harness.shows(Role::Region, "Page 1")
+    });
+    harness.click(Role::Button, "More options").run_steps(2);
+    harness.click_label("Download").run_steps(2);
+    assert_eq!(harness.state().saved.len(), 1);
+    assert_eq!(harness.state().saved[0].attachment.name, "guide.pdf");
+    assert_eq!(harness.state().saved[0].bytes, nested);
+
+    harness.click(Role::Button, "Sidebar").run_steps(2);
+    harness.click(Role::Tab, "Attachments").run_steps(2);
+    press_until(
+        &mut harness,
+        (Role::Button, "Download notes.txt"),
+        |harness| harness.state().saved.len() == 2,
+    );
+    assert_eq!(harness.state().saved[1].attachment.name, "notes.txt");
+    assert_eq!(&harness.state().saved[1].bytes[..], b"Read me.");
+    press_until(
+        &mut harness,
+        (Role::Button, "Download broken.txt"),
+        |harness| !harness.state().errors.is_empty(),
+    );
+    let state = harness.state();
+    assert_eq!(state.saved.len(), 2);
+    assert_eq!(state.errors.len(), 1);
+    assert_eq!(state.errors[0].0.name, "broken.txt");
+    assert_ne!(state.errors[0].1, "");
+    assert_eq!(state.shown.as_ref(), Some(&state.saved[0].attachment));
 }
 
 // RC-PDF-VIEWER-12.4: an attached picture opens zoomable once the host's image loaders decode it.

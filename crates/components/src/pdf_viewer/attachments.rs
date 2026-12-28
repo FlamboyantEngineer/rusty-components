@@ -578,7 +578,7 @@ impl PdfViewer<'_> {
         };
         let drawn = match attachment.kind {
             PdfAttachmentKind::Pdf => {
-                self.nested_viewer(ui, &file);
+                self.nested_viewer(ui, file, out);
                 true
             }
             PdfAttachmentKind::Image => picture(ui, id, &file, content),
@@ -597,14 +597,23 @@ impl PdfViewer<'_> {
 
     /// An attached PDF in a viewer of its own, which opens its own files in turn with the same
     /// reader.
-    fn nested_viewer(&mut self, ui: &mut Ui, file: &PdfAttachmentFile) {
+    fn nested_viewer(&mut self, ui: &mut Ui, file: PdfAttachmentFile, out: &mut Report) {
         let reader = &mut self.attachment_reader;
         let mut nested = PdfViewer::new(("nested", file.attachment.stream), Some(&file.bytes))
             .label(file.attachment.name.clone());
         if let Some(read) = reader.as_mut() {
             nested = nested.attachment_reader(move |ui, file| read(ui, file));
         }
-        nested.show(ui);
+        let response = nested.show(ui);
+        if response.download.is_some() {
+            // Download in this viewer saves the attached document under its original name.
+            out.save_attachment = Some(file);
+        } else if let Some(saved) = response.save_attachment {
+            out.save_attachment = Some(saved);
+        }
+        if let Some(error) = response.attachment_error {
+            out.attachment_error = Some(error);
+        }
     }
 }
 
