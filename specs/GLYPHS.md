@@ -6,8 +6,8 @@
   Heroicons MIT notice, from the modules that keep each path beside the glyph it draws:
   `src/core/glyphs.tsx` (controls, states and everyday objects: Heroicons 2.2 outline and the
   library's own glyphs in that style), `text-glyphs.tsx` (text, fonts, number formats),
-  `view-glyphs.tsx` (views, such as the perspective cube, zoom to fit and vertical centers
-  alignment), `table-glyphs.tsx` (tables and measures, such as the diagonal ruler) and
+  `view-glyphs.tsx` (views and simulations, such as the perspective cube, zoom to fit, vertical centers
+  alignment, the probe and the horseshoe magnet), `table-glyphs.tsx` (tables and measures, such as the diagonal ruler) and
   `file-glyphs.tsx` (the file badges and the documents that carry an emblem, built from another
   path), and the glyphs drawn from several strokes, `glyph-strokes.ts` (table borders, orbit, the hatched cutaway, the faceted and wireframe spheres) and
   `file-glyph-strokes.ts` (the full-color circuit board, schematic, symbol library and footprint
