@@ -74,7 +74,7 @@ fn named(ui: &mut Ui) {
         ui,
         "Every glyph by name",
         &format!(
-            "The {} provider names of ui-components (GlyphName), each drawn at 24 px with a 1.5 stroke in the text color. Glyph::named finds a glyph by its name.",
+            "All {} named glyphs, including the Heroicons playback controls, each drawn at 24 px with a 1.5 stroke in the text color. Glyph::named finds a glyph by its name.",
             Glyph::NAMED.len()
         ),
         |ui| {

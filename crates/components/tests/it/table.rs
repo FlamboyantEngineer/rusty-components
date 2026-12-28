@@ -502,6 +502,89 @@ fn long_tables_draw_only_the_rows_in_view() {
     assert!(focused(&harness, Role::Row, "Item 5000"));
 }
 
+// RC-TABLE-6.3, RC-TABLE-7.5
+#[test]
+fn a_frameless_empty_grid_fills_the_pane_and_keeps_only_its_header() {
+    for limit in [None, Some(48.0_f32), Some(320.0)] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(420.0, 216.0))
+            .build_ui_state(
+                move |ui, pane| {
+                    *pane = ui.available_rect_before_wrap();
+                    let columns = [TableColumn::new("item", "Item", |n: &usize| {
+                        n.to_string().into()
+                    })];
+                    let mut grid = Table::new("Entries", &[], &columns, ToString::to_string)
+                        .empty_text("")
+                        .frameless(true)
+                        .fill_height(true);
+                    if let Some(height) = limit {
+                        grid = grid.max_height(height);
+                    }
+                    let _ = grid.show(ui, &mut TableState::default());
+                },
+                egui::Rect::NOTHING,
+            );
+        harness.run();
+        let pane = *harness.state();
+        let grid = harness.rect_of(Role::Grid, "Entries");
+        let header = harness.rect_of(Role::ColumnHeader, "Item");
+        assert_eq!(grid.min, pane.min);
+        assert_eq!(grid.width(), pane.width());
+        assert_eq!(
+            grid.height(),
+            pane.height().min(limit.unwrap_or(f32::INFINITY))
+        );
+        assert_eq!(header.x_range(), grid.x_range());
+        // The interactive column heading leaves the last point to the row divider.
+        assert_eq!(header.height(), 39.0);
+        assert_eq!(harness.query_all_by_role(Role::Row).count(), 1);
+        assert!(!harness.shows_label("No results"));
+    }
+}
+
+// RC-TABLE-7.6
+#[test]
+fn a_following_table_waits_for_the_reader_to_return_to_the_bottom() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(420.0, 216.0))
+        .build_ui_state(
+            |ui, rows: &mut Vec<usize>| {
+                let columns = [TableColumn::new("item", "Item", |n: &usize| {
+                    format!("Entry {n}").into()
+                })];
+                let _ = Table::new("Entries", rows, &columns, ToString::to_string)
+                    .fill_height(true)
+                    .sticky_header(true)
+                    .stick_to_bottom(true)
+                    .show(ui, &mut TableState::default());
+            },
+            (1..=40).collect(),
+        );
+    harness.run_steps(4);
+    let grid = harness.rect_of(Role::Grid, "Entries");
+    let end = |h: &Harness<'_, Vec<usize>>, name| h.rect_of(Role::Row, name).bottom();
+    assert!((end(&harness, "Entry 40") - grid.bottom()).abs() <= 1.0);
+    harness.state_mut().push(41);
+    harness.run_steps(4);
+    assert!((end(&harness, "Entry 41") - grid.bottom()).abs() <= 1.0);
+
+    harness.event(Event::PointerMoved(grid.center()));
+    harness.event(super::support::wheel_event(vec2(0.0, 3000.0)));
+    harness.run_steps(32);
+    let before = end(&harness, "Entry 2");
+    harness.state_mut().push(42);
+    harness.run_steps(4);
+    assert_eq!(end(&harness, "Entry 2"), before);
+    assert!(!harness.shows(Role::Row, "Entry 42"));
+
+    harness.event(super::support::wheel_event(vec2(0.0, -3000.0)));
+    harness.run_steps(32);
+    harness.state_mut().push(43);
+    harness.run_steps(4);
+    assert!((end(&harness, "Entry 43") - grid.bottom()).abs() <= 1.0);
+}
+
 #[test]
 fn cell_values_convert_from_plain_types() {
     // RC-TABLE-1.1

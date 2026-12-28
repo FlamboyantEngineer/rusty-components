@@ -289,7 +289,21 @@ mod tests {
     // RC-GLYPH-2.1: every provider name has a glyph, once.
     #[test]
     fn provider_names_find_their_glyphs() {
-        assert_eq!(Glyph::NAMED.len(), 208);
+        assert_eq!(Glyph::NAMED.len(), 211);
+        for (name, glyph) in [
+            ("source", Glyph::AcSource),
+            ("boundary", Glyph::BoundaryWall),
+            ("probe", Glyph::TestProbe),
+            ("results", Glyph::Plot),
+            ("thermal", Glyph::Thermometer),
+            ("electrical", Glyph::Resistor),
+            ("electromagnetic", Glyph::HorseshoeMagnet),
+            ("backward", Glyph::Backward),
+            ("forward", Glyph::Forward),
+            ("arrow-path-rounded-square", Glyph::ArrowPathRoundedSquare),
+        ] {
+            assert_eq!(Glyph::named(name), Some(glyph));
+        }
         for (index, (name, _)) in Glyph::NAMED.iter().enumerate() {
             assert!(
                 !Glyph::NAMED[..index].iter().any(|(other, _)| other == name),
