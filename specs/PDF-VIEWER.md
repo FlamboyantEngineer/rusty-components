@@ -239,8 +239,9 @@ elsewhere, hook classes and caller attributes.
   hides a panel at the stage's start, before the pages, is selected while the panel shows and is
   disabled until the document opens. `.default_sidebar_open(true)` opens it with the viewer;
   `sidebar_open` reports whether it shows. The panel (canvas fill, a 1 px border at its end)
-  holds small tabs: "Pages", and "Outline" when the document has an outline, which it then
-  opens on. A new document opens on its own default tab.
+  holds small tabs: "Pages", "Outline" when the document has an outline, which it then
+  opens on, and "Attachments" when it carries files (RC-PDF-VIEWER-12.2). A new document opens
+  on its own default tab.
 - **10.2** The "Pages" tab is a list box named "Pages" with an option "Page {n}" for each page:
   the page drawn as white paper with a 1 px border at the option's content width (12 px list
   padding, 8 px between options, 6 px option padding) and its number below, muted. The reader's
@@ -282,3 +283,47 @@ elsewhere, hook classes and caller attributes.
 - **11.4** `visible_position` reports where the top edge of the view falls, once it moves by at
   least a hundredth of a point: the page there (the next page when the edge falls between two
   pages) and how far down it, in PDF points, 0 above the page.
+
+## RC-PDF-VIEWER-12 Attached files
+
+Port of UIC-PDF-VIEWER-12. The viewer opens PDFs and pictures itself; every other file, 3D
+models included, is drawn by the caller's reader.
+
+- **12.1** When a document opens, the engine reads the files it carries with hayro-syntax: those
+  its catalog's embedded files name tree lists, in their order, then those pinned to its pages by
+  file attachment annotations, in page order, a file pinned twice showing once at its first pin;
+  up to 10 000 files, 100 000 tree nodes and 32 levels. `attachments` reports each as a
+  `PdfAttachment`: its `name` without folders (the specification's `UF`, else `F`), its
+  `description` (empty when none), the `page` of its pin (`None` for a catalog file), and a
+  `kind` and `media_type` from its name's extension, in any case: `Pdf`, `Image` (PNG, JPEG,
+  GIF, WebP, AVIF), `Model` (STEP, IGES, STL, glTF and GLB) or `File`. A file's bytes are read on
+  the engine's worker, decrypted and decoded, only when it first opens or saves, once while that
+  read lasts, and kept once it succeeds; a failed read is forgotten so it can be read again. A
+  new document drops them. 3D content drawn inside a page (U3D and PRC) is not a file: the page
+  shows its poster as the engine draws it.
+- **12.2** The sidebar's "Attachments" tab holds a [list](LIST-ROW.md) named "Attachments" (padded
+  8 px by 4 px), one small action row per file showing the glyph of its kind (`document-pdf`,
+  `file-badge-image`, `document-3d-model`, `document`), its name and its description, which opens
+  it (12.4), followed by a ghost "Download {name}" icon button (the arrow-down-tray glyph) that
+  saves it (12.5).
+- **12.3** Over each page drawn, each file pinned to the page gets a button named "Open attachment
+  {name}" over the pin's rectangle as displayed (at the zoom and the reader's rotation), which
+  opens it; hovered or focused, it is filled with the accent at 18% and outlined 2 px in the
+  accent. The page's bitmap draws the pin itself.
+- **12.4** Opening a file shows it in place of the toolbar and the pages, which keep the reader's
+  place: a bar (padded 4 px by 8 px, a 1 px border below) holding a ghost "Back to {label}" icon
+  button (the arrow-left glyph), which takes focus, the file's name (medium weight, truncated) and
+  the file's Save button, over a group named by the file holding it. While its bytes are read the
+  content shows a loading region, and a failed read an inline error "{name} can't be shown
+  here." with Retry. A PDF opens in a nested `PdfViewer` labelled with its name and the same
+  reader, so its own files open in turn; a picture opens zoomable (a zoom control over a zoom
+  view, wheel and keys stepping the zoom, padded 8 px) once the host's image loaders decode it
+  (`install_picture_loader`), else it counts as a file without a reader. Every other file is
+  drawn by `.attachment_reader(|ui, file| ..)`, which receives the `PdfAttachmentFile` (the file
+  and its bytes) and returns whether it drew it; `false`, or no reader, shows an empty state with
+  the kind's glyph and "{name} can't be shown here.". `attachment_shown` reports the file shown.
+  Back returns to the pages and gives focus back to what opened the file, its row or its pin.
+- **12.5** Save, in the Attachments tab or the file view, reads the file and reports
+  `save_attachment` once with the file and its bytes, for the host to write under its name;
+  egui writes no files. A read that fails, as a file opens or saves, reports
+  `attachment_error` with the file and the reason.

@@ -25,6 +25,10 @@ use wakes::Wakes;
 #[path = "../../src/pdf_viewer/wakes.rs"]
 mod wakes;
 
+/// The files a PDF carries (RC-PDF-VIEWER-12), sharing this module's wakes.
+#[path = "pdf_attachments.rs"]
+mod attachments;
+
 /// Three pages of 420 by 595 points.
 const REPORT: &[u8] = include_bytes!("../../../../labs/samples/seasonal-report.pdf");
 /// The same report behind the password `orchard`.
