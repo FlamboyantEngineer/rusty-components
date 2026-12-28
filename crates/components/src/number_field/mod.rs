@@ -78,6 +78,9 @@ pub struct NumberFieldResponse {
     pub validation: Validation,
     /// The value differs from the committed value.
     pub dirty: bool,
+    /// The value the field takes when its text is read as it stands now, so a caller can judge a
+    /// number while it is typed (RC-NUMBER-FIELD-2.8). An error while the text spells no decimal.
+    pub typed: Result<Option<Decimal>, DecimalError>,
 }
 
 /// Reads text that spells no decimal; see [`NumberField::expression`].
@@ -580,6 +583,7 @@ impl<'a> NumberField<'a> {
         });
         let committed = committed_of(&draft);
         let dirty = editable && *self.value != committed;
+        let typed = self.typed(&draft, parsed);
 
         let focused = ui.memory(|memory| memory.has_focus(control_id));
         // The form around the field says when its validation shows (RC-FORM-1.4).
@@ -617,6 +621,7 @@ impl<'a> NumberField<'a> {
             entered: enter && parsed.is_ok(),
             validation,
             dirty,
+            typed,
         };
         (out, actual)
     }
@@ -643,6 +648,18 @@ impl<'a> NumberField<'a> {
         draft.text = self.write(next);
         draft.edited = false;
         changed
+    }
+
+    /// What the value becomes when the draft is read as it stands.
+    fn typed(
+        &self,
+        draft: &Draft,
+        parsed: Result<Option<Decimal>, DecimalError>,
+    ) -> Result<Option<Decimal>, DecimalError> {
+        if !draft.edited {
+            return Ok(*self.value);
+        }
+        parsed.map(|typed| typed.map(|value| self.rules.settle(value, self.behavior)))
     }
 
     /// Whether the text is an expression that says its own units, so that the field's unit makes
