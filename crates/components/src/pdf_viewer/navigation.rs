@@ -78,6 +78,8 @@ pub(crate) struct Navigation {
     /// The named destinations, resolved.
     pub destinations: HashMap<String, PdfDestination>,
     pub outline: Vec<PdfOutlineItem>,
+    /// The files the document carries (RC-PDF-VIEWER-12.1).
+    pub attachments: Vec<super::PdfAttachment>,
 }
 
 /// The most outline entries read, against a cycle or a runaway document.
@@ -404,9 +406,11 @@ pub(crate) fn read_navigation(pdf: &Pdf) -> Navigation {
         .map(|index| reader.page_links(index, &mut budget))
         .collect();
     let outline = reader.outline();
+    let attachments = super::attachments::read_attachments(pdf, &reader.transforms);
     Navigation {
         links,
         outline,
+        attachments,
         destinations: reader.named,
     }
 }

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use egui::ViewportId;
 use egui::{ColorImage, Context, Vec2, vec2};
 use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_syntax::object::{ObjectIdentifier, Stream};
 use hayro::hayro_syntax::page::A4;
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
@@ -69,6 +70,11 @@ enum Job {
         lifetime: u64,
         page: usize,
     },
+    /// The bytes of a file the document carries, from its embedded file stream.
+    File {
+        lifetime: u64,
+        stream: ObjectIdentifier,
+    },
 }
 
 /// Which work a job is.
@@ -78,6 +84,7 @@ enum Work {
     Open,
     Render(RenderKey),
     Text(usize),
+    File(ObjectIdentifier),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -87,6 +94,7 @@ impl Work {
             Job::Open { .. } => Self::Open,
             Job::Render { key, .. } => Self::Render(*key),
             Job::Text { page, .. } => Self::Text(*page),
+            Job::File { stream, .. } => Self::File(*stream),
         }
     }
 
@@ -95,6 +103,7 @@ impl Work {
             Done::Opened { .. } => Self::Open,
             Done::Rendered { key, .. } => Self::Render(*key),
             Done::Text { page, .. } => Self::Text(*page),
+            Done::File { stream, .. } => Self::File(*stream),
         }
     }
 
@@ -108,6 +117,7 @@ impl Work {
             },
             Self::Render(key) => Job::Render { lifetime, key },
             Self::Text(page) => Job::Text { lifetime, page },
+            Self::File(stream) => Job::File { lifetime, stream },
         }
     }
 
@@ -134,6 +144,11 @@ impl Work {
                     page + 1
                 )),
             },
+            Self::File(stream) => Done::File {
+                lifetime,
+                stream,
+                result: Err("the file takes too long to read".to_owned()),
+            },
         }
     }
 }
@@ -159,6 +174,13 @@ pub(crate) enum Done {
         lifetime: u64,
         page: usize,
         result: Result<Arc<PageText>, String>,
+    },
+    /// The bytes of a file the document carries were read, or could not be
+    /// (RC-PDF-VIEWER-12.1).
+    File {
+        lifetime: u64,
+        stream: ObjectIdentifier,
+        result: Result<Arc<[u8]>, String>,
     },
 }
 
@@ -237,6 +259,21 @@ impl Worker {
                     lifetime,
                     page,
                     result,
+                })
+            }
+            Job::File { lifetime, stream } => {
+                let current = wanted
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .lifetime;
+                let (open_lifetime, pdf) = self.document.as_ref()?;
+                if current != lifetime || *open_lifetime != lifetime {
+                    return None;
+                }
+                Some(Done::File {
+                    lifetime,
+                    stream,
+                    result: read_file(pdf, stream),
                 })
             }
         }
@@ -397,6 +434,17 @@ fn read_text(pdf: &Pdf, index: usize) -> Result<PageText, String> {
     guard(|| (!IN_FRAME || !draws_too_many_forms(page)).then(|| read_page_text(page)))
         .flatten()
         .ok_or_else(|| format!("the text of page {} could not be read", index + 1))
+}
+
+/// Reads the bytes of an embedded file stream, decrypted and decoded; a stream the engine panics on
+/// fails alone (RC-PDF-VIEWER-12.1).
+fn read_file(pdf: &Pdf, stream: ObjectIdentifier) -> Result<Arc<[u8]>, String> {
+    guard(|| {
+        let stream = pdf.xref().get::<Stream<'_>>(stream)?;
+        stream.decoded().ok().map(|bytes| Arc::from(bytes.as_ref()))
+    })
+    .flatten()
+    .ok_or_else(|| "the file could not be read".to_owned())
 }
 
 /// How long the engine may take over a page before the viewer gives up on it.
@@ -638,7 +686,7 @@ impl Engine {
         };
         let limit = match work {
             Work::Open => OPEN_LIMIT,
-            Work::Render(_) | Work::Text(_) => PAGE_LIMIT,
+            Work::Render(_) | Work::Text(_) | Work::File(_) => PAGE_LIMIT,
         };
         #[cfg(test)]
         let limit = self.limit.unwrap_or(limit);
@@ -711,6 +759,18 @@ impl Engine {
         }
     }
 
+    /// Asks for the bytes of a file the document carries, waking `ctx` when they are there.
+    pub(crate) fn read_file(&mut self, ctx: &Context, stream: ObjectIdentifier) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.submit(ctx, Work::File(stream));
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = ctx;
+            let lifetime = lock(&self.wanted).lifetime;
+            self.queue.push_back(Job::File { lifetime, stream });
+        }
+    }
+
     /// Keeps only these drawings wanted: the others are skipped if not yet started.
     #[cfg_attr(
         target_arch = "wasm32",
@@ -769,7 +829,7 @@ mod tests {
     fn opened(engine: &mut Engine, ctx: &Context) -> Result<usize, OpenError> {
         answered(engine, ctx, |done| match done {
             Done::Opened { result, .. } => Some(result.map(|(sizes, _)| sizes.len())),
-            Done::Rendered { .. } | Done::Text { .. } => None,
+            Done::Rendered { .. } | Done::Text { .. } | Done::File { .. } => None,
         })
     }
 
@@ -889,7 +949,7 @@ mod tests {
         let drawn = |engine: &mut Engine| {
             answered(engine, &ctx, |done| match done {
                 Done::Rendered { key, result, .. } => Some((key.page, result.is_ok())),
-                Done::Opened { .. } | Done::Text { .. } => None,
+                Done::Opened { .. } | Done::Text { .. } | Done::File { .. } => None,
             })
         };
         assert_eq!(drawn(&mut engine), (0, false));
