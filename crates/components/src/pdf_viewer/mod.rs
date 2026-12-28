@@ -377,6 +377,7 @@ impl Inner {
         find.reset();
         let mut sidebar = std::mem::take(&mut self.sidebar);
         sidebar.reset();
+        self.files.show_picture(ctx, None);
         // What outlives a document; everything else starts afresh.
         *self = Self {
             engine: std::mem::take(&mut self.engine),
@@ -405,8 +406,9 @@ impl Inner {
 
     /// Gives back the document's bytes, everything the engine made and the engine itself, keeping
     /// the reader's place, choices and find, for a viewer that is not shown (RC-PDF-VIEWER-1.8).
-    fn release(&mut self) {
+    fn release(&mut self, ctx: &Context) {
         self.engine.release();
+        self.files.release(ctx);
         self.source.release();
         self.textures = HashMap::new();
         self.sidebar.thumbs = HashMap::new();
@@ -429,6 +431,7 @@ impl Inner {
         {
             self.engine
                 .open(ctx, self.lifetime, bytes, self.unlocked.clone());
+            self.files.resume(ctx, &mut self.engine);
         }
     }
 }
@@ -690,8 +693,11 @@ impl<'a> PdfViewer<'a> {
                             if let Some(index) =
                                 inner.files.shown.filter(|_| inner.phase == Phase::Open)
                             {
-                                self.attachment_view(ui, id, &mut inner, index, &mut out);
+                                self.attachment_view(ui, id, &mut inner, index);
+                                // The find goes on behind it, for a caller that drives it.
+                                self.update_search(ui.ctx(), &mut inner, &[], &mut out);
                             } else {
+                                inner.files.show_picture(ui.ctx(), None);
                                 self.toolbar(ui, id, &mut inner, &levels, &mut out);
                                 Self::maps_notice(ui, id, &mut inner);
                                 self.stage(ui, id, &mut inner, &levels, &mut out);
@@ -724,10 +730,16 @@ impl<'a> PdfViewer<'a> {
         // The worker asks for a frame with each answer; on the web, where it shares the
         // application's thread, the pages' texts are read between frames.
         let reading = cfg!(target_arch = "wasm32") && ready && inner.find.pending;
-        if inner.find.reveal || inner.find.pending != searching || reading {
+        // The match to show waits while a file stands in the pages' place.
+        let reveals = inner.find.reveal && inner.files.shown.is_none();
+        if reveals || inner.find.pending != searching || reading {
             ui.ctx().request_repaint();
         }
         let search = self.search_report(&mut inner);
+        let files = inner.files.take_reports();
+        if files.more {
+            ui.ctx().request_repaint();
+        }
         PdfViewerResponse {
             response,
             status,
@@ -762,8 +774,8 @@ impl<'a> PdfViewer<'a> {
                 .files
                 .shown
                 .and_then(|index| inner.attachments.get(index).cloned()),
-            save_attachment: out.save_attachment.take(),
-            attachment_error: out.attachment_error.take(),
+            save_attachment: files.save,
+            attachment_error: files.error,
         }
     }
 
@@ -884,7 +896,7 @@ impl<'a> PdfViewer<'a> {
                     stream,
                     result,
                 } if lifetime == inner.lifetime => {
-                    Self::receive_file(inner, stream, result, out);
+                    Self::receive_file(inner, stream, result);
                 }
                 Done::Opened { .. }
                 | Done::Rendered { .. }
@@ -1311,7 +1323,7 @@ impl<'a> PdfViewer<'a> {
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
                 Self::page_links(ui, inner, index, page, column.scale, out);
-                Self::attachment_pins(ui, inner, index, page, column.scale, out);
+                Self::attachment_pins(ui, inner, index, page, column.scale);
                 let viewport = PdfPageViewport {
                     page: index,
                     rect: page,
@@ -1698,8 +1710,6 @@ struct Report {
     page_viewports: Vec<PdfPageViewport>,
     rotation_changed: Option<u16>,
     download: Option<PdfDownload>,
-    save_attachment: Option<PdfAttachmentFile>,
-    attachment_error: Option<(PdfAttachment, String)>,
 }
 
 /// A group's start in the toolbar: a 1 px rule and 8 px before its controls

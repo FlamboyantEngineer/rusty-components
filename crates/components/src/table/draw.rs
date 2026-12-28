@@ -259,6 +259,18 @@ enum Notice {
     Empty(String),
 }
 
+/// The frame around the grid, which a `frameless` one leaves out.
+fn grid_frame(theme: Theme, frameless: bool) -> Frame {
+    let frame = Frame::new().fill(theme.canvas());
+    if frameless {
+        frame
+    } else {
+        frame
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(rusty_theme::radius(theme.tokens.radius))
+    }
+}
+
 pub(super) fn show<T>(
     mut table: Table<'_, T>,
     ui: &mut Ui,
@@ -316,6 +328,15 @@ pub(super) fn show<T>(
 
         let presented = present(&table, state, &mut memory);
         let page_count = presented.pages;
+        let pages_id = id.with("pagination-height");
+        let pages_height: f32 = memory::load(ui.ctx(), pages_id)
+            .unwrap_or_else(|| Size::Sm.control_height(theme.tokens));
+        if table.fill_height && page_count.is_some() {
+            // The pagination stands under the grid, inside the pane both fill.
+            let border = grid_frame(theme, table.frameless).total_margin().sum().y;
+            let room = (ui.available_height() - border - GAP - pages_height).max(0.0);
+            table.max_height = Some(table.max_height.map_or(room, |most| most.min(room)));
+        }
         let mut run = Run::new(
             &mut table,
             state,
@@ -351,8 +372,15 @@ pub(super) fn show<T>(
                     state.page = page;
                     out.page_changed = true;
                 }
-                let width = shown.rect.width();
-                crate::common::keep_size(ui, width_id, last, width, "a table's pagination");
+                let size = shown.rect.size();
+                crate::common::keep_size(ui, width_id, last, size.x, "a table's pagination");
+                crate::common::keep_size(
+                    ui,
+                    pages_id,
+                    pages_height,
+                    size.y,
+                    "a table's pagination",
+                );
             });
         }
         (response, out)
@@ -1031,20 +1059,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         (widest + 2.0 * PADDING).ceil()
     }
 
-    fn grid_frame(&self) -> Frame {
-        let frame = Frame::new().fill(self.theme.canvas());
-        if self.table.frameless {
-            frame
-        } else {
-            frame
-                .stroke(Stroke::new(1.0, self.theme.border()))
-                .corner_radius(rusty_theme::radius(self.theme.tokens.radius))
-        }
-    }
-
     fn layout_columns(&mut self, ui: &Ui) {
         // Reserve exactly the border that the grid will draw.
-        let margin = self.grid_frame().total_margin().sum().x;
+        let margin = grid_frame(self.theme, self.table.frameless)
+            .total_margin()
+            .sum()
+            .x;
         let available = (ui.available_width() - margin).max(0.0).floor();
         let tracks: Vec<Track> = self
             .lanes
@@ -1417,7 +1437,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The scroll area with the grid in it.
     fn grid(&mut self, ui: &mut Ui, cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>)) -> Response {
-        let frame = self.grid_frame();
+        let frame = grid_frame(self.theme, self.table.frameless);
         let content = vec2(self.content_width(), self.content_height());
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
         let members = crate::common::access::Members::of(ui);

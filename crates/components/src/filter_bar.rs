@@ -136,7 +136,7 @@ impl<'a> FilterBar<'a> {
         let fields = self.fields;
         let conditions = self.conditions;
         let now = self.now;
-        let read_only = self.read_only;
+        let read_only = self.read_only || crate::form::read_only(ui);
         let label = self.label.unwrap_or_else(|| strings::FILTERS.to_owned());
         let mut changed = false;
         let mut removed = None;

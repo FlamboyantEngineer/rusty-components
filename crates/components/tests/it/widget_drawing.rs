@@ -592,6 +592,32 @@ fn a_disabled_primary_button_stays_readable() {
     }
 }
 
+// RC-BUTTON-1.6, RC-THEME-2.5: a button in a disabled area looks as one disabled itself: its text
+// is dimmed once, on a fill of its own and beside one.
+#[test]
+fn a_button_in_a_disabled_area_is_dimmed_once() {
+    for look in all_looks() {
+        for variant in [Variant::Primary, Variant::Accent, Variant::Destructive] {
+            for selected in [false, true] {
+                let button = move || Button::new("Save").variant(variant).selected(selected);
+                let itself = harness_in(look, move |ui| {
+                    ui.add(button().enabled(false));
+                });
+                let around = harness_in(look, move |ui| {
+                    ui.add_enabled_ui(false, |ui| ui.add(button()));
+                });
+                let ink = |harness: &Harness<'_>| drawn_look(harness).expect("a frame").2;
+                let canvas = Theme::of_ctx(&itself.ctx).canvas();
+                let (one, other) = (canvas.blend(ink(&itself)), canvas.blend(ink(&around)));
+                assert!(
+                    contrast(one, other) < 1.03,
+                    "{look:?} {variant:?} {selected}: {one:?} and {other:?}"
+                );
+            }
+        }
+    }
+}
+
 // RC-CHECKBOX-1.5, RC-THEME-2.6: so do the tick of a disabled box, the dot of a radio, the thumb of
 // a switch and the text of a boolean field's button.
 #[test]

@@ -543,6 +543,50 @@ fn a_frameless_empty_grid_fills_the_pane_and_keeps_only_its_header() {
     }
 }
 
+// RC-TABLE-7.5, RC-TABLE-10.1: the grid that fills a pane leaves the pagination its place in it.
+#[test]
+fn a_grid_that_fills_the_pane_leaves_room_for_the_pagination() {
+    for limit in [None, Some(120.0_f32)] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(420.0, 300.0))
+            .build_ui_state(
+                move |ui, pane| {
+                    *pane = ui.available_rect_before_wrap();
+                    let columns = [TableColumn::new("item", "Item", |n: &usize| {
+                        n.to_string().into()
+                    })];
+                    let rows: Vec<usize> = (0..40).collect();
+                    let mut grid = Table::new("Entries", &rows, &columns, ToString::to_string)
+                        .page_size(20)
+                        .fill_height(true);
+                    if let Some(height) = limit {
+                        grid = grid.max_height(height);
+                    }
+                    let _ = grid.show(ui, &mut TableState::default());
+                },
+                egui::Rect::NOTHING,
+            );
+        harness.run();
+        let pane = *harness.state();
+        let grid = harness.rect_of(Role::Grid, "Entries");
+        let pages = harness.rect_of(Role::Navigation, "Entries pagination");
+        assert!(pages.top() >= grid.bottom(), "{grid} {pages}");
+        assert!(
+            pages.bottom() <= pane.bottom() + 0.5,
+            "{grid} {pages} {pane}"
+        );
+        if let Some(height) = limit {
+            // The border stands around the height asked for.
+            assert_eq!(grid.height(), height + 2.0);
+        } else {
+            assert!(
+                pages.bottom() >= pane.bottom() - 1.0,
+                "{grid} {pages} {pane}"
+            );
+        }
+    }
+}
+
 // RC-TABLE-7.6
 #[test]
 fn a_following_table_waits_for_the_reader_to_return_to_the_bottom() {

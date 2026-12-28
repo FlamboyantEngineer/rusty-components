@@ -14,7 +14,7 @@ pub(super) fn release(ctx: &Context, id: Id) -> bool {
     let Ok(mut inner) = shared.try_lock() else {
         return false;
     };
-    inner.release();
+    inner.release(ctx);
     true
 }
 
