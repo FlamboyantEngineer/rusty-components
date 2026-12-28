@@ -4,8 +4,8 @@
 use egui::Ui;
 use rusty_components::{
     Chat, ChatMessageData, ChatPart, ChatQuestionData, ChatQuestionItem, ChatQuestionOption,
-    ChatQueuedMessage, ChatStatus, ChatToolKind, ChatVariant, QuestionSelection, Submission,
-    ThinkingUntil, TimePlacement, ToolCallStatus,
+    ChatQueuedMessage, ChatStatus, ChatToolKind, ChatVariant, QuestionSelection, ThinkingUntil,
+    TimePlacement, ToolCallStatus,
 };
 
 use super::{
@@ -161,8 +161,12 @@ fn queue_one() -> Vec<ChatQueuedMessage> {
     vec![queued("look-queued-a", "Run the build before I ship it.")]
 }
 
+/// Several queued messages while a reply runs, the first waiting to steer it (RC-CHAT-4.14).
 fn queue_several() -> Vec<ChatQueuedMessage> {
     let mut queue = queue_one();
+    if let Some(first) = queue.first_mut() {
+        first.steer = true;
+    }
     queue.push(queued(
         "look-queued-b",
         "Then add a test for the toggle in both themes.",
@@ -182,7 +186,6 @@ struct LookDemo {
     queue: Vec<ChatQueuedMessage>,
     pending: bool,
     width: f32,
-    steering: bool,
 }
 
 /// The look demos.
@@ -201,7 +204,6 @@ pub(crate) fn look(ui: &mut Ui, lab: &mut ChatLab) {
             queue,
             pending,
             width,
-            steering: false,
         };
         demos.extend([
             demo(
@@ -219,7 +221,7 @@ pub(crate) fn look(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Look",
-        "An assistant thread as the reference stylesheet draws it: the reader's messages in bubbles on the right, the reply as text, reasoning and commands as trace lines that open onto a ruled panel, code in a rounded card with its copy button, a round button that jumps to the latest message, the composer as one rounded box and queued messages in a box that sits on its top edge, a little narrower than the composer. Press Steer on a queued message to see its steering state, or drag one by its handle.",
+        "An assistant thread as the reference stylesheet draws it: the reader's messages in bubbles on the right, the reply as text, reasoning and commands as trace lines that open onto a ruled panel, code in a rounded card with its copy button, a round button that jumps to the latest message, the composer as one rounded box and queued messages in a box that sits on its top edge, a little narrower than the composer. While the reply runs, the first queued message waits to steer it, its Steer glyph turned into a spinner; press Steer on another to move it first, waiting the same way, or drag one by its handle.",
         |ui| {
             let people = assistant_people();
             for demo in demos.iter_mut() {
@@ -244,11 +246,6 @@ pub(crate) fn look(ui: &mut Ui, lab: &mut ChatLab) {
                         .queue_changes(true)
                         .queue_steers(true)
                         .show_send_options(true)
-                        .submission(if demo.steering {
-                            Submission::Pending
-                        } else {
-                            Submission::Idle
-                        })
                         .placeholder("Ask a follow-up")
                         .show(ui);
                     if let Some(message) = out.sent {
@@ -258,9 +255,14 @@ pub(crate) fn look(ui: &mut Ui, lab: &mut ChatLab) {
                     if let Some((queue, _)) = out.queue_change {
                         demo.queue = queue;
                     }
-                    // The host never settles a Steer: the message keeps its steering state.
-                    if out.steered.is_some() {
-                        demo.steering = true;
+                    // The reply takes no steers: a steered message waits first in the queue, as the
+                    // controller keeps it (RC-CHAT-CONTROLLER-1.9).
+                    if let Some(id) = out.steered
+                        && let Some(at) = demo.queue.iter().position(|entry| entry.id == id)
+                    {
+                        let mut entry = demo.queue.remove(at);
+                        entry.steer = true;
+                        demo.queue.insert(0, entry);
                     }
                 });
                 ui.add_space(16.0);

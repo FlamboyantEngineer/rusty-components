@@ -199,9 +199,12 @@ fn row(ui: &mut Ui, place: &Place<'_>, drag: &mut RowDrag, action: &mut QueueAct
             if steers && !edited {
                 let steer = ui.add_enabled(
                     enabled,
+                    // A steer the running reply cannot take yet waits first in the queue: its glyph
+                    // gives way to the spinner until it goes out (RC-CHAT-4.14).
                     Button::icon(Glyph::PaperAirplane, strings::chat_steer_queued(position))
                         .variant(Variant::Ghost)
-                        .size(Size::Sm),
+                        .size(Size::Sm)
+                        .pending(message.steer),
                 );
                 if steer.clicked() {
                     action.steer = Some(message.id.clone());

@@ -131,6 +131,9 @@ pub struct ChatQueuedMessage {
     pub reply_to: Option<String>,
     /// Its files, uploaded (RC-CHAT-4.8).
     pub attachments: Vec<AttachmentData>,
+    /// The reader steered with it while the running reply could not take it, so it waits first in
+    /// the queue for the reply to end; its Steer button shows a spinner meanwhile (RC-CHAT-4.14).
+    pub steer: bool,
 }
 
 impl ChatQueuedMessage {

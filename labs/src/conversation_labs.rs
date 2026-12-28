@@ -4307,6 +4307,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                         tokens: message.tokens,
                         reply_to: message.reply_to,
                         attachments: message.attachments,
+                        steer: false,
                     });
                 } else {
                     samples.start_turn(&message.text, message.reply_to, now);

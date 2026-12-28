@@ -86,8 +86,9 @@ and the stream adapter examples of UIC-CHAT-15.2.
   call's result, an approval request, a plan step) land there, and the rest in the new reply.
   Responses to requests in an earlier reply reach the run's waiters as before. When the run
   ends, the earlier replies stay complete; a stop or a failure cancels their unfinished calls
-  and shows on the current reply. Without a handler, the steer waits first in the queue and goes
-  out as soon as the reply finishes. The handler ends with the run.
+  and shows on the current reply. Without a handler, the steer waits first in the queue, marked
+  `steer: true` so its row shows that it waits (RC-CHAT-4.14), and goes out as soon as the reply
+  finishes. The handler ends with the run.
 - **1.10** Preparing a steer: `try_send_now` and `try_steer` let the host prepare the exact
   message once before it goes into a running reply whose host takes steers, including completed
   files (3.2), even without text. On success 1.9 applies. On error the host gets the reason, a

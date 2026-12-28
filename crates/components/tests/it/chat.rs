@@ -905,6 +905,32 @@ fn rc_chat_4_5_queue_steer_remove_and_reorder() {
     assert_eq!(harness.state().queue.len(), 1);
 }
 
+// RC-CHAT-4.14: a queued message waiting to steer shows its Steer button busy, which refuses
+// presses, while its other buttons still work.
+#[test]
+fn rc_chat_4_14_a_waiting_steer_shows_a_busy_steer_button() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.queue[0].steer = true;
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    let waiting = harness.get_by_role_and_label(Role::Button, "Steer with queued message 1");
+    assert!(
+        waiting.accesskit_node().is_busy(),
+        "the waiting steer is busy"
+    );
+    let other = harness.get_by_role_and_label(Role::Button, "Steer with queued message 2");
+    assert!(!other.accesskit_node().is_busy(), "the other steer is not");
+    harness
+        .click(Role::Button, "Steer with queued message 1")
+        .run_steps(2);
+    harness
+        .click(Role::Button, "Remove queued message 1")
+        .run_steps(2);
+    assert_eq!(harness.state().events, ["queue Remove { id: \"q1\" }"]);
+}
+
 // RC-CHAT-4.5: the count names the list but is not drawn as a label of its own.
 #[test]
 fn rc_chat_4_5_queue_count_names_the_list_only() {
