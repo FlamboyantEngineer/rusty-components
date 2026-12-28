@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
 use egui::{Color32, ColorImage, Context, Ui, vec2};
 use rusty_components::{
-    BarSize, Button, ColumnAlign, Image, ImageStatus, LoadMore, MatchOptions, Pagination,
+    BarSize, Button, ColumnAlign, Image, ImageStatus, LoadMore, Markdown, MatchOptions, Pagination,
     ProseColumn, ProseRow, ProseTable, Segment, SegmentShape, SegmentedBar, SegmentedChoice, Size,
     Switch, TextMatch, TextMatchQuery, Tone, with_text_match,
 };
@@ -665,6 +665,21 @@ pub fn text_match(ui: &mut Ui, state: &mut CollectionState) {
             with_text_match(ui, &words, |ui| {
                 ui.add(TextMatch::new("Go to the top separator"));
                 ui.add(TextMatch::new("Favorites and prefavored"));
+            });
+        },
+    );
+    section(
+        ui,
+        "Inline code",
+        "A mark inside inline code keeps the code in one box.",
+        |ui| {
+            let marked = TextMatchQuery::new("height margin");
+            with_text_match(ui, &marked, |ui| {
+                let _ = Markdown::new(
+                    "marked-code",
+                    "Set `line_height_px` before `top_margin` in the template.",
+                )
+                .show(ui);
             });
         },
     );
