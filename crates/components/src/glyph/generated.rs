@@ -6,7 +6,7 @@
 // `src/core/view-glyphs.tsx`,
 // `src/core/table-glyphs.tsx`,
 // `src/core/file-glyphs.tsx` of
-// FlamboyantEngineer/ui-components@57b91abd9afd3937ae0ecd46be95cd815f950a89. Do not edit.
+// FlamboyantEngineer/ui-components@7b5e6a0f6ff2cd2c82045d1349aaf8e00c083988. Do not edit.
 //
 // The glyphs of controls, states and everyday objects. Each glyph follows the path it draws, and each
 // path is its own export, so a bundle keeps only the glyphs it uses. `Glyph::paint` draws a path with
@@ -350,6 +350,20 @@ pub enum Glyph {
     ZoomPerspective,
     /// ui-components' `zoomFit`.
     ZoomFit,
+    /// ui-components' `acSource`.
+    AcSource,
+    /// ui-components' `boundaryWall`.
+    BoundaryWall,
+    /// ui-components' `testProbe`.
+    TestProbe,
+    /// ui-components' `plot`.
+    Plot,
+    /// ui-components' `thermometer`.
+    Thermometer,
+    /// ui-components' `resistor`.
+    Resistor,
+    /// ui-components' `horseshoeMagnet`.
+    HorseshoeMagnet,
     /// ui-components' `borderAll`.
     BorderAll,
     /// ui-components' `tableMerge`.
@@ -446,10 +460,10 @@ pub enum Glyph {
 
 impl Glyph {
     /// Every built-in glyph, in source order.
-    pub const ALL: [Self; 195] = [Self::ChevronDown, Self::ChevronUp, Self::ChevronLeft, Self::ChevronRight, Self::ChevronDoubleLeft, Self::ChevronDoubleRight, Self::ArrowUp, Self::ArrowDown, Self::ArrowLeft, Self::ArrowRight, Self::XMark, Self::Check, Self::Bars3, Self::EllipsisHorizontal, Self::EllipsisVertical, Self::ArrowsUpDown, Self::ArrowsPointingOut, Self::ArrowsPointingIn, Self::MagnifyingGlass, Self::Funnel, Self::InformationCircle, Self::WarningTriangle, Self::ExclamationCircle, Self::CheckCircle, Self::QuestionMarkCircle, Self::Plus, Self::Minus, Self::ArrowUturnLeft, Self::ArrowUturnRight, Self::ArrowPath, Self::PencilSquare, Self::DocumentDuplicate, Self::Disk, Self::Trash, Self::Calendar, Self::GripVertical, Self::ArrowUpTray, Self::Folder, Self::Users, Self::PageFitWidth, Self::Document, Self::EyeDropper, Self::Eye, Self::EyeSlash, Self::ArrowsRightLeft, Self::Link, Self::ArrowTopRightOnSquare, Self::ViewColumns, Self::SignalSlash, Self::LockClosed, Self::FaceSmile, Self::Bell, Self::Clock, Self::History, Self::Envelope, Self::EnvelopeOpen, Self::PaperAirplane, Self::PaperClip, Self::Stop, Self::ArrowDownTray, Self::ArrowTurnUpRight, Self::Photo, Self::MusicalNote, Self::Star, Self::AdjustmentsHorizontal, Self::TableCells, Self::ArrowsDiagonal, Self::Function, Self::Play, Self::Pause, Self::ClipboardDocumentCheck, Self::ChatBubbleLeft, Self::ChatBubbleBottomCenterText, Self::EllipsisHorizontalCircle, Self::MinusCircle, Self::HandRaised, Self::NoSymbol, Self::XCircle, Self::HandThumbUp, Self::HandThumbDown, Self::BellSlash, Self::CommandLine, Self::GlobeAlt, Self::Wrench, Self::Sparkles, Self::Clipboard, Self::ComputerDesktop, Self::Sun, Self::Moon, Self::Hashtag, Self::Scissors, Self::BookOpen, Self::MapPin, Self::BugAnt, Self::Cog6Tooth, Self::ArrowRightStartOnRectangle, Self::ChatBubbleLeftPlus, Self::Bars3BottomLeft, Self::Bold, Self::Italic, Self::Underline, Self::Strikethrough, Self::CodeBracket, Self::CodeBracketSquare, Self::H1, Self::H2, Self::H3, Self::ListBullet, Self::NumberedList, Self::LinkSlash, Self::Bars3CenterMiddle, Self::Superscript, Self::Subscript, Self::Symbol, Self::Footnote, Self::CrossReference, Self::Abbreviation, Self::PageBreak, Self::TableOfContents, Self::TextAlignLeft, Self::TextAlignCenter, Self::TextAlignRight, Self::TextAlignJustify, Self::FontFamily, Self::FontSize, Self::FontColor, Self::BackgroundColor, Self::IncreaseFontSize, Self::DecreaseFontSize, Self::Bars3Bar, Self::ChatBubble, Self::ChatBubbleCheck, Self::ChatBubblePlus, Self::ChatBubbleXMark, Self::CubePerspective, Self::LayoutAddBelow, Self::LayoutHalves, Self::LayoutSingle, Self::LayoutThirdTwoThirds, Self::LayoutThirds, Self::LayoutTwoThirdsThird, Self::Library, Self::PageFitHeight, Self::PageLandscape, Self::PagePortrait, Self::AlignVerticalCenters, Self::Pan, Self::ZoomPerspective, Self::ZoomFit, Self::BorderAll, Self::TableMerge, Self::TableUnmerge, Self::Percent, Self::Banknote, Self::ScientificNotation, Self::Fraction, Self::Ruler, Self::IncreaseDecimals, Self::DecreaseDecimals, Self::CellAlignment, Self::AlignTopLeft, Self::AlignTopCenter, Self::AlignTopRight, Self::AlignMiddleLeft, Self::AlignMiddleCenter, Self::AlignMiddleRight, Self::AlignBottomLeft, Self::AlignBottomCenter, Self::AlignBottomRight, Self::WrapText, Self::DocumentPdf, Self::ArchiveBox, Self::Film, Self::FileBadgeImage, Self::SpeakerWave, Self::DocumentText, Self::DocumentData, Self::FileBadgeSpreadsheet, Self::FileBadgeMarkdown, Self::DocumentGerber, Self::Document3dModel, Self::BorderNone, Self::BorderBottom, Self::BorderLeft, Self::BorderRight, Self::BorderTop, Self::BorderOutside, Self::Orbit, Self::Cutaway, Self::SphereFaceted, Self::SphereWireframe, Self::CircuitBoard, Self::Schematic, Self::SymbolLibrary, Self::FootprintLibrary];
+    pub const ALL: [Self; 202] = [Self::ChevronDown, Self::ChevronUp, Self::ChevronLeft, Self::ChevronRight, Self::ChevronDoubleLeft, Self::ChevronDoubleRight, Self::ArrowUp, Self::ArrowDown, Self::ArrowLeft, Self::ArrowRight, Self::XMark, Self::Check, Self::Bars3, Self::EllipsisHorizontal, Self::EllipsisVertical, Self::ArrowsUpDown, Self::ArrowsPointingOut, Self::ArrowsPointingIn, Self::MagnifyingGlass, Self::Funnel, Self::InformationCircle, Self::WarningTriangle, Self::ExclamationCircle, Self::CheckCircle, Self::QuestionMarkCircle, Self::Plus, Self::Minus, Self::ArrowUturnLeft, Self::ArrowUturnRight, Self::ArrowPath, Self::PencilSquare, Self::DocumentDuplicate, Self::Disk, Self::Trash, Self::Calendar, Self::GripVertical, Self::ArrowUpTray, Self::Folder, Self::Users, Self::PageFitWidth, Self::Document, Self::EyeDropper, Self::Eye, Self::EyeSlash, Self::ArrowsRightLeft, Self::Link, Self::ArrowTopRightOnSquare, Self::ViewColumns, Self::SignalSlash, Self::LockClosed, Self::FaceSmile, Self::Bell, Self::Clock, Self::History, Self::Envelope, Self::EnvelopeOpen, Self::PaperAirplane, Self::PaperClip, Self::Stop, Self::ArrowDownTray, Self::ArrowTurnUpRight, Self::Photo, Self::MusicalNote, Self::Star, Self::AdjustmentsHorizontal, Self::TableCells, Self::ArrowsDiagonal, Self::Function, Self::Play, Self::Pause, Self::ClipboardDocumentCheck, Self::ChatBubbleLeft, Self::ChatBubbleBottomCenterText, Self::EllipsisHorizontalCircle, Self::MinusCircle, Self::HandRaised, Self::NoSymbol, Self::XCircle, Self::HandThumbUp, Self::HandThumbDown, Self::BellSlash, Self::CommandLine, Self::GlobeAlt, Self::Wrench, Self::Sparkles, Self::Clipboard, Self::ComputerDesktop, Self::Sun, Self::Moon, Self::Hashtag, Self::Scissors, Self::BookOpen, Self::MapPin, Self::BugAnt, Self::Cog6Tooth, Self::ArrowRightStartOnRectangle, Self::ChatBubbleLeftPlus, Self::Bars3BottomLeft, Self::Bold, Self::Italic, Self::Underline, Self::Strikethrough, Self::CodeBracket, Self::CodeBracketSquare, Self::H1, Self::H2, Self::H3, Self::ListBullet, Self::NumberedList, Self::LinkSlash, Self::Bars3CenterMiddle, Self::Superscript, Self::Subscript, Self::Symbol, Self::Footnote, Self::CrossReference, Self::Abbreviation, Self::PageBreak, Self::TableOfContents, Self::TextAlignLeft, Self::TextAlignCenter, Self::TextAlignRight, Self::TextAlignJustify, Self::FontFamily, Self::FontSize, Self::FontColor, Self::BackgroundColor, Self::IncreaseFontSize, Self::DecreaseFontSize, Self::Bars3Bar, Self::ChatBubble, Self::ChatBubbleCheck, Self::ChatBubblePlus, Self::ChatBubbleXMark, Self::CubePerspective, Self::LayoutAddBelow, Self::LayoutHalves, Self::LayoutSingle, Self::LayoutThirdTwoThirds, Self::LayoutThirds, Self::LayoutTwoThirdsThird, Self::Library, Self::PageFitHeight, Self::PageLandscape, Self::PagePortrait, Self::AlignVerticalCenters, Self::Pan, Self::ZoomPerspective, Self::ZoomFit, Self::AcSource, Self::BoundaryWall, Self::TestProbe, Self::Plot, Self::Thermometer, Self::Resistor, Self::HorseshoeMagnet, Self::BorderAll, Self::TableMerge, Self::TableUnmerge, Self::Percent, Self::Banknote, Self::ScientificNotation, Self::Fraction, Self::Ruler, Self::IncreaseDecimals, Self::DecreaseDecimals, Self::CellAlignment, Self::AlignTopLeft, Self::AlignTopCenter, Self::AlignTopRight, Self::AlignMiddleLeft, Self::AlignMiddleCenter, Self::AlignMiddleRight, Self::AlignBottomLeft, Self::AlignBottomCenter, Self::AlignBottomRight, Self::WrapText, Self::DocumentPdf, Self::ArchiveBox, Self::Film, Self::FileBadgeImage, Self::SpeakerWave, Self::DocumentText, Self::DocumentData, Self::FileBadgeSpreadsheet, Self::FileBadgeMarkdown, Self::DocumentGerber, Self::Document3dModel, Self::BorderNone, Self::BorderBottom, Self::BorderLeft, Self::BorderRight, Self::BorderTop, Self::BorderOutside, Self::Orbit, Self::Cutaway, Self::SphereFaceted, Self::SphereWireframe, Self::CircuitBoard, Self::Schematic, Self::SymbolLibrary, Self::FootprintLibrary];
 
     /// Every provider name of ui-components' `GlyphName` with the glyph it draws, in source order.
-    pub const NAMED: [(&'static str, Self); 201] = [
+    pub const NAMED: [(&'static str, Self); 208] = [
         ("chevron-down", Self::ChevronDown),
         ("chevron-up", Self::ChevronUp),
         ("chevron-left", Self::ChevronLeft),
@@ -609,6 +623,13 @@ impl Glyph {
         ("sphere-faceted", Self::SphereFaceted),
         ("sphere-wireframe", Self::SphereWireframe),
         ("orbit", Self::Orbit),
+        ("source", Self::AcSource),
+        ("boundary", Self::BoundaryWall),
+        ("probe", Self::TestProbe),
+        ("results", Self::Plot),
+        ("thermal", Self::Thermometer),
+        ("electrical", Self::Resistor),
+        ("electromagnetic", Self::HorseshoeMagnet),
         ("table-border-all", Self::BorderAll),
         ("table-border-bottom", Self::BorderBottom),
         ("table-border-left", Self::BorderLeft),
@@ -806,6 +827,13 @@ impl Glyph {
             Self::Pan => const { &[GlyphStroke { d: "M12 3v18M3 12h18M14.121 5.121 12 3 9.879 5.121M9.879 18.879 12 21l2.121-2.121M5.121 9.879 3 12l2.121 2.121M18.879 14.121 21 12l-2.121-2.121", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
             Self::ZoomPerspective => const { &[GlyphStroke { d: "M12 2.25 16.125 7.5h-2.25L15 15h3.75L12 21.75 5.25 15H9l1.125-7.5h-2.25Z", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
             Self::ZoomFit => const { &[GlyphStroke { d: "m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607ZM7.125 8.625v-1.5h1.5M12.375 7.125h1.5v1.5M13.875 12.375v1.5h-1.5M8.625 13.875h-1.5v-1.5", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
+            Self::AcSource => const { &[GlyphStroke { d: "M20.25 12a8.25 8.25 0 1 1-16.5 0 8.25 8.25 0 0 1 16.5 0ZM7.5 12c1.125-3 3.375-3 4.5 0s3.375 3 4.5 0", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
+            Self::BoundaryWall => const { &[GlyphStroke { d: "M4.5 16.5V4.5h15v12M3 16.5h18M6 16.5l-2.25 2.25M9.75 16.5 7.5 18.75M13.5 16.5l-2.25 2.25M17.25 16.5 15 18.75M21 16.5l-2.25 2.25", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
+            Self::TestProbe => const { &[GlyphStroke { d: "M3.25 20.75L6.43 17.57M5.72 16.86L7.49 15.09L8.91 16.51L7.14 18.28ZM6.36 13.96L7.25 13.08L10.92 16.75L10.04 17.64ZM7.81 13.64L14 7.46L15.41 7.46L16.54 8.59L16.54 10L10.36 16.19ZM15.98 8.02C17.39 6.61 19.16 6.96 20.93 7.31", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
+            Self::Plot => const { &[GlyphStroke { d: "M3.75 3.75v16.5h16.5M7.5 15.75l3.75-4.5 3 2.25 5.25-6.75", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
+            Self::Thermometer => const { &[GlyphStroke { d: "M10.5 14.25V5.25a1.5 1.5 0 0 1 3 0v9a3.75 3.75 0 1 1-3 0ZM12 15.75V9M15.75 6.75h1.5M15.75 9.75h1.5", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
+            Self::Resistor => const { &[GlyphStroke { d: "M2.25 12H6l1.5-3.75 3 7.5 3-7.5 3 7.5L18 12h3.75", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
+            Self::HorseshoeMagnet => const { &[GlyphStroke { d: "M13.61 20.67L14.42 20.08L15.06 19.21L15.5 18.07L15.69 16.71L16.04 8.67M13.61 20.67L17.48 17.97L18.3 17.37L18.97 16.51L19.44 15.41L19.68 14.12L20.31 6.59M13.61 20.67L12.68 20.98L11.67 21L10.61 20.76L9.56 20.28L8.53 19.58L7.56 18.7L6.68 17.67L5.9 16.52L5.25 15.29L4.74 13.99L4.38 12.68L4.2 11.38L3.69 4.42M16.04 8.67L20.31 6.59M16.04 8.67L12.13 7.33M20.31 6.59L16.51 5.47L12.13 7.33M12.13 7.33L12.09 15.04L12.03 15.64L11.87 16.16L11.62 16.57L11.29 16.87L10.89 17.05L10.45 17.1L9.97 17.02L9.48 16.83L9 16.52L8.54 16.13L8.11 15.65L7.74 15.1L7.43 14.51L7.19 13.89L7.03 13.27L6.95 12.66L6.62 5.43M12.09 13.37L11.79 12.96L11.5 12.41L11.29 11.83L11.15 11.25L11.1 10.67L11.07 3.86M6.62 5.43L3.69 4.42M6.62 5.43L11.07 3.86M11.07 3.86L8.15 3L3.69 4.42M3.91 7.46L6.76 8.59L11.09 6.83M12.11 10.71L15.88 12.21L20.04 9.89", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
             Self::BorderAll => const { &[GlyphStroke { d: "M2.25 19.5h19.5M2.25 4.5h19.5M2.25 4.5v15M21.75 4.5v15M2.25 12h19.5M12 4.5v15", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
             Self::TableMerge => const { &[GlyphStroke { d: "M3.4 9.495657h17.2a1.15 1.15 45 0 1 1.15 1.15v2.695744a1.15 1.15 135 0 1 -1.15 1.15H3.4a1.15 1.15 45 0 1 -1.15 -1.15v-2.695744a1.15 1.15 135 0 1 1.15 -1.15zm0 4.995745h7.45a1.15 1.15 45 0 1 1.15 1.15V18.35A1.15 1.15 135 0 1 10.85 19.5H3.4A1.15 1.15 45 0 1 2.25 18.35v-2.708598a1.15 1.15 135 0 1 1.15 -1.15zm9.75 0h7.45a1.15 1.15 45 0 1 1.15 1.15V18.35A1.15 1.15 135 0 1 20.6 19.5H13.15A1.15 1.15 45 0 1 12 18.35v-2.708598a1.15 1.15 135 0 1 1.15 -1.15zM13.15 4.5h7.45a1.15 1.15 45 0 1 1.15 1.15v2.695657a1.15 1.15 135 0 1 -1.15 1.15l-7.45 0A1.15 1.15 45 0 1 12 8.345657V5.65A1.15 1.15 135 0 1 13.15 4.5Zm-9.75 0h7.45A1.15 1.15 45 0 1 12 5.65v2.695657a1.15 1.15 135 0 1 -1.15 1.15l-7.45 0a1.15 1.15 45 0 1 -1.15 -1.15V5.65A1.15 1.15 135 0 1 3.4 4.5Zm0 0h17.2a1.15 1.15 45 0 1 1.15 1.15v12.7A1.15 1.15 135 0 1 20.6 19.5H3.4A1.15 1.15 45 0 1 2.25 18.35V5.65A1.15 1.15 135 0 1 3.4 4.5Z", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
             Self::TableUnmerge => const { &[GlyphStroke { d: "M3.4 9.495657h17.2a1.15 1.15 45 0 1 1.15 1.15v2.695744a1.15 1.15 135 0 1 -1.15 1.15H3.4a1.15 1.15 45 0 1 -1.15 -1.15v-2.695744a1.15 1.15 135 0 1 1.15 -1.15zm0 4.995745h7.45a1.15 1.15 45 0 1 1.15 1.15V18.35A1.15 1.15 135 0 1 10.85 19.5H3.4A1.15 1.15 45 0 1 2.25 18.35v-2.708598a1.15 1.15 135 0 1 1.15 -1.15zm9.75 0h7.45a1.15 1.15 45 0 1 1.15 1.15V18.35A1.15 1.15 135 0 1 20.6 19.5H13.15A1.15 1.15 45 0 1 12 18.35v-2.708598a1.15 1.15 135 0 1 1.15 -1.15zM13.15 4.5h7.45a1.15 1.15 45 0 1 1.15 1.15v2.695657a1.15 1.15 135 0 1 -1.15 1.15l-7.45 0A1.15 1.15 45 0 1 12 8.345657V5.65A1.15 1.15 135 0 1 13.15 4.5Zm-9.75 0h7.45A1.15 1.15 45 0 1 12 5.65v2.695657a1.15 1.15 135 0 1 -1.15 1.15l-7.45 0a1.15 1.15 45 0 1 -1.15 -1.15V5.65A1.15 1.15 135 0 1 3.4 4.5Zm0 0h17.2a1.15 1.15 45 0 1 1.15 1.15v12.7A1.15 1.15 135 0 1 20.6 19.5H3.4A1.15 1.15 45 0 1 2.25 18.35V5.65A1.15 1.15 135 0 1 3.4 4.5ZM3.4 9.495657l7.45 0a1.15 1.15 45 0 1 1.15 1.15l0 2.695744a1.15 1.15 135 0 1 -1.15 1.15H3.4a1.15 1.15 45 0 1 -1.15 -1.15v-2.695744a1.15 1.15 135 0 1 1.15 -1.15zM13.15 9.495657l7.45 0a1.15 1.15 45 0 1 1.15 1.15v2.695744a1.15 1.15 135 0 1 -1.15 1.15h-7.45a1.15 1.15 45 0 1 -1.15 -1.15l0 -2.695744a1.15 1.15 135 0 1 1.15 -1.15z", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None, opacity: 1.0 }] },
@@ -1008,6 +1036,13 @@ impl Glyph {
             Self::Pan => "pan",
             Self::ZoomPerspective => "zoomPerspective",
             Self::ZoomFit => "zoomFit",
+            Self::AcSource => "acSource",
+            Self::BoundaryWall => "boundaryWall",
+            Self::TestProbe => "testProbe",
+            Self::Plot => "plot",
+            Self::Thermometer => "thermometer",
+            Self::Resistor => "resistor",
+            Self::HorseshoeMagnet => "horseshoeMagnet",
             Self::BorderAll => "borderAll",
             Self::TableMerge => "tableMerge",
             Self::TableUnmerge => "tableUnmerge",
