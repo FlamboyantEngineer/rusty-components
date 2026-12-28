@@ -36,9 +36,11 @@
   `file-pdf`, `file-circuit-board`, …) with the glyph the `createGlyph` calls of the glyph
   modules draw for it; `Glyph::named(name)` looks one up. Several names may
   share a glyph (`undo` and `reply`). The sync fails when a name has no glyph.
-  For playback the generator also provides `backward`, `forward` and `arrow-path-rounded-square`
+  The generator also provides `backward`, `forward`, `arrow-path-rounded-square`, `wrench-screwdriver`
+  and `play-circle`
   from [Heroicons 2.2.0](https://github.com/tailwindlabs/heroicons/tree/v2.2.0/optimized/24/outline).
-  These use the same 24 point outline and stroke as `play` and `pause`.
+  These use the same 24 point outline and stroke as `play` and `pause`. The two paths of
+  `play-circle` draw both the circle and the play symbol. `wrench` and `play` remain distinct.
 
 ## RC-GLYPH-3 Animated glyphs
 
