@@ -79,6 +79,34 @@ fn a_dense_key_preserves_its_ends_and_readout() {
     }
 }
 
+// RC-CHART-19.2: a low box grows for its swatches, and the available space still limits it.
+#[test]
+fn a_low_key_keeps_the_names_of_its_swatches() {
+    let shown = |room: f32| {
+        let harness = Harness::new_ui(move |ui| {
+            ui.set_max_height(room);
+            let stops = [(0.0, Color32::RED), (1.0, Color32::BLUE)];
+            let key = ColorLegend::new("Levels", stops)
+                .ticks([(0.0, "1"), (1.0, "10")])
+                .swatch("Below", Color32::GRAY)
+                .swatch("Missing", Color32::BLACK)
+                .size(112.0, 40.0);
+            let _ = ui.add(key);
+        });
+        let image = harness.get_by_role_and_label(Role::Image, "Levels");
+        let height = image.rect().height();
+        let texts: Vec<_> = painted(&harness).into_iter().map(|(t, _)| t).collect();
+        (height, texts)
+    };
+    let (height, texts) = shown(400.0);
+    for name in ["Levels", "1", "10", "Below", "Missing"] {
+        assert!(texts.iter().any(|t| t == name), "{name} in {texts:?}");
+    }
+    assert!((40.0..160.0).contains(&height), "{height}");
+    let (height, _) = shown(50.0);
+    assert!(height <= 50.0, "{height}");
+}
+
 // RC-CHART-19.3: a constant stop position, absent ticks or no stops gives a named empty state.
 #[test]
 fn an_incomplete_key_names_the_missing_data() {

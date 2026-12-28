@@ -149,6 +149,31 @@ fn escape_discards_the_draft() {
     assert_eq!(harness.state().commits, 0);
 }
 
+// RC-NUMBER-FIELD-2.8: a caller sees the number while it is typed, settled by the rules, and the
+// value again once the draft is gone.
+#[test]
+fn a_typed_number_is_known_before_it_is_read() {
+    type State = (Option<Decimal>, Option<Option<Decimal>>);
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, typed): &mut State| {
+            let edit = NumberField::new("Level", value).max(100).show(ui);
+            *typed = edit.typed.ok();
+        },
+        (Some(d("42")), None),
+    );
+    harness.run();
+    assert_eq!(harness.state().1, Some(Some(d("42"))));
+    typed(&mut harness, "Level", "7");
+    assert_eq!(*harness.state(), (Some(d("42")), Some(Some(d("7")))));
+    typed(&mut harness, "Level", "700");
+    assert_eq!(*harness.state(), (Some(d("42")), Some(Some(d("100")))));
+    typed(&mut harness, "Level", "-");
+    assert_eq!(*harness.state(), (Some(d("42")), None));
+    assert_eq!(shown(&harness, "Level"), "-");
+    harness.press(Key::Escape).run();
+    assert_eq!(*harness.state(), (Some(d("42")), Some(Some(d("42")))));
+}
+
 // RC-NUMBER-FIELD-2.4: a pasted number is read like typed text.
 #[test]
 fn paste_is_read_like_typing() {

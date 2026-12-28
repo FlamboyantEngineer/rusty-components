@@ -65,6 +65,10 @@ and glyphs of the caller's own on the step buttons (3.6).
   input shows and the `min`, `max` and `step` that are set. While the field can be edited it offers
   Increment and Decrement, which step and commit as Arrow Up and Arrow Down do, and takes a number
   as if it were typed, also without focus.
+- **2.8** `typed` in the response is the value the field would take if its text were read now, with
+  the rules of section 3 applied, and the value itself while nothing is being typed. Text that spells
+  no decimal gives an error. Reading it changes neither the text nor the value, so a caller can
+  enable a button for a number that is still being typed.
 
 ## RC-NUMBER-FIELD-3 Rules
 

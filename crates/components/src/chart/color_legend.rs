@@ -9,6 +9,9 @@ use rusty_theme::{Size, Theme, Weight};
 
 type Swatch = Box<dyn Fn(&Painter, Rect)>;
 
+/// The lines of text that the title and the shortest readable ramp take.
+const LEAST_ROWS: usize = 3;
+
 /// A numeric color key. The caller samples its palette at normalized positions and
 /// supplies ticks in the same coordinates, already formatted for the data.
 ///
@@ -122,7 +125,9 @@ impl ColorLegend {
         self
     }
 
-    /// Maximum box (default 120 by 200). The legend also fits the available space.
+    /// Its box (default 120 by 200). The legend also fits the available space. It is taller only
+    /// where the title, a short ramp and the swatches need more, since a missing swatch would leave
+    /// a color of the data without a name.
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.size = vec2(
             length_or(width, self.size.x),
@@ -191,8 +196,10 @@ impl Widget for ColorLegend {
         } else {
             format!("{} [{}]", self.title, self.unit)
         };
+        let rows = (LEAST_ROWS + self.swatches.len()) as f32;
+        let wanted = vec2(self.size.x, self.size.y.max(rows * line));
         let (rect, response) = ui.allocate_exact_size(
-            self.size.min(ui.available_size()).max(Vec2::ZERO),
+            wanted.min(ui.available_size()).max(Vec2::ZERO),
             Sense::hover(),
         );
         access::info_labeled(&response, Role::Image, true, &title);
@@ -214,7 +221,8 @@ impl Widget for ColorLegend {
         let heading = label(&title, rect.width());
         painter.galley(rect.min, heading, ink);
         let top = rect.top() + line;
-        let notes = (self.swatches.len() as f32 * line).min((rect.height() - 3.0 * line).max(0.0));
+        let notes = (self.swatches.len() as f32 * line)
+            .min((rect.height() - LEAST_ROWS as f32 * line).max(0.0));
         let bottom = rect.bottom() - (notes / line).floor() * line;
         let left = rect.left();
         for (i, (name, paint)) in self.swatches.iter().enumerate() {

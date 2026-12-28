@@ -375,7 +375,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   host can supply lines across the bar and named swatches, including patterns.
 - **19.2** The title and optional unit name a read-only image. Its description and
   hover readout list all tick and swatch names. The legend fits the available box,
-  truncates long labels and fits the end ticks before any interior ticks.
+  truncates long labels and fits the end ticks before any interior ticks. Where the box
+  that the host asks for is too low for the title, a ramp of two lines and every swatch, the
+  legend is as tall as they need. Only the space that is available limits it.
 - **19.3** Fewer than two distinct finite stops or no usable tick labels shows
   “No data”. Invalid size arguments keep the default for that dimension.
 
