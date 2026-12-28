@@ -185,7 +185,7 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
     section(
         ui,
         "Attached files",
-        "The parts sheet carries five files and pins a sixth to its page: the Attachments tab lists them, and the paperclip opens its file. PDFs and pictures open in the viewer; the lab stands in for the host's reader of the STEP model, the meshes and the notes. Back returns to the sheet.",
+        "The Attachments tab lists the sheet's five files and a sixth pinned to its page. The lab reads the STEP model, meshes and notes. PDFs and pictures open in the viewer. Open the datasheet and choose Download from its menu to see the file the host receives. Back returns to the sheet.",
         |ui| attached_files(ui, state),
     );
     section(

@@ -326,4 +326,7 @@ models included, is drawn by the caller's reader.
 - **12.5** Save, in the Attachments tab or the file view, reads the file and reports
   `save_attachment` once with the file and its bytes, for the host to write under its name;
   egui writes no files. A read that fails, as a file opens or saves, reports
-  `attachment_error` with the file and the reason.
+  `attachment_error` with the file and the reason. These reports reach the host even from
+  inside an attached PDF. Download in that PDF's menu saves the PDF itself through
+  `save_attachment` under its original name. The outer viewer's `attachment_shown` continues
+  to identify the attached PDF.
