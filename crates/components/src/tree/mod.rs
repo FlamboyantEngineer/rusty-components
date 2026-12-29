@@ -37,9 +37,7 @@ use crate::{
 };
 
 pub use model::RevealMiss;
-use model::{
-    FilterMatch, Filtered, Visit, filter_shown, indeterminate, preorder, propagate, sections,
-};
+use model::{FilterMatch, Filtered, Visit, filter_shown, indeterminate, preorder, sections};
 
 /// A tree holding more items than this virtualizes by itself (RC-TREE-4.5).
 pub const TREE_AUTO_VIRTUALIZE: usize = 100;
@@ -1320,7 +1318,9 @@ impl<'a> Tree<'a> {
         });
         if changed && self.propagates() {
             match key {
-                Some(key) if !selected.contains(key) => propagate(visits, selected, key, false),
+                Some(key) if !selected.contains(key) => {
+                    model::deselect_branch(visits, selected, key);
+                }
                 Some(_) => {
                     model::select_descendants(visits, selected);
                 }
