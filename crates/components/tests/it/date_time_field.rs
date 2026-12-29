@@ -134,7 +134,7 @@ fn arrow_keys_step_and_enter_commits() {
 // RC-DATE-TIME-FIELD-4.1: the hour cycle and the granularity shape the time segments.
 #[test]
 fn hour_cycle_and_granularity() {
-    let mut harness = showing(time, "07:05:09", |field| {
+    let harness = showing(time, "07:05:09", |field| {
         field
             .hour_cycle(HourCycle::H24)
             .granularity(Granularity::Second)
@@ -142,7 +142,7 @@ fn hour_cycle_and_granularity() {
     assert_eq!(segment_text(&harness, "Hour, Due"), "07");
     assert_eq!(segment_text(&harness, "Second, Due"), "09");
     assert!(!harness.shows_label("AM/PM, Due"));
-    let mut harness = showing(time, "19:05", |field| field);
+    let harness = showing(time, "19:05", |field| field);
     assert_eq!(segment_text(&harness, "Hour, Due"), "7");
     assert_eq!(segment_text(&harness, "AM/PM, Due"), "PM");
 }
@@ -235,7 +235,7 @@ fn unavailable_days_and_presets() {
     harness.click(Role::Button, "Monday").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-09"));
     assert_eq!(harness.state().seen.commits, 1);
-    let mut harness = showing(date, "2026-03-08", |field| field.unavailable(weekend));
+    let harness = showing(date, "2026-03-08", |field| field.unavailable(weekend));
     assert_eq!(
         harness.state().seen.message.as_deref(),
         Some("Choose an available date.")
@@ -245,7 +245,7 @@ fn unavailable_days_and_presets() {
 // RC-DATE-TIME-FIELD-1.2: a text the mode cannot read shows empty segments and is invalid.
 #[test]
 fn unreadable_values() {
-    let mut harness = showing(date, "2026-02-30", |field| field);
+    let harness = showing(date, "2026-02-30", |field| field);
     assert_eq!(segment_text(&harness, "Month, Due"), "Empty");
     assert_eq!(
         harness.state().seen.message.as_deref(),
@@ -618,13 +618,13 @@ fn a_minimum_is_named_at_the_granularity() {
         // No whole hour is left in the day: the bound as it was written.
         ("09:00", Granularity::Hour, "23:30", "23:30"),
     ] {
-        let mut harness = showing(time, value, move |field| {
+        let harness = showing(time, value, move |field| {
             field.granularity(granularity).min_value(min)
         });
         let message = harness.state().seen.message.clone().unwrap_or_default();
         assert_eq!(message, format!("Choose a value on or after {named}."));
     }
-    let mut harness = showing(date_time, "2026-03-05T23:00", |field| {
+    let harness = showing(date_time, "2026-03-05T23:00", |field| {
         field
             .granularity(Granularity::Hour)
             .min_value("2026-03-05T23:30")
