@@ -527,6 +527,18 @@ mod tests {
         assert_eq!(find_next_zoom_level(&levels, 137.5, true), Some(150.0));
         assert_eq!(find_next_zoom_level(&levels, 400.0, true), None);
         assert_eq!(find_next_zoom_level(&levels, 25.0, false), None);
+        // Levels in any order, repeated or no numbers, step as the sorted ones do.
+        let mixed = [200.0, f64::NAN, 50.0, 100.0, f64::INFINITY, 100.0];
+        for (value, down, up) in [
+            (100.0, Some(50.0), Some(200.0)),
+            (100.0 + TOLERANCE / 2.0, Some(50.0), Some(200.0)),
+            (120.0, Some(100.0), Some(200.0)),
+            (200.0, Some(100.0), None),
+            (f64::NAN, None, None),
+        ] {
+            assert_eq!(find_next_zoom_level(&mixed, value, false), down, "{value}");
+            assert_eq!(find_next_zoom_level(&mixed, value, true), up, "{value}");
+        }
     }
 
     // RC-ZOOM-CONTROL-1.4: a value between levels is a stop of its own.
