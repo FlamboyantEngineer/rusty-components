@@ -175,6 +175,11 @@ pub struct TranscriptResponse {
     pub load_older: bool,
     /// The newest message the reader has seen, once settled (`onRead`).
     pub read: Option<String>,
+    /// The newest message the reader can see now, at least half in view (or half the view for a
+    /// taller one), on every frame the transcript is drawn: none while it is inert or the window
+    /// minimized, and nothing at all while the host does not draw it (`onViewChange`,
+    /// RC-CHAT-TRANSCRIPT-4.7).
+    pub in_view: Option<String>,
     /// Escape on a focused message (`onEscape`), as for moving to a composer.
     pub escaped: bool,
 }
@@ -353,6 +358,7 @@ impl<'a> ChatTranscript<'a> {
             response: ui.response(),
             load_older: false,
             read: None,
+            in_view: None,
             escaped: false,
         };
         let announcer = Announcer::new(self.id.with("announcer"));
@@ -702,11 +708,12 @@ impl<'a> ChatTranscript<'a> {
             show_overlay(ui, log_rect, overlay, self.inert);
         }
 
-        // What the reader read (RC-CHAT-TRANSCRIPT-4.6).
+        // What the reader read and sees (RC-CHAT-TRANSCRIPT-4.6, 4.7).
         if self.inert {
             memory.candidate = None;
         } else {
             out.read = self.read_position(&ctx, &mut memory, &measured, next, viewport, now);
+            out.in_view = self.newest_in_view(&ctx, &measured, next, viewport);
         }
 
         // Announcements, at most one a second (RC-CHAT-TRANSCRIPT-3.6).
@@ -1405,6 +1412,36 @@ impl<'a> ChatTranscript<'a> {
             memory.feed.following = false;
             memory.feed.anchor = None;
         }
+    }
+
+    /// The newest message at least half in view, or half the view for a taller one
+    /// (RC-CHAT-TRANSCRIPT-4.7).
+    fn newest_in_view(
+        &self,
+        ctx: &egui::Context,
+        measured: &[Option<Span>],
+        offset: f32,
+        viewport: f32,
+    ) -> Option<String> {
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            return None;
+        }
+        let view = offset..offset + viewport;
+        let newest = measured
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| {
+                self.entries
+                    .get(*i)
+                    .is_some_and(|e| e.message_ref().is_some())
+            })
+            .filter_map(|(i, m)| {
+                let (top, height) = (*m)?;
+                let visible = (top + height).min(view.end) - top.max(view.start);
+                (visible > 0.0 && visible >= (height / 2.0).min(viewport / 2.0)).then_some(i)
+            })
+            .max()?;
+        self.key_owned(newest)
     }
 
     /// The newest message at least half in view (or half the view for a taller one) or focused,

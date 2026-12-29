@@ -277,3 +277,41 @@ the transcript overlay, hook classes and caller attributes.
   view while focus stays in the search field. Enter or a click reports `history_selected` with
   the conversation id for the host to open. Selection, Escape and outside clicks close the menu.
   This dropdown is separate from searching the open conversation (5.3) and prompt recall (4.2).
+
+## RC-CHAT-46 Seen messages and tool calls
+
+As ui-components' UIC-CHAT-46, for a host that badges the tab or dock pane a chat sits in, or
+raises a notification. The `chat-seen` lab shows three chats in a dock panel whose tabs count what
+the reader has not seen, filtered to messages, tool calls or both, with the notifications logged.
+
+- **46.1** `ChatSeen` says how far the reader has seen a conversation, as plain data a host can
+  store: every message up to `message_id`, and of that message whether its content had arrived
+  (`has_content`) and how many of its tool calls (`tool_calls`), with its `created_at` to place the
+  position once the message is gone. `mark_chat_seen(messages, through, seen)` gives the position
+  once the reader has seen `through` with everything it holds now and every message before it; it
+  never moves back, and an id that is not among the messages leaves `seen`. `mark_all_chat_seen`
+  marks through the last message.
+- **46.2** `list_unseen_chat_items(messages, seen, current_user)` lists, oldest first, what the
+  reader has not seen past `seen` (everything without one), each a `ChatUnseenItem` of a `kind`
+  (`Message` for a message whose content, any part but a tool call, reasoning, a compaction or
+  blank text, is unseen; `ToolCall` for each unseen tool call), `message_id`, `author_id` and, for
+  a tool call, `tool_call_id`, so a host tells new messages from new tool calls. A reply seen while
+  it held only tool calls, or nothing yet, turns unseen once its text arrives; a tool call added to
+  a seen message is unseen. The reader's own messages, system notices and deleted messages hold
+  nothing unseen; when the seen message is gone, what was written after its `created_at` is
+  unseen. `count_unseen_chat_items` counts them as `ChatUnseenCount { messages, tool_calls }`, and
+  `count_chat_items` counts a filtered list.
+- **46.3** With `seen(position)`, the chat reports in `ChatResponse::seen` the position it moves on
+  to whenever the reader sees more: the newest message the transcript has in view
+  (RC-CHAT-TRANSCRIPT-4.7) with everything it holds now, so a reply streaming at the bottom of a
+  drawn chat stays seen. On a frame the host does not draw the chat, or while it is minimized,
+  nothing is marked, so what arrives counts as unseen until the reader shows it again.
+- **46.4** `ChatSeenTracker` keeps the position for a host: `seen()` to pass to the chat,
+  `apply(response.seen)`, `count(messages, current_user)` for a tab's count (a dock pane's
+  `count`), `unseen(..)` to filter by kind, and `mark_all_seen(messages)`. `new()` counts the first
+  messages it gets (the history) as seen; `starting_at(stored)` starts from a stored position, or
+  from nothing seen with `None`. `update(messages, current_user)`, called every frame whether or
+  not the chat was drawn, returns what has just arrived unseen, oldest first and each item once,
+  as a hook for a notification: an item is reported at the second update that finds it unseen,
+  so what a drawn chat sees on its first frame is never reported, and what was unseen when the
+  tracker started is not.

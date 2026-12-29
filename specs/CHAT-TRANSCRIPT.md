@@ -172,6 +172,11 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   focuses it.
 - **4.6** `read` reports the newest message at least half in view (or half the view for a taller
   one) or focused, once it stayed the newest seen for 500 ms; only a newer message reports again.
+- **4.7** `in_view` reports, on every frame the transcript is drawn, the newest message at least
+  half in view (or half the view for a taller one), without the read delay: none while it is
+  inert or the window is minimized, and nothing at all on a frame the host does not draw it (a tab
+  or dock pane not selected, a collapsed panel). A [chat](CHAT.md) moves its seen position on from
+  it (RC-CHAT-46.3).
 
 ## RC-CHAT-TRANSCRIPT-5 Conversation parts
 

@@ -108,6 +108,8 @@ mod chat_question;
 #[cfg(feature = "conversation")]
 mod chat_reactions;
 #[cfg(feature = "conversation")]
+mod chat_seen;
+#[cfg(feature = "conversation")]
 mod chat_sources;
 #[cfg(feature = "conversation")]
 mod chat_stream;
@@ -447,6 +449,11 @@ pub use chat_question::{
 #[cfg(feature = "conversation")]
 pub use chat_reactions::{
     ChatReaction, ChatReactionChange, chat_reaction_entries, is_reader_reaction, set_chat_reaction,
+};
+#[cfg(feature = "conversation")]
+pub use chat_seen::{
+    ChatSeen, ChatSeenTracker, ChatUnseenCount, ChatUnseenItem, ChatUnseenKind, count_chat_items,
+    count_unseen_chat_items, list_unseen_chat_items, mark_all_chat_seen, mark_chat_seen,
 };
 #[cfg(feature = "conversation")]
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
