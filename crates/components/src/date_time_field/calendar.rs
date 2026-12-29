@@ -44,6 +44,11 @@ pub(crate) fn writable_days() -> (Date, Date) {
     (day(1, 1, 1), day(9999, 12, 31))
 }
 
+/// The day a calendar opens on without a value, a clock or a bound: 1 January 2000.
+pub(crate) fn start_day() -> Date {
+    Date::new(2000, 1, 1).unwrap_or(Date::from_days(0))
+}
+
 /// The header of a page of days or periods, `width` wide: previous, the heading, next. A page
 /// that is not `offered` cannot be stepped to. Gives the step taken, -1, 0 or 1, and whether a
 /// button has focus.

@@ -9,10 +9,10 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::{
-    DateRange, DateTimeMode, PresetValue,
-    calendar::{Calendar, writable_days},
+    DateRange, DateTimeMode, PresetValue, Value,
+    calendar::{Calendar, start_day, writable_days},
     clock_date,
-    value::{date_bound, parse},
+    value::{date_bounds, parse},
 };
 use crate::common::access::accesskit_node;
 use crate::common::memory;
@@ -27,6 +27,7 @@ use crate::{
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     picker::{Row, RowKey, list, paint_trigger, step_key},
+    relative_time::count_of,
     strings,
 };
 
@@ -165,11 +166,6 @@ impl<'a> RelativePreset<'a> {
     }
 }
 
-/// `3 days`, `1 week`.
-fn count_of(count: u64, unit: &str) -> String {
-    crate::strings::counted(count, unit, &format!("{unit}s"))
-}
-
 /// English relative words with a capital, as `Intl.RelativeTimeFormat` with `numeric: 'auto'`
 /// writes them: `Today`, `Tomorrow`, `Next week`, `In 3 days`, `2 months ago`.
 fn relative_words(amount: i64, unit: DateUnit) -> String {
@@ -189,12 +185,6 @@ fn relative_words(amount: i64, unit: DateUnit) -> String {
 fn with_time_of(date: Date, now: f64) -> String {
     let minutes = (now.floor() as i64).rem_euclid(86_400) / 60;
     format!("{date}T{:02}:{:02}", minutes / 60, minutes % 60)
-}
-
-/// What a relative date field holds.
-enum Value<'a> {
-    Single(&'a mut Option<String>),
-    Range(&'a mut Option<DateRange>),
 }
 
 /// What a relative date field reports.
@@ -219,7 +209,6 @@ pub struct RelativeDateFieldResponse {
 struct Memory {
     open: bool,
     highlight: Option<RowKey>,
-    list: Option<Rect>,
     view: Option<Date>,
     focus_day: Option<Date>,
     focus_day_now: bool,
@@ -331,27 +320,22 @@ impl<'a> RelativeDateField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> RelativeDateFieldResponse {
         let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
-        let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        RelativeDateFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            relation: outcome.relation,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
-    fn bound(&self, maximum: bool) -> Option<Date> {
-        date_bound(
-            if maximum { &self.max } else { &self.min }.as_deref(),
-            maximum,
-        )
+    fn bounds(&self) -> (Option<Date>, Option<Date>) {
+        date_bounds(self.min.as_deref(), self.max.as_deref())
     }
 
     /// The days of a value: one, or a range's two; `None` when the mode cannot read it.
@@ -373,8 +357,7 @@ impl<'a> RelativeDateField<'a> {
 
     /// The bounds' issue with `days` (RC-RELATIVE-DATE-FIELD-2.4).
     fn bound_issue(&self, days: &[Date]) -> Option<Issue> {
-        let bounds = (self.bound(false), self.bound(true));
-        if let Some(issue) = field_value::bound_issue(days, bounds, Date::medium) {
+        if let Some(issue) = field_value::bound_issue(days, self.bounds(), Date::medium) {
             return Some(issue);
         }
         if let [start, end] = days
@@ -485,7 +468,7 @@ impl<'a> RelativeDateField<'a> {
         ui: &mut Ui,
         id: Id,
         trigger_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (RelativeDateFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("relative-date");
@@ -624,8 +607,8 @@ impl<'a> RelativeDateField<'a> {
                 .and_then(|value| self.days_of(value))
                 .and_then(|days| days.first().copied())
                 .or_else(|| self.now.map(clock_date))
-                .or_else(|| self.bound(false))
-                .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)));
+                .or_else(|| self.bounds().0)
+                .unwrap_or_else(start_day);
             memory.view = Some(start.month_start(0));
             memory.focus_day = Some(start);
         }
@@ -653,9 +636,8 @@ impl<'a> RelativeDateField<'a> {
             if shown_list.activated.is_some() {
                 activate = shown_list.activated;
             }
-            memory.list = Some(shown_list.rect);
             if self.show_calendar {
-                let (min, max) = (self.bound(false), self.bound(true));
+                let (min, max) = self.bounds();
                 let allowed = |date: Date| {
                     min.is_none_or(|min| date >= min) && max.is_none_or(|max| date <= max)
                 };
@@ -697,8 +679,6 @@ impl<'a> RelativeDateField<'a> {
                     focus_trigger = true;
                 }
             }
-        } else {
-            memory.list = None;
         }
         // A press outside the trigger and the popovers closes them, as do the keyboard moving on
         // and the trigger scrolling away (RC-OVERLAY-1.7).
@@ -817,25 +797,17 @@ impl<'a> RelativeDateField<'a> {
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         memory::store(ui.ctx(), memory_id, memory);
         (
-            Outcome {
-                response: trigger,
+            RelativeDateFieldResponse {
+                response: crate::common::marked(trigger, changed),
                 changed,
                 open_changed,
                 open,
                 relation,
+                validation,
             },
-            validation,
             actual,
         )
     }
-}
-
-struct Outcome {
-    response: Response,
-    changed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-    relation: Option<Relation>,
 }
 
 #[cfg(test)]

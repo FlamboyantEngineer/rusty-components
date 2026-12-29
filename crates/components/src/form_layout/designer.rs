@@ -331,8 +331,8 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
                 memory.drag = None;
                 if let Some((_, place)) = mark {
                     let done = match item {
-                        DragItem::Node(node) => self.move_to(&mut memory, &node, place, editable),
-                        DragItem::Entry(entry) => self.insert(&mut memory, &entry, place, editable),
+                        DragItem::Node(node) => self.move_to(&mut memory, &node, place),
+                        DragItem::Entry(entry) => self.insert(&mut memory, &entry, place),
                     };
                     if done.is_some() {
                         change = done;
@@ -461,16 +461,13 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             })
             .response;
         let rect = response.rect;
-        let mut shapes = Vec::new();
         let corner = rusty_theme::radius(tokens.radius);
         members.join_id(ui.ctx(), hit.id);
-        dashed_frame(
-            &mut shapes,
+        ui.painter().extend(dashed_frame(
             rect,
             corner,
             Stroke::new(1.0, theme.border_strong()),
-        );
-        ui.painter().extend(shapes);
+        ));
         if hit.has_focus() && focus_visible(&hit) {
             paint_focus_halo(
                 ui.painter(),
@@ -534,24 +531,20 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         pointer: Pos2,
     ) -> Option<(DropMark, FormLayoutPlace)> {
         let (kind, moved) = match item {
-            DragItem::Node(id) => (
-                find_form_layout_node(self.layout, id)?.node.kind.clone(),
-                Some(id.as_str()),
-            ),
-            DragItem::Entry(entry) => (
-                self.palette
-                    .iter()
-                    .find(|candidate| candidate.id == *entry)?
-                    .kind
-                    .clone(),
-                None,
-            ),
+            DragItem::Node(id) => {
+                let found = find_form_layout_node(self.layout, id)?;
+                (&found.node.kind, Some(found))
+            }
+            DragItem::Entry(entry) => {
+                let mut palette = self.palette.iter();
+                (
+                    &palette.find(|candidate| candidate.id == *entry)?.kind,
+                    None,
+                )
+            }
         };
-        let home = moved
-            .and_then(|id| find_form_layout_node(self.layout, id))
-            .map(|found| (found.parent.map(str::to_owned), found.index));
         let excluded: BTreeSet<&str> = moved
-            .and_then(|id| find_form_layout_node(self.layout, id))
+            .as_ref()
             .map(|found| {
                 flatten_form_layout(std::slice::from_ref(found.node))
                     .into_iter()
@@ -560,14 +553,13 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             })
             .unwrap_or_default();
         // A place's index counts the children without the moved node.
-        let without_moved = |parent: &Option<String>, index: usize| match &home {
-            Some((home_parent, home_index)) if home_parent == parent && *home_index < index => {
-                index - 1
-            }
+        let without_moved = |parent: &Option<String>, index: usize| match &moved {
+            Some(found) if found.parent == parent.as_deref() && found.index < index => index - 1,
             _ => index,
         };
         let allowed = |place: &FormLayoutPlace| {
-            can_place_form_layout_node(self.layout, self.types, &kind, moved, place)
+            let moved = moved.as_ref().map(|found| found.node.id.as_str());
+            can_place_form_layout_node(self.layout, self.types, kind, moved, place)
         };
         if let Some(slot) = memory.slots.iter().find(|slot| {
             slot.rect.contains(pointer)
@@ -610,6 +602,10 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         action: Action,
         editable: bool,
     ) -> Option<FormLayoutChange> {
+        // A locked designer only selects.
+        if !editable && !matches!(action, Action::Select(_) | Action::Along(..)) {
+            return None;
+        }
         match action {
             Action::Select(id) => {
                 *self.selected = Some(id);
@@ -634,16 +630,14 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             }
             Action::Step(id, direction) => {
                 let place = next_form_layout_place(self.layout, self.types, &id, direction)?;
-                self.move_to(memory, &id, place, editable)
+                self.move_to(memory, &id, place)
             }
-            Action::Remove(id) => self.remove(memory, &id, editable),
+            Action::Remove(id) => self.remove(memory, &id),
             Action::Drag(item) => {
-                if editable {
-                    if let DragItem::Node(id) = &item {
-                        *self.selected = Some(id.clone());
-                    }
-                    memory.drag = Some(item);
+                if let DragItem::Node(id) = &item {
+                    *self.selected = Some(id.clone());
                 }
+                memory.drag = Some(item);
                 None
             }
             Action::Add(entry) => {
@@ -656,7 +650,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
                 let place = self.add_places().into_iter().find(|place| {
                     can_place_form_layout_node(self.layout, self.types, &kind, None, place)
                 })?;
-                self.insert(memory, &entry, place, editable)
+                self.insert(memory, &entry, place)
             }
         }
     }
@@ -696,12 +690,8 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         memory: &mut Memory,
         id: &str,
         place: FormLayoutPlace,
-        editable: bool,
     ) -> Option<FormLayoutChange> {
         let found = find_form_layout_node(self.layout, id)?;
-        if !editable {
-            return None;
-        }
         if found.parent.map(str::to_owned) == place.parent && found.index == place.index {
             // A drop on the node's own place leaves the layout as it was.
             return None;
@@ -733,15 +723,12 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         memory: &mut Memory,
         entry: &str,
         place: FormLayoutPlace,
-        editable: bool,
     ) -> Option<FormLayoutChange> {
         let entry = self
             .palette
             .iter()
             .find(|candidate| candidate.id == entry)?;
-        if !editable
-            || !can_place_form_layout_node(self.layout, self.types, &entry.kind, None, &place)
-        {
+        if !can_place_form_layout_node(self.layout, self.types, &entry.kind, None, &place) {
             return None;
         }
         let node = (entry.create)();
@@ -772,14 +759,9 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         Some(FormLayoutChange::Insert { id, place })
     }
 
-    fn remove(
-        &mut self,
-        memory: &mut Memory,
-        id: &str,
-        editable: bool,
-    ) -> Option<FormLayoutChange> {
+    fn remove(&mut self, memory: &mut Memory, id: &str) -> Option<FormLayoutChange> {
         let found = find_form_layout_node(self.layout, id)?;
-        if !editable || found.node.locked {
+        if found.node.locked {
             return None;
         }
         // Focus goes to the next sibling, else the one before, else the container, else the
@@ -864,10 +846,9 @@ impl Canvas<'_> {
         });
         let parent = parent.map(str::to_owned);
         if self.mark == Some(&DropMark::Slot(parent.clone())) {
-            let mut shapes = Vec::new();
             let corner = rusty_theme::radius(theme.tokens.radius_sm);
-            dashed_frame(&mut shapes, rect, corner, Stroke::new(1.0, theme.accent()));
-            ui.painter().extend(shapes);
+            ui.painter()
+                .extend(dashed_frame(rect, corner, Stroke::new(1.0, theme.accent())));
         }
         self.slots.push(SlotRect { parent, len, rect });
     }
@@ -968,10 +949,8 @@ impl Canvas<'_> {
         members.join_id(ui.ctx(), hit.id);
         if node.locked {
             // `[data-locked] { border-style: dashed }`.
-            let mut shapes = Vec::new();
             let corner = rusty_theme::radius(theme.tokens.radius);
-            dashed_frame(&mut shapes, rect, corner, Stroke::new(1.0, theme.border()));
-            painter.extend(shapes);
+            painter.extend(dashed_frame(rect, corner, Stroke::new(1.0, theme.border())));
         }
         // `[data-position='before'] { box-shadow: inset 0 3px 0 accent }`, and after at the
         // bottom.

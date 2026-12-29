@@ -113,7 +113,7 @@ pub(crate) type TextCheck<'a> = Box<dyn Fn(&str) -> Vec<crate::Issue> + 'a>;
 pub(crate) type Check<'a, T> = Box<dyn Fn(T) -> Vec<crate::Issue> + 'a>;
 
 /// The value a caller saved, which a field shows dirty against and restores.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Saved<T>(pub T);
 
 /// The committed value a field keeps while its caller gives none, and whether focus was inside
@@ -382,6 +382,19 @@ pub(crate) struct Control<T> {
     /// The control's own accessible name, when it is not the field's label alone (a toggle
     /// button is named by its caption, then the label).
     pub name: Option<String>,
+}
+
+impl<T> Control<T> {
+    /// A control that takes the focus itself and that the field's label names.
+    pub fn of(response: Response, pick: Option<T>) -> Self {
+        Self {
+            focus_within: response.has_focus(),
+            response,
+            pick,
+            stop: None,
+            name: None,
+        }
+    }
 }
 
 /// What a pick field's control is told while it draws.

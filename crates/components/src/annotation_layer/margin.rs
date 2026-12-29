@@ -7,8 +7,8 @@ use crate::fit::Arrows;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
-    CursorIcon, Id, Key, Modifiers, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui,
-    WidgetInfo, pos2, vec2,
+    CursorIcon, Id, Key, Modifiers, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo,
+    pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -586,14 +586,11 @@ fn paint_card_frame(
 ) {
     let radius = rusty_theme::radius(theme.tokens.radius);
     if state.orphaned {
-        let mut shapes: Vec<Shape> = Vec::new();
-        crate::field::dashed_frame(
-            &mut shapes,
+        ui.painter().extend(crate::field::dashed_frame(
             rect.expand(OUTLINE_OFFSET + 1.0),
             rusty_theme::radius(theme.tokens.radius + OUTLINE_OFFSET + 1.0),
             Stroke::new(1.0, theme.border_strong()),
-        );
-        ui.painter().extend(shapes);
+        ));
     }
     if focus_visible(response) {
         paint_focus_halo(ui.painter(), rect, radius, theme);

@@ -197,17 +197,11 @@ fn read_only_refuses_edits() {
     );
 }
 
-/// Whether assistive technology reads the text area as invalid.
-fn is_invalid(harness: &Harness<'_, Source>) -> bool {
-    let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Source");
-    node.accesskit_node().data().invalid().is_some()
-}
-
 // RC-CODE-EDITOR-3.2: an invalid editor marks its text area invalid.
 #[test]
 fn invalid_marks_the_text_area() {
     let harness = harness("x", |editor| editor.invalid(true));
-    assert!(is_invalid(&harness));
+    assert!(harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-6.1: the editor's own edits undo one at a time.
@@ -255,7 +249,7 @@ fn diagnostics_are_listed_and_invalidate() {
     harness.run();
     assert!(harness.shows_label("2:9 Unknown name c"));
     assert!(harness.shows_label("3:9 Unused e"));
-    assert!(is_invalid(&harness));
+    assert!(harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-3.1, 3.2: warnings alone leave the editor valid; list_diagnostics(false) drops
@@ -267,7 +261,7 @@ fn warnings_leave_the_editor_valid() {
     let mut harness = harness(PROBLEMS, marked(diagnostics));
     harness.run();
     assert!(!harness.shows_label("3:9 Unused e"));
-    assert!(!is_invalid(&harness));
+    assert!(!harness.is_invalid(Role::MultilineTextInput, "Source"));
 }
 
 // RC-CODE-EDITOR-3.4, 3.5: F8 selects the next marked word after the caret, wrapping, Shift+F8

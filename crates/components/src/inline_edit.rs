@@ -52,6 +52,15 @@ struct Memory {
     composing: bool,
 }
 
+impl Memory {
+    /// Starts an edit of the saved `value`, with no save under way.
+    fn start(&mut self, value: &str) {
+        value.clone_into(&mut self.draft);
+        self.awaiting = None;
+        self.queued = None;
+    }
+}
+
 /// A value read in place that turns into its editor where it stands, as ui-components'
 /// `InlineEdit` (RC-INLINE-EDIT-1): a press, Enter, Space or F2 on the read view opens a
 /// one-line text editor; Enter or focus leaving it saves, and Escape cancels.
@@ -192,9 +201,7 @@ impl<'a> InlineEdit<'a> {
         // The caller opened or closed it: each opening starts again from the saved value
         // (RC-INLINE-EDIT-1.2). An editor open as it first shows takes no focus.
         if editing != memory.was_editing {
-            self.value.clone_into(&mut memory.draft);
-            memory.awaiting = None;
-            memory.queued = None;
+            memory.start(self.value);
             if editing {
                 opened = true;
                 focus_editor(ui, id, &memory.draft);
@@ -207,9 +214,7 @@ impl<'a> InlineEdit<'a> {
         } else {
             let read = self.read_view(ui, id, enabled);
             if read.open {
-                self.value.clone_into(&mut memory.draft);
-                memory.awaiting = None;
-                memory.queued = None;
+                memory.start(self.value);
                 memory.focus_within = true;
                 focus_editor(ui, id, &memory.draft);
                 opened = true;
@@ -231,7 +236,6 @@ impl<'a> InlineEdit<'a> {
             if focus_return == FocusReturn::Read {
                 ui.memory_mut(|memory| memory.request_focus(id.with("read")));
             }
-            ui.ctx().request_repaint();
         }
         if opened || closed || outcome.save.is_some() {
             ui.ctx().request_repaint();
@@ -436,11 +440,7 @@ impl<'a> InlineEdit<'a> {
         let mut draft = memory.draft.clone();
         let invalid = self.error.is_some();
         let frame = FrameState {
-            status: if invalid {
-                ValidationStatus::Invalid
-            } else {
-                ValidationStatus::Valid
-            },
+            status: ValidationStatus::invalid_if(invalid),
             disabled: !enabled,
             ..FrameState::default()
         };

@@ -535,11 +535,7 @@ impl<'a> CodeEditor<'a> {
             frame_rect,
             &theme,
             FrameState {
-                status: if invalid {
-                    ValidationStatus::Invalid
-                } else {
-                    ValidationStatus::Valid
-                },
+                status: ValidationStatus::invalid_if(invalid),
                 read_only: self.read_only,
                 disabled: !enabled,
                 focused: text_focused,

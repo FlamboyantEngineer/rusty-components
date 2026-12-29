@@ -116,7 +116,8 @@ fn clock(seconds: i64) -> String {
     crate::date::format_time((seconds.rem_euclid(86_400) / 60) as u32)
 }
 
-fn unit(count: i64, singular: &str) -> String {
+/// `3 days`, `1 week`.
+pub(crate) fn count_of(count: impl std::fmt::Display, singular: &str) -> String {
     crate::strings::counted(count, singular, &format!("{singular}s"))
 }
 
@@ -241,50 +242,45 @@ pub(crate) fn describe_on(
     };
     let phrase = |count: i64, name: &str, future: bool| {
         if future {
-            format!("In {}", unit(count, name))
+            format!("In {}", count_of(count, name))
         } else {
-            format!("{} ago", unit(count, name))
+            format!("{} ago", count_of(count, name))
         }
+    };
+    let told = |text: String, relation: Relation, next_change: f64| {
+        Some(RelativeDescription {
+            text,
+            absolute: absolute.clone(),
+            relative: true,
+            relation,
+            next_change,
+        })
     };
     if let Some(instant) = instant {
         let delta = instant as f64 - now;
         let away = delta.abs();
         let future = delta > 0.0;
         if away < 60.0 {
-            return Some(RelativeDescription {
-                text: "Now".to_owned(),
-                absolute,
-                relative: true,
-                relation: Relation::Present,
-                // A coming moment stays Now until it is a minute past.
-                next_change: 60.0 + delta,
-            });
+            // A coming moment stays Now until it is a minute past.
+            return told("Now".to_owned(), Relation::Present, 60.0 + delta);
         }
         if away < 3600.0 {
             let minutes = (away / 60.0).floor() as i64;
             let from = minutes as f64 * 60.0;
-            return Some(RelativeDescription {
-                text: phrase(minutes, "minute", future),
-                absolute,
-                relative: true,
-                relation: relation_of(delta),
-                next_change: until_change(away, future, from, from + 60.0),
-            });
+            let next_change = until_change(away, future, from, from + 60.0);
+            let words = phrase(minutes, "minute", future);
+            return told(words, relation_of(delta), next_change);
         }
         let hours = (away / 3600.0).round() as i64;
         if hours < 24 {
-            return Some(RelativeDescription {
-                text: phrase(hours, "hour", future),
-                absolute,
-                relative: true,
-                relation: relation_of(delta),
-                next_change: until_change(
-                    away,
-                    future,
-                    ((hours as f64 - 0.5) * 3600.0).max(3600.0),
-                    (hours as f64 + 0.5) * 3600.0,
-                ),
-            });
+            let nearest = ((hours as f64 - 0.5) * 3600.0).max(3600.0);
+            let farthest = (hours as f64 + 0.5) * 3600.0;
+            let next_change = until_change(away, future, nearest, farthest);
+            return told(
+                phrase(hours, "hour", future),
+                relation_of(delta),
+                next_change,
+            );
         }
     }
     let days = day - today;
@@ -306,13 +302,7 @@ pub(crate) fn describe_on(
             1 => "Tomorrow".to_owned(),
             _ => phrase(days.abs(), "day", days > 0),
         };
-        return Some(RelativeDescription {
-            text,
-            absolute,
-            relative: true,
-            relation,
-            next_change,
-        });
+        return told(text, relation, next_change);
     }
     Some(RelativeDescription {
         text: absolute.clone(),

@@ -680,9 +680,11 @@ fn paint_node_box(
         painter.rect_filled(screen, corner, fill);
     }
     if source {
-        let mut shapes = Vec::new();
-        crate::field::dashed_frame(&mut shapes, screen, corner, Stroke::new(1.0, border));
-        painter.extend(shapes);
+        painter.extend(crate::field::dashed_frame(
+            screen,
+            corner,
+            Stroke::new(1.0, border),
+        ));
     } else if !state.bare {
         painter.rect_stroke(screen, corner, Stroke::new(1.0, border), StrokeKind::Inside);
     }

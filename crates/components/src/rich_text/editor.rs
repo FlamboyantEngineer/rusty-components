@@ -8,11 +8,11 @@ use rusty_theme::{Size, Theme};
 
 use super::view::{self, SurfaceOptions};
 use super::{RichTextController, RichTextDocument};
-use crate::field_value::{Baseline, Step, restore_button};
+use crate::field_value::{Baseline, FieldOptions, Step, restore_button};
 use crate::{
     common::setters,
     field::{
-        Field, FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
+        FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
         control_frame_shapes,
     },
 };
@@ -40,23 +40,14 @@ type Chrome<'a> = Box<dyn FnMut(&mut Ui, &mut RichTextController<'_>) + 'a>;
 /// ```
 #[must_use = "show it with `.show(ui)`"]
 pub struct RichTextEditor<'a> {
-    label: String,
+    options: FieldOptions,
     value: &'a mut RichTextDocument,
     committed: Option<&'a RichTextDocument>,
     placeholder: Option<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    required: bool,
-    read_only: bool,
-    enabled: bool,
     invalid: bool,
-    width: Option<f32>,
     max_height: Option<f32>,
-    show_restore_button: bool,
     toolbar: Option<Chrome<'a>>,
     chrome: Option<Chrome<'a>>,
-    id_salt: Option<IdSalt>,
 }
 
 /// What [`RichTextEditor::show`] reports.
@@ -91,23 +82,14 @@ impl<'a> RichTextEditor<'a> {
     /// document it first shows is its committed document, and each commit becomes the next.
     pub fn new(label: impl Into<String>, value: &'a mut RichTextDocument) -> Self {
         Self {
-            label: label.into(),
+            options: FieldOptions::new(label.into()),
             value,
             committed: None,
             placeholder: None,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::LabelControl,
-            required: false,
-            read_only: false,
-            enabled: true,
             invalid: false,
-            width: None,
             max_height: None,
-            show_restore_button: false,
             toolbar: None,
             chrome: None,
-            id_salt: None,
         }
     }
 
@@ -118,31 +100,32 @@ impl<'a> RichTextEditor<'a> {
         /// Muted text an empty document shows (RC-RICH-TEXT-EDITOR-1.4).
         placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
         /// Help text under the field.
-        description(description: impl Into<String>) = Some(description.into());
+        description(description: impl Into<String>) => options.description =
+            Some(description.into());
         /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
         /// button's tooltip (RC-FIELD-1.7).
-        help(help: impl Into<String>) => help.text = Some(help.into());
+        help(help: impl Into<String>) => options.help.text = Some(help.into());
         /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-        help_button(show: bool) => help.button = show;
+        help_button(show: bool) => options.help.button = show;
         /// Where the label sits.
-        label_layout(layout: LabelLayout) => layout = layout;
+        label_layout(layout: LabelLayout) => options.layout = layout;
         /// Requires content: an empty document is invalid (RC-RICH-TEXT-EDITOR-4.1).
-        required(required: bool) = required;
+        required(required: bool) => options.required = required;
         /// Keeps the document readable, focusable and selectable but refuses every edit.
-        read_only(read_only: bool) = read_only;
+        read_only(read_only: bool) => options.read_only = read_only;
         /// Disables the editor: no edits and out of the tab sequence. `ui.add_enabled_ui` does the
         /// same.
-        enabled(enabled: bool) = enabled;
+        enabled(enabled: bool) => options.enabled = enabled;
         /// Marks the field invalid, as a host's own check does.
         invalid(invalid: bool) = invalid;
         /// The field's width; 640 pixels by default (`.ui-field.ui-rich-text-editor { width: 640px }`),
         /// never wider than the space it is given.
-        width(width: f32) = crate::layout::bound(width);
+        width(width: f32) => options.width = crate::layout::bound(width);
         /// Bounds the document's height: past it the document scrolls inside the field
         /// (RC-RICH-TEXT-EDITOR-12.1). Without it the field grows with its document.
         max_height(max_height: f32) = crate::layout::bound(max_height);
         /// Shows a restore button while the document differs from the committed one.
-        show_restore_button(show: bool) = show;
+        show_restore_button(show: bool) => options.show_restore_button = show;
         /// Draws a row above the document, such as a [`FormatToolbar`](super::FormatToolbar)
         /// (RC-RICH-TEXT-EDITOR-1.5), with the editor's controller (`toolbar`).
         toolbar(toolbar: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a)
@@ -152,25 +135,20 @@ impl<'a> RichTextEditor<'a> {
         chrome(chrome: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a)
             = Some(Box::new(chrome));
         /// Names the field's kept state (document, history, scroll); its label by default.
-        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) = Some(IdSalt::new(id_salt));
+        id_salt(id_salt: impl std::hash::Hash + fmt::Debug) => options.id_salt =
+            Some(IdSalt::new(id_salt));
     }
 
     /// Draws the field and reports what happened.
     pub fn show(mut self, ui: &mut Ui) -> RichTextEditorResponse {
-        self.read_only |= crate::form::read_only(ui);
-        let salt = self.id_salt.unwrap_or_else(|| {
-            crate::common::memory::own_salt(ui, ("rich-text-editor", &self.label))
-        });
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(Size::Md)
-            .width(self.width.unwrap_or(640.0));
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
+        if self.options.id_salt.is_none() {
+            let salt =
+                crate::common::memory::own_salt(ui, ("rich-text-editor", &self.options.label));
+            self.options.id_salt = Some(salt);
         }
-        field = field.with_help(&self.help);
-        let enabled = self.enabled && ui.is_enabled();
+        self.options.width.get_or_insert(640.0);
+        let (field, salt) = self.options.field(ui);
+        let enabled = self.options.enabled && ui.is_enabled();
         field
             .enabled(enabled)
             .show(ui, salt, |ui, context| self.control(ui, context, enabled))
@@ -203,7 +181,7 @@ impl<'a> RichTextEditor<'a> {
         )));
         inner.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let shared = view::surface_of(ui, context.control_id.with("surface"));
-        let editable = enabled && !self.read_only;
+        let editable = enabled && !self.options.read_only;
         let mut focus_inside = false;
         let mut with_controller = |ui: &mut Ui, draw: &mut Chrome<'a>| {
             let mut surface = shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -242,17 +220,17 @@ impl<'a> RichTextEditor<'a> {
                 Stroke::new(1.0, theme.border()),
             );
         }
-        let missing = self.required
+        let missing = self.options.required
             && memory.empty
             && crate::field_value::validation_was_shown(ui, context.id, None);
         let options = SurfaceOptions {
             id: context.control_id,
             label: &context.label,
             placeholder: self.placeholder.as_deref(),
-            read_only: self.read_only,
+            read_only: self.options.read_only,
             disabled: !enabled,
             invalid: self.invalid || missing,
-            required: self.required,
+            required: self.options.required,
             max_height: self.max_height,
         };
         let surface = view::show(&mut inner, &shared, self.value, &options);
@@ -277,7 +255,7 @@ impl<'a> RichTextEditor<'a> {
         let mut own = frame;
         let mut restore_focused = false;
         // The restore button puts the committed document back.
-        if self.show_restore_button && memory.dirty && enabled && !self.read_only {
+        if self.options.show_restore_button && memory.dirty && enabled && !self.options.read_only {
             // Beside the frame's top end, where it never covers the document.
             let at = Rect::from_min_size(pos2(frame.right() + 4.0, frame.top()), vec2(28.0, 28.0));
             let mut beside = ui.new_child(UiBuilder::new().max_rect(at));
@@ -318,7 +296,7 @@ impl<'a> RichTextEditor<'a> {
         let shown = crate::field_value::validation_shown(ui, context.id, None, changed, focused);
         let (validation, actual) = crate::form::split(
             shown,
-            Validation::decide(self.required, memory.empty, Vec::new(), false),
+            Validation::decide(self.options.required, memory.empty, Vec::new(), false),
         );
         let status = if self.invalid {
             ValidationStatus::Invalid
@@ -332,7 +310,7 @@ impl<'a> RichTextEditor<'a> {
                 focused,
                 dirty: memory.dirty,
                 status,
-                read_only: self.read_only,
+                read_only: self.options.read_only,
                 disabled: !enabled,
             },
         );
@@ -343,7 +321,7 @@ impl<'a> RichTextEditor<'a> {
         let report = FieldReport::of(
             context.control_id,
             validation.clone(),
-            self.read_only,
+            self.options.read_only,
             actual,
         );
         (

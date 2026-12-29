@@ -146,11 +146,7 @@ pub(crate) fn plain_text_box(
     let options = TextBox {
         focus_ring: FocusRing::Keyboard,
         frame: FrameState {
-            status: if invalid {
-                ValidationStatus::Invalid
-            } else {
-                ValidationStatus::Valid
-            },
+            status: ValidationStatus::invalid_if(invalid),
             read_only: options.read_only,
             ..options.frame
         },
@@ -333,7 +329,10 @@ fn text_box_upright(
         (Some(h), None) => Some(h),
         (None, None) => None,
     };
-    let pills = options.tokens;
+    // A read-only text is edited through a buffer that takes no edit.
+    let mut fixed = value.as_str();
+    let buffer: &mut dyn egui::TextBuffer = if options.read_only { &mut fixed } else { value };
+    let pills = options.tokens.filter(|_| !options.read_only);
     let mut response = if options.multiline {
         let line = crate::common::edit_line(&child, &font);
         let mut scroll = egui::ScrollArea::vertical()
@@ -342,43 +341,13 @@ fn text_box_upright(
         if let Some(max_rows) = options.max_rows {
             scroll = scroll.max_height(line * max_rows as f32);
         }
+        let edit = configure(&look, options, TextEdit::multiline(buffer), layouter);
         scroll
-            .show(&mut child, |ui| {
-                if options.read_only {
-                    let mut fixed = value.as_str();
-                    let edit = TextEdit::multiline(&mut fixed);
-                    crate::common::text_edit::show_unfloored(
-                        ui,
-                        configure(&look, options, edit, layouter),
-                    )
-                    .response
-                    .response
-                } else {
-                    show_edit(
-                        ui,
-                        configure(&look, options, TextEdit::multiline(value), layouter),
-                        pills,
-                        read,
-                    )
-                }
-            })
+            .show(&mut child, |ui| show_edit(ui, edit, pills, read))
             .inner
-    } else if options.read_only {
-        let mut fixed = value.as_str();
-        let edit = TextEdit::singleline(&mut fixed);
-        crate::common::text_edit::show_unfloored(
-            &mut child,
-            configure(&look, options, edit, layouter),
-        )
-        .response
-        .response
     } else {
-        show_edit(
-            &mut child,
-            configure(&look, options, TextEdit::singleline(value), layouter),
-            pills,
-            read,
-        )
+        let edit = configure(&look, options, TextEdit::singleline(buffer), layouter);
+        show_edit(&mut child, edit, pills, read)
     };
     if options.multiline {
         crate::common::keys::note_lines(&response);

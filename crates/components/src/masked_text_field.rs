@@ -134,18 +134,7 @@ impl<'a> MaskedTextField<'a> {
                 set_caret(ui, control, at);
                 leave_text(ui.ctx(), control, &text);
             }
-            let keys = ui.input(|input| {
-                input.events.iter().find_map(|event| match event {
-                    Event::Key {
-                        key: key @ (Key::Backspace | Key::Delete),
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if modifiers.is_none() => Some(*key),
-                    _ => None,
-                })
-            });
-            if let Some(key) = keys
+            if let Some(key) = ui.input(|input| input.events.iter().find_map(deletion))
                 && let Some((next, at)) = mask.delete_across_literals(&text, at, key == Key::Delete)
             {
                 ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
@@ -232,8 +221,9 @@ impl<'a> MaskedTextField<'a> {
             set_caret(ui, control, at);
         }
         leave_text(ui.ctx(), control, &mask.format(&raw));
-        let settled = !memory.refused && memory.composed.is_none();
-        crate::common::memory::keep_settled(ui.ctx(), memory_id, memory.clone(), settled);
+        let refused = memory.refused;
+        let settled = !refused && memory.composed.is_none();
+        crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, settled);
 
         // Only an edit or a commit writes: showing a value never changes it, though the mask reads
         // less than the value holds (RC-MASKED-TEXT-FIELD-1.2).
@@ -247,20 +237,19 @@ impl<'a> MaskedTextField<'a> {
             complete: mask.is_complete(&raw),
             changed,
             committed,
-            refused: memory.refused,
+            refused,
             text: response,
         }
     }
 }
 
-/// Takes the first of this frame's plain Backspace and Delete presses while another follows it with
-/// no other typing before or between.
+/// The key of a plain press of Backspace or Delete.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "egui's input events: this reads only the ones it names, and egui adds more"
 )]
-fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
-    let deletion = |event: &Event| match event {
+fn deletion(event: &Event) -> Option<Key> {
+    match event {
         Event::Key {
             key: key @ (Key::Backspace | Key::Delete),
             pressed: true,
@@ -268,7 +257,12 @@ fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
             ..
         } if modifiers.is_none() => Some(*key),
         _ => None,
-    };
+    }
+}
+
+/// Takes the first of this frame's plain Backspace and Delete presses while another follows it with
+/// no other typing before or between.
+fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
     let mut typing = events.iter().enumerate().filter(|(_, event)| {
         matches!(
             event,

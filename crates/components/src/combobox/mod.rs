@@ -886,7 +886,7 @@ impl Combobox<'_> {
                 FrameState {
                     focused: focused_now && enabled,
                     dirty: self.dirty,
-                    status: self.status(),
+                    status: ValidationStatus::invalid_if(self.invalid),
                     read_only: self.read_only,
                     disabled: !enabled,
                 },
@@ -937,15 +937,6 @@ impl Combobox<'_> {
 }
 
 impl Combobox<'_> {
-    /// The frame's validation status.
-    fn status(&self) -> ValidationStatus {
-        if self.invalid {
-            ValidationStatus::Invalid
-        } else {
-            ValidationStatus::default()
-        }
-    }
-
     /// What the list says when it lists no option.
     fn empty_text(&self) -> &str {
         match &self.empty_state {
