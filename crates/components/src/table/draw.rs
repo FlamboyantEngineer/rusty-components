@@ -43,7 +43,7 @@ use crate::{
         memory::{keep_drawn, recall_drawn},
         paint_focus_inset, press,
         selection::{Range, Select, Selecting, between, clear, toggles},
-        take_escape_key, touch,
+        stop_sense, take_escape_key, touch,
     },
     fit::{TYPEAHEAD_PAUSE, Typeahead, hold_row_keys, one_line},
     strings,
@@ -188,6 +188,8 @@ struct Memory {
     order: Option<Arc<OrderCache>>,
     /// The keys of the rows presented in that order.
     reached: Option<Reached>,
+    /// The drawn rows of the page in that order.
+    page: Option<KeptPage>,
     /// The summary row's texts by column id, worked out under that kept order (RC-TABLE-12.1).
     footers: Option<(Arc<OrderCache>, BTreeMap<String, String>)>,
 }
@@ -200,12 +202,48 @@ struct Reached {
     keys: ReachedKeys,
 }
 
+/// The drawn rows a kept order gives the page of its top-level rows `roots` while the rows of
+/// `expanded` are open.
+#[derive(Clone, Debug)]
+struct KeptPage {
+    order: Arc<OrderCache>,
+    expanded: BTreeSet<String>,
+    roots: std::ops::Range<usize>,
+    nodes: Arc<[Node]>,
+}
+
 /// The keys of every row the table presents, on any page, in order, and those select all reaches
 /// when rows nest: these and the ones under closed rows (RC-TABLE-3.1).
 #[derive(Clone, Debug)]
 struct ReachedKeys {
     presented: Arc<[String]>,
     selectable: Option<Arc<[String]>>,
+}
+
+/// What the measured texts of a page follow while the owner's revision holds, and the galley whose
+/// address tells the fonts apart.
+struct PageTexts {
+    key: u64,
+    probe: Arc<Galley>,
+}
+
+/// What `measure` reads from the texts of the page, kept under `id` while they and `inputs`
+/// stay the same (RC-TABLE-7.4).
+fn measured<V: Clone + Send + Sync + 'static>(
+    ui: &Ui,
+    texts: Option<&PageTexts>,
+    id: Id,
+    inputs: impl std::hash::Hash,
+    measure: impl FnOnce() -> V,
+) -> V {
+    let Some(texts) = texts else {
+        return measure();
+    };
+    // The probe lives as long as what is kept, so that no other galley takes its address.
+    memory::memo(ui.ctx(), id, &(texts.key, inputs), || {
+        (measure(), Arc::clone(&texts.probe))
+    })
+    .0
 }
 
 /// What the options of a set filter are listed from: the owner's revision, the number of rows and
@@ -345,7 +383,7 @@ pub(super) fn show<T>(
             theme,
             ui,
             id,
-            presented.page,
+            (presented.page, presented.rows),
         );
         run.presented = presented.keys.presented;
         run.selectable = presented.keys.selectable;
@@ -460,8 +498,8 @@ fn present<'a, T>(
     let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
     let (pinned_top, pinned_bottom) = order_rows(table, state, &mut forest, &mut memory.order);
     let roots = forest.roots.as_slice();
-    let (page_roots, pages) = match table.page_size {
-        None => (roots, None),
+    let (shown, pages) = match table.page_size {
+        None => (0..roots.len(), None),
         Some(size) => {
             let count = table.row_count.unwrap_or(roots.len());
             let pages = count.div_ceil(size).max(1);
@@ -469,25 +507,126 @@ fn present<'a, T>(
             state.page = state.page.max(1);
             let shown = state.page.min(pages);
             if table.row_count.is_some() {
-                (roots, Some(pages))
+                (0..roots.len(), Some(pages))
             } else {
                 let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
-                (slice_part(roots, start.min(end)..end), Some(pages))
+                (start.min(end)..end, Some(pages))
             }
         }
     };
+    let page_roots = slice_part(roots, shown.clone());
     let key: &dyn Fn(&T) -> String = &table.key;
-    let has_detail = table.has_detail.as_deref();
     let groupings = resolve_groupings(table, state);
     let mut groups = Vec::new();
+    let pinned = [pinned_top.as_slice(), pinned_bottom.as_slice()];
+    // Groups' values and `has_detail` may change under the owner's revision.
+    let order = memory
+        .order
+        .clone()
+        .filter(|_| groupings.is_empty() && table.has_detail.is_none());
+    let earlier = memory.page.take().filter(|kept| {
+        let same = |order| Arc::ptr_eq(order, &kept.order);
+        order.as_ref().is_some_and(same) && kept.roots == shown && kept.expanded == state.expanded
+    });
+    let page = match &earlier {
+        Some(kept) => Arc::clone(&kept.nodes),
+        None => page_nodes(
+            table,
+            state,
+            &forest,
+            page_roots,
+            pinned,
+            &groupings,
+            &mut groups,
+        ),
+    };
+    memory.page = earlier.or_else(|| {
+        Some(KeptPage {
+            order: order?,
+            expanded: state.expanded.clone(),
+            roots: shown,
+            nodes: Arc::clone(&page),
+        })
+    });
+    let (kept, page_root_keys) = if table.reveal.is_some() {
+        let kept = forest
+            .walk(&forest.roots, |_| true)
+            .into_iter()
+            .map(|(at, _)| at)
+            .chain(pinned_top.iter().copied())
+            .chain(pinned_bottom.iter().copied())
+            .filter_map(|at| forest.row(at).map(key))
+            .collect();
+        let page_root_keys = page_roots
+            .iter()
+            .chain(&pinned_top)
+            .chain(&pinned_bottom)
+            .filter_map(|at| forest.row(*at).map(key))
+            .collect();
+        (kept, page_root_keys)
+    } else {
+        (BTreeSet::new(), BTreeSet::new())
+    };
+    let keys = reach(table, state, &forest, pinned, memory);
+    let top = if table.columns.iter().any(|column| column.footer.is_some()) {
+        pinned_top
+            .iter()
+            .chain(roots)
+            .chain(&pinned_bottom)
+            .filter_map(|at| forest.row(*at))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Presented {
+        kept,
+        page_roots: page_root_keys,
+        page,
+        rows: forest.rows,
+        keys,
+        top,
+        pages,
+        groups,
+    }
+}
+
+/// The drawn rows of the page of `page_roots`, between the ones `pinned` at each edge, and the page's
+/// `groups`.
+fn page_nodes<'a, T>(
+    table: &Table<'a, T>,
+    state: &TableState,
+    forest: &Forest<'a, T>,
+    page_roots: &[usize],
+    [top, bottom]: [&[usize]; 2],
+    groupings: &[Grouping<'_, T>],
+    groups: &mut Vec<GroupHead<'a, T>>,
+) -> Arc<[Node]> {
+    let key: &dyn Fn(&T) -> String = &table.key;
+    let has_detail = table.has_detail.as_deref();
+    let pinned_nodes = |rows: &[usize], pin| -> Vec<Node> {
+        let nodes = rows.iter().filter_map(|at| {
+            Some(Node {
+                row: Some(*at),
+                key: key(forest.row(*at)?),
+                level: 1,
+                kind: NodeKind::Data,
+                expandable: false,
+                expanded: false,
+                parent: None,
+                group: None,
+                pin: Some(pin),
+            })
+        });
+        nodes.collect()
+    };
     let layout = RowLayout {
-        forest: &forest,
+        forest,
         key,
         has_detail,
         expanded: &state.expanded,
     };
-    let mut nodes = Vec::new();
+    let mut nodes = pinned_nodes(top, RowPin::Top);
     if groupings.is_empty() {
         layout.add(page_roots, 0, None, &mut nodes);
     } else {
@@ -497,22 +636,19 @@ fn present<'a, T>(
             .iter()
             .filter_map(|at| Some((*at, forest.row(*at)?)))
             .collect();
-        let grouped = group_rows(&positioned, &groupings, &mut reserved, &mut groups);
+        let grouped = group_rows(&positioned, groupings, &mut reserved, groups);
         let depth = groupings.len();
         let mut stack: Vec<(&Grouped, Option<String>)> =
             grouped.iter().rev().map(|item| (item, None)).collect();
         while let Some((item, parent)) = stack.pop() {
             match item {
                 Grouped::Group(at, children) => {
-                    let Some((head, &first)) = groups
-                        .get(*at)
-                        .and_then(|head: &GroupHead<'a, T>| Some((head, head.rows.first()?)))
-                    else {
+                    let Some(head) = groups.get(*at).filter(|head| !head.rows.is_empty()) else {
                         continue;
                     };
                     let open = !state.collapsed_groups.contains(&head.key);
                     nodes.push(Node {
-                        row: first,
+                        row: None,
                         key: head.key.clone(),
                         level: head.level,
                         kind: NodeKind::Group,
@@ -537,69 +673,8 @@ fn present<'a, T>(
             }
         }
     }
-    let (kept, page_root_keys) = if table.reveal.is_some() {
-        let kept = forest
-            .walk(&forest.roots, |_| true)
-            .into_iter()
-            .map(|(at, _)| at)
-            .chain(pinned_top.iter().copied())
-            .chain(pinned_bottom.iter().copied())
-            .filter_map(|at| forest.row(at).map(key))
-            .collect();
-        let page_root_keys = page_roots
-            .iter()
-            .chain(&pinned_top)
-            .chain(&pinned_bottom)
-            .filter_map(|at| forest.row(*at).map(key))
-            .collect();
-        (kept, page_root_keys)
-    } else {
-        (BTreeSet::new(), BTreeSet::new())
-    };
-    let pinned_node = |at: &usize, pin| {
-        let row = forest.row(*at)?;
-        Some(Node {
-            row,
-            key: key(row),
-            level: 1,
-            kind: NodeKind::Data,
-            expandable: false,
-            expanded: false,
-            parent: None,
-            group: None,
-            pin: Some(pin),
-        })
-    };
-    let page: Vec<Node<'a, T>> = pinned_top
-        .iter()
-        .filter_map(|at| pinned_node(at, RowPin::Top))
-        .chain(nodes)
-        .chain(
-            pinned_bottom
-                .iter()
-                .filter_map(|at| pinned_node(at, RowPin::Bottom)),
-        )
-        .collect();
-    let keys = reach(table, state, &forest, [&pinned_top, &pinned_bottom], memory);
-    let top = if table.columns.iter().any(|column| column.footer.is_some()) {
-        pinned_top
-            .iter()
-            .chain(roots)
-            .chain(&pinned_bottom)
-            .filter_map(|at| forest.row(*at))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Presented {
-        kept,
-        page_roots: page_root_keys,
-        page,
-        keys,
-        top,
-        pages,
-        groups,
-    }
+    nodes.extend(pinned_nodes(bottom, RowPin::Bottom));
+    nodes.into()
 }
 
 /// The keys the rows of `forest` give between the ones `pinned` at each edge, those of the last pass
@@ -611,6 +686,17 @@ fn reach<T>(
     [top, bottom]: [&[usize]; 2],
     memory: &mut Memory,
 ) -> ReachedKeys {
+    // Only select all, ranges, kept detail heights and loading more read the keys.
+    if table.selection_mode != SelectionMode::Multiple
+        && table.has_detail.is_none()
+        && !table.load_more
+    {
+        memory.reached = None;
+        return ReachedKeys {
+            presented: Arc::default(),
+            selectable: None,
+        };
+    }
     // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
     let nests = table.child_rows.is_some() && table.selection_mode == SelectionMode::Multiple;
     if let (Some(order), Some(reached)) = (&memory.order, &memory.reached)
@@ -685,7 +771,9 @@ struct Presented<'a, T> {
     /// filters keep, nested ones included, and the keys of the page's top-level rows.
     kept: BTreeSet<String>,
     page_roots: BTreeSet<String>,
-    page: Vec<Node<'a, T>>,
+    page: Arc<[Node]>,
+    /// Every row given, by the place its nodes name.
+    rows: Vec<&'a T>,
     keys: ReachedKeys,
     top: Vec<&'a T>,
     pages: Option<usize>,
@@ -711,8 +799,11 @@ struct Run<'r, 'a, T> {
     widths: Vec<f32>,
     lefts: Vec<f32>,
     /// The drawn rows of the current page.
-    page: Vec<Node<'a, T>>,
-    /// The keys of every row the table presents, on any page, in order.
+    page: Arc<[Node]>,
+    /// Every row given, nested ones included, by the place a node names.
+    rows: Vec<&'a T>,
+    /// The keys of every row the table presents, on any page, in order; empty where nothing reads
+    /// them ([`reach`]).
     presented: Arc<[String]>,
     /// [`ReachedKeys::selectable`].
     selectable: Option<Arc<[String]>>,
@@ -757,7 +848,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         theme: Theme,
         ui: &Ui,
         id: Id,
-        page: Vec<Node<'a, T>>,
+        (page, rows): (Arc<[Node]>, Vec<&'a T>),
     ) -> Self {
         let mut lanes = Vec::new();
         let mut pins = Vec::new();
@@ -829,10 +920,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             widths: Vec::new(),
             lefts: Vec::new(),
             page: if notice.is_some() || no_columns {
-                Vec::new()
+                Arc::default()
             } else {
                 page
             },
+            rows,
             presented: Arc::default(),
             selectable: None,
             tops: Vec::new(),
@@ -862,10 +954,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             && run.notice.is_none()
             && !grouped;
         if run.reorders {
-            run.handle_lane = run
-                .lanes
-                .iter()
-                .position(|lane| matches!(lane, Lane::Data(_)));
+            run.handle_lane = run.first_data_lane();
             run.order_at = run
                 .page
                 .iter()
@@ -890,15 +979,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .tree_column
                 .as_ref()
                 .and_then(|id| run.lane_of(id));
-            run.tree_lane = named.or_else(|| {
-                run.lanes
-                    .iter()
-                    .position(|lane| matches!(lane, Lane::Data(_)))
-            });
+            run.tree_lane = named.or_else(|| run.first_data_lane());
         }
         run.forget_gone_columns();
-        run.layout_columns(ui);
-        run.layout_rows(ui);
+        let texts = run.page_texts(ui);
+        run.layout_columns(ui, texts.as_ref());
+        run.layout_rows(ui, texts.as_ref());
         run.resolve_current(ui);
         run.revoke_edit();
         run
@@ -930,8 +1016,18 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.lanes.get(lane).copied()
     }
 
-    fn node(&self, at: usize) -> Option<&Node<'a, T>> {
+    fn node(&self, at: usize) -> Option<&Node> {
         self.page.get(at)
+    }
+
+    /// The row `node` draws; none for a group's header.
+    fn row_of(&self, node: &Node) -> Option<&'a T> {
+        self.rows.get(node.row?).copied()
+    }
+
+    /// The row the body row `at` draws.
+    fn row_at(&self, at: usize) -> Option<&'a T> {
+        self.row_of(self.node(at)?)
     }
 
     fn column(&self, at: usize) -> Option<&'a TableColumn<'a, T>> {
@@ -949,6 +1045,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// The data column drawn at `lane`.
     fn data_column(&self, lane: usize) -> Option<&'a TableColumn<'a, T>> {
         self.column_of(self.lane(lane)?)
+    }
+
+    fn first_data_lane(&self) -> Option<usize> {
+        let mut lanes = self.lanes.iter();
+        lanes.position(|lane| matches!(lane, Lane::Data(_)))
     }
 
     /// The lane that shows the column `id`.
@@ -1001,13 +1102,35 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         column.wrap.unwrap_or(self.table.wrap)
     }
 
+    /// Whether the rows' heights follow the texts of `column`.
+    fn wraps(&self, column: &TableColumn<'_, T>) -> bool {
+        self.wrap_of(column) != CellWrap::NoWrap && !column.custom
+    }
+
+    /// What the texts measured this pass follow; none without a revision, or where no column takes
+    /// its width or the rows' heights from them.
+    fn page_texts(&self, ui: &Ui) -> Option<PageTexts> {
+        let revision = self.table.revision?;
+        let mut columns = self.lanes.iter().filter_map(|lane| self.column_of(*lane));
+        if !columns.any(|column| column.width == ColumnWidth::Content || self.wraps(column)) {
+            return None;
+        }
+        let tokens = self.theme.tokens;
+        let rows = self.page.iter();
+        let rows: Vec<(&str, bool)> = rows
+            .map(|node| (node.key.as_str(), node.kind == NodeKind::Data))
+            .collect();
+        let fonts = [Weight::Regular, Weight::Strong]
+            .map(|weight| self.theme.font(tokens.font_size_md, weight));
+        let sizes = [tokens.icon_size_sm, ui.ctx().pixels_per_point()].map(f32::to_bits);
+        let probe = crate::common::atlas_probe(ui);
+        let key = egui::util::hash((revision, rows, fonts, sizes, Arc::as_ptr(&probe).addr()));
+        Some(PageTexts { key, probe })
+    }
+
     /// The declared track of a data column, with a kept or previewed width over it.
-    fn track(&self, ui: &Ui, column: &TableColumn<'_, T>) -> Track {
-        let declared = Track {
-            width: column.width,
-            min: column.min_width,
-            max: column.max_width,
-        };
+    fn track(&self, ui: &Ui, texts: Option<&PageTexts>, column: &TableColumn<'_, T>) -> Track {
+        let declared = column.declared();
         let (min, max) = declared.bounds();
         let kept = match &self.memory.resize {
             Some(resize) if resize.column == column.id => {
@@ -1023,8 +1146,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
         }
         if declared.width == ColumnWidth::Content {
+            let id = self.id.with(("content-width", &column.id));
+            let inputs = (&column.header, column.sortable);
+            let measure = || self.measure_column(ui, column);
+            let width: f32 = measured(ui, texts, id, inputs, measure);
             return Track {
-                width: ColumnWidth::Points(self.measure_column(ui, column).clamp(min, max)),
+                width: ColumnWidth::Points(width.clamp(min, max)),
                 ..declared
             };
         }
@@ -1048,11 +1175,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if column.sortable {
             widest += SORT_GAP + tokens.icon_size_sm;
         }
-        for node in &self.page {
+        for node in self.page.iter() {
             if node.kind == NodeKind::Data
-                && let Some(text) = column.text_of(node.row)
+                && let Some(row) = self.row_of(node)
+                && let Some(text) = column.text_of(row)
             {
-                let font = if column.is_strong(node.row) {
+                let font = if column.is_strong(row) {
                     header_font.clone()
                 } else {
                     font.clone()
@@ -1063,7 +1191,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         (widest + 2.0 * PADDING).ceil()
     }
 
-    fn layout_columns(&mut self, ui: &Ui) {
+    fn layout_columns(&mut self, ui: &Ui, texts: Option<&PageTexts>) {
         // Reserve exactly the border that the grid will draw.
         let margin = grid_frame(self.theme, self.table.frameless)
             .total_margin()
@@ -1086,7 +1214,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 },
                 Lane::Data(at) => self
                     .column(*at)
-                    .map_or_else(Track::default, |column| self.track(ui, column)),
+                    .map_or_else(Track::default, |column| self.track(ui, texts, column)),
             })
             .collect();
         self.widths = whole_widths(track_widths(&tracks, available));
@@ -1129,6 +1257,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// A lane's cell in a row that starts at `left`.
+    fn lane_rect(&self, left: f32, lane: usize, top: f32, height: f32) -> Rect {
+        Rect::from_min_size(
+            pos2(left + self.lane_left(lane), top),
+            vec2(self.lane_width(lane), height),
+        )
+    }
+
     /// The lanes in drawing order: pinned lanes last, so they cover the lanes scrolled under them.
     fn draw_order(&self) -> Vec<usize> {
         let lanes = 0..self.lanes.len();
@@ -1141,50 +1277,65 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// Each body row's top: a fixed row height, or, where a cell wraps, its tallest text
     /// (RC-TABLE-1.6).
-    fn layout_rows(&mut self, ui: &Ui) {
+    fn layout_rows(&mut self, ui: &Ui, texts: Option<&PageTexts>) {
         let wrapping: Vec<(usize, &TableColumn<'_, T>)> = self
             .lanes
             .iter()
             .enumerate()
             .filter_map(|(lane, kind)| Some((lane, self.column_of(*kind)?)))
-            .filter(|(_, column)| self.wrap_of(column) != CellWrap::NoWrap && !column.custom)
+            .filter(|(_, column)| self.wraps(column))
             .collect();
+        let heights: Arc<[f32]> = if wrapping.is_empty() {
+            Arc::default()
+        } else {
+            let widths: Vec<(&str, u32)> = wrapping
+                .iter()
+                .map(|(lane, column)| (column.id.as_str(), self.lane_width(*lane).to_bits()))
+                .collect();
+            let measure = || self.text_heights(ui, &wrapping);
+            measured(ui, texts, self.id.with("text-heights"), widths, measure)
+        };
         let mut tops = Vec::with_capacity(self.page.len() + 1);
         let mut top = 0.0;
-        for node in &self.page {
+        for (at, node) in self.page.iter().enumerate() {
             tops.push(top);
-            let mut height = self.row_height;
-            if node.kind == NodeKind::Group {
+            top += match node.kind {
                 // `.ui-table__group-cell { height: 36px }`, 32 in a small table.
-                top += if self.table.size == Size::Sm {
-                    32.0
-                } else {
-                    36.0
-                };
-                continue;
-            }
-            if node.kind == NodeKind::Detail {
-                height = self
-                    .memory
-                    .detail_heights
-                    .get(&node.key)
-                    .copied()
-                    .unwrap_or(self.row_height);
-                top += height.ceil();
-                continue;
-            }
-            for &(lane, column) in &wrapping {
-                if let Some(text) = column.text_of(node.row) {
-                    let strong = column.is_strong(node.row);
-                    let galley =
-                        self.cell_galley(ui, &text, column, lane, (Color32::WHITE, strong));
-                    height = height.max(galley.size().y + 2.0 * WRAP_PADDING);
+                NodeKind::Group if self.table.size == Size::Sm => 32.0,
+                NodeKind::Group => 36.0,
+                NodeKind::Detail => {
+                    let known = self.memory.detail_heights.get(&node.key);
+                    known.copied().unwrap_or(self.row_height).ceil()
                 }
-            }
-            top += height.ceil();
+                NodeKind::Data => {
+                    let text = heights.get(at).copied().unwrap_or_default();
+                    self.row_height.max(text).ceil()
+                }
+            };
         }
         tops.push(top);
         self.tops = tops;
+    }
+
+    /// The height each row of the page needs for its texts in the `wrapping` lanes; none for a
+    /// row without cells.
+    fn text_heights(&self, ui: &Ui, wrapping: &[(usize, &TableColumn<'_, T>)]) -> Arc<[f32]> {
+        let height = |node: &Node| {
+            let texts = wrapping.iter().filter_map(|&(lane, column)| {
+                let row = self.row_of(node)?;
+                let text = column.text_of(row)?;
+                let look = (Color32::WHITE, column.is_strong(row));
+                let galley = self.cell_galley(ui, &text, column, lane, look);
+                Some(galley.size().y + 2.0 * WRAP_PADDING)
+            });
+            texts.fold(0.0, f32::max)
+        };
+        let page = self.page.iter();
+        page.map(|node| match node.kind {
+            NodeKind::Data => height(node),
+            NodeKind::Detail | NodeKind::Group => 0.0,
+        })
+        .collect()
     }
 
     /// A cell's text laid out for its column: one line cut with an ellipsis, or wrapped.
@@ -1672,11 +1823,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // A hidden column falls back to the row.
         let lane = column.and_then(|id| self.lane_of(&id));
         if focus {
-            self.current = Some(Spot {
-                row: at + 1,
-                lane,
-                part: Part::Cell,
-            });
+            self.current = Some(Spot::at(at + 1, lane));
             self.refocus = true;
             self.memory.refocus = true;
         } else {
@@ -1828,28 +1975,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let Some(node) = self.node(at) else {
+        let (Some(node), Some(row)) = (self.node(at), self.row_at(at)) else {
             return;
         };
-        let row: &'a T = node.row;
         let key = node.key.clone();
         let level = node.level;
-        let spot = Spot {
-            row: at + 1,
-            lane: None,
-            part: Part::Cell,
-        };
+        let spot = Spot::at(at + 1, None);
         let is_current = self.current.is_some_and(|current| current.row == spot.row);
         let id = self.row_id(&key);
-        let response = ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        );
+        let response = ui.interact(rect, id, stop_sense(is_current));
         let name = self
             .columns()
             .get(self.row_header)
@@ -1885,11 +2019,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let reason = "a table row's details";
             crate::common::lay_out_again(ui.ctx(), known.is_none(), reason);
         }
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() && self.current != Some(spot) {
             self.next = Some(spot);
         }
@@ -1970,7 +2100,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let Some(node) = self.order_at.get(at).and_then(|&row| self.node(row)) else {
             return false;
         };
-        self.table.can_move.as_ref().is_none_or(|can| can(node.row))
+        let can_move = self.table.can_move.as_ref();
+        can_move.is_none_or(|can| self.row_of(node).is_some_and(can))
     }
 
     /// Whether body row `row` (from 1) draws a drag handle: a top-level row while reordering.
@@ -2032,11 +2163,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             part: Part::Handle,
         };
         let is_current = self.current == Some(spot);
-        let mut sense = if is_current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let mut sense = stop_sense(is_current);
         if enabled {
             sense |= Sense::DRAG;
         }
@@ -2248,11 +2375,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn notice_row(&mut self, ui: &mut Ui, notice: &Notice, rect: Rect) {
         let id = self.notice_id();
         let is_current = self.current.is_some_and(|spot| spot.row == 1);
-        let sense = if is_current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = stop_sense(is_current);
         let response = ui.interact(rect, id, sense);
         let text = match notice {
             Notice::Error(text) | Notice::Loading(text) | Notice::Empty(text) => text.clone(),
@@ -2262,9 +2385,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             node.set_row_index(1);
         });
         if is_current {
-            self.hold_spot(ui, &response, rect, Spot::default().with_row(1));
+            self.hold_spot(ui, &response, rect, Spot::at(1, None));
         } else if response.clicked() {
-            self.next = Some(Spot::default().with_row(1));
+            self.next = Some(Spot::at(1, None));
         }
         // `.ui-table__state-cell { padding: 4px 8px }`.
         let inner = rect.shrink2(vec2(PADDING, 4.0));
@@ -2387,10 +2510,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let Some(node) = self.node(at) else {
+        let (Some(node), Some(row)) = (self.node(at), self.row_at(at)) else {
             return;
         };
-        let row: &'a T = node.row;
         let key = node.key.clone();
         let spot_row = at + 1;
         let selected = self.holds(&key);
@@ -2455,10 +2577,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let Some(kind) = self.lane(lane) else {
                 continue;
             };
-            let cell_rect = Rect::from_min_size(
-                pos2(rect.left() + self.lane_left(lane), rect.top()),
-                vec2(self.lane_width(lane), rect.height() - 1.0),
-            );
+            let cell_rect = self.lane_rect(rect.left(), lane, rect.top(), rect.height() - 1.0);
             if self.lane_pin(lane).is_some() {
                 // A pinned cell covers what scrolls under it with the row's own fills.
                 let full = Rect::from_min_max(cell_rect.min, pos2(cell_rect.max.x, rect.max.y));
@@ -2470,18 +2589,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             {
                 continue;
             }
-            let spot = Spot {
-                row: spot_row,
-                lane: Some(lane),
-                part: Part::Cell,
-            };
+            let spot = Spot::at(spot_row, Some(lane));
             let is_current = current == Some(spot);
             let id = self.cell_id(&key, kind);
-            let mut sense = if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let mut sense = stop_sense(is_current);
             if drags_by_row {
                 sense |= touch::drag_sense(ui);
             }
@@ -2538,11 +2649,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 );
             }
             members.join_id(ui.ctx(), id);
-            if is_current {
-                self.hold_spot(ui, &response, cell_rect, spot);
-            } else {
-                self.offer_focus(ui, &response, spot);
-            }
+            self.hold_or_offer(ui, &response, cell_rect, spot, is_current);
             if response.clicked() || response.double_clicked() {
                 let via = if response.has_focus() {
                     keyed(ui)
@@ -2566,22 +2673,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 theme.canvas().gamma_multiply(1.0 - tokens.dragging_opacity),
             );
         }
+        let spot = Spot::at(spot_row, None);
         if row_current {
-            let spot = Spot {
-                row: spot_row,
-                lane: None,
-                part: Part::Cell,
-            };
             self.hold_spot(ui, &row_response, rect, spot);
             if row_response.clicked() {
                 pressed = Some((spot, false, keyed(ui), false));
             }
         } else {
-            let spot = Spot {
-                row: spot_row,
-                lane: None,
-                part: Part::Cell,
-            };
             self.offer_focus(ui, &row_response, spot);
         }
         match pressed {
@@ -2805,6 +2903,22 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// [`Self::hold_spot`] for the tab stop, [`Self::offer_focus`] for any other place.
+    fn hold_or_offer(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        rect: Rect,
+        spot: Spot,
+        is_current: bool,
+    ) {
+        if is_current {
+            self.hold_spot(ui, response, rect, spot);
+        } else {
+            self.offer_focus(ui, response, spot);
+        }
+    }
+
     /// Fills `rect` with the surface and draws a border line across it at `line`.
     fn paint_surface(&self, ui: &Ui, rect: Rect, line: f32) {
         let theme = self.theme;
@@ -2861,10 +2975,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let top = rect.top() + groups;
         for lane in self.draw_order() {
-            let cell_rect = Rect::from_min_size(
-                pos2(rect.left() + self.lane_left(lane), top),
-                vec2(self.lane_width(lane), self.row_height - 1.0),
-            );
+            let cell_rect = self.lane_rect(rect.left(), lane, top, self.row_height - 1.0);
             if self.lane_pin(lane).is_some() {
                 let full = cell_rect.with_max_y(cell_rect.max.y + 1.0);
                 self.paint_surface(ui, full, full.bottom() - 0.5);
@@ -2957,20 +3068,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let theme = self.theme;
         let tokens = theme.tokens;
-        let spot = Spot {
-            row: 0,
-            lane: Some(lane),
-            part: Part::Cell,
-        };
+        let spot = Spot::at(0, Some(lane));
         let is_current = self.current == Some(spot);
         let id = self.header_id(kind);
         let column = self.column_of(kind);
         let reorderable = column.is_some_and(|column| column.reorderable);
-        let mut sense = if is_current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let mut sense = stop_sense(is_current);
         if reorderable {
             sense |= touch::drag_sense(ui);
         }
@@ -3061,11 +3164,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
         }
 
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() {
             let via = if response.has_focus() {
                 keyed(ui)
@@ -3178,15 +3277,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.column_header_id(&column.id).with("filter");
-        let response = crate::common::press::once(ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        ));
+        let response = crate::common::press::once(ui.interact(rect, id, stop_sense(is_current)));
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
         let filtered = self.state.filters.contains_key(&column_id);
         // A dialog left open with its page stays behind with it (RC-OVERLAY-3.6).
@@ -3212,11 +3303,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Rect::from_center_size(rect.center(), egui::Vec2::splat(icon)),
             color,
         );
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() {
             if self.current != Some(spot) {
                 self.next = Some(spot);
@@ -3390,25 +3477,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.resizer_id(kind);
-        let response = crate::common::press::once(ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click_and_drag()
-            } else {
-                Sense::CLICK | Sense::DRAG
-            },
-        ));
+        let response =
+            crate::common::press::once(ui.interact(rect, id, stop_sense(is_current) | Sense::DRAG));
         let response = crate::common::drag::primary(response);
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
         let width = self.lane_width(lane);
         let name = strings::resize_column(&column.header);
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
-        let declared = Track {
-            width: column.width,
-            min: column.min_width,
-            max: column.max_width,
-        };
+        let declared = column.declared();
         let (min, max) = declared.resize_bounds();
         let reach = crate::common::access::Adjustable {
             min: f64::from(min),
@@ -3720,7 +3796,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let forest = Forest::build(rows, self.table.child_rows.as_ref());
         let options = listed(set_options(
-            &[],
             forest.rows.iter().map(|row| (column.value)(row)),
         ));
         self.memory.filter_options = key.map(|key| (key, Arc::clone(&options)));
@@ -3762,7 +3837,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .iter()
             .map(|node| {
                 let named = header.filter(|_| node.kind == NodeKind::Data);
-                named.and_then(|column| column.text_of(node.row))
+                named.and_then(|column| column.text_of(self.row_of(node)?))
             })
             .collect();
         let found = self
@@ -3774,10 +3849,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if let Some(index) = found
             && index + 1 != at.row
         {
-            self.next = Some(Spot {
-                part: Part::Cell,
-                ..at.with_row(index + 1)
-            });
+            self.next = Some(Spot::at(index + 1, at.lane));
         }
     }
 
@@ -3852,19 +3924,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .map(|(_, press)| press);
             }
             if modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.command {
-                if input.consume_key(Modifiers::ALT, Key::ArrowLeft) {
-                    return Some(Press::Column(-1));
-                }
-                if input.consume_key(Modifiers::ALT, Key::ArrowRight) {
-                    return Some(Press::Column(1));
-                }
-                if input.consume_key(Modifiers::ALT, Key::ArrowUp) {
-                    return Some(Press::Row(-1));
-                }
-                if input.consume_key(Modifiers::ALT, Key::ArrowDown) {
-                    return Some(Press::Row(1));
-                }
-                return None;
+                return [
+                    (Key::ArrowLeft, Press::Column(-1)),
+                    (Key::ArrowRight, Press::Column(1)),
+                    (Key::ArrowUp, Press::Row(-1)),
+                    (Key::ArrowDown, Press::Row(1)),
+                ]
+                .into_iter()
+                .find(|(key, _)| input.consume_key(Modifiers::ALT, *key))
+                .map(|(_, press)| press);
             }
             if modifiers.alt || modifiers.ctrl || modifiers.command {
                 return None;
@@ -3974,11 +4042,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 if let Some(row) =
                     parent.and_then(|parent| self.page.iter().position(|node| node.key == parent))
                 {
-                    self.next = Some(Spot {
-                        row: row + 1,
-                        lane: None,
-                        part: Part::Cell,
-                    });
+                    self.next = Some(Spot::at(row + 1, None));
                 }
                 true
             }
@@ -4141,11 +4205,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
         }
         match (step, at.lane) {
-            (Move::Up, lane) if at.row == 1 => Spot {
-                row: 0,
-                lane: Some(lane.unwrap_or(0)),
-                part: Part::Cell,
-            },
+            (Move::Up, lane) if at.row == 1 => Spot::at(0, Some(lane.unwrap_or(0))),
             (Move::Up, lane) => body(at.row - 1, lane),
             (Move::Down, lane) => body((at.row + 1).min(last), lane),
             (Move::PageUp, lane) => body(at.row.saturating_sub(page).max(1), lane),
@@ -4190,9 +4250,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 }
 
 impl Spot {
-    fn with_row(mut self, row: usize) -> Self {
-        self.row = row;
-        self
+    /// The body or header cell of `lane` in `row`, or the whole row.
+    const fn at(row: usize, lane: Option<usize>) -> Self {
+        Self {
+            row,
+            lane,
+            part: Part::Cell,
+        }
     }
 }
 

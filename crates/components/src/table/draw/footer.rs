@@ -3,12 +3,13 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
+use egui::{Align, Layout, Rect, Ui, UiBuilder, WidgetInfo, accesskit, vec2};
 use rusty_theme::{Size, Weight};
 
-use super::{PADDING, Part, Run, Spot};
+use super::{PADDING, Run, Spot};
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::stop_sense;
 use crate::{EmptyState, EmptyVariant, strings};
 
 impl<T> Run<'_, '_, T> {
@@ -91,22 +92,10 @@ impl<T> Run<'_, '_, T> {
     /// named `Summary`; it takes focus but is never selected or activated (RC-TABLE-12.1).
     pub(super) fn footer_row(&mut self, ui: &Ui, rect: Rect) {
         let theme = self.theme;
-        let spot = Spot {
-            row: self.footer_spot_row(),
-            lane: None,
-            part: Part::Cell,
-        };
+        let spot = Spot::at(self.footer_spot_row(), None);
         let is_current = self.current == Some(spot);
         let id = self.id.with("footer");
-        let response = ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        );
+        let response = ui.interact(rect, id, stop_sense(is_current));
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, strings::SUMMARY));
         let index = spot.row;
         accesskit_node(ui.ctx(), id, &mut |node| {
@@ -129,10 +118,7 @@ impl<T> Run<'_, '_, T> {
             let Some(footer) = &column.footer else {
                 continue;
             };
-            let cell = Rect::from_min_size(
-                pos2(rect.left() + self.lane_left(lane), rect.top()),
-                vec2(self.lane_width(lane), rect.height()),
-            );
+            let cell = self.lane_rect(rect.left(), lane, rect.top(), rect.height());
             if self.lane_pin(lane).is_some() {
                 // `.ui-table__footer-cell[data-pinned] { background-color: var(--ref-surface) }`.
                 self.paint_surface(ui, cell, cell.top() + 0.5);
@@ -150,11 +136,7 @@ impl<T> Run<'_, '_, T> {
         }
         self.footer_rows = rows;
         self.memory.footers = kept.map(|order| (order, texts));
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() && !is_current {
             self.next = Some(spot);
         }

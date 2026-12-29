@@ -778,10 +778,6 @@ fn a_table_with_every_column_hidden_draws_no_rows() {
     assert_eq!(harness.query_all_by_role(Role::Row).count(), 0);
 }
 
-fn multiple(table: Table<'_, Item>) -> Table<'_, Item> {
-    table.selection_mode(SelectionMode::Multiple)
-}
-
 #[test]
 fn a_space_in_a_search_leaves_the_selection() {
     // RC-TABLE-3.4: typing a name with a space in it selects nothing.
@@ -790,7 +786,7 @@ fn a_space_in_a_search_leaves_the_selection() {
         item("New Delhi", "Blue"),
         item("New York", "Red"),
     ];
-    let mut harness = show(sheet(cities, multiple));
+    let mut harness = show(sheet(cities, toggles));
     press_row(&mut harness, "Apple", Modifiers::NONE);
     for letter in "New York".chars() {
         if letter == ' ' {
@@ -814,7 +810,7 @@ fn a_space_in_a_search_leaves_the_selection() {
 #[test]
 fn shift_from_a_row_with_no_anchor_grows_a_range() {
     // RC-TABLE-3.1: the first row reached starts the range, and the next ones extend it.
-    let mut harness = show(sheet(colors(), multiple));
+    let mut harness = show(sheet(colors(), toggles));
     press_row(&mut harness, "a", Modifiers::NONE);
     key(&mut harness, Modifiers::NONE, Key::Escape);
     assert_eq!(selected(&harness), Vec::<&str>::new());
@@ -895,8 +891,7 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
 #[test]
 fn select_all_takes_nothing_while_no_row_shows() {
     // RC-TABLE-3.1: rows behind a loading notice, no rows and rows that are all disabled.
-    let multiple: Configure = |table| table.selection_mode(SelectionMode::Multiple);
-    let mut loading = sheet(colors(), multiple);
+    let mut loading = sheet(colors(), toggles);
     loading.loading = true;
     let disabled: Configure = |table| {
         table
@@ -905,7 +900,7 @@ fn select_all_takes_nothing_while_no_row_shows() {
     };
     for (what, sheet) in [
         ("loading", loading),
-        ("empty", sheet(Vec::new(), multiple)),
+        ("empty", sheet(Vec::new(), toggles)),
         ("disabled", sheet(colors(), disabled)),
     ] {
         let mut harness = show(sheet);
@@ -919,7 +914,7 @@ fn select_all_takes_nothing_while_no_row_shows() {
         key(&mut harness, Modifiers::COMMAND, Key::A);
         assert_eq!(selected(&harness), Vec::<&str>::new(), "{what}: Ctrl+A");
     }
-    let mut ready = show(sheet(colors(), multiple));
+    let mut ready = show(sheet(colors(), toggles));
     assert!(!ready.is_disabled(Role::CheckBox, "Select All"));
     ready.click(Role::CheckBox, "Select All").run();
     assert_eq!(selected(&ready).len(), 5);

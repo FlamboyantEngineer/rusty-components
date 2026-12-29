@@ -1,11 +1,12 @@
 //! Group header rows (RC-TABLE-13.2 to 13.4).
 
-use egui::{Rect, Sense, Ui, WidgetInfo, accesskit, pos2, vec2};
+use egui::{Rect, Ui, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::Weight;
 
-use super::{Lane, PADDING, Part, Run, Spot};
+use super::{PADDING, Run, Spot};
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::stop_sense;
 use crate::{
     strings,
     table::{
@@ -59,23 +60,11 @@ impl<T> Run<'_, '_, T> {
         else {
             return;
         };
-        let spot = Spot {
-            row: at + 1,
-            lane: None,
-            part: Part::Cell,
-        };
+        let spot = Spot::at(at + 1, None);
         let is_current = self.current == Some(spot);
         let row_id = self.row_id(&key);
         self.follow_asked_open(ui, at, row_id);
-        let response = ui.interact(
-            rect,
-            row_id,
-            if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        );
+        let response = ui.interact(rect, row_id, stop_sense(is_current));
         let count_words = strings::item_count(count);
         let name = format!("{heading} {count_words}");
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
@@ -87,10 +76,7 @@ impl<T> Run<'_, '_, T> {
 
         // `.ui-table__group-row { background: var(--ref-surface) }`.
         self.paint_surface(ui, rect, rect.bottom() - 0.5);
-        let label_lane = self
-            .lanes
-            .iter()
-            .position(|lane| matches!(lane, Lane::Data(_)));
+        let label_lane = self.first_data_lane();
         let font = theme.font(self.table.size.font_size(tokens), Weight::Strong);
         let rows = self
             .groups
@@ -98,10 +84,7 @@ impl<T> Run<'_, '_, T> {
             .map(|head| std::mem::take(&mut head.rows))
             .unwrap_or_default();
         for lane in self.draw_order() {
-            let cell = Rect::from_min_size(
-                pos2(rect.left() + self.lane_left(lane), rect.top()),
-                vec2(self.lane_width(lane), rect.height() - 1.0),
-            );
+            let cell = self.lane_rect(rect.left(), lane, rect.top(), rect.height() - 1.0);
             if self.lane_pin(lane).is_some() {
                 let full = Rect::from_min_max(cell.min, pos2(cell.max.x, rect.max.y));
                 self.paint_surface(ui, full, full.bottom() - 0.5);
@@ -146,11 +129,7 @@ impl<T> Run<'_, '_, T> {
         if let Some(head) = self.groups.get_mut(head_at) {
             head.rows = rows;
         }
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() && !is_current {
             self.next = Some(spot);
         }

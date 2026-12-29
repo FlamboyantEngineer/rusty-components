@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use egui::{Key, Rect, Ui, vec2};
 use rusty_theme::Size;
 
-use super::{Part, Run, Spot};
+use super::{Run, Spot};
 use crate::common::{layer::painter_over, take_escape_key};
 use crate::{
     Input,
@@ -119,16 +119,12 @@ impl<T> Run<'_, '_, T> {
     ) {
         let (Some(column), Some(row), Some(editing)) = (
             self.data_column(lane),
-            self.node(at).map(|node| node.row),
+            self.row_at(at),
             self.memory.editing.clone(),
         ) else {
             return;
         };
-        let spot = Spot {
-            row: at + 1,
-            lane: Some(lane),
-            part: Part::Cell,
-        };
+        let spot = Spot::at(at + 1, Some(lane));
         if column.custom_editor {
             self.custom_editor(ui, (row, column), editing, spot, rect, cell);
         } else {

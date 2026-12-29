@@ -6,7 +6,7 @@ use crate::common::{forward_setters, memory, setters};
 use crate::fit::{Typeahead, page_target};
 use std::{
     borrow::Cow,
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -295,7 +295,7 @@ pub struct ListView {
     selection_mode: SelectionMode,
     selection_behavior: SelectionBehavior,
     disallow_empty: bool,
-    disabled_keys: Vec<String>,
+    disabled_keys: HashSet<String>,
     divided: bool,
     sticky_headers: bool,
     reorder: Option<DragTrigger>,
@@ -344,7 +344,7 @@ impl ListView {
             selection_mode: SelectionMode::None,
             selection_behavior: SelectionBehavior::Toggle,
             disallow_empty: false,
-            disabled_keys: Vec::new(),
+            disabled_keys: HashSet::new(),
             divided: false,
             sticky_headers: false,
             reorder: None,
@@ -717,7 +717,7 @@ impl ListView {
     }
 
     fn is_disabled(&self, key: &str) -> bool {
-        self.disabled_keys.iter().any(|disabled| disabled == key)
+        self.disabled_keys.contains(key)
     }
 
     fn checkboxes(&self) -> bool {

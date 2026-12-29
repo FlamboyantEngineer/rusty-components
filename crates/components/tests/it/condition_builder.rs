@@ -12,6 +12,7 @@ use rusty_components::{
     FilterOption, FilterRecordValue, FilterValue,
 };
 
+use super::filter_bar::{one, typed};
 use super::support::{Drive as _, button_event, calendar_button, window_of};
 
 fn fields() -> Vec<FilterField> {
@@ -41,22 +42,12 @@ fn tree() -> ConditionGroup {
         id: "root".to_owned(),
         combinator: ConditionCombinator::And,
         rules: vec![
-            rule(
-                "a",
-                "name",
-                FilterOperator::Contains,
-                FilterValue::Text("plan".to_owned()),
-            ),
+            rule("a", "name", FilterOperator::Contains, typed("plan")),
             ConditionNode::Group(ConditionGroup {
                 id: "g".to_owned(),
                 combinator: ConditionCombinator::Or,
                 rules: vec![
-                    rule(
-                        "b",
-                        "status",
-                        FilterOperator::AnyOf,
-                        FilterValue::List(vec!["open".to_owned()]),
-                    ),
+                    rule("b", "status", FilterOperator::AnyOf, one("open")),
                     rule(
                         "c",
                         "count",
@@ -89,18 +80,12 @@ fn the_matcher_combines_groups() {
     assert!(!matcher.matches(record("Plan the beds", "done", 1.0)));
     assert!(!matcher.matches(record("Water", "open", 9.0)));
     let mut loose = tree();
-    loose.rules.push(rule(
-        "d",
-        "gone",
-        FilterOperator::Contains,
-        FilterValue::Text("x".to_owned()),
-    ));
-    loose.rules.push(rule(
-        "e",
-        "name",
-        FilterOperator::Contains,
-        FilterValue::Text(String::new()),
-    ));
+    loose
+        .rules
+        .push(rule("d", "gone", FilterOperator::Contains, typed("x")));
+    loose
+        .rules
+        .push(rule("e", "name", FilterOperator::Contains, typed("")));
     assert!(ConditionMatcher::new(&loose, &fields).matches(record("Plan", "open", 0.0)));
     assert!(
         ConditionMatcher::new(&ConditionGroup::new("empty"), &fields).matches(record("", "", 0.0))
@@ -124,7 +109,7 @@ fn builder(tree: ConditionGroup) -> Harness<'static, Host> {
         |ui, host| {
             let response = ConditionBuilder::new("conditions", &host.fields, &mut host.tree)
                 .validate(|rule| {
-                    (rule.condition.value == FilterValue::Text("bad".to_owned()))
+                    (rule.condition.value == typed("bad"))
                         .then(|| "That value is not allowed.".to_owned())
                 })
                 .show(ui);
@@ -189,15 +174,16 @@ fn adding_rules_and_groups() {
         panic!("a group")
     };
     assert_eq!(group.rules.len(), 1);
-    let mut all = Vec::new();
-    for node in &harness.state().tree.rules {
-        all.push(node.id().to_owned());
-    }
-    all.push(group.rules[0].id().to_owned());
-    let mut unique = all.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(unique.len(), all.len());
+    assert_no_id_twice(&harness.state().tree);
+}
+
+/// Chooses `item` in the menu of the node at `at`, down the page.
+fn choose(harness: &mut Harness<'_, Host>, at: usize, item: &str) {
+    let menu = harness.get_all_by_label("Actions").nth(at);
+    menu.expect("a node's menu").click();
+    harness.run();
+    harness.click_label(item).run();
+    harness.run();
 }
 
 // RC-CONDITION-BUILDER-1.5, RC-CONDITION-BUILDER-3.2: the menu moves, duplicates under new ids
@@ -206,9 +192,8 @@ fn adding_rules_and_groups() {
 fn moving_duplicating_and_deleting() {
     let mut harness = builder(tree());
     harness.run();
-    let first_menu = || "Actions";
     harness
-        .get_all_by_label(first_menu())
+        .get_all_by_label("Actions")
         .next()
         .expect("menu")
         .click();
@@ -218,14 +203,7 @@ fn moving_duplicating_and_deleting() {
     harness.run();
     assert_eq!(ids(&harness.state().tree), ["g", "a"]);
 
-    harness
-        .get_all_by_label("Actions")
-        .nth(3)
-        .expect("a's menu")
-        .click();
-    harness.run();
-    harness.click_label("Duplicate").run();
-    harness.run();
+    choose(&mut harness, 3, "Duplicate");
     let order = ids(&harness.state().tree);
     assert_eq!(order.len(), 3);
     assert_eq!(&order[..2], ["g", "a"]);
@@ -241,14 +219,7 @@ fn moving_duplicating_and_deleting() {
     harness.run();
     assert_eq!(&ids(&harness.state().tree)[..2], ["a", "g"]);
 
-    harness
-        .get_all_by_label("Actions")
-        .next()
-        .expect("a's menu")
-        .click();
-    harness.run();
-    harness.click_label("Delete").run();
-    harness.run();
+    choose(&mut harness, 0, "Delete");
     assert_eq!(ids(&harness.state().tree).len(), 2);
     assert!(
         harness
@@ -266,19 +237,9 @@ fn moving_duplicating_and_deleting() {
 fn rules_show_their_messages() {
     let mut group = ConditionGroup::new("root");
     group.rules = vec![
-        rule(
-            "a",
-            "name",
-            FilterOperator::Contains,
-            FilterValue::Text("bad".to_owned()),
-        ),
+        rule("a", "name", FilterOperator::Contains, typed("bad")),
         rule("b", "count", FilterOperator::AtLeast, FilterValue::Null),
-        rule(
-            "c",
-            "owner",
-            FilterOperator::AnyOf,
-            FilterValue::List(vec!["ada".to_owned()]),
-        ),
+        rule("c", "owner", FilterOperator::AnyOf, one("ada")),
     ];
     let mut harness = builder(group);
     harness.run();
@@ -330,6 +291,12 @@ fn all_ids(group: &ConditionGroup) -> Vec<String> {
     ids
 }
 
+fn assert_no_id_twice(tree: &ConditionGroup) {
+    let all = all_ids(tree);
+    let unique: std::collections::BTreeSet<&String> = all.iter().collect();
+    assert_eq!(unique.len(), all.len(), "no id twice: {all:?}");
+}
+
 // RC-CONDITION-BUILDER-1.1: a new group is an empty And group; the builder edits the caller's
 // tree in place, reports `changed`, and every node it adds or copies takes a `rule-n` or
 // `group-n` id that no node of the tree holds.
@@ -339,12 +306,8 @@ fn the_builder_edits_the_tree_in_place_under_fresh_ids() {
     assert_eq!(empty.combinator, ConditionCombinator::And);
     assert_eq!(empty.rules.len(), 0);
     let mut tree = tree();
-    tree.rules.push(rule(
-        "rule-1",
-        "name",
-        FilterOperator::Contains,
-        FilterValue::Text("x".to_owned()),
-    ));
+    tree.rules
+        .push(rule("rule-1", "name", FilterOperator::Contains, typed("x")));
     if let Some(ConditionNode::Group(group)) = tree.rules.get_mut(1) {
         group.id = "group-1".to_owned();
     }
@@ -367,14 +330,7 @@ fn the_builder_edits_the_tree_in_place_under_fresh_ids() {
     };
     assert!(added.starts_with("rule-") && added != "rule-1", "{added}");
     // Duplicate the nested group: the copy and its rules all take fresh ids.
-    harness
-        .get_all_by_label("Actions")
-        .nth(1)
-        .expect("the group's menu")
-        .click();
-    harness.run();
-    harness.click_label("Duplicate").run();
-    harness.run();
+    choose(&mut harness, 1, "Duplicate");
     let copied = all_ids(&harness.state().tree);
     let fresh: Vec<&String> = copied.iter().filter(|id| !after.contains(id)).collect();
     assert_eq!(fresh.len(), 3, "the group and its two rules: {copied:?}");
@@ -384,13 +340,10 @@ fn the_builder_edits_the_tree_in_place_under_fresh_ids() {
             .any(|id| id.starts_with("group-") && *id != "group-1")
     );
     assert_eq!(fresh.iter().filter(|id| id.starts_with("rule-")).count(), 2);
-    let mut unique = copied.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(unique.len(), copied.len(), "no id twice");
+    assert_no_id_twice(&harness.state().tree);
 }
 
-fn secondary_click(harness: &mut Harness<'_, Host>, at: egui::Pos2) {
+fn secondary_click<S>(harness: &mut Harness<'_, S>, at: egui::Pos2) {
     harness.hover_at(at);
     for pressed in [true, false] {
         harness.event(button_event(at, egui::PointerButton::Secondary, pressed));
@@ -506,22 +459,9 @@ fn the_menu_moves_a_node_up_and_down() {
     harness.run();
     let before = ids(&harness.state().tree);
     let swapped = [before[1].clone(), before[0].clone()];
-    let choose = |harness: &mut Harness<'_, Host>, last: bool, item: &str| {
-        // The first menu is the first node's; the last node's stands `last`.
-        let menus = harness.get_all_by_label("Actions");
-        let menu = if last {
-            menus.last()
-        } else {
-            menus.into_iter().next()
-        };
-        menu.expect("a node's menu").click();
-        harness.run();
-        harness.click_label(item).run();
-        harness.run();
-    };
-    choose(&mut harness, false, "Move down");
+    choose(&mut harness, 0, "Move down");
     assert_eq!(ids(&harness.state().tree), swapped);
-    choose(&mut harness, true, "Move up");
+    choose(&mut harness, 3, "Move up");
     assert_eq!(ids(&harness.state().tree), before);
     assert_eq!(harness.state().changes, 2);
 }
@@ -566,15 +506,7 @@ fn a_read_only_builder_is_read_and_not_changed() {
         .map(|node| node.rect())
         .expect("a menu");
     let beside = egui::pos2(menu.left() - 3.0, menu.center().y);
-    harness.hover_at(beside);
-    for pressed in [true, false] {
-        harness.event(button_event(
-            beside,
-            egui::PointerButton::Secondary,
-            pressed,
-        ));
-    }
-    harness.run();
+    secondary_click(&mut harness, beside);
     assert_eq!(harness.query_all_by_label("Duplicate").count(), 0);
     harness.focus(Role::TextInput, "Value").run();
     assert!(harness.has_focus(Role::TextInput, "Value"));

@@ -112,15 +112,9 @@ pub(super) fn prune(filters: &mut BTreeMap<String, ColumnFilterValue>) {
     filters.retain(|_, value| !value.is_empty());
 }
 
-/// A `set` filter's options: the given ones, else the distinct values of `values` in the
-/// table's order (RC-TABLE-2.8).
-pub(super) fn set_options(
-    given: &[String],
-    values: impl Iterator<Item = CellValue>,
-) -> Vec<String> {
-    if !given.is_empty() {
-        return given.to_vec();
-    }
+/// The options of a `set` filter given none: the distinct values of `values` in the table's
+/// order (RC-TABLE-2.8).
+pub(super) fn set_options(values: impl Iterator<Item = CellValue>) -> Vec<String> {
     let mut options: Vec<(SortKey, String)> = values
         .filter_map(|value| Some((sort_key(&value), filter_set_text(&value)?)))
         .collect();
@@ -314,10 +308,6 @@ mod tests {
             .into_iter()
             .map(|text| CellValue::Text(text.into()))
             .chain([CellValue::Empty]);
-        assert_eq!(set_options(&[], values), vec!["a", "b", "C"]);
-        assert_eq!(
-            set_options(&["x".to_owned()], std::iter::empty()),
-            vec!["x"]
-        );
+        assert_eq!(set_options(values), vec!["a", "b", "C"]);
     }
 }

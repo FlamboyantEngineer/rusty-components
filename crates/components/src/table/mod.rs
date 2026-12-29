@@ -588,8 +588,8 @@ impl<'a, T> Table<'a, T> {
         max_height(height: f32) = crate::layout::bound(height);
         /// The owner's revision of the rows: a number that changes whenever the rows, or what the
         /// columns' closures return for them, change. While it holds, the table keeps the rows'
-        /// filtered and sorted order between passes instead of working it out on every frame;
-        /// without it the table works it out on every frame.
+        /// filtered and sorted order and the measures of their texts between passes; without it
+        /// the table works them out on every frame.
         revision(revision: u64) = Some(revision);
     }
 
