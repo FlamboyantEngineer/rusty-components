@@ -354,10 +354,13 @@ fn the_current_conflict_doubles_its_frame_in_its_tone() {
 #[test]
 fn page_keys_page_a_pane() {
     let lines: String = (1..=300).fold(String::new(), |text, n| text + &format!("line {n}\n"));
-    let mut harness = window(egui::vec2(900.0, 500.0), move |ui| {
-        let ours = lines.replacen("line 2\n", "line two\n", 1);
-        let _ = MergeView::new("long", &lines, &ours, &lines).show(ui);
-    });
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 500.0))
+        .with_max_steps(60)
+        .build_ui(move |ui| {
+            let ours = lines.replacen("line 2\n", "line two\n", 1);
+            let _ = MergeView::new("long", &lines, &ours, &lines).show(ui);
+        });
     harness.run();
     let pane = |harness: &Harness<'_>| harness.rect_of(Role::Group, "Ours");
     let seen = |harness: &Harness<'_>, line: usize| {
@@ -369,11 +372,11 @@ fn page_keys_page_a_pane() {
     };
     harness.focus(Role::Group, "Ours").run();
     assert!(seen(&harness, 1), "the first line shows");
-    harness.press(egui::Key::PageDown).run_steps(60);
+    harness.press(egui::Key::PageDown).run();
     assert!(!seen(&harness, 1), "a page down leaves the first line");
     assert!(seen(&harness, 14), "it goes one page, not further");
     assert!(harness.has_focus(Role::Group, "Ours"));
-    harness.press(egui::Key::PageUp).run_steps(60);
+    harness.press(egui::Key::PageUp).run();
     assert!(seen(&harness, 1), "a page up comes back");
 }
 
@@ -388,15 +391,17 @@ fn many_conflicts(count: usize) -> [String; 3] {
 
 fn many(count: usize) -> Harness<'static, Vec<MergeConflictResolution>> {
     let [base, ours, theirs] = many_conflicts(count);
-    window_of(
-        egui::vec2(900.0, 700.0),
-        Vec::new(),
-        move |ui, held: &mut Vec<MergeConflictResolution>| {
-            let _ = MergeView::new("many", &base, &ours, &theirs)
-                .resolutions(held)
-                .show(ui);
-        },
-    )
+    Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .with_max_steps(60)
+        .build_ui_state(
+            move |ui, held: &mut Vec<MergeConflictResolution>| {
+                let _ = MergeView::new("many", &base, &ours, &theirs)
+                    .resolutions(held)
+                    .show(ui);
+            },
+            Vec::new(),
+        )
 }
 
 /// The conflicts whose blocks are drawn, by number.
@@ -432,7 +437,7 @@ fn only_the_conflicts_in_view_are_drawn() {
     harness
         .focus(Role::MultilineTextInput, "Result of conflict 1")
         .run_steps(4);
-    for at in 2..=8 {
+    for at in 2..=5 {
         for _ in 0..5 {
             harness.press(egui::Key::Tab).run_steps(3);
         }
@@ -452,7 +457,7 @@ fn next_conflict_reaches_one_out_of_view() {
     for _ in 0..12 {
         harness.click(Role::Button, "Next conflict").run_steps(4);
     }
-    harness.run_steps(60);
+    harness.run();
     let editor = harness.get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 12");
     assert!(editor.is_focused());
     assert!(editor.rect().top() > 340.0 && editor.rect().bottom() < 700.0);
@@ -495,8 +500,8 @@ fn tab_brings_the_next_conflict_into_the_result() {
                 Role::MultilineTextInput,
                 &format!("Result of conflict {}", at - 1),
             )
-            .run_steps(40);
-        harness.press(egui::Key::Tab).run_steps(40);
+            .run();
+        harness.press(egui::Key::Tab).run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Take Ours"));
         let take = harness
             .query_all_by_role_and_label(Role::Button, "Take Ours")

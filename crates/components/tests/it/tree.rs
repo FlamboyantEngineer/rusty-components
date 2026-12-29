@@ -991,17 +991,19 @@ fn long_tree(count: usize, replace: bool) -> Harness<'static, TreeState> {
     let nodes: Vec<TreeNode> = (0..count)
         .map(|n| TreeNode::new(format!("n{n}"), format!("Row {n}")))
         .collect();
-    let mut harness = window_of(
-        egui::vec2(300.0, 200.0),
-        TreeState::default(),
-        move |ui, state| {
-            let mut tree = Tree::new("tree", "Rows").selection_mode(SelectionMode::Multiple);
-            if replace {
-                tree = tree.selection_behavior(SelectionBehavior::Replace);
-            }
-            let _ = tree.show(ui, &nodes, state, |_, _| {});
-        },
-    );
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 200.0))
+        .with_max_steps(60)
+        .build_ui_state(
+            move |ui, state| {
+                let mut tree = Tree::new("tree", "Rows").selection_mode(SelectionMode::Multiple);
+                if replace {
+                    tree = tree.selection_behavior(SelectionBehavior::Replace);
+                }
+                let _ = tree.show(ui, &nodes, state, |_, _| {});
+            },
+            TreeState::default(),
+        );
     harness.run();
     harness.focus(Role::TreeItem, "Row 0").run();
     harness
@@ -1018,7 +1020,7 @@ fn tree_focus(harness: &Harness<'_, TreeState>) -> Option<(String, egui::Rect)> 
 fn a_tree_keeps_to_the_height_of_its_container() {
     for count in [50, 150] {
         let mut harness = long_tree(count, false);
-        harness.press(Key::End).run_steps(30);
+        harness.press(Key::End).run();
         let (label, rect) = tree_focus(&harness).expect("a focused row");
         assert_eq!(label, format!("Row {}", count - 1));
         assert!(rect.bottom() <= 200.5, "{label} is at {rect:?}");
@@ -1031,7 +1033,7 @@ fn page_keys_move_by_a_view_of_tree_rows() {
     let mut harness = long_tree(50, false);
     let mut stops = Vec::new();
     for key in [Key::PageDown, Key::PageDown, Key::PageUp, Key::PageUp] {
-        harness.press(key).run_steps(30);
+        harness.press(key).run();
         let (label, _) = tree_focus(&harness).expect("a focused row");
         stops.push(label);
     }
