@@ -1443,41 +1443,37 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn grid(&mut self, ui: &mut Ui, cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>)) -> Response {
         let frame = grid_frame(self.theme, self.table.frameless);
         let content = vec2(self.content_width(), self.content_height());
-        let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
+        let max_height = (self.table.max_height)
+            .filter(|_| !self.table.page_scroll)
+            .unwrap_or(f32::INFINITY);
         let members = crate::common::access::Members::of(ui);
         // What shows of the page a table without a vertical scroll of its own is on.
         let page = self.table.page_scroll.then(|| ui.clip_rect().y_range());
         let inner = frame.show(ui, |ui| {
-            if let Some(page) = page {
-                ScrollArea::horizontal()
-                    .id_salt(self.id.with("scroll"))
-                    .auto_shrink([false, true])
-                    .show_viewport_revealing(ui, |ui, viewport| {
-                        let origin = ui.max_rect().min;
-                        ui.set_min_size(content);
-                        // The header leaves with the last row.
-                        let last = (content.y - self.header_height()).max(0.0);
-                        let top = (page.min - origin.y).clamp(0.0, last);
-                        let bottom = (page.max - origin.y).clamp(top, content.y);
-                        let shown = Rect::from_x_y_ranges(viewport.x_range(), top..=bottom);
-                        self.draw(ui, origin, shown, cell);
-                    });
-                return;
-            }
-            let fill = self.table.fill_height && ui.available_height().min(max_height).is_finite();
-            let area = ScrollArea::both()
+            let fill = page.is_none()
+                && self.table.fill_height
+                && ui.available_height().min(max_height).is_finite();
+            let area = ScrollArea::new([true, page.is_none()])
                 .id_salt(self.id.with("scroll"))
                 .max_height(max_height)
-                .stick_to_bottom(self.table.stick_to_bottom)
+                .stick_to_bottom(self.table.stick_to_bottom && page.is_none())
                 .auto_shrink([false, !fill]);
             let area = if fill {
                 // Even a pane shorter than the default scroll minimum owns its exact bounds.
                 area.min_scrolled_height(0.0)
+            } else if page.is_some() {
+                area
             } else {
                 crate::common::sized_in_page(ui, area, max_height)
             };
-            area.show_viewport_revealing(ui, |ui, viewport| {
+            area.show_viewport_revealing(ui, |ui, mut viewport| {
                 let origin = ui.max_rect().min;
+                if let Some(page) = page {
+                    // The header leaves with the last row.
+                    let last = (content.y - self.header_height()).max(0.0);
+                    viewport.min.y = (page.min - origin.y).clamp(0.0, last);
+                    viewport.max.y = (page.max - origin.y).clamp(viewport.min.y, content.y);
+                }
                 ui.set_min_size(content);
                 self.draw(ui, origin, viewport, cell);
             });
