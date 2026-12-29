@@ -9,7 +9,7 @@ use pulldown_cmark::{
     Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
 };
 
-use super::headings::{HeadingIds, plain_text};
+use super::headings::{HeadingIds, markdown_plain_text};
 use crate::safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 
 /// Column alignment from a table's divider row (`:---`, `:---:`, `---:`).
@@ -596,7 +596,7 @@ impl<'s> Builder<'s> {
                     _ => 1,
                 };
                 let children = self.inlines.take();
-                let id = self.ids.allocate(&plain_text(&children));
+                let id = self.ids.allocate(&markdown_plain_text(&children));
                 self.add_block(MarkdownBlock::Heading {
                     level,
                     id,
