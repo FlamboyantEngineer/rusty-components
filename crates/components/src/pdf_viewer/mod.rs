@@ -353,12 +353,10 @@ struct Inner {
     reported_selection: Option<PdfSelection>,
     menu: Option<OpenMenu>,
     navigation: Navigation,
-    outline: Arc<[PdfOutlineItem]>,
     destination_seen: Option<String>,
     revealed: Option<PdfRevealRect>,
     sidebar: sidebar::SidebarState,
-    /// The files the document carries, and what the viewer read and shows of them.
-    attachments: Arc<[PdfAttachment]>,
+    /// What the viewer read and shows of the files the document carries.
     files: attachments::FilesState,
     /// The reader's quarter turns, and those the column was laid out at.
     turns: Turns,
@@ -763,14 +761,14 @@ impl<'a> PdfViewer<'a> {
             page_click: out.page_click,
             menu_action: out.menu_action,
             link_followed: out.link_followed,
-            outline: Arc::clone(&inner.outline),
+            outline: Arc::clone(&inner.navigation.outline),
             page_viewports: std::mem::take(&mut out.page_viewports),
             document: ready.then(|| PdfDocument::new(ui.ctx(), &shared, &inner)),
-            attachments: Arc::clone(&inner.attachments),
+            attachments: Arc::clone(&inner.navigation.attachments),
             attachment_shown: inner
                 .files
                 .shown
-                .and_then(|index| inner.attachments.get(index).cloned()),
+                .and_then(|index| inner.navigation.attachments.get(index).cloned()),
             save_attachment: files.save,
             attachment_error: files.error,
         }
@@ -808,8 +806,6 @@ impl<'a> PdfViewer<'a> {
                     Ok(_) if inner.phase == Phase::Open => {}
                     Ok((sizes, navigation)) => {
                         inner.sizes = sizes;
-                        inner.outline = Arc::from(navigation.outline.clone());
-                        inner.attachments = Arc::from(navigation.attachments.clone());
                         inner.navigation = navigation;
                         inner.phase = Phase::Open;
                         inner.password.clear();

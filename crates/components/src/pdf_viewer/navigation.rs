@@ -2,6 +2,7 @@
 //! dictionaries with hayro-syntax when it opens (RC-PDF-VIEWER-2.4, 4.5, 10.3).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use egui::{Rect, pos2};
 use hayro::hayro_interpret::util::TransformExt as _;
@@ -77,9 +78,9 @@ pub(crate) struct Navigation {
     pub links: Vec<Vec<PageLink>>,
     /// The named destinations, resolved.
     pub destinations: HashMap<String, PdfDestination>,
-    pub outline: Vec<PdfOutlineItem>,
+    pub outline: Arc<[PdfOutlineItem]>,
     /// The files the document carries (RC-PDF-VIEWER-12.1).
-    pub attachments: Vec<super::PdfAttachment>,
+    pub attachments: Arc<[super::PdfAttachment]>,
 }
 
 /// The most outline entries read, against a cycle or a runaway document.
@@ -409,8 +410,8 @@ pub(crate) fn read_navigation(pdf: &Pdf) -> Navigation {
     let attachments = super::attachments::read_attachments(pdf, &reader.transforms);
     Navigation {
         links,
-        outline,
-        attachments,
+        outline: outline.into(),
+        attachments: attachments.into(),
         destinations: reader.named,
     }
 }

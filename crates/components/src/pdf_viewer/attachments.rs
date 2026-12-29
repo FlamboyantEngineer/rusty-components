@@ -397,7 +397,7 @@ impl PdfViewer<'_> {
         if let Some(control) = inner.files.refocus.take() {
             ui.memory_mut(|memory| memory.request_focus(control));
         }
-        let attachments = Arc::clone(&inner.attachments);
+        let attachments = Arc::clone(&inner.navigation.attachments);
         let mut saved = None;
         let list = egui::ScrollArea::vertical()
             .id_salt(id.with("attachments-scroll"))
@@ -462,7 +462,7 @@ impl PdfViewer<'_> {
     ) {
         let theme = Theme::of(ui);
         let mut opened = None;
-        for (at, attachment) in inner.attachments.iter().enumerate() {
+        for (at, attachment) in inner.navigation.attachments.iter().enumerate() {
             let (Some(pinned), Some(pin)) = (attachment.page, attachment.pin) else {
                 continue;
             };
@@ -510,7 +510,7 @@ impl PdfViewer<'_> {
     /// The file view in place of the toolbar and the pages: a bar with Back, the file's name and
     /// Save over the file (RC-PDF-VIEWER-12.4).
     pub(super) fn attachment_view(&mut self, ui: &mut Ui, id: Id, inner: &mut Inner, index: usize) {
-        let Some(attachment) = inner.attachments.get(index).cloned() else {
+        let Some(attachment) = inner.navigation.attachments.get(index).cloned() else {
             inner.files.shown = None;
             return;
         };
