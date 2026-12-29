@@ -227,6 +227,25 @@ struct PageTexts {
     probe: Arc<Galley>,
 }
 
+/// What `measure` reads from the texts of the page, kept under `id` while they and `inputs`
+/// stay the same (RC-TABLE-7.4).
+fn measured<V: Clone + Send + Sync + 'static>(
+    ui: &Ui,
+    texts: Option<&PageTexts>,
+    id: Id,
+    inputs: impl std::hash::Hash,
+    measure: impl FnOnce() -> V,
+) -> V {
+    let Some(texts) = texts else {
+        return measure();
+    };
+    // The probe lives as long as what is kept, so that no other galley takes its address.
+    memory::memo(ui.ctx(), id, &(texts.key, inputs), || {
+        (measure(), Arc::clone(&texts.probe))
+    })
+    .0
+}
+
 /// What the options of a set filter are listed from: the owner's revision, the number of rows and
 /// the column.
 type OptionsKey = (u64, usize, String);
@@ -1109,26 +1128,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         Some(PageTexts { key, probe })
     }
 
-    /// What `measure` reads from the texts of the page, kept under `id` while they and `inputs`
-    /// stay the same (RC-TABLE-7.4).
-    fn measured<V: Clone + Send + Sync + 'static>(
-        &self,
-        ui: &Ui,
-        texts: Option<&PageTexts>,
-        id: Id,
-        inputs: impl std::hash::Hash,
-        measure: impl FnOnce() -> V,
-    ) -> V {
-        let Some(texts) = texts else {
-            return measure();
-        };
-        // The probe lives as long as what is kept, so that no other galley takes its address.
-        memory::memo(ui.ctx(), id, &(texts.key, inputs), || {
-            (measure(), Arc::clone(&texts.probe))
-        })
-        .0
-    }
-
     /// The declared track of a data column, with a kept or previewed width over it.
     fn track(&self, ui: &Ui, texts: Option<&PageTexts>, column: &TableColumn<'_, T>) -> Track {
         let declared = column.declared();
@@ -1150,7 +1149,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let id = self.id.with(("content-width", &column.id));
             let inputs = (&column.header, column.sortable);
             let measure = || self.measure_column(ui, column);
-            let width: f32 = self.measured(ui, texts, id, inputs, measure);
+            let width: f32 = measured(ui, texts, id, inputs, measure);
             return Track {
                 width: ColumnWidth::Points(width.clamp(min, max)),
                 ..declared
@@ -1294,7 +1293,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .map(|(lane, column)| (column.id.as_str(), self.lane_width(*lane).to_bits()))
                 .collect();
             let measure = || self.text_heights(ui, &wrapping);
-            self.measured(ui, texts, self.id.with("text-heights"), widths, measure)
+            measured(ui, texts, self.id.with("text-heights"), widths, measure)
         };
         let mut tops = Vec::with_capacity(self.page.len() + 1);
         let mut top = 0.0;

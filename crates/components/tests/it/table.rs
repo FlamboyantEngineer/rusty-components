@@ -2385,7 +2385,8 @@ fn assert_an_idle_pass_asks_for_few_keys(page_size: Option<usize>) {
     assert!(calls.get() < 100, "{} keys were asked for", calls.get());
     // The rows of every page are still there to select.
     harness.click(Role::CheckBox, "Select All").run();
-    assert_eq!(harness.state().selected.len(), 2_000);
+    let selected = harness.state().selected.len();
+    assert_eq!(selected, 2_000, "pages of {page_size:?}");
 }
 
 // RC-TABLE-7.3: without a selection of several rows, details or more rows to load, a pass asks for
