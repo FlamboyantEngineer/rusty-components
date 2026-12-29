@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::dash_ends_in;
-use super::support::{Drive as _, page_of, window_of};
+use super::support::{Drive as _, page_of, preedit, window_of};
 
 /// A three-step wizard: a required name, an optional step and a review step.
 struct WizardHost {
@@ -507,10 +507,7 @@ fn enter_in_a_composition_stays_in_the_answer() {
         ..SurveyHost::default()
     });
     harness.focus(Role::TextInput, "Goal").run();
-    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
-        text: "ka".to_owned(),
-        active_range_chars: None,
-    }));
+    harness.event(preedit("ka"));
     harness.run();
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().current, "");

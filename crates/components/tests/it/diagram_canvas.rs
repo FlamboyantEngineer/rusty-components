@@ -17,7 +17,7 @@ use rusty_components::{
 };
 
 use super::drawing::{circles, rects};
-use super::support::{Drive as _, page_of, primary, window, window_of};
+use super::support::{self, Drive as _, page_of, primary, window, window_of};
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(width, height))
@@ -555,16 +555,7 @@ fn rc_diagram_canvas_4_3_dragging_a_node_moves_it_snapped_to_the_grid() {
     let mut harness = canvas(true);
     harness.run();
     let from = harness.rect_of(Role::Group, "Outlet").center();
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=3 {
-        harness.event(Event::PointerMoved(from + vec2(11.0, 6.0) * step as f32));
-        harness.run();
-    }
-    harness.event(primary(from + vec2(33.0, 18.0), false));
-    harness.run();
+    support::drag(&mut harness, from, from + vec2(33.0, 18.0), 3);
     let outlet = &harness.state().nodes[2];
     assert_eq!(pos2(outlet.x, outlet.y), pos2(230.0, -40.0));
 }

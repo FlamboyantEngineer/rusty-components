@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{painted_rects, texts};
-use super::support::{Drive as _, page_of, primary, window, window_of};
+use super::support::{Drive as _, page_of, preedit, primary, window, window_of};
 
 #[derive(Default)]
 struct Form {
@@ -100,10 +100,7 @@ fn leaving_the_field_commits() {
 fn enter_inside_a_composition_does_not_commit() {
     let mut harness = field_harness("", |field| field);
     harness.focus(Role::TextInput, "Host").run();
-    harness.event(Event::Ime(ImeEvent::Preedit {
-        text: "e".to_owned(),
-        active_range_chars: None,
-    }));
+    harness.event(preedit("e"));
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, Vec::<String>::new());
     harness.event(Event::Ime(ImeEvent::Commit("é".to_owned())));

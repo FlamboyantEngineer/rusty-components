@@ -5,7 +5,9 @@ use egui_kittest::{Harness, kittest::NodeT as _, kittest::Queryable as _};
 
 use rusty_components::{Hotspot, HotspotRect, ImageHotspots, ImageStatus, Tone};
 
-use super::support::{Drive as _, Pictures, test_images, wheel_event, window, window_of};
+use super::support::{
+    Drive as _, Pictures, test_images, wheel_event, wheel_turn, window, window_of,
+};
 
 struct Host {
     source: String,
@@ -224,13 +226,7 @@ fn zoom_after(events: Vec<egui::Event>) -> f64 {
 }
 
 fn wheel(points: f32, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, points),
-        source: egui::MouseWheelSource::Wheel,
-        phase: egui::TouchPhase::Move,
-        modifiers,
-    }
+    wheel_turn(egui::MouseWheelUnit::Point, vec2(0.0, points), modifiers)
 }
 
 // RC-IMAGE-HOTSPOTS-1.2, RC-MEDIA-VIEWER-2.5: a pinch and the wheel with Ctrl step the zoom as the

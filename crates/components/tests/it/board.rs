@@ -13,7 +13,7 @@ use rusty_components::{
 };
 
 use super::drawing::{flat, rects};
-use super::support::{Drive as _, drag, primary, wheel_event, window, window_of};
+use super::support::{Drive as _, carry, drag, primary, wheel_event, window, window_of};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Card {
@@ -722,16 +722,7 @@ fn a_dragged_column_shows_its_landing_bar() {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let from = harness.rect_of(Role::Button, "Move column To do").center();
     let to = harness.rect_of(Role::Button, "Move column Done").center() + egui::vec2(20.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        harness.event(Event::PointerMoved(
-            from + (to - from) * (step as f32 / 4.0),
-        ));
-        harness.run();
-    }
+    carry(&mut harness, from, to, 4);
     let bars: Vec<egui::Rect> = rects(&harness.output().shapes)
         .filter(|rect| rect.fill == theme.accent())
         .map(|rect| rect.rect)
@@ -896,15 +887,7 @@ fn a_column_dragged_back_fades_and_shows_its_bar_before() {
     assert_eq!(title_alpha(&harness), Some(255));
     let from = harness.rect_of(Role::Button, "Move column Done").center();
     let to = harness.rect_of(Role::Button, "Move column Doing").center() + egui::vec2(20.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
+    carry(&mut harness, from, to, 4);
     let mut bars = super::drawing::fills_in(&harness, theme.accent());
     bars.retain(|bar| (bar.width() - 3.0).abs() < 0.01);
     let doing = harness.rect_of(Role::Grid, "Doing");

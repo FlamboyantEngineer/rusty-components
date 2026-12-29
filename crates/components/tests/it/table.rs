@@ -16,7 +16,7 @@ use rusty_components::{
 };
 
 use super::drawing::{rects, segments, texts};
-use super::support::{Drive as _, names_of, page_of, primary, window, window_of};
+use super::support::{Drive as _, drag, names_down, names_of, page_of, primary, window, window_of};
 
 #[derive(Clone)]
 struct Fruit {
@@ -123,18 +123,10 @@ fn table(desk: Desk) -> Harness<'static, Desk> {
     })
 }
 
-fn row_top(harness: &Harness<'_, Desk>, name: &str) -> f32 {
-    harness.rect_of(Role::Row, name).min.y
-}
-
-fn order(harness: &Harness<'_, Desk>, names: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = names
-        .iter()
-        .filter(|name| harness.shows(Role::Row, name))
-        .map(|name| (row_top(harness, name), (*name).to_owned()))
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
+fn order<S>(harness: &Harness<'_, S>, names: &[&str]) -> Vec<String> {
+    let mut found = names_down(harness, Role::Row);
+    found.retain(|name| names.contains(&name.as_str()));
+    found
 }
 
 const NAMES: [&str; 5] = ["Apple", "Banana", "Cherry", "Date", "Éclair"];
@@ -683,17 +675,7 @@ fn dragging_the_resizer_keeps_the_new_width() {
     let mut harness = table(desk());
     harness.run();
     let start = harness.rect_of(Role::Slider, "Resize Name").center();
-    let press = |pressed| primary(start + vec2(if pressed { 0.0 } else { 30.0 }, 0.0), pressed);
-    harness.event(Event::PointerMoved(start));
-    harness.run();
-    harness.event(press(true));
-    harness.run();
-    for step in [10.0, 20.0, 30.0] {
-        harness.event(Event::PointerMoved(start + vec2(step, 0.0)));
-        harness.run();
-    }
-    harness.event(press(false));
-    harness.run();
+    drag(&mut harness, start, start + vec2(30.0, 0.0), 3);
     harness.run();
     assert_eq!(harness.state().state.widths.get("name"), Some(&190.0));
     assert_eq!(harness.state().widths_changed, 1);
@@ -791,17 +773,7 @@ fn dragging_a_header_moves_its_column() {
     harness.run();
     let from = harness.rect_of(Role::ColumnHeader, "Color").center();
     let to = harness.rect_of(Role::ColumnHeader, "Code").left_center() + vec2(10.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
+    drag(&mut harness, from, to, 4);
     assert_eq!(
         harness.state().0.layout.order,
         ["name", "weight", "color", "id"]
@@ -1016,15 +988,7 @@ fn nested_table(shelf: Shelf) -> Harness<'static, Shelf> {
 }
 
 fn shown_pieces(harness: &Harness<'_, Shelf>) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = ["Frame", "Plate", "Bolt", "Washer", "Wheel"]
-        .into_iter()
-        .filter_map(|name| {
-            let node = harness.query_by_role_and_label(Role::Row, name)?;
-            Some((node.rect().min.y, name.to_owned()))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
+    order(harness, &["Frame", "Plate", "Bolt", "Washer", "Wheel"])
 }
 
 #[test]
@@ -1227,17 +1191,7 @@ fn dragging_a_row_drops_it_where_the_line_shows() {
     harness.run();
     let from = harness.rect_of(Role::Cell, "Yellow").center();
     let to = harness.rect_of(Role::Row, "Apple").left_top() + vec2(200.0, 4.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
+    drag(&mut harness, from, to, 4);
     harness.run();
     assert_eq!(
         bench_order(&harness),
@@ -1733,17 +1687,9 @@ fn grouped_table(sorter: Sorter) -> Harness<'static, Sorter> {
 }
 
 fn group_order(harness: &Harness<'_, Sorter>) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = harness
-        .query_all_by_role(Role::Row)
-        .filter_map(|node| {
-            let label = node.accesskit_node().label()?;
-            label
-                .starts_with("Color: ")
-                .then(|| (node.rect().min.y, label))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, label)| label).collect()
+    let mut found = names_down(harness, Role::Row);
+    found.retain(|name| name.starts_with("Color: "));
+    found
 }
 
 #[test]
@@ -2589,15 +2535,7 @@ fn rc_table_2_3_rows_sorted_by_the_owner_keep_their_order() {
         },
     );
     harness.run();
-    let mut rows: Vec<(f32, String)> = NAMES
-        .iter()
-        .map(|name| (harness.rect_of(Role::Row, name).top(), (*name).to_owned()))
-        .collect();
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(
-        rows.into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
-        NAMES
-    );
+    assert_eq!(order(&harness, &NAMES), NAMES);
     assert_eq!(
         harness
             .get_by_role_and_label(Role::ColumnHeader, "Name")

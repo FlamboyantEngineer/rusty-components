@@ -4,7 +4,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{
-    Color32, ColorImage, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2,
+    Color32, ColorImage, Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Ui, Vec2,
     accesskit::{Role, Toggled},
     load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
     pos2, vec2,
@@ -194,12 +195,17 @@ pub(super) fn primary(pos: Pos2, pressed: bool) -> Event {
 
 /// A wheel turned by `delta` points.
 pub(super) fn wheel_event(delta: Vec2) -> Event {
+    wheel_turn(MouseWheelUnit::Point, delta, Modifiers::NONE)
+}
+
+/// A wheel turned by `delta` of `unit` with `modifiers` held.
+pub(super) fn wheel_turn(unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers) -> Event {
     Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
+        unit,
         delta,
         phase: egui::TouchPhase::Move,
         source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
+        modifiers,
     }
 }
 
@@ -219,14 +225,20 @@ pub(super) fn press_at<S>(harness: &mut Harness<'_, S>, at: Pos2, pressed: bool)
     send(harness, primary(at, pressed));
 }
 
-/// Drags with the primary button in `steps` equal moves, showing the frames after each event.
-pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+/// Presses the primary button at `from` and moves it to `to` in `steps` equal moves, still held,
+/// showing the frames after each event.
+pub(super) fn carry<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
     send(harness, Event::PointerMoved(from));
     press_at(harness, from, true);
     for step in 1..=steps {
         let at = from + (to - from) * (f32::from(step) / f32::from(steps));
         send(harness, Event::PointerMoved(at));
     }
+}
+
+/// Drags as `carry` does and lets go at `to`.
+pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+    carry(harness, from, to, steps);
     press_at(harness, to, false);
 }
 
@@ -290,6 +302,14 @@ pub(super) fn names_of<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
         .query_all_by_role(role)
         .map(|node| node.accesskit_node().label().unwrap_or_default())
         .collect()
+}
+
+/// The names of the widgets of `role` from top to bottom.
+pub(super) fn names_down<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
+    let mut nodes: Vec<_> = harness.query_all_by_role(role).collect();
+    nodes.sort_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y));
+    let names = nodes.iter().map(|node| node.accesskit_node().label());
+    names.map(Option::unwrap_or_default).collect()
 }
 
 /// The texts the last frame copied.

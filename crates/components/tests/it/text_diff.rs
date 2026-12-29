@@ -11,7 +11,7 @@ use rusty_components::{
 };
 
 use super::drawing::{segments, texts};
-use super::support::{Drive as _, focused_label, window, window_of};
+use super::support::{Drive as _, focused_label, wheel_turn, window, window_of};
 
 struct Host {
     old: String,
@@ -227,13 +227,7 @@ fn wheel(harness: &mut Harness<'_, Host>, at: egui::Pos2, delta: egui::Vec2, shi
         egui::Modifiers::NONE
     };
     harness.event(egui::Event::ModifiersChanged(modifiers));
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta,
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers,
-    });
+    harness.event(wheel_turn(egui::MouseWheelUnit::Point, delta, modifiers));
     harness.run();
     harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
 }

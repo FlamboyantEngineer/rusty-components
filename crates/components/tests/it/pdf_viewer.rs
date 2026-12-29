@@ -18,7 +18,7 @@ use rusty_components::{
     resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 
-use super::support::{Drive as _, button_event, copied_texts, opened_links, window_of};
+use super::support::{Drive as _, button_event, copied_texts, opened_links, wheel_turn, window_of};
 
 use wakes::Wakes;
 
@@ -1270,13 +1270,7 @@ fn rc_pdf_viewer_2_6_a_page_that_fails_offers_retry() {
 /// A wheel turn with Ctrl or Command over the middle of the viewer.
 fn zoom_wheel(harness: &mut Harness<'static, Host>, unit: egui::MouseWheelUnit, delta: f32) {
     harness.event(egui::Event::PointerMoved(egui::pos2(400.0, 350.0)));
-    harness.event(egui::Event::MouseWheel {
-        unit,
-        delta: vec2(0.0, delta),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::COMMAND,
-    });
+    harness.event(wheel_turn(unit, vec2(0.0, delta), Modifiers::COMMAND));
     harness.run_steps(3);
 }
 

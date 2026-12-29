@@ -12,7 +12,13 @@ use rusty_components::{
 
 use super::assistive::{ask, reach};
 use super::drawing::painted_texts;
-use super::support::{Drive as _, Seen, calendar_button, focused_label, now, page_of};
+use super::support::{Drive as _, Seen, calendar_button, focused_label, now, page_of, wheel_turn};
+
+/// The wheel turned up by one line.
+fn notch_up() -> Event {
+    let (line, up) = (egui::MouseWheelUnit::Line, egui::vec2(0.0, 1.0));
+    wheel_turn(line, up, egui::Modifiers::NONE)
+}
 
 #[derive(Default)]
 struct State {
@@ -698,13 +704,7 @@ fn a_step_drops_the_digits_typed_before_it() {
                 .get_by_role_and_label(Role::SpinButton, "Hour, Due")
                 .hover();
             harness.run();
-            harness.event(Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Line,
-                delta: egui::vec2(0.0, 1.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: egui::Modifiers::NONE,
-                source: egui::MouseWheelSource::Wheel,
-            });
+            harness.event(notch_up());
         } else {
             harness.click(Role::Button, "Later");
         }
@@ -1002,13 +1002,7 @@ fn a_stepped_time_commits_at_once() {
         .get_by_role_and_label(Role::SpinButton, hour)
         .hover();
     harness.run();
-    let notch = Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Line,
-        delta: egui::vec2(0.0, 1.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-        source: egui::MouseWheelSource::Wheel,
-    };
+    let notch = notch_up();
     harness.event(notch.clone());
     harness.run();
     assert_eq!(harness.state().value.as_deref(), Some("10:30"));

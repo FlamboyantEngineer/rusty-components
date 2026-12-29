@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::texts;
-use super::support::{Drive as _, wheel_event, window_of};
+use super::support::{Drive as _, names_down, wheel_event, window_of};
 
 struct Sale {
     region: &'static str,
@@ -112,15 +112,9 @@ fn pivot_table(desk: Desk) -> Harness<'static, Desk> {
 }
 
 fn row_order(harness: &Harness<'_, Desk>, names: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = names
-        .iter()
-        .filter_map(|name| {
-            let node = harness.query_by_role_and_label(Role::Row, name)?;
-            Some((node.rect().min.y, (*name).to_owned()))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
+    let mut found = names_down(harness, Role::Row);
+    found.retain(|name| names.contains(&name.as_str()));
+    found
 }
 
 fn has_cell(harness: &Harness<'_, Desk>, label: &str) -> bool {

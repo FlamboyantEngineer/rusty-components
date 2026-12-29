@@ -12,7 +12,7 @@ use rusty_components::{
 
 use super::{
     drawing::{assert_draws_glyph, outline, painted_text, texts},
-    support::{Drive as _, focused_label, names_of, page_of, window_of},
+    support::{Drive as _, focused_label, names_down, names_of, page_of, window_of},
 };
 
 fn nodes() -> Vec<TreeNode> {
@@ -502,18 +502,9 @@ fn grove(nodes: Vec<TreeNode>, configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'
 
 /// The shown rows, top to bottom.
 fn shown(harness: &Harness<'_, Grove>) -> Vec<String> {
-    let mut rows: Vec<(f32, String)> = harness
-        .get_all_by_role(Role::TreeItem)
-        .map(|row| {
-            (
-                row.rect().min.y,
-                row.accesskit_node().label().unwrap_or_default(),
-            )
-        })
-        .collect();
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    rows.into_iter()
-        .map(|(_, label)| label.trim_start_matches("Node ").to_owned())
+    let names = names_down(harness, Role::TreeItem).into_iter();
+    names
+        .map(|name| name.trim_start_matches("Node ").to_owned())
         .collect()
 }
 
@@ -1125,26 +1116,11 @@ fn rc_tree_8_1_sections() {
         ],
         |tree| tree,
     );
-    let headings: Vec<(f32, String)> = harness
-        .get_all_by_role(Role::RowHeader)
-        .map(|node| {
-            (
-                node.rect().min.y,
-                node.accesskit_node().label().unwrap_or_default(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        headings
-            .iter()
-            .map(|(_, label)| label.as_str())
-            .collect::<Vec<_>>(),
-        ["Later", "Soon"]
-    );
+    assert_eq!(names_down(&harness, Role::RowHeader), ["Later", "Soon"]);
     assert_eq!(shown(&harness), ["a", "x", "z", "y"]);
     let x = harness.get_by_role_and_label(Role::TreeItem, "Node x");
     assert!(
-        headings.first().is_some_and(|(y, _)| *y < x.rect().min.y),
+        harness.rect_of(Role::RowHeader, "Later").min.y < x.rect().min.y,
         "the heading above its rows"
     );
     for row in ["a", "x", "y"] {

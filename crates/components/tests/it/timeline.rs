@@ -15,7 +15,7 @@ use rusty_components::{
 };
 
 use super::drawing::segments;
-use super::support::{Drive as _, drag, page_of, primary, window_of};
+use super::support::{Drive as _, carry, drag, names_down, page_of, primary, window_of};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -300,27 +300,13 @@ fn table_plan() -> Harness<'static, Plan> {
     timeline(plan)
 }
 
-fn row_headers(harness: &Harness<'_, Plan>) -> Vec<String> {
-    let mut headers: Vec<(f32, String)> = harness
-        .query_all_by_role(Role::RowHeader)
-        .map(|node| {
-            (
-                node.rect().top(),
-                node.accesskit_node().label().unwrap_or_default(),
-            )
-        })
-        .collect();
-    headers.sort_by(|a, b| a.0.total_cmp(&b.0));
-    headers.into_iter().map(|(_, label)| label).collect()
-}
-
 #[test]
 fn the_table_view_lists_items_in_row_order_with_their_days() {
     // RC-TIMELINE-3.1
     let mut harness = table_plan();
     harness.run();
     assert_eq!(
-        row_headers(&harness),
+        names_down(&harness, Role::RowHeader),
         ["Interviews", "Sketches", "Release", "Notes"]
     );
     for header in ["Item", "Row", "Start", "End", "Progress"] {
@@ -334,7 +320,7 @@ fn the_table_view_lists_items_in_row_order_with_their_days() {
     harness.click(Role::ColumnHeader, "Item").run();
     harness.run();
     assert_eq!(
-        row_headers(&harness),
+        names_down(&harness, Role::RowHeader),
         ["Interviews", "Notes", "Release", "Sketches"]
     );
 }
@@ -438,14 +424,7 @@ fn an_unreadable_range_shows_the_items() {
 fn hold_drag(harness: &mut Harness<'_, Plan>, label: &str) -> Pos2 {
     let from = harness.rect_of(Role::Button, label).center();
     let to = from + egui::vec2(96.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for t in [0.5, 1.0] {
-        harness.event(Event::PointerMoved(from.lerp(to, t)));
-        harness.run();
-    }
+    carry(harness, from, to, 2);
     to
 }
 
@@ -600,15 +579,8 @@ fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
     );
     harness.run();
     let from = harness.rect_of(Role::Button, "Sketches").center();
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
     let to = from + egui::vec2(64.0, 0.0);
-    for at in [from.lerp(to, 0.5), to] {
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
+    carry(&mut harness, from, to, 2);
     harness.state_mut().1 = false;
     harness.run();
     harness.event(primary(to, false));
