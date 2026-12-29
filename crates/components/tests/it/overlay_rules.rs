@@ -16,7 +16,7 @@ use rusty_components::{
     UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
-use super::menus::{PASSES, click, focus, press, sized};
+use super::menus::{PASSES, click, focus, press, settle, sized};
 use super::support::{Drive as _, calendar_button, focused_label, page_of, wheel_event};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
@@ -156,9 +156,7 @@ impl Picker {
                 harness.click(Role::ComboBox, "Pick");
             }
             Self::Combobox | Self::People => {
-                harness
-                    .focus(Role::EditableComboBox, "Pick")
-                    .run_steps(PASSES);
+                settle(harness.focus(Role::EditableComboBox, "Pick"));
                 harness.key_press(Key::ArrowDown);
             }
             Self::Date => calendar_button(harness).click(),
@@ -168,7 +166,7 @@ impl Picker {
                 harness.click(Role::Button, "Pick");
             }
         }
-        harness.run_steps(PASSES);
+        settle(harness);
     }
 }
 
