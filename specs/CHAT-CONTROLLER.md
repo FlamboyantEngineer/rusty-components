@@ -96,6 +96,13 @@ and the stream adapter examples of UIC-CHAT-15.2.
   keeps its place. Nothing reaches the handler or transcript until sent. An idle send, a steer
   without a handler (it waits in the queue and goes out as the next turn), an ignored blank, a
   missing row or the row being edited skips preparation.
+- **1.11** Updates: `UpdateDelta` events stream what the assistant says between its steps
+  (RC-CHAT-STREAM-2.9); one an earlier reply of the run holds goes on there after a steer, as
+  reasoning does (1.9). `set_shows_updates(false)` leaves the updates out of the chat
+  (RC-CHAT-1.14), at any time, also while a reply runs, and `set_shows_updates(true)`, the state
+  at first, shows them again in their place. `messages`, `update_messages` and the send function
+  always have them, marked with `update`, so parts keep their positions either way. A reset
+  keeps the choice. (ui-components' controller has no such option.)
 
 ## RC-CHAT-CONTROLLER-2 Reader responses
 

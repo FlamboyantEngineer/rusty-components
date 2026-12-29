@@ -31,19 +31,24 @@ pub(super) struct Search {
 
 /// The ids of the messages whose text holds every term of `query`, oldest first; deleted
 /// messages never match (`findMessageMatches`).
-pub(super) fn find_matches(messages: &[ChatMessageData], query: &str) -> Vec<String> {
+pub(super) fn find_matches(
+    messages: &[ChatMessageData],
+    updates: bool,
+    query: &str,
+) -> Vec<String> {
     let Some(matches) = text_filter(query) else {
         return Vec::new();
     };
     messages
         .iter()
-        .filter(|m| !m.deleted && matches(&read_message_text(m)))
+        .filter(|m| !m.deleted && matches(&read_message_text(m, updates)))
         .map(|m| m.id.clone())
         .collect()
 }
 
-/// What [`find_matches`] reads of the messages, hashed without joining or folding their text.
-struct Searched<'a>(&'a [ChatMessageData]);
+/// What [`find_matches`] reads of the messages, with or without their updates, hashed without
+/// joining or folding their text.
+struct Searched<'a>(&'a [ChatMessageData], bool);
 
 impl Hash for Searched<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -51,7 +56,7 @@ impl Hash for Searched<'_> {
             message.id.hash(state);
             message.deleted.hash(state);
             message.parts.len().hash(state);
-            for block in message_text_blocks(message) {
+            for block in message_text_blocks(message, self.1) {
                 block.hash(state);
             }
         }
@@ -63,13 +68,14 @@ fn kept_matches(
     ctx: &Context,
     id: Id,
     messages: &[ChatMessageData],
+    updates: bool,
     query: &str,
 ) -> Arc<Vec<String>> {
     memo(
         ctx,
         id.with("matches"),
-        &(query, Searched(messages)),
-        || Arc::new(find_matches(messages, query)),
+        &(query, Searched(messages, updates)),
+        || Arc::new(find_matches(messages, updates, query)),
     )
 }
 
@@ -120,12 +126,13 @@ impl Search {
         *self = Self::default();
     }
 
-    /// The find bar, while open; steps through `messages`' matches.
-    pub(super) fn bar(&mut self, ui: &mut Ui, id: Id, messages: &[ChatMessageData]) {
+    /// The find bar, while open; steps through `messages`' matches, in their `updates` too when
+    /// the chat shows them.
+    pub(super) fn bar(&mut self, ui: &mut Ui, id: Id, messages: &[ChatMessageData], updates: bool) {
         if !self.open {
             return;
         }
-        let matches = kept_matches(ui.ctx(), id, messages, &self.query);
+        let matches = kept_matches(ui.ctx(), id, messages, updates, &self.query);
         let index = self
             .current
             .as_ref()
@@ -147,7 +154,7 @@ impl Search {
             .show(ui);
         self.query_id = Some(out.query_id);
         let matches = if out.query_changed {
-            kept_matches(ui.ctx(), id, messages, &self.query)
+            kept_matches(ui.ctx(), id, messages, updates, &self.query)
         } else {
             matches
         };
@@ -211,19 +218,21 @@ mod tests {
             ..ChatMessageData::default()
         };
         let mut messages = vec![message("a", "Plant beans"), message("b", "Water beans")];
-        let ask = |messages: &[ChatMessageData], query: &str| {
+        let ask_with = |messages: &[ChatMessageData], updates: bool, query: &str| {
             let mut found = None;
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 found = Some(kept_matches(
                     ui.ctx(),
                     Id::unique("search"),
                     messages,
+                    updates,
                     query,
                 ));
             });
             output.textures_delta.clear();
             found.expect("a pass ran")
         };
+        let ask = |messages: &[ChatMessageData], query: &str| ask_with(messages, true, query);
         let first = ask(&messages, "beans");
         assert_eq!(*first, ["a", "b"]);
         assert!(Arc::ptr_eq(&first, &ask(&messages, "beans")));
@@ -232,5 +241,11 @@ mod tests {
         messages[1].deleted = true;
         assert_eq!(*ask(&messages, "beans"), Vec::<String>::new());
         assert_eq!(*ask(&messages, "ros"), ["a"]);
+        // RC-CHAT-1.14: what the chat leaves out is not found.
+        if let Some(ChatPart::Text(text)) = messages[0].parts.first_mut() {
+            text.update = true;
+        }
+        assert_eq!(*ask(&messages, "ros"), ["a"]);
+        assert_eq!(*ask_with(&messages, false, "ros"), Vec::<String>::new());
     }
 }

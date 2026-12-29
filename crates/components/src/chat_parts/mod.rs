@@ -135,6 +135,7 @@ pub struct ChatParts<'a> {
     message_id: &'a str,
     parts: &'a [ChatPart],
     streaming: bool,
+    updates: bool,
     text_format: ChatTextFormat,
     expands_activity: bool,
     animated_tool_glyphs: bool,
@@ -172,6 +173,7 @@ impl<'a> ChatParts<'a> {
             message_id,
             parts,
             streaming: false,
+            updates: true,
             text_format: ChatTextFormat::Markdown,
             expands_activity: true,
             animated_tool_glyphs: true,
@@ -239,6 +241,9 @@ impl<'a> ChatParts<'a> {
         math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
         /// How text parts without their own format draw; Markdown by default.
         text_format(format: ChatTextFormat) = format;
+        /// Whether the assistant's updates between its steps draw ([`ChatTextPart::update`],
+        /// RC-CHAT-PARTS-1.2), as they do by default.
+        updates(shown: bool) = shown;
         /// Reasoning and groups open on their own while they run (the default); without it they
         /// stay closed.
         expands_activity(expands: bool) = expands;
@@ -322,7 +327,7 @@ impl<'a> ChatParts<'a> {
                     .collect(),
             ),
         };
-        let items = group_chat_parts(self.parts);
+        let items = group_chat_parts(self.parts, self.updates);
         let store = match self.expansion.take() {
             Some(expansion) => expansion,
             None => &mut own,
