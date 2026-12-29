@@ -14,7 +14,7 @@ use rusty_components::{
 };
 
 use super::drawing::texts;
-use super::support::{Drive as _, wheel_event, window_of};
+use super::support::{Drive as _, rows_down, wheel_event, window_of};
 
 struct Sale {
     region: &'static str,
@@ -111,18 +111,6 @@ fn pivot_table(desk: Desk) -> Harness<'static, Desk> {
     })
 }
 
-fn row_order(harness: &Harness<'_, Desk>, names: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = names
-        .iter()
-        .filter_map(|name| {
-            let node = harness.query_by_role_and_label(Role::Row, name)?;
-            Some((node.rect().min.y, (*name).to_owned()))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
-}
-
 fn has_cell(harness: &Harness<'_, Desk>, label: &str) -> bool {
     harness
         .query_all_by_role_and_label(Role::Cell, label)
@@ -140,7 +128,7 @@ fn rows_columns_and_totals_read_their_aggregates() {
         harness.get_by_role_and_label(Role::ColumnHeader, header);
     }
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"]),
+        rows_down(&harness, &["(empty)", "North", "South"]),
         ["North", "South", "(empty)"]
     );
     harness.get_by_role_and_label(Role::RowHeader, "North");
@@ -176,10 +164,10 @@ fn outer_groups_expand_into_their_inner_groups() {
     let mut harness = pivot_table(desk(layout(&["region", "fruit"], &[], vec![boxes()])));
     harness.run();
     harness.get_by_role_and_label(Role::TreeGrid, "Sales");
-    assert_eq!(row_order(&harness, &["North", "Apple", "Pear"]), ["North"]);
+    assert_eq!(rows_down(&harness, &["North", "Apple", "Pear"]), ["North"]);
     harness.click(Role::Button, "Expand North").run();
     assert_eq!(
-        row_order(&harness, &["North", "Apple", "Pear", "South"]),
+        rows_down(&harness, &["North", "Apple", "Pear", "South"]),
         ["North", "Apple", "Pear", "South"]
     );
     assert!(harness.state().state.expanded.contains("[\"North\"]"));
@@ -205,7 +193,7 @@ fn header_presses_sort_in_pivot_terms() {
     assert_eq!(harness.state().sort_changes, 1);
     // South has no 2025 boxes... in 2026: (empty) 7, North 32, South 54.
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"]),
+        rows_down(&harness, &["(empty)", "North", "South"]),
         ["(empty)", "North", "South"]
     );
     for _ in 0..2 {
@@ -219,7 +207,7 @@ fn header_presses_sort_in_pivot_terms() {
         })
     );
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"]),
+        rows_down(&harness, &["(empty)", "North", "South"]),
         ["(empty)", "South", "North"]
     );
 }
@@ -251,7 +239,7 @@ fn a_sort_leaves_with_its_column_and_waits_for_one_not_drawn_yet() {
     harness.run();
     assert_eq!(harness.state().state.sort, Some(waiting));
     assert_eq!(
-        row_order(&harness, &["(empty)", "North", "South"])[0],
+        rows_down(&harness, &["(empty)", "North", "South"])[0],
         "North"
     );
     // The column leaves: so does its sort, reported once; loading keeps it meanwhile.
@@ -405,15 +393,15 @@ fn two_values_over_one_field_sort_apart() {
     };
     let names = ["North", "South", "(empty)"];
     press(&mut harness, "Count of Boxes");
-    assert_eq!(row_order(&harness, &names), ["(empty)", "South", "North"]);
+    assert_eq!(rows_down(&harness, &names), ["(empty)", "South", "North"]);
     press(&mut harness, "Count of Boxes");
-    assert_eq!(row_order(&harness, &names), ["North", "South", "(empty)"]);
+    assert_eq!(rows_down(&harness, &names), ["North", "South", "(empty)"]);
     press(&mut harness, "Count of Boxes");
     assert_eq!(harness.state().state.sort, None);
     // The first value over a field keeps the field as its name.
     press(&mut harness, "Sum of Boxes");
     press(&mut harness, "Sum of Boxes");
-    assert_eq!(row_order(&harness, &names), ["South", "North", "(empty)"]);
+    assert_eq!(rows_down(&harness, &names), ["South", "North", "(empty)"]);
     assert_eq!(
         harness.state().state.sort,
         Some(PivotSort {

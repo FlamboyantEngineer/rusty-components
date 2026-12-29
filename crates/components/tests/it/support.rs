@@ -230,6 +230,25 @@ pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps:
     press_at(harness, to, false);
 }
 
+/// Presses `key`, and shows the frames after as well as those a moved focus asks for.
+#[cfg(feature = "data-views")]
+pub(super) fn press_settled<S>(harness: &mut Harness<'_, S>, modifiers: Modifiers, key: Key) {
+    harness.press_with(modifiers, key).run();
+    harness.run();
+}
+
+/// Those of the rows `names` that show, from the top down.
+#[cfg(feature = "data-views")]
+pub(super) fn rows_down<S>(harness: &Harness<'_, S>, names: &[&str]) -> Vec<String> {
+    let mut found: Vec<(f32, String)> = names
+        .iter()
+        .filter(|name| harness.shows(Role::Row, name))
+        .map(|name| (harness.rect_of(Role::Row, name).top(), (*name).to_owned()))
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, name)| name).collect()
+}
+
 /// Clicks the secondary button at `at`.
 #[cfg(any(feature = "canvas", feature = "data-views"))]
 pub(super) fn right_click<S>(harness: &mut Harness<'_, S>, at: Pos2) {

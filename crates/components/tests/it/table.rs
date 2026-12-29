@@ -15,8 +15,11 @@ use rusty_components::{
     TableSlot, TableState, apply_table_move, column_filter_matches, format_table_csv,
 };
 
-use super::drawing::{rects, segments, texts};
-use super::support::{Drive as _, names_of, page_of, primary, window, window_of};
+use super::drawing::{painted_rects, painted_text, rects, segments};
+use super::support::{
+    Drive as _, drag, names_of, page_of, press_at, press_settled, primary, rows_down, window,
+    window_of,
+};
 
 #[derive(Clone)]
 struct Fruit {
@@ -123,21 +126,13 @@ fn table(desk: Desk) -> Harness<'static, Desk> {
     })
 }
 
-fn row_top(harness: &Harness<'_, Desk>, name: &str) -> f32 {
-    harness.rect_of(Role::Row, name).min.y
-}
-
-fn order(harness: &Harness<'_, Desk>, names: &[&str]) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = names
-        .iter()
-        .filter(|name| harness.shows(Role::Row, name))
-        .map(|name| (row_top(harness, name), (*name).to_owned()))
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
-}
-
 const NAMES: [&str; 5] = ["Apple", "Banana", "Cherry", "Date", "Éclair"];
+const PIECES: [&str; 5] = ["Frame", "Plate", "Bolt", "Washer", "Wheel"];
+
+/// Presses `key` alone and lets the focus settle.
+fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
+    press_settled(harness, Modifiers::NONE, key);
+}
 
 fn focused(harness: &Harness<'_, Desk>, role: Role, label: &str) -> bool {
     harness
@@ -157,7 +152,7 @@ fn rows_and_cells_read_their_values() {
     harness.get_by_role_and_label(Role::RowHeader, "Banana");
     harness.get_by_role_and_label(Role::Cell, "Yellow");
     harness.get_by_role_and_label(Role::Cell, "120");
-    assert_eq!(order(&harness, &NAMES), NAMES);
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
     harness.click_label("Open Cherry").run();
     assert_eq!(harness.state().pressed, vec!["cherry".to_owned()]);
     assert_eq!(harness.state().actions, Vec::<String>::new());
@@ -174,17 +169,17 @@ fn header_presses_cycle_the_sort_with_empty_values_first() {
         vec![SortDescriptor::ascending("weight")]
     );
     assert_eq!(
-        order(&harness, &NAMES),
+        rows_down(&harness, &NAMES),
         ["Date", "Cherry", "Éclair", "Banana", "Apple"]
     );
     harness.click(Role::ColumnHeader, "Weight").run();
     assert_eq!(
-        order(&harness, &NAMES),
+        rows_down(&harness, &NAMES),
         ["Apple", "Banana", "Éclair", "Cherry", "Date"]
     );
     harness.click(Role::ColumnHeader, "Weight").run();
     assert_eq!(harness.state().state.sort, Vec::<SortDescriptor>::new());
-    assert_eq!(order(&harness, &NAMES), NAMES);
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
 }
 
 #[test]
@@ -198,13 +193,11 @@ fn shift_adds_columns_to_a_multiple_sort() {
     harness.press(Key::Tab).run();
     // From the first row, Up reaches the header row; Right moves past Name's resizer to Color.
     for key in [Key::ArrowUp, Key::ArrowRight, Key::ArrowRight] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     assert!(focused(&harness, Role::ColumnHeader, "Color"));
     harness.press(Key::Enter).run();
-    harness.press(Key::ArrowRight).run();
-    harness.run();
+    press(&mut harness, Key::ArrowRight);
     assert!(focused(&harness, Role::ColumnHeader, "Weight"));
     harness.press_with(Modifiers::SHIFT, Key::Enter).run();
     harness.press_with(Modifiers::SHIFT, Key::Enter).run();
@@ -216,7 +209,7 @@ fn shift_adds_columns_to_a_multiple_sort() {
         ]
     );
     assert_eq!(
-        order(&harness, &NAMES),
+        rows_down(&harness, &NAMES),
         ["Éclair", "Date", "Apple", "Cherry", "Banana"]
     );
 }
@@ -233,12 +226,17 @@ fn the_search_box_keeps_rows_holding_every_term() {
     harness.get_by_label("Filter rows").type_text("ecl brown");
     harness.run();
     harness.run();
-    assert_eq!(order(&harness, &NAMES), ["Éclair"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Éclair"]);
     harness.get_by_label("Filter rows").type_text(" zzz");
     harness.run();
     harness.run();
-    assert_eq!(order(&harness, &NAMES), Vec::<String>::new());
+    assert_eq!(rows_down(&harness, &NAMES), Vec::<String>::new());
     harness.get_by_role_and_label(Role::Row, "No results");
+}
+
+fn selected<'h>(harness: &'h Harness<'_, Desk>) -> Vec<&'h str> {
+    let selected = harness.state().state.selected.iter();
+    selected.map(String::as_str).collect()
 }
 
 #[test]
@@ -270,34 +268,18 @@ fn checkboxes_select_rows_and_the_header_selects_every_enabled_row() {
         ]
     );
     harness.click(Role::CheckBox, "Select All").run();
-    let selected: Vec<&str> = harness
-        .state()
-        .state
-        .selected
-        .iter()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(selected, ["apple", "banana", "cherry", "éclair"]);
+    assert_eq!(selected(&harness), ["apple", "banana", "cherry", "éclair"]);
     harness.click(Role::CheckBox, "Select All").run();
     assert_eq!(harness.state().state.selected.len(), 0);
     // Space on a focused checkbox cell toggles its row; a disabled row stays unselected.
     assert!(focused(&harness, Role::CheckBox, "Select All"));
-    harness.press(Key::ArrowDown).run();
-    harness.run();
+    press(&mut harness, Key::ArrowDown);
     harness.press(Key::Space).run();
     for _ in 0..3 {
-        harness.press(Key::ArrowDown).run();
-        harness.run();
+        press(&mut harness, Key::ArrowDown);
     }
     harness.press(Key::Space).run();
-    let selected: Vec<&str> = harness
-        .state()
-        .state
-        .selected
-        .iter()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(selected, ["apple"]);
+    assert_eq!(selected(&harness), ["apple"]);
     assert_eq!(harness.is_selected(Role::Row, "Apple"), Some(true));
 }
 
@@ -307,8 +289,7 @@ fn presses_and_enter_report_row_actions() {
     let mut harness = table(desk());
     harness.run();
     harness.click(Role::Cell, "Yellow").run();
-    harness.press(Key::ArrowUp).run();
-    harness.run();
+    press(&mut harness, Key::ArrowUp);
     assert!(focused(&harness, Role::Row, "Apple"));
     harness.press(Key::Enter).run();
     assert_eq!(
@@ -334,8 +315,7 @@ fn arrows_move_between_rows_cells_and_headers() {
         (Modifiers::NONE, Key::Home, Role::Row, "Apple"),
         (Modifiers::NONE, Key::ArrowUp, Role::ColumnHeader, "Name"),
     ] {
-        harness.press_with(modifiers, key).run();
-        harness.run();
+        press_settled(&mut harness, modifiers, key);
         assert!(focused(&harness, role, label), "{label} has focus");
     }
 }
@@ -355,8 +335,7 @@ fn the_keyboard_resizes_a_column_and_escape_cancels() {
         Key::ArrowRight,
         Key::ArrowRight,
     ] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     let value = |harness: &Harness<'_, Desk>| {
         harness
@@ -370,8 +349,7 @@ fn the_keyboard_resizes_a_column_and_escape_cancels() {
     assert_eq!(harness.state().widths_changed, 1);
     // A resize Escape cancels keeps nothing; the bounds hold.
     for key in [Key::Enter, Key::ArrowLeft, Key::ArrowLeft, Key::Escape] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     assert_eq!(value(&harness), Some(180.0));
     assert_eq!(harness.state().widths_changed, 1);
@@ -394,7 +372,7 @@ fn notices_replace_the_rows() {
     // The spinner keeps repainting.
     harness.run_steps(3);
     assert!(harness.query_all_by_label("Loading").count() > 0);
-    assert_eq!(order(&harness, &NAMES), Vec::<String>::new());
+    assert_eq!(rows_down(&harness, &NAMES), Vec::<String>::new());
     harness.state_mut().error = true;
     harness.run_steps(3);
     harness.click_label("Retry").run();
@@ -454,9 +432,9 @@ fn pages_show_a_slice_and_a_sort_returns_to_the_first() {
     });
     harness.run();
     assert_eq!(harness.state().state.page, 9, "the page asked for stays");
-    assert_eq!(order(&harness, &NAMES), ["Éclair"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Éclair"]);
     harness.click_label("Previous page").run();
-    assert_eq!(order(&harness, &NAMES), ["Cherry", "Date"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Cherry", "Date"]);
     harness.click(Role::ColumnHeader, "Name").run();
     assert_eq!(harness.state().state.page, 1);
 }
@@ -464,16 +442,8 @@ fn pages_show_a_slice_and_a_sort_returns_to_the_first() {
 #[test]
 fn long_tables_draw_only_the_rows_in_view() {
     // RC-TABLE-7.2, RC-TABLE-7.3
-    let rows: Vec<Fruit> = (1..=5000)
-        .map(|n| Fruit {
-            id: format!("f{n}"),
-            name: format!("Item {n}"),
-            color: "Red",
-            weight: Some(n),
-        })
-        .collect();
     let mut harness = table(Desk {
-        rows,
+        rows: many_fruit(5000),
         max_height: Some(300.0),
         ..desk()
     });
@@ -683,17 +653,7 @@ fn dragging_the_resizer_keeps_the_new_width() {
     let mut harness = table(desk());
     harness.run();
     let start = harness.rect_of(Role::Slider, "Resize Name").center();
-    let press = |pressed| primary(start + vec2(if pressed { 0.0 } else { 30.0 }, 0.0), pressed);
-    harness.event(Event::PointerMoved(start));
-    harness.run();
-    harness.event(press(true));
-    harness.run();
-    for step in [10.0, 20.0, 30.0] {
-        harness.event(Event::PointerMoved(start + vec2(step, 0.0)));
-        harness.run();
-    }
-    harness.event(press(false));
-    harness.run();
+    drag(&mut harness, start, start + vec2(30.0, 0.0), 3);
     harness.run();
     assert_eq!(harness.state().state.widths.get("name"), Some(&190.0));
     assert_eq!(harness.state().widths_changed, 1);
@@ -760,12 +720,10 @@ fn alt_and_the_arrows_move_a_column_within_its_group() {
         harness.press(Key::Tab).run();
     }
     for key in [Key::ArrowUp, Key::ArrowRight] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     assert!(harness.has_focus(Role::ColumnHeader, "Color"));
-    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
-    harness.run();
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowRight);
     assert_eq!(
         harness.state().0.layout.order,
         ["name", "weight", "color", "id"]
@@ -773,8 +731,7 @@ fn alt_and_the_arrows_move_a_column_within_its_group() {
     assert!(header_left(&harness, "Weight") < header_left(&harness, "Color"));
     assert!(harness.has_focus(Role::ColumnHeader, "Color"));
     // The pinned Name column is another group: Weight cannot step past it.
-    harness.press(Key::ArrowLeft).run();
-    harness.run();
+    press(&mut harness, Key::ArrowLeft);
     harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
     harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
     assert_eq!(
@@ -791,17 +748,7 @@ fn dragging_a_header_moves_its_column() {
     harness.run();
     let from = harness.rect_of(Role::ColumnHeader, "Color").center();
     let to = harness.rect_of(Role::ColumnHeader, "Code").left_center() + vec2(10.0, 0.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
+    drag(&mut harness, from, to, 4);
     assert_eq!(
         harness.state().0.layout.order,
         ["name", "weight", "color", "id"]
@@ -862,14 +809,6 @@ fn filter_table(state: TableState, owner: bool) -> Harness<'static, (TableState,
     )
 }
 
-fn shown_rows(harness: &Harness<'_, (TableState, usize)>) -> Vec<String> {
-    NAMES
-        .iter()
-        .filter(|name| harness.shows(Role::Row, name))
-        .map(|name| (*name).to_owned())
-        .collect()
-}
-
 #[test]
 fn a_set_filter_lists_the_column_values_and_keeps_the_ticked_ones() {
     // RC-TABLE-2.7, RC-TABLE-2.8, RC-TABLE-2.9
@@ -881,7 +820,7 @@ fn a_set_filter_lists_the_column_values_and_keeps_the_ticked_ones() {
         harness.get_by_role_and_label(Role::CheckBox, value);
     }
     harness.click(Role::CheckBox, "Red").run();
-    assert_eq!(shown_rows(&harness), ["Apple", "Cherry"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Apple", "Cherry"]);
     assert_eq!(
         harness.state().0.filters.get("color"),
         Some(&ColumnFilterValue::Set(vec!["Red".to_owned()]))
@@ -889,7 +828,7 @@ fn a_set_filter_lists_the_column_values_and_keeps_the_ticked_ones() {
     assert_eq!(harness.state().1, 1);
     // Clear filter empties it and every row returns.
     harness.click_label("Clear filter").run();
-    assert_eq!(shown_rows(&harness), NAMES);
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
     assert!(!harness.state().0.filters.contains_key("color"));
 }
 
@@ -919,7 +858,7 @@ fn a_text_filter_keeps_rows_containing_its_text() {
     harness.click(Role::Button, "Filter Name").run();
     harness.focus(Role::TextInput, "Contains").run();
     harness.type_in(Role::TextInput, "Contains", "ECL").run();
-    assert_eq!(shown_rows(&harness), ["Éclair"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Éclair"]);
 }
 
 #[test]
@@ -935,10 +874,10 @@ fn number_filters_keep_numbers_within_bounds_unless_the_owner_filters() {
     );
     let mut harness = filter_table(state.clone(), false);
     harness.run();
-    assert_eq!(shown_rows(&harness), ["Apple", "Banana"]);
+    assert_eq!(rows_down(&harness, &NAMES), ["Apple", "Banana"]);
     let mut owned = filter_table(state, true);
     owned.run();
-    assert_eq!(shown_rows(&owned), NAMES);
+    assert_eq!(rows_down(&owned, &NAMES), NAMES);
 }
 
 #[test]
@@ -948,16 +887,14 @@ fn the_filter_button_is_reached_with_the_right_arrow_and_keeps_focus() {
     harness.run();
     harness.press(Key::Tab).run();
     for key in [Key::ArrowUp, Key::ArrowRight] {
-        harness.press(key).run();
-        harness.run();
+        press(&mut harness, key);
     }
     let button =
         |harness: &Harness<'_, (TableState, usize)>| harness.has_focus(Role::Button, "Filter Name");
     assert!(button(&harness));
     harness.press(Key::Enter).run();
     harness.get_by_role_and_label(Role::Dialog, "Filter Name");
-    harness.press(Key::Escape).run();
-    harness.run();
+    press(&mut harness, Key::Escape);
     assert!(harness.query_by_role(Role::Dialog).is_none());
     assert!(button(&harness));
     // Enter opens it again rather than sorting.
@@ -1033,27 +970,18 @@ fn nested_table(shelf: Shelf) -> Harness<'static, Shelf> {
     })
 }
 
-fn shown_pieces(harness: &Harness<'_, Shelf>) -> Vec<String> {
-    let mut found: Vec<(f32, String)> = ["Frame", "Plate", "Bolt", "Washer", "Wheel"]
-        .into_iter()
-        .filter_map(|name| {
-            let node = harness.query_by_role_and_label(Role::Row, name)?;
-            Some((node.rect().min.y, name.to_owned()))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, name)| name).collect()
-}
-
 #[test]
 fn nested_rows_show_under_their_expanded_row() {
     // RC-TABLE-9.1
     let mut harness = nested_table(Shelf::default());
     harness.run();
     harness.get_by_role_and_label(Role::TreeGrid, "Parts");
-    assert_eq!(shown_pieces(&harness), ["Frame", "Wheel"]);
+    assert_eq!(rows_down(&harness, &PIECES), ["Frame", "Wheel"]);
     harness.click(Role::Button, "Expand Frame").run();
-    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Frame", "Plate", "Bolt", "Wheel"]
+    );
     assert!(harness.state().state.expanded.contains("frame"));
     assert_eq!(harness.state().expanded_changes, 1);
     harness.get_by_role_and_label(Role::Button, "Collapse Frame");
@@ -1067,19 +995,18 @@ fn the_arrows_expand_collapse_and_climb_to_the_parent_row() {
     // RC-TABLE-9.1
     let mut harness = nested_table(Shelf::default());
     harness.run();
-    let press = |harness: &mut Harness<'_, Shelf>, key| {
-        harness.press(key).run();
-        harness.run();
-    };
     press(&mut harness, Key::Tab);
     assert!(harness.has_focus(Role::Row, "Frame"));
     press(&mut harness, Key::ArrowRight);
-    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Frame", "Plate", "Bolt", "Wheel"]
+    );
     press(&mut harness, Key::ArrowDown);
     press(&mut harness, Key::ArrowDown);
     press(&mut harness, Key::ArrowRight);
     assert_eq!(
-        shown_pieces(&harness),
+        rows_down(&harness, &PIECES),
         ["Frame", "Plate", "Bolt", "Washer", "Wheel"]
     );
     press(&mut harness, Key::ArrowDown);
@@ -1088,7 +1015,10 @@ fn the_arrows_expand_collapse_and_climb_to_the_parent_row() {
     press(&mut harness, Key::ArrowLeft);
     assert!(harness.has_focus(Role::Row, "Bolt"));
     press(&mut harness, Key::ArrowLeft);
-    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Frame", "Plate", "Bolt", "Wheel"]
+    );
 }
 
 #[test]
@@ -1103,11 +1033,14 @@ fn searching_and_sorting_reach_the_nested_rows() {
         ..Shelf::default()
     });
     harness.run();
-    assert_eq!(shown_pieces(&harness), ["Wheel", "Frame", "Plate", "Bolt"]);
+    assert_eq!(
+        rows_down(&harness, &PIECES),
+        ["Wheel", "Frame", "Plate", "Bolt"]
+    );
     harness.focus_label("Filter rows").run();
     harness.get_by_label("Filter rows").type_text("bolt");
     harness.run();
-    assert_eq!(shown_pieces(&harness), ["Frame", "Bolt"]);
+    assert_eq!(rows_down(&harness, &PIECES), ["Frame", "Bolt"]);
 }
 
 #[test]
@@ -1163,11 +1096,6 @@ fn bench_order(harness: &Harness<'_, Bench>) -> Vec<String> {
         .collect()
 }
 
-fn press_key(harness: &mut Harness<'_, Bench>, modifiers: Modifiers, key: Key) {
-    harness.press_with(modifiers, key).run();
-    harness.run();
-}
-
 #[test]
 fn alt_and_the_arrows_move_the_focused_row() {
     // RC-TABLE-5.2, RC-TABLE-5.3, RC-TABLE-5.4
@@ -1177,8 +1105,8 @@ fn alt_and_the_arrows_move_the_focused_row() {
         ..Bench::default()
     });
     harness.run();
-    press_key(&mut harness, Modifiers::NONE, Key::Tab);
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowDown);
+    press(&mut harness, Key::Tab);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowDown);
     assert_eq!(
         harness.state().moves,
         [TableMove {
@@ -1192,13 +1120,13 @@ fn alt_and_the_arrows_move_the_focused_row() {
         ["banana", "apple", "cherry", "date", "éclair"]
     );
     // Focus follows the moved row; at the top, nothing moves.
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert_eq!(harness.state().moves.len(), 2);
     assert_eq!(bench_order(&harness)[0], "apple");
     // A fixed row keeps its place.
     harness.focus(Role::Row, "Cherry").run();
-    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert_eq!(harness.state().moves.len(), 2);
 }
 
@@ -1212,21 +1140,21 @@ fn the_handle_drags_from_the_keyboard_and_a_sort_suspends_it() {
     });
     harness.run();
     assert!(harness.is_disabled_label("Drag Cherry"));
-    press_key(&mut harness, Modifiers::NONE, Key::Tab);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    press(&mut harness, Key::Tab);
+    press(&mut harness, Key::ArrowRight);
     assert!(harness.get_by_label("Drag Apple").is_focused());
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::Enter);
     assert_eq!(
         bench_order(&harness),
         ["banana", "cherry", "apple", "date", "éclair"]
     );
     // Escape cancels a keyboard drag.
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
-    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
-    press_key(&mut harness, Modifiers::NONE, Key::Escape);
-    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    press(&mut harness, Key::Enter);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::Escape);
+    press(&mut harness, Key::Enter);
     assert_eq!(harness.state().moves.len(), 1);
     // A sort the table owns hides the handles.
     harness.state_mut().state.sort = vec![SortDescriptor::ascending("name")];
@@ -1245,17 +1173,7 @@ fn dragging_a_row_drops_it_where_the_line_shows() {
     harness.run();
     let from = harness.rect_of(Role::Cell, "Yellow").center();
     let to = harness.rect_of(Role::Row, "Apple").left_top() + vec2(200.0, 4.0);
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=4 {
-        let at = from + (to - from) * (step as f32 / 4.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
+    drag(&mut harness, from, to, 4);
     harness.run();
     assert_eq!(
         bench_order(&harness),
@@ -1361,11 +1279,6 @@ fn focus_cell(harness: &mut Harness<'_, Ledger>, row: &str, at: usize) {
     }
 }
 
-fn press(harness: &mut Harness<'_, Ledger>, key: Key) {
-    harness.press(key).run();
-    harness.run();
-}
-
 fn type_into_editor(harness: &mut Harness<'_, Ledger>, label: &str, text: &str) {
     let editor = harness.get_by_role_and_label(Role::TextInput, label);
     editor.focus();
@@ -1402,26 +1315,14 @@ fn f2_opens_the_default_editor_and_enter_commits() {
     );
 }
 
-fn rename_banana(harness: &mut Harness<'_, Ledger>) {
-    focus_cell(harness, "Banana", 1);
-    press(harness, Key::F2);
-    type_into_editor(harness, "Name", "Plantain");
-    press(harness, Key::Enter);
-}
-
-fn command(harness: &mut Harness<'_, Ledger>, modifiers: Modifiers, key: Key) {
-    harness.press_with(modifiers, key).run();
-    harness.run();
-}
-
 #[test]
 fn control_z_undoes_and_shift_or_y_redoes_through_cells_changed() {
     // RC-TABLE-17.1, RC-TABLE-17.2
     let mut harness = editing_table(fruit());
     harness.run();
-    rename_banana(&mut harness);
+    rename(&mut harness, "Banana", "Plantain");
     assert!(harness.state().history.can_undo());
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     let undone = CellChange {
         row: "banana".to_owned(),
         column: "name".to_owned(),
@@ -1432,12 +1333,12 @@ fn control_z_undoes_and_shift_or_y_redoes_through_cells_changed() {
     harness.get_by_role_and_label(Role::RowHeader, "Banana");
     assert!(!harness.state().history.can_undo());
     assert!(harness.state().history.can_redo());
-    command(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     assert_eq!(harness.state().changes.len(), 3);
     assert_eq!(harness.state().changes[2], harness.state().changes[0]);
     harness.get_by_role_and_label(Role::RowHeader, "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
-    command(&mut harness, Modifiers::COMMAND, Key::Y);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Y);
     assert_eq!(harness.state().changes.len(), 5);
     harness.get_by_role_and_label(Role::RowHeader, "Plantain");
     assert!(harness.state().history.can_undo());
@@ -1449,7 +1350,7 @@ fn an_undo_never_overwrites_a_change_made_since() {
     // RC-TABLE-17.3
     let mut harness = editing_table(fruit());
     harness.run();
-    rename_banana(&mut harness);
+    rename(&mut harness, "Banana", "Plantain");
     // The owner renames the row elsewhere, so the entry no longer applies.
     harness.state_mut().rows[1].name = "Musa".to_owned();
     harness.run();
@@ -1649,15 +1550,13 @@ fn the_summary_row_sums_every_presented_row_and_takes_focus() {
     harness.get_by_label("398");
     harness.press(Key::Tab).run();
     for _ in 0..3 {
-        harness.press(Key::ArrowDown).run();
-        harness.run();
+        press(&mut harness, Key::ArrowDown);
     }
     assert!(harness.has_focus(Role::Row, "Summary"));
     // Space selects nothing on the summary row.
     harness.press(Key::Space).run();
     assert_eq!(harness.state().state.selected, BTreeSet::new());
-    harness.press(Key::ArrowUp).run();
-    harness.run();
+    press(&mut harness, Key::ArrowUp);
     assert!(harness.has_focus(Role::Row, "Banana"));
 }
 
@@ -1781,9 +1680,9 @@ fn rows_group_under_header_rows_with_counts_and_aggregates() {
         ]
     );
     // Each group's rows follow it, a level deeper.
-    let red = row_top_of(&harness, "Color: Red 2 items");
-    let apple = row_top_of(&harness, "Apple");
-    let banana = row_top_of(&harness, "Banana");
+    let red = harness.rect_of(Role::Row, "Color: Red 2 items").top();
+    let apple = harness.rect_of(Role::Row, "Apple").top();
+    let banana = harness.rect_of(Role::Row, "Banana").top();
     assert!(red < apple && apple < banana);
     // Weight sums the group's numbers; Brown's empty weight counts nothing.
     harness.get_by_label("188");
@@ -1803,10 +1702,6 @@ fn rows_group_under_header_rows_with_counts_and_aggregates() {
             "Color: Brown 2 items"
         ]
     );
-}
-
-fn row_top_of(harness: &Harness<'_, Sorter>, name: &str) -> f32 {
-    harness.rect_of(Role::Row, name).min.y
 }
 
 #[test]
@@ -2260,11 +2155,13 @@ fn mark_of(row: &Fruit) -> rusty_components::RowMark {
     }
 }
 
-/// The text the frame painted, with the color each piece was painted in.
-fn painted_text<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Pos2)> {
-    texts(&harness.output().shapes)
-        .map(|text| (text.galley.text().to_owned(), text.fallback_color, text.pos))
-        .collect()
+/// The fills painted within `area`.
+fn fills_within<S>(harness: &Harness<'_, S>, area: egui::Rect) -> Vec<egui::epaint::RectShape> {
+    let mut fills = painted_rects(&harness.output().shapes);
+    fills.retain(|fill| {
+        fill.fill != egui::Color32::TRANSPARENT && area.expand(0.5).contains_rect(fill.rect)
+    });
+    fills
 }
 
 // RC-TABLE-1.5: a mark tints the whole row, mutes or strikes its text, or tints its last cell.
@@ -2274,37 +2171,25 @@ fn row_marks_tint_mute_and_strike() {
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
     let row = |name: &str| harness.rect_of(Role::Row, name);
     let shapes = &harness.output().shapes;
-    let fills_in = |area: egui::Rect| -> Vec<egui::Rect> {
-        rects(shapes)
-            .filter(|rect| {
-                rect.fill != egui::Color32::TRANSPARENT && area.expand(0.5).contains_rect(rect.rect)
-            })
-            .map(|rect| rect.rect)
-            .collect()
-    };
     let apple = row("Apple");
     assert!(
-        fills_in(apple)
+        fills_within(&harness, apple)
             .iter()
-            .any(|fill| (fill.width() - apple.width()).abs() < 1.0),
+            .any(|fill| (fill.rect.width() - apple.width()).abs() < 1.0),
         "the whole row is tinted"
     );
     let date = row("Date");
     assert!(
-        fills_in(date)
+        fills_within(&harness, date)
             .iter()
-            .any(|fill| fill.width() < date.width() / 2.0 && fill.right() > date.center().x),
+            .any(|fill| fill.rect.width() < date.width() / 2.0
+                && fill.rect.right() > date.center().x),
         "the last cell is tinted"
     );
-    assert_eq!(fills_in(row("Éclair")), Vec::<egui::Rect>::new());
-    let text = painted_text(&harness);
-    let color_of = |word: &str| {
-        text.iter()
-            .find(|(painted, _, _)| painted == word)
-            .map(|(_, color, _)| *color)
-    };
-    assert_eq!(color_of("Banana"), Some(theme.muted()));
-    assert_eq!(color_of("Éclair"), Some(theme.text()));
+    assert_eq!(fills_within(&harness, row("Éclair")), []);
+    let color_of = |word: &str| painted_text(&harness, word).color;
+    assert_eq!(color_of("Banana"), theme.muted());
+    assert_eq!(color_of("Éclair"), theme.text());
     let strikes_in = |area: egui::Rect| {
         segments(shapes)
             .filter(|(points, _)| {
@@ -2690,15 +2575,7 @@ fn rc_table_2_3_rows_sorted_by_the_owner_keep_their_order() {
         },
     );
     harness.run();
-    let mut rows: Vec<(f32, String)> = NAMES
-        .iter()
-        .map(|name| (harness.rect_of(Role::Row, name).top(), (*name).to_owned()))
-        .collect();
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(
-        rows.into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
-        NAMES
-    );
+    assert_eq!(rows_down(&harness, &NAMES), NAMES);
     assert_eq!(
         harness
             .get_by_role_and_label(Role::ColumnHeader, "Name")
@@ -2754,21 +2631,18 @@ fn rc_table_18_3_pinned_rows_act_but_never_move() {
         BTreeSet::from(["banana".to_owned()]),
         "it selects"
     );
-    harness.press_with(Modifiers::ALT, Key::ArrowDown).run();
-    harness.run();
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowDown);
     assert_eq!(
         harness.state().moves,
         Vec::<TableMove>::new(),
         "Alt and the arrows leave it"
     );
-    harness.press(Key::ArrowDown).run();
-    harness.run();
+    press(&mut harness, Key::ArrowDown);
     assert!(
         focused_in(&harness, "Apple"),
         "the row under the pinned one"
     );
-    harness.press_with(Modifiers::ALT, Key::ArrowUp).run();
-    harness.run();
+    press_settled(&mut harness, Modifiers::ALT, Key::ArrowUp);
     assert!(
         harness
             .state()
@@ -2817,8 +2691,8 @@ fn undo_before_the_owner_applied_an_edit_reverts_that_edit() {
     rename(&mut harness, "Apple", "Pear");
     harness.state_mut().saves_first = true;
     rename(&mut harness, "Banana", "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(
         reported_names(&harness),
         ["Pear", "Plantain", "Banana", "Apple"],
@@ -2829,7 +2703,7 @@ fn undo_before_the_owner_applied_an_edit_reverts_that_edit() {
         harness.state_mut().apply(change);
         harness.run();
     }
-    command(&mut harness, Modifiers::COMMAND, Key::Y);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Y);
     assert_eq!(
         reported_names(&harness).last().map(String::as_str),
         Some("Pear")
@@ -2838,7 +2712,7 @@ fn undo_before_the_owner_applied_an_edit_reverts_that_edit() {
     harness.state_mut().rows[0].name = "Quince".to_owned();
     harness.run();
     let count = harness.state().changes.len();
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(harness.state().changes.len(), count);
 }
 
@@ -2851,7 +2725,7 @@ fn undo_never_reports_a_value_the_owner_refused() {
     rename(&mut harness, "Banana", "Bad");
     assert!(!harness.state().history.can_undo());
     rename(&mut harness, "Banana", "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(reported_names(&harness), ["Bad", "Plantain", "Banana"]);
     harness.get_by_role_and_label(Role::RowHeader, "Banana");
     assert!(!harness.state().history.can_undo());
@@ -2885,6 +2759,17 @@ fn an_infinite_number_reads_the_same_everywhere() {
     assert!(column_filter_matches(&infinite, &filter));
 }
 
+/// Presses the field `label` of the row at `row`.
+fn press_field<S>(harness: &mut Harness<'_, S>, label: &str, row: usize) {
+    let field = harness
+        .query_all_by_role_and_label(Role::TextInput, label)
+        .nth(row);
+    let at = field.expect("a field in the row").rect().center();
+    for pressed in [true, false] {
+        press_at(harness, at, pressed);
+    }
+}
+
 // RC-TABLE-3.3, 11.3: a control in a cell works in every row though it has the same name in each,
 // wherever its column aligns it and in the row's details.
 #[test]
@@ -2913,15 +2798,7 @@ fn controls_of_one_name_work_in_every_row() {
         );
         harness.run();
         for row in 0..2 {
-            let at = harness
-                .query_all_by_role_and_label(Role::TextInput, "Note")
-                .map(|node| node.rect().center())
-                .nth(row)
-                .expect("a field in the row");
-            harness.event(primary(at, true));
-            harness.run();
-            harness.event(primary(at, false));
-            harness.run();
+            press_field(&mut harness, "Note", row);
             harness.press(Key::End).run();
             harness.event(Event::Text("X".to_owned()));
             harness.run();
@@ -2964,15 +2841,7 @@ fn row_controls_and_details_of_one_name_work_in_every_row() {
     harness.run();
     for label in ["Note", "Detail"] {
         for row in 0..2 {
-            let at = harness
-                .query_all_by_role_and_label(Role::TextInput, label)
-                .map(|node| node.rect().center())
-                .nth(row)
-                .expect("a field in the row");
-            harness.event(primary(at, true));
-            harness.run();
-            harness.event(primary(at, false));
-            harness.run();
+            press_field(&mut harness, label, row);
             harness.event(Event::Text(format!("{row}")));
             harness.run();
         }
@@ -3117,8 +2986,8 @@ fn undo_reverts_every_edit_the_owner_still_holds() {
     harness.state_mut().saves_first = true;
     rename(&mut harness, "Apple", "Pear");
     rename(&mut harness, "Banana", "Plantain");
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(
         reported_names(&harness),
         ["Pear", "Plantain", "Banana", "Apple"]
@@ -3134,8 +3003,7 @@ fn leaving_the_resizer_keeps_the_width() {
         harness.run();
         harness.press(Key::Tab).run();
         for key in [Key::ArrowUp, Key::ArrowRight, Key::Enter, Key::ArrowRight] {
-            harness.press(key).run();
-            harness.run();
+            press(&mut harness, key);
         }
         assert!(focused(&harness, Role::Slider, "Resize Name"));
         if by_press {
@@ -3162,7 +3030,7 @@ fn a_cleared_history_undoes_nothing() {
     assert!(harness.state().history.can_undo());
     harness.state_mut().history.clear();
     assert!(!harness.state().history.can_undo());
-    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_settled(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(reported_names(&harness), ["Pear"]);
     assert_eq!(harness.state().rows[0].name, "Pear");
 }
@@ -3269,13 +3137,8 @@ fn row_marks_tint_with_the_tones_fill_in_every_look() {
         let tokens = theme.tokens;
         let gold = tokens.warning_fill.color();
         let fills = |name: &str| -> Vec<egui::Color32> {
-            let row = harness.rect_of(Role::Row, name).expand(0.5);
-            rects(&harness.output().shapes)
-                .filter(|rect| {
-                    rect.fill != egui::Color32::TRANSPARENT && row.contains_rect(rect.rect)
-                })
-                .map(|rect| rect.fill)
-                .collect()
+            let fills = fills_within(&harness, harness.rect_of(Role::Row, name));
+            fills.iter().map(|fill| fill.fill).collect()
         };
         assert_eq!(
             fills("Date"),
