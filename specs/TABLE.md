@@ -213,6 +213,11 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   is at the bottom. Scrolling up pauses following until the user returns to the end. By default
   the table starts at the top.
 
+- **7.7** `page_scroll(true)` makes a table a part of the page it is on: it grows to its rows and
+  scrolls up and down with the scroll area around it, sideways on its own. A sticky header and summary
+  stay at the edges of what shows of the page, only the rows in view there are drawn, and a revealed or
+  focused row scrolls the page. `max_height`, `fill_height` and `stick_to_bottom` have no effect.
+
 ## RC-TABLE-8 Column layout
 
 - **8.1** With any `hideable` column, the toolbar ends with a `Columns` menu button: a checkable
