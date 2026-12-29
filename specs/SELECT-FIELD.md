@@ -32,8 +32,10 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **2.1** The trigger shows the chosen option's icon and label, a multiple select's count
   ("2 selected"), or the placeholder (default "Select an option", else `empty_label`) in the
   muted color. A value no option names shows its id in italics.
-- **2.2** Without `width`, the trigger is as wide as its longest option, placeholder or count
+- **2.2** Without `full_width`, the trigger is as wide as its longest option, placeholder or count
   plus its padding, the icon room, the chevron and the border, within the room available.
+- **2.3** With `full_width`, the trigger takes the field's whole width, less the clear button's room
+  while that shows, so that selects under each other end in line whatever they list.
 
 ## RC-SELECT-FIELD-3 List
 

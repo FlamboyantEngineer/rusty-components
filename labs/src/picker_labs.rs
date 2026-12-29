@@ -523,7 +523,7 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
     section(
         ui,
         "States",
-        "Required with an empty choice, a server error, read only, disabled, a side label and the small and large sizes.",
+        "Required with an empty choice, a server error, read only, disabled, a side label, the small and large sizes and the field's full width.",
         |ui| {
             row(ui, |ui| {
                 SelectField::single("Required", &mut state.selects[3])
@@ -558,6 +558,11 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
                     .id_salt("large")
                     .options(state.fruits.clone())
                     .size(Size::Lg)
+                    .show(ui);
+                SelectField::single("Full width", &mut state.selects[0])
+                    .id_salt("full width")
+                    .options(state.fruits.clone())
+                    .full_width(true)
                     .show(ui);
             });
         },

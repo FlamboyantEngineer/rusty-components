@@ -94,6 +94,7 @@ pub struct SelectField<'a> {
     placeholder: Option<String>,
     filterable: Option<bool>,
     clearable: bool,
+    full_width: bool,
     max_values: Option<usize>,
     empty_label: Option<String>,
     chip_placement: ChipPlacement,
@@ -124,6 +125,7 @@ impl<'a> SelectField<'a> {
             placeholder: None,
             filterable: None,
             clearable: false,
+            full_width: false,
             max_values: None,
             empty_label: None,
             chip_placement: ChipPlacement::Below,
@@ -160,6 +162,9 @@ impl<'a> SelectField<'a> {
         filterable(filterable: bool) = Some(filterable);
         /// Ends the frame with a clear button while there is a value to clear (RC-SELECT-FIELD-8.1).
         clearable(clearable: bool) = clearable;
+        /// Makes the trigger as wide as the field instead of its longest option
+        /// (RC-SELECT-FIELD-2.3).
+        full_width(full_width: bool) = full_width;
         /// Caps a multiple select's values (RC-SELECT-FIELD-8.2).
         max_values(max: usize) = Some(max);
         /// Lists a first option of this label that stands for no value, in a single select.
@@ -247,6 +252,13 @@ impl SelectField<'_> {
             .inner
     }
 
+    /// The trigger's width in `room`: its `natural` one (RC-SELECT-FIELD-2.2) or all of the room
+    /// (RC-SELECT-FIELD-2.3).
+    fn fitted(&self, natural: f32, room: f32) -> f32 {
+        let wanted = if self.full_width { room } else { natural };
+        wanted.min(room).max(48.0)
+    }
+
     /// The select: its trigger, clear button, chips and open list.
     fn control(
         mut self,
@@ -312,7 +324,7 @@ impl SelectField<'_> {
         } else {
             let room = ui.available_width() - if clear_shown { clear_side + 4.0 } else { 0.0 };
             let natural = natural_width(ui, &mut run.memory, measured, &placeholder, &font);
-            natural.min(room).max(48.0)
+            self.fitted(natural, room)
         };
 
         // Keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6).
