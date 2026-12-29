@@ -54,6 +54,13 @@ fn pdf(id: &str, name: &str) -> AttachmentData {
     }
 }
 
+fn image(id: &str, name: &str, url: &str) -> AttachmentData {
+    AttachmentData {
+        url: Some(url.to_owned()),
+        ..AttachmentData::new(id, name, "image/png")
+    }
+}
+
 // RC-ATTACHMENT-1.3, 1.6, 1.7, 2.1, 2.3: a named list of chips, each with its name, size,
 // Download and remove, reporting by id.
 #[test]
@@ -96,10 +103,6 @@ fn shows_progress_and_errors() {
 // is unsafe, is a chip.
 #[test]
 fn images_preview_and_fall_back_to_chips() {
-    let image = |id: &str, name: &str, url: &str| AttachmentData {
-        url: Some(url.to_owned()),
-        ..AttachmentData::new(id, name, "image/png")
-    };
     let mut harness = harness(vec![
         image("ok", "sky.png", "test://40x30"),
         image("gone", "lost.png", "test://gone"),
@@ -137,10 +140,6 @@ fn keeps_focus_after_removal() {
 // RC-ATTACHMENT-2.1: a list wraps onto a new row when the next attachment would overflow.
 #[test]
 fn wraps_rows_to_the_available_width() {
-    let image = |id: &str, name: &str, url: &str| AttachmentData {
-        url: Some(url.to_owned()),
-        ..AttachmentData::new(id, name, "image/png")
-    };
     let mut harness = harness(vec![
         image("a", "a.png", "test://40x30"),
         image("b", "b.png", "test://40x30"),
@@ -524,10 +523,7 @@ fn retry_leaves_the_focus_to_its_attachment() {
 // arrives; a list of other files keeps the focus.
 #[test]
 fn an_emptied_gallery_ends_its_viewer() {
-    let image = |id: &str| AttachmentData {
-        url: Some("test://200x100".to_owned()),
-        ..AttachmentData::new(id, format!("{id}.png"), "image/png")
-    };
+    let image = |id: &str| image(id, &format!("{id}.png"), "test://200x100");
     for kept in [Vec::new(), vec![pdf("p", "plan.pdf")]] {
         let mut files = kept.clone();
         files.push(image("one"));
@@ -601,10 +597,7 @@ fn rows_stand_8_px_apart() {
 #[test]
 fn a_composers_pictures_are_small_and_wrap() {
     let schemes = vec!["test".to_owned()];
-    let image = |id: &str, size: &str| AttachmentData {
-        url: Some(format!("test://{size}")),
-        ..AttachmentData::new(id, format!("{id}.png"), "image/png")
-    };
+    let image = |id: &str, size: &str| image(id, &format!("{id}.png"), &format!("test://{size}"));
     let files = [
         pdf("p", "plan.pdf"),
         image("small", "60x40"),
@@ -648,16 +641,14 @@ fn a_composers_pictures_are_small_and_wrap() {
 // bar under it is square there; the download arrow is accent-colored.
 #[test]
 fn a_finished_picture_is_round_at_every_corner() {
-    let image = |id: &str, status: AttachmentStatus| AttachmentData {
-        url: Some("test://200x120".to_owned()),
-        status: Some(status),
-        ..AttachmentData::new(id, format!("{id}.png"), "image/png")
-    };
     for (status, round) in [
         (AttachmentStatus::Complete, true),
         (AttachmentStatus::Uploading, false),
     ] {
-        let mut harness = harness(vec![image("sky", status)]);
+        let mut harness = harness(vec![AttachmentData {
+            status: Some(status),
+            ..image("sky", "sky.png", "test://200x120")
+        }]);
         harness.run_steps(4);
         let at = harness.rect_of(Role::Button, "View sky.png");
         let picture = crate::drawing::painted_rects(&harness.output().shapes)

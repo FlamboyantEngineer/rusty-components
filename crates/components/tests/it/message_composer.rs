@@ -155,6 +155,16 @@ fn harness(host: Host) -> Harness<'static, Host> {
     })
 }
 
+/// A composer that completes people and commands.
+fn rich() -> Harness<'static, Host> {
+    let mut harness = harness(Host {
+        rich: true,
+        ..host()
+    });
+    harness.run_steps(2);
+    harness
+}
+
 fn type_message(harness: &mut Harness<'_, Host>, text: &str) {
     harness
         .click(Role::MultilineTextInput, "Message")
@@ -463,10 +473,7 @@ fn controls_act_on_the_composer() {
 // closes, so typing follows the pill.
 #[test]
 fn a_menu_pill_keeps_focus() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     harness.click(Role::Button, "Add and more").run_steps(2);
     harness.get_by_label_contains("Reference NOTE-9").click();
     harness.run_steps(4);
@@ -512,10 +519,7 @@ fn compact_row() {
 // Backspace after it removes it whole; `/` completes a command.
 #[test]
 fn mention_and_command_pills() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Ask @be");
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Suggestions");
@@ -541,10 +545,7 @@ fn mention_and_command_pills() {
 // in order: the pill, then the text.
 #[test]
 fn typing_after_a_choice_follows_the_pill() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Ask @be");
     harness.run_steps(2);
     harness.event(key_held(Key::Enter, Modifiers::NONE, 0));
@@ -558,10 +559,7 @@ fn typing_after_a_choice_follows_the_pill() {
 // RC-MESSAGE-COMPOSER-4.6: Ctrl+B wraps the selection in `**`, keeping it selected.
 #[test]
 fn markdown_keys_wrap_the_selection() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "bold");
     harness.press_with(Modifiers::COMMAND, Key::A).run_steps(2);
     harness.press_with(Modifiers::COMMAND, Key::B).run_steps(3);
@@ -571,10 +569,7 @@ fn markdown_keys_wrap_the_selection() {
 // RC-MESSAGE-COMPOSER-4.4: a command that runs is reported and leaves nothing in the draft.
 #[test]
 fn a_running_command_inserts_nothing() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Hi /sett");
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Suggestions");
@@ -660,10 +655,7 @@ fn a_composition_ends_when_focus_leaves() {
 #[test]
 fn undo_restores_a_deleted_pill() {
     for select_all in [true, false] {
-        let mut state = host();
-        state.rich = true;
-        let mut harness = harness(state);
-        harness.run_steps(2);
+        let mut harness = rich();
         type_message(&mut harness, "hi @an");
         harness.run_steps(2);
         harness.press(Key::Enter).run_steps(8);
@@ -941,10 +933,7 @@ fn hold_enter(harness: &mut Harness<'_, Host>, modifiers: Modifiers, repeats: us
 // send the message, and a held chord sends once.
 #[test]
 fn a_held_enter_never_sends_after_a_completion() {
-    let mut state = host();
-    state.rich = true;
-    let mut harness = harness(state);
-    harness.run_steps(2);
+    let mut harness = rich();
     type_message(&mut harness, "Hi @An");
     harness.run_steps(2);
     hold_enter(&mut harness, Modifiers::NONE, 4);

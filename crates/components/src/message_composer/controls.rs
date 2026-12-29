@@ -509,15 +509,11 @@ impl ComposerControls<'_> {
                     if let Some(glyph) = option.glyph {
                         item = item.glyph(glyph);
                     }
-                    let note = if option.enabled {
-                        option.description.as_ref()
-                    } else {
-                        option
-                            .disabled_reason
-                            .as_ref()
-                            .or(option.description.as_ref())
-                    };
-                    if let Some(note) = note {
+                    if let Some(note) = note(
+                        option.enabled,
+                        option.description.as_ref(),
+                        option.disabled_reason.as_ref(),
+                    ) {
                         item = item.description(note.clone());
                     }
                     if menu.add(item).clicked() && option.enabled {
@@ -657,6 +653,19 @@ impl ComposerControls<'_> {
     }
 }
 
+/// What an item says under its label: its description, or why it is off.
+fn note<'n>(
+    enabled: bool,
+    description: Option<&'n String>,
+    reason: Option<&'n String>,
+) -> Option<&'n String> {
+    if enabled {
+        description
+    } else {
+        reason.or(description)
+    }
+}
+
 /// Draws one "+" menu item (or its submenu), returning what choosing it reported.
 fn menu_item(
     menu: &mut Menu<'_>,
@@ -666,12 +675,11 @@ fn menu_item(
     if let Some(glyph) = item.glyph {
         row = row.glyph(glyph);
     }
-    let note = if item.enabled {
-        item.description.as_ref()
-    } else {
-        item.disabled_reason.as_ref().or(item.description.as_ref())
-    };
-    if let Some(note) = note {
+    if let Some(note) = note(
+        item.enabled,
+        item.description.as_ref(),
+        item.disabled_reason.as_ref(),
+    ) {
         row = row.description(note.clone());
     }
     if let Some(shortcut) = &item.shortcut {

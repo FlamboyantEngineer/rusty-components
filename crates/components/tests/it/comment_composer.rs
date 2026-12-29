@@ -73,6 +73,16 @@ fn harness(host: Host) -> Harness<'static, Host> {
     })
 }
 
+/// A composer that searches people.
+fn mentioning() -> Harness<'static, Host> {
+    let mut harness = harness(Host {
+        mentions: true,
+        ..Host::default()
+    });
+    harness.run();
+    harness
+}
+
 fn type_reply(harness: &mut Harness<'_, Host>, text: &str) {
     let field = harness.get_by_role_and_label(Role::MultilineTextInput, "Reply");
     field.focus();
@@ -192,11 +202,7 @@ fn actions_show_on_focus() {
 // token and a space, and Backspace after the pill removes it whole.
 #[test]
 fn mentions_insert_tokens_and_remove_whole() {
-    let mut harness = harness(Host {
-        mentions: true,
-        ..Host::default()
-    });
-    harness.run();
+    let mut harness = mentioning();
     type_reply(&mut harness, "Hi @an");
     harness.run();
     assert!(harness.state().queries.iter().any(|q| q == "an"));
@@ -215,11 +221,7 @@ fn mentions_insert_tokens_and_remove_whole() {
 // order: the pill, then the text.
 #[test]
 fn typing_after_a_choice_follows_the_pill() {
-    let mut harness = harness(Host {
-        mentions: true,
-        ..Host::default()
-    });
-    harness.run();
+    let mut harness = mentioning();
     type_reply(&mut harness, "Hi @an");
     harness.run();
     harness.event(key_held(Key::Enter, Modifiers::NONE, 0));
@@ -232,11 +234,7 @@ fn typing_after_a_choice_follows_the_pill() {
 // RC-COMMENT-COMPOSER-2.2: arrows wrap through the suggestions and Escape closes the list.
 #[test]
 fn arrows_wrap_and_escape_closes_the_list() {
-    let mut harness = harness(Host {
-        mentions: true,
-        ..Host::default()
-    });
-    harness.run();
+    let mut harness = mentioning();
     type_reply(&mut harness, "@");
     harness.run();
     assert!(harness.query_by_label_contains("Team").is_some());
@@ -439,11 +437,7 @@ fn a_held_chord_submits_once() {
 // text box, also the frame after the list opened.
 #[test]
 fn tab_chooses_a_mention() {
-    let mut harness = harness(Host {
-        mentions: true,
-        ..Host::default()
-    });
-    harness.run();
+    let mut harness = mentioning();
     type_reply(&mut harness, "Hello ");
     harness
         .type_in(Role::MultilineTextInput, "Reply", "@An")

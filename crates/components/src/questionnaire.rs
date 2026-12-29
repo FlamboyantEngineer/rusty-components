@@ -10,7 +10,7 @@ use crate::common::keys::{CommitRule, commit_keys};
 use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, widget_info},
-    setters,
+    rich, rich_body, setters,
 };
 use crate::{Button, Checkbox, Input, Radio, Variant, common::row_with_trail, strings};
 
@@ -273,14 +273,12 @@ impl<'a> Questionnaire<'a> {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: QuestionnaireMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let questions = self.questions;
-        let has = |name: &str| questions.iter().any(|question| question.name == name);
         // RC-QUESTIONNAIRE-1.2: the held question, else the kept one, else the first.
         let asked = match &self.current {
             Some(current) => Some((**current).clone()),
             None => memory.current.clone(),
         };
         let index = asked
-            .filter(|name| has(name))
             .and_then(|name| questions.iter().position(|question| question.name == name))
             .unwrap_or(0);
         // RC-QUESTIONNAIRE-2.2: an answer or a disabled question ends its invalid mark.
@@ -347,7 +345,6 @@ impl<'a> Questionnaire<'a> {
                 memory.focus = None;
                 pressed = actions(
                     ui,
-                    &theme,
                     id.with("actions"),
                     Shown {
                         stepping,
@@ -413,22 +410,18 @@ impl<'a> Questionnaire<'a> {
         }
         if pressed.submit && !read_only {
             // RC-QUESTIONNAIRE-2.3: every enabled required question needs an answer.
-            let blocking: Vec<usize> = questions
+            let blocking: Vec<(usize, &Question)> = questions
                 .iter()
                 .enumerate()
                 .filter(|(_, question)| blocks(question, answers))
-                .map(|(position, _)| position)
                 .collect();
-            if let Some(&first) = blocking.first() {
-                for question in blocking
-                    .iter()
-                    .filter_map(|&position| questions.get(position))
-                {
+            if let Some(&(first, stopped)) = blocking.first() {
+                for (_, question) in &blocking {
                     if !memory.invalid.contains(&question.name) {
                         memory.invalid.push(question.name.clone());
                     }
                 }
-                memory.focus = questions.get(first).map(|question| question.name.clone());
+                memory.focus = Some(stopped.name.clone());
                 if stepping && first != index {
                     moved = Some(first);
                 }
@@ -483,20 +476,23 @@ fn blocks(question: &Question, answers: &Answers) -> bool {
     question.required && !question.disabled && !answered(answers.get(&question.name))
 }
 
+/// Text that does not select.
+fn fixed(ui: &mut Ui, text: egui::RichText, color: egui::Color32) -> Response {
+    ui.add(egui::Label::new(text.color(color)).selectable(false))
+}
+
 /// `.ui-questionnaire__progress`: "Question 2 of 3", muted, a `progressbar` named "Questions".
 fn progress(ui: &mut Ui, theme: &Theme, position: usize, count: usize) {
     let tokens = theme.tokens;
     let text = strings::question_progress(position, count);
-    let response = ui.add(
-        egui::Label::new(
-            crate::common::rich(
-                theme,
-                &text,
-                theme.font(tokens.font_size_sm, Weight::Medium),
-            )
-            .color(theme.muted()),
-        )
-        .selectable(false),
+    let response = fixed(
+        ui,
+        rich(
+            theme,
+            &text,
+            theme.font(tokens.font_size_sm, Weight::Medium),
+        ),
+        theme.muted(),
     );
     widget_info(&response, &|| {
         WidgetInfo::labeled(egui::Role::ProgressIndicator, true, strings::QUESTION_STEPS)
@@ -562,24 +558,18 @@ fn item(
         // `.ui-questionnaire__item { gap: 8px }`.
         ui.spacing_mut().item_spacing.y = 8.0;
         crate::common::enabled_ui(ui, enabled, |ui| {
-            ui.add(
-                egui::Label::new(
-                    crate::common::rich(
-                        theme,
-                        &question.title,
-                        theme.font(tokens.font_size, Weight::Strong),
-                    )
-                    .color(theme.text()),
-                )
-                .selectable(false),
+            fixed(
+                ui,
+                rich(
+                    theme,
+                    &question.title,
+                    theme.font(tokens.font_size, Weight::Strong),
+                ),
+                theme.text(),
             );
             if let Some(description) = &question.description {
-                ui.add(
-                    egui::Label::new(
-                        crate::common::rich_body(ui, description).color(theme.muted()),
-                    )
-                    .selectable(false),
-                );
+                let description = rich_body(ui, description);
+                fixed(ui, description, theme.muted());
             }
             match &question.answer {
                 QuestionAnswer::Choices { options, multiple } => {
@@ -614,16 +604,14 @@ fn item(
         });
         if look.invalid {
             // `.ui-questionnaire__error`: danger, small.
-            ui.add(
-                egui::Label::new(
-                    crate::common::rich(
-                        theme,
-                        strings::QUESTION_ANSWER_TO_CONTINUE,
-                        theme.font(tokens.font_size_sm, Weight::Regular),
-                    )
-                    .color(tokens.danger.color()),
-                )
-                .selectable(false),
+            fixed(
+                ui,
+                rich(
+                    theme,
+                    strings::QUESTION_ANSWER_TO_CONTINUE,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                ),
+                tokens.danger.color(),
             );
         }
     });
@@ -724,16 +712,14 @@ fn choices(
                         ui.spacing_mut().interact_size.y = 0.0;
                         ui.horizontal(|ui| {
                             ui.add_space(indent);
-                            ui.add(
-                                egui::Label::new(
-                                    crate::common::rich(
-                                        theme,
-                                        description,
-                                        theme.font(tokens.font_size_sm, Weight::Regular),
-                                    )
-                                    .color(theme.muted()),
-                                )
-                                .selectable(false),
+                            fixed(
+                                ui,
+                                rich(
+                                    theme,
+                                    description,
+                                    theme.font(tokens.font_size_sm, Weight::Regular),
+                                ),
+                                theme.muted(),
                             );
                         });
                     }
@@ -773,7 +759,7 @@ struct Pressed {
 }
 
 /// `.ui-questionnaire__actions`: Previous at the start; Skip, Next or Submit at the end, 8 apart.
-fn actions(ui: &mut Ui, _theme: &Theme, id: Id, shown: Shown) -> Pressed {
+fn actions(ui: &mut Ui, id: Id, shown: Shown) -> Pressed {
     let mut pressed = Pressed::default();
     row_with_trail(
         ui,

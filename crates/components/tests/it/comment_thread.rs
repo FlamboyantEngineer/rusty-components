@@ -164,14 +164,29 @@ fn deletes_after_confirmation() {
     assert!(harness.ctx.memory(egui::Memory::focused).is_some());
 }
 
+/// A search that knows one person.
+fn find_ana(query: &str) -> rusty_components::MentionSearch {
+    rusty_components::MentionSearch::Ready(
+        [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
+            .into_iter()
+            .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
+            .collect(),
+    )
+}
+
+/// Comments "Note 1" to "Note {count}" by one person.
+fn notes(count: u32) -> Vec<ThreadComment> {
+    (1..=count)
+        .map(|n| comment(&n.to_string(), "Ben Okafor", &format!("Note {n}")))
+        .collect()
+}
+
 // RC-COMMENT-THREAD-1.5: with visible replies set, the opener and the last replies show, and
 // Show more reveals the rest.
 #[test]
 fn folds_older_replies() {
     let host = Host {
-        comments: (1..=6)
-            .map(|n| comment(&n.to_string(), "Ben Okafor", &format!("Note {n}")))
-            .collect(),
+        comments: notes(6),
         visible_replies: Some(2),
         ..Host::default()
     };
@@ -787,14 +802,7 @@ fn the_reply_box_mentions_people() {
         egui::vec2(600.0, 600.0),
         Vec::new(),
         move |ui, replies: &mut Vec<String>| {
-            let mut search = |query: &str| {
-                rusty_components::MentionSearch::Ready(
-                    [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
-                        .into_iter()
-                        .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
-                        .collect(),
-                )
-            };
+            let mut search = find_ana;
             let out = CommentThread::new("thread", &comments)
                 .reply(ReplyOptions::default())
                 .mentions(&mut search)
@@ -850,9 +858,7 @@ fn emoji_in_comments_draw_in_color() {
 fn every_reply_shows_when_the_limit_is_the_largest() {
     for limit in [usize::MAX, usize::MAX - 1, 5] {
         let mut harness = harness(Host {
-            comments: (1..=6)
-                .map(|n| comment(&n.to_string(), "Ben Okafor", &format!("Note {n}")))
-                .collect(),
+            comments: notes(6),
             visible_replies: Some(limit),
             ..Host::default()
         });
@@ -1112,14 +1118,7 @@ fn the_status_icon_has_a_tooltip() {
 fn a_comment_editor_mentions_people() {
     let comments = vec![comment("1", "Ben Okafor", "Move the bake time?").editable(true, false)];
     let mut harness = window(egui::vec2(600.0, 600.0), move |ui| {
-        let mut search = |query: &str| {
-            rusty_components::MentionSearch::Ready(
-                [rusty_components::MentionCandidate::new("1", "Ana Lopez")]
-                    .into_iter()
-                    .filter(|c| c.name.to_lowercase().starts_with(&query.to_lowercase()))
-                    .collect(),
-            )
-        };
+        let mut search = find_ana;
         let _ = CommentThread::new("thread", &comments)
             .mentions(&mut search)
             .width(480.0)

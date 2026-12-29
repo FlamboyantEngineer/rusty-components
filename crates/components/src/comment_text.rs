@@ -18,8 +18,8 @@ use crate::{
     chat_text_tokens::{list_text_tokens, token_format},
     choice::paint_focus_outline,
     comment_text_images::{
-        Gallery, ImageBlock, ImageResolver, gallery_images, image_blocks, image_row, inline_size,
-        missing_text, paint_inline, paint_missing_frame, picture_button,
+        Gallery, ImageBlock, ImageResolver, image_blocks, image_row, inline_size, missing_text,
+        paint_missing_frame, paint_picture, picture_button,
     },
     common::{
         focus_visible,
@@ -473,7 +473,7 @@ impl CommentText<'_> {
         // RC-COMMENT-THREAD-3.6: lines of images only are rows between the runs of text.
         let id = ui.make_persistent_id(salt);
         let blocks = image_blocks(self.text);
-        let mut gallery = Gallery::new(id, resolve, gallery_images(&blocks));
+        let mut gallery = Gallery::new(id, resolve, &blocks);
         let mut card = self.card.take();
         let format = self.format;
         let shown = ui.scope_builder(
@@ -489,13 +489,12 @@ impl CommentText<'_> {
                             index += images.len();
                             drawn
                         }
-                        ImageBlock::Text { text, at: written }
-                            if format == CommentFormat::Markdown =>
-                        {
-                            index += parse_comment_images(text)
-                                .iter()
-                                .filter(|run| matches!(run, CommentImageSegment::Image { .. }))
-                                .count();
+                        ImageBlock::Text {
+                            text,
+                            at: written,
+                            images,
+                        } if format == CommentFormat::Markdown => {
+                            index += images;
                             let (drawn, link) = self.markdown(
                                 ui,
                                 egui::IdSalt::new((salt, at)),
@@ -576,7 +575,7 @@ fn text_block(
                     continue;
                 };
                 let rect = Rect::from_min_size(pos2(rect.left(), rect.bottom() - size.y), size);
-                paint_inline(ui, rect, texture);
+                paint_picture(ui, rect, texture, &theme);
                 response |=
                     picture_button(ui, rect, id.with(("image", at)), &image, index, gallery);
             }

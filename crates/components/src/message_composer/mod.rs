@@ -145,7 +145,7 @@ struct Awaiting {
 }
 
 /// What a composer keeps between frames.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct Memory {
     started: bool,
     /// The uncontrolled draft and the key it belongs to.
@@ -170,7 +170,8 @@ struct Memory {
     /// What the host's own controls left out without a word when the row turned compact.
     unreported: f32,
     end_width: f32,
-    root: Rect,
+    /// Where the composer was drawn last frame.
+    root: Option<Rect>,
     /// The host placed a "+" menu last frame.
     host_menu: bool,
     /// The selection last frame, to step the caret over pills in the direction it moved.
@@ -185,37 +186,6 @@ struct Memory {
     list_message: bool,
     /// The selection last reported, in bytes.
     reported: Option<std::ops::Range<usize>>,
-}
-
-impl Default for Memory {
-    fn default() -> Self {
-        Self {
-            started: false,
-            draft: None,
-            owner: None,
-            session: 0,
-            pilled: Arc::default(),
-            edit_key: None,
-            edit_text: ComposerMessage::default(),
-            awaiting: None,
-            text_focused: false,
-            paste_shortcut: clipboard::Shortcut::Idle,
-            composing: false,
-            recall: Recall::default(),
-            compact: false,
-            turned_at: None,
-            unreported: 0.0,
-            end_width: 0.0,
-            root: Rect::NOTHING,
-            host_menu: false,
-            selection: None,
-            active: None,
-            dismissed: None,
-            deferred: Vec::new(),
-            list_message: false,
-            reported: None,
-        }
-    }
 }
 
 impl Memory {
@@ -745,7 +715,7 @@ impl<'a> MessageComposer<'a> {
             Vec::new()
         };
         ui.allocate_rect(root, Sense::hover());
-        memory.root = root;
+        memory.root = Some(root);
         self.paint_frame(ui, &pass, (frame_slot, root), drop_target);
 
         let attach = control_insertions(ui, &pass, &mut message, &events, self.max_length);
@@ -1317,11 +1287,10 @@ impl<'a> MessageComposer<'a> {
         }
         .unwrap_or(strings::SUGGESTIONS);
         let options: Vec<PickerOption> = found.iter().map(|s| suggestion_option(s, kind)).collect();
-        let anchor = if memory.root.is_finite() {
-            memory.root
-        } else {
-            completing.anchor
-        };
+        let anchor = memory
+            .root
+            .filter(Rect::is_finite)
+            .unwrap_or(completing.anchor);
         let shown = crate::completion::suggestions(
             ui,
             ids.control,
@@ -1417,13 +1386,20 @@ impl<'a> MessageComposer<'a> {
         let own_menu = !self.menu_sections.is_empty() && !memory.host_menu;
         // As tall as the action, the row's one medium button.
         let row_height = Size::Md.control_height(theme.tokens);
-        let mut controls = row_controls(
-            (self.chat, self.assistant, self.accepts_files),
-            &self.menu_sections,
-            (pass, memory),
+        let mut controls = ComposerControls {
+            chat: self.chat,
+            assistant: self.assistant,
+            compact: memory.compact,
+            enabled: pass.enabled,
+            accepts_files: self.accepts_files,
+            saved: 0.0,
+            own_sections: &self.menu_sections,
+            root: memory.root.unwrap_or(Rect::NOTHING),
             action,
-            memory.compact,
-        );
+            events: ControlEvents::default(),
+            placed_send: false,
+            placed_menu: false,
+        };
         let (row, _) =
             inner.allocate_exact_size(vec2(inner_rect.width(), row_height), Sense::hover());
         let mut start_ui = inner.new_child(crate::common::row_in(row));
@@ -1741,31 +1717,6 @@ fn follow_selection(
         .filter(|range| range.primary.index == range.secondary.index)
         .map(|range| char_to_byte(&message.text, range.primary.index.0));
     (selection_changed, caret)
-}
-
-/// The controls the row hands its groups: the composer's `(chat, assistant, accepts_files)` and
-/// own menu sections, in this pass.
-fn row_controls<'c>(
-    (chat, assistant, accepts_files): (bool, bool, bool),
-    own_sections: &'c [ComposerMenuSection],
-    (pass, memory): (&Pass, &Memory),
-    action: ActionState,
-    compact: bool,
-) -> ComposerControls<'c> {
-    ComposerControls {
-        chat,
-        assistant,
-        compact,
-        enabled: pass.enabled,
-        accepts_files,
-        saved: 0.0,
-        own_sections,
-        root: memory.root,
-        action,
-        events: ControlEvents::default(),
-        placed_send: false,
-        placed_menu: false,
-    }
 }
 
 /// Insertions from the controls (RC-MESSAGE-COMPOSER-3.7, 5.3). Returns whether an action asked

@@ -77,13 +77,19 @@ fn harness(host: Host) -> Harness<'static, Host> {
     })
 }
 
+/// A card of `call`, settled.
+fn shown(call: ToolCallData) -> Harness<'static, Host> {
+    let mut harness = harness(host(call));
+    harness.run_steps(2);
+    harness
+}
+
 // RC-CHAT-TOOL-CALL-1.1 to RC-CHAT-TOOL-CALL-1.4, RC-CHAT-TOOL-CALL-2.1, RC-CHAT-TOOL-CALL-3.1: the trigger reads the
 // label derived from the name, the status and the long duration; a finished call starts closed
 // and opens to its arguments and result as indented JSON.
 #[test]
 fn opens_to_its_arguments_and_result() {
-    let mut harness = harness(host(search()));
-    harness.run_steps(2);
+    let mut harness = shown(search());
     let name = "Search recipes Done 1.2 seconds";
     assert_eq!(harness.is_expanded(Role::Button, name), Some(false));
     assert!(!harness.shows_label("Arguments"));
@@ -105,8 +111,7 @@ fn shows_the_error_and_no_details() {
         target: Some("notes.txt".to_owned()),
         ..ToolCallData::new("c3", "read_file")
     };
-    let mut harness = harness(host(failed));
-    harness.run_steps(2);
+    let mut harness = shown(failed);
     let name = "Read file notes.txt Failed";
     assert_eq!(harness.is_expanded(Role::Button, name), Some(false));
     assert!(!harness.shows_label("No such file"));
@@ -119,8 +124,7 @@ fn shows_the_error_and_no_details() {
 // Approve and Always allow; once decided the group shows the decision.
 #[test]
 fn approves_and_shows_the_decision() {
-    let mut harness = harness(host(asking()));
-    harness.run_steps(2);
+    let mut harness = shown(asking());
     assert_eq!(
         harness.is_expanded(Role::Button, "Set oven temperature Needs approval"),
         Some(true)
@@ -148,8 +152,7 @@ fn approves_and_shows_the_decision() {
 // closes it without denying.
 #[test]
 fn denies_with_a_reason() {
-    let mut harness = harness(host(asking()));
-    harness.run_steps(2);
+    let mut harness = shown(asking());
     harness.click(Role::Button, "Deny").run_steps(3);
     harness.click(Role::Button, "Cancel").run_steps(3);
     assert_eq!(harness.state().denied, Vec::<Option<String>>::new());
@@ -166,8 +169,7 @@ fn denies_with_a_reason() {
 // Deny.
 #[test]
 fn keys_approve_and_move_to_deny() {
-    let mut harness = harness(host(asking()));
-    harness.run_steps(2);
+    let mut harness = shown(asking());
     harness
         .focus(Role::Button, "Set oven temperature Needs approval")
         .run_steps(2);
@@ -214,8 +216,7 @@ fn approve_keys_follow_the_platform() {
 // RC-CHAT-TOOL-CALL-2.2: the copy buttons copy the arguments and the result as shown.
 #[test]
 fn copy_buttons_copy_what_they_show() {
-    let mut harness = harness(host(search()));
-    harness.run_steps(2);
+    let mut harness = shown(search());
     harness
         .click(Role::Button, "Search recipes Done 1.2 seconds")
         .run_steps(2);
@@ -277,8 +278,7 @@ fn asks_without_approval_data() {
         approval: None,
         ..asking()
     };
-    let mut harness = harness(host(call));
-    harness.run_steps(2);
+    let mut harness = shown(call);
     harness.get_by_role_and_label(Role::Button, "Deny");
     harness.click(Role::Button, "Approve").run_steps(2);
     assert_eq!(harness.state().approved, 1);
@@ -384,8 +384,7 @@ fn every_status_reads_its_word() {
             status,
             ..ToolCallData::new("c", "search_recipes")
         };
-        let mut harness = harness(host(call));
-        harness.run_steps(2);
+        let harness = shown(call);
         let name = format!("Search recipes {word}");
         let trigger = harness.get_by_role_and_label(Role::Button, &name);
         assert_eq!(
@@ -399,11 +398,10 @@ fn every_status_reads_its_word() {
 // RC-CHAT-TOOL-CALL-1.4: a duration takes the unit of its rounded value.
 #[test]
 fn a_duration_near_a_minute_reads_as_one() {
-    let mut harness = harness(host(ToolCallData {
+    let harness = shown(ToolCallData {
         duration_ms: Some(59_950),
         ..search()
-    }));
-    harness.run_steps(2);
+    });
     assert!(harness.shows(Role::Button, "Search recipes Done 1 minute"));
 }
 
