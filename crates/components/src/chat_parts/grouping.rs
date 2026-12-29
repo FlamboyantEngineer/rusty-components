@@ -37,17 +37,24 @@ fn is_step(part: &ChatPart) -> bool {
 }
 
 /// The parts in drawing order: a run of consecutive steps becomes one group when it holds a tool
-/// call, even a lone one; a run of reasoning alone stays ungrouped.
-pub(crate) fn group_chat_parts(parts: &[ChatPart]) -> Vec<PartsItem<'_>> {
+/// call, even a lone one; a run of reasoning alone stays ungrouped. Without `updates` the steps
+/// around an update left out are consecutive, and every part keeps its position
+/// (RC-CHAT-PARTS-1.2).
+pub(crate) fn group_chat_parts(parts: &[ChatPart], updates: bool) -> Vec<PartsItem<'_>> {
+    let parts: Vec<(usize, &ChatPart)> = parts
+        .iter()
+        .enumerate()
+        .filter(|(_, part)| updates || !part.is_update())
+        .collect();
     let mut items = Vec::new();
     let mut start = 0;
     let mut source_start = 1;
     while start < parts.len() {
         let steps: Vec<(usize, &ChatPart)> = parts
             .iter()
-            .enumerate()
             .skip(start)
             .take_while(|(_, part)| is_step(part))
+            .copied()
             .collect();
         let end = start + steps.len();
         let grouped = steps
@@ -67,9 +74,9 @@ pub(crate) fn group_chat_parts(parts: &[ChatPart]) -> Vec<PartsItem<'_>> {
                 });
             }
         }
-        if let Some(next) = parts.get(end) {
+        if let Some(&(index, next)) = parts.get(end) {
             items.push(PartsItem::Part {
-                index: end,
+                index,
                 part: next,
                 source_start,
             });

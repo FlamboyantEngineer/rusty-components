@@ -20,6 +20,10 @@ stands), DOM ids, hook classes and caller attributes.
   position without an id, so a part keeps its state while parts stream in after it. The parts of
   each message id keep apart, so the messages of a host's own transcript share no link, button or
   state.
+- **1.2** Updates: a text part with `update` is the assistant's word on its work between its steps,
+  not its answer. It draws as any text; with `.updates(false)` it does not draw, the reasoning and
+  tool calls around it fold into one group (RC-CHAT-PARTS-5.1), and every other part keeps its
+  state. (ui-components' chat has no such parts.)
 
 ## RC-CHAT-PARTS-2 Text
 

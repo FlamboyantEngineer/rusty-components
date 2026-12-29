@@ -68,6 +68,14 @@ pub struct ToolCallEvent {
 pub enum ChatStreamEvent {
     /// Appends text to the reply's open text part, or starts a text part (`text-delta`).
     TextDelta(String),
+    /// Appends text to the assistant's update `id`, or starts it: what it says about its work
+    /// between its steps, which a chat can leave out (RC-CHAT-STREAM-2.9).
+    UpdateDelta {
+        /// The update.
+        id: String,
+        /// The text to append.
+        text: String,
+    },
     /// Appends text to the reasoning part `id`, or starts it (`reasoning-delta`).
     ReasoningDelta {
         /// The reasoning part.
@@ -195,6 +203,7 @@ pub fn reduce_chat_stream(
     let parts = &mut reply.parts;
     match event {
         ChatStreamEvent::TextDelta(text) => append_text(parts, text, context),
+        ChatStreamEvent::UpdateDelta { id, text } => append_update(parts, id, text, context),
         ChatStreamEvent::ReasoningDelta { id, text } => append_reasoning(parts, id, text, context),
         ChatStreamEvent::ReasoningEnd { id, duration_ms } => {
             if let Some(ChatPart::Reasoning(part)) = find_part(parts, "reasoning", id) {
@@ -317,12 +326,17 @@ fn tool_call<'p>(parts: &'p mut [ChatPart], id: &str) -> Option<&'p mut ToolCall
 /// Appends to the open text part, the last part but for the sources list (sources arriving
 /// between citations do not break the text), or starts a text part (RC-CHAT-STREAM-2.1).
 fn append_text(parts: &mut Vec<ChatPart>, text: &str, context: &ChatStreamContext<'_>) {
-    close_open_parts(parts, context, |part| matches!(part, ChatPart::Text(_)));
+    close_open_parts(
+        parts,
+        context,
+        |part| matches!(part, ChatPart::Text(text) if !text.update),
+    );
     let open = parts
         .iter_mut()
         .rev()
         .find(|part| !matches!(part, ChatPart::Sources(_)));
     if let Some(ChatPart::Text(open)) = open
+        && !open.update
         && open.status == TextStatus::Streaming
     {
         open.text.push_str(text);
@@ -331,6 +345,23 @@ fn append_text(parts: &mut Vec<ChatPart>, text: &str, context: &ChatStreamContex
     parts.push(ChatPart::Text(ChatTextPart {
         text: text.to_owned(),
         status: TextStatus::Streaming,
+        ..ChatTextPart::default()
+    }));
+}
+
+/// Appends to the update `id`, or starts it, completing other open parts (RC-CHAT-STREAM-2.9).
+fn append_update(parts: &mut Vec<ChatPart>, id: &str, text: &str, context: &ChatStreamContext<'_>) {
+    let is_it = |part: &ChatPart| part.is_update() && part.id() == Some(id);
+    close_open_parts(parts, context, is_it);
+    if let Some(ChatPart::Text(part)) = parts.iter_mut().find(|part| is_it(part)) {
+        part.text.push_str(text);
+        return;
+    }
+    parts.push(ChatPart::Text(ChatTextPart {
+        id: Some(id.to_owned()),
+        text: text.to_owned(),
+        status: TextStatus::Streaming,
+        update: true,
         ..ChatTextPart::default()
     }));
 }

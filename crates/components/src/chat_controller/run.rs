@@ -44,7 +44,8 @@ impl Run {
 /// The part an event changes by its id, when it can name one a reply already holds.
 fn event_part_id(event: &ChatStreamEvent) -> Option<&str> {
     match event {
-        ChatStreamEvent::ReasoningDelta { id, .. }
+        ChatStreamEvent::UpdateDelta { id, .. }
+        | ChatStreamEvent::ReasoningDelta { id, .. }
         | ChatStreamEvent::ReasoningEnd { id, .. }
         | ChatStreamEvent::ToolResult { id, .. }
         | ChatStreamEvent::ApprovalRequest { id, .. }
@@ -174,6 +175,7 @@ impl ChatController {
                         self.end_run(serial, &ChatReplyOutcome::Complete);
                     }
                     event @ (ChatStreamEvent::TextDelta(_)
+                    | ChatStreamEvent::UpdateDelta { .. }
                     | ChatStreamEvent::ReasoningDelta { .. }
                     | ChatStreamEvent::ReasoningEnd { .. }
                     | ChatStreamEvent::ToolCall(_)
