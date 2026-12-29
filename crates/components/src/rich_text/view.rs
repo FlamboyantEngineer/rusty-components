@@ -39,23 +39,29 @@ pub(super) struct Surface {
     error: Option<RichTextError>,
     /// The value the engine holds, to tell a change from outside from the editor's own.
     shown: Option<RichTextDocument>,
+    /// What the chrome ran, applied before the document draws.
+    pending: Vec<Pending>,
+    view: View,
+    /// An open slash menu takes the arrow keys, Enter and Tab: asked by the menu each frame.
+    menu_keys: bool,
+    /// The gutter before the document a block handle asked for, each frame (`data-gutter`).
+    gutter: Option<f32>,
+}
+
+/// What of the surface the drawing itself reads and writes.
+#[derive(Default)]
+struct View {
     /// How far the surface has scrolled, when its height is bounded.
     scroll: f32,
     /// Where a drag started, in document coordinates.
     anchor: Option<Pos2>,
-    /// What the chrome ran, applied before the document draws.
-    pending: Vec<Pending>,
-    /// The selected text's box on screen, as last drawn.
+    /// The selected text's box on screen, clipped to the surface, as last drawn.
     selection: Option<Rect>,
     /// Alt+F10 asked to move focus into the selection toolbar.
     toolbar_focus: bool,
     /// Where the document's top-left corner and the surface were on screen, as last drawn.
     origin: Pos2,
     rect: Option<Rect>,
-    /// An open slash menu takes the arrow keys, Enter and Tab: asked by the menu each frame.
-    menu_keys: bool,
-    /// The gutter before the document a block handle asked for, each frame (`data-gutter`).
-    gutter: Option<f32>,
 }
 
 /// What the chrome asked the document to do.
@@ -88,7 +94,7 @@ impl Surface {
 
     /// The document's top-left corner and the surface's box on screen, as last drawn.
     pub(super) fn placement(&self) -> Option<(Pos2, Rect)> {
-        self.rect.map(|rect| (self.origin, rect))
+        self.view.rect.map(|rect| (self.view.origin, rect))
     }
 
     /// An open slash menu takes the list keys from the document on the next frame.
@@ -103,12 +109,12 @@ impl Surface {
 
     /// The selected text's box on screen, as last drawn.
     pub(super) fn selection_rect(&self) -> Option<Rect> {
-        self.selection
+        self.view.selection
     }
 
     /// Takes a request to focus the selection toolbar.
     pub(super) fn take_toolbar_focus(&mut self) -> bool {
-        std::mem::take(&mut self.toolbar_focus)
+        std::mem::take(&mut self.view.toolbar_focus)
     }
 }
 
@@ -134,9 +140,12 @@ fn release(ctx: &Context, id: Id) -> bool {
     if !surface.pending.is_empty() {
         return false;
     }
-    let scroll = surface.scroll;
+    let scroll = surface.view.scroll;
     *surface = Surface {
-        scroll,
+        view: View {
+            scroll,
+            ..View::default()
+        },
         ..Surface::default()
     };
     if scroll <= 0.0 {
@@ -164,21 +173,6 @@ pub(super) struct SurfaceOutput {
     pub response: Response,
     /// The document changed: the value is the new one.
     pub changed: bool,
-    /// The selected text's box on screen, clipped to the surface.
-    pub selection: Option<Rect>,
-    /// Alt+F10 was pressed in the document.
-    pub toolbar_focus: bool,
-    /// The document's top-left corner on screen.
-    pub origin: Pos2,
-}
-
-/// What the chrome asked of this frame's input and layout.
-#[derive(Clone, Copy)]
-struct Input {
-    /// An open slash menu takes the arrow keys, Enter and Tab.
-    menu_keys: bool,
-    /// The space before the document.
-    gutter: f32,
 }
 
 fn now(ui: &Ui) -> Duration {
@@ -222,11 +216,8 @@ pub(super) fn show(
             let error = surface.error.clone();
             let response = ui.label(error.map_or_else(String::new, |error| error.to_string()));
             return SurfaceOutput {
-                origin: response.rect.min,
                 response,
                 changed: false,
-                selection: None,
-                toolbar_focus: false,
             };
         };
         engine.set_look(look);
@@ -251,24 +242,16 @@ pub(super) fn show(
                 }));
             }
         }
-        let input = Input {
-            menu_keys: std::mem::take(&mut surface.menu_keys),
-            gutter,
-        };
+        let menu_keys = std::mem::take(&mut surface.menu_keys);
         let mut output = show_engine(
             ui,
             engine,
-            &mut surface.scroll,
-            &mut surface.anchor,
+            &mut surface.view,
             options,
-            (width, input),
+            (width, gutter, menu_keys),
             ran,
         );
         output.changed |= ran.doc;
-        surface.selection = output.selection;
-        surface.origin = output.origin;
-        surface.rect = Some(output.response.rect);
-        surface.toolbar_focus |= output.toolbar_focus;
         if output.changed {
             let json = engine.to_json();
             *value = RichTextDocument::from_engine(json);
@@ -289,10 +272,9 @@ fn visible(clip: Rect, origin: Pos2, height: f32) -> (f32, f32) {
 fn show_engine(
     ui: &mut Ui,
     engine: &mut Engine,
-    scroll: &mut f32,
-    anchor: &mut Option<Pos2>,
+    view: &mut View,
     options: &SurfaceOptions<'_>,
-    (width, input): (f32, Input),
+    (width, gutter, menu_keys): (f32, f32, bool),
     ran: Changed,
 ) -> SurfaceOutput {
     let id = options.id;
@@ -300,7 +282,7 @@ fn show_engine(
     let editable = !options.read_only && !options.disabled;
 
     // Measure what the top of the window shows first, so the height is close.
-    let top_guess = (ui.clip_rect().top() - ui.cursor().top()).max(0.0) + *scroll;
+    let top_guess = (ui.clip_rect().top() - ui.cursor().top()).max(0.0) + view.scroll;
     let viewport = ui.clip_rect().height().max(1.0);
     ui.fonts_mut(|fonts| engine.ensure(fonts, top_guess, top_guess + viewport));
     let content_height = engine.height();
@@ -309,7 +291,7 @@ fn show_engine(
         .max_height
         .map_or(full, |max| full.min(max.max(MIN_HEIGHT)));
     let max_scroll = (full - height).max(0.0);
-    *scroll = scroll.clamp(0.0, max_scroll);
+    view.scroll = view.scroll.clamp(0.0, max_scroll);
 
     let sense = if options.disabled {
         Sense::hover()
@@ -319,15 +301,15 @@ fn show_engine(
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let response = drag::primary(ui.interact(rect, id, sense));
     let mut changed = ran;
-    let origin = |scroll: f32| pos2(rect.left() + input.gutter, rect.top() + PAD_Y - scroll);
+    let origin = |scroll: f32| pos2(rect.left() + gutter, rect.top() + PAD_Y - scroll);
 
     // Wheel scrolling inside a bounded surface.
     if max_scroll > 0.0 && response.hovered() {
         let delta = ui.input(|input| input.smooth_scroll_delta.y);
         if delta != 0.0 {
-            let before = *scroll;
-            *scroll = (*scroll - delta).clamp(0.0, max_scroll);
-            if (*scroll - before).abs() > 0.0 {
+            let before = view.scroll;
+            view.scroll = (view.scroll - delta).clamp(0.0, max_scroll);
+            if (view.scroll - before).abs() > 0.0 {
                 ui.input_mut(|input| input.smooth_scroll_delta.y = 0.0);
             }
         }
@@ -351,9 +333,9 @@ fn show_engine(
             response.request_focus();
         }
         if let Some(at) = pointer {
-            let at = engine::to_document(at, origin(*scroll));
+            let at = engine::to_document(at, origin(view.scroll));
             let press = drag::origin(&response)
-                .map_or(at, |press| engine::to_document(press, origin(*scroll)));
+                .map_or(at, |press| engine::to_document(press, origin(view.scroll)));
             let (triple, double, started, dragged, clicked) = (
                 response.triple_clicked(),
                 response.double_clicked(),
@@ -362,9 +344,9 @@ fn show_engine(
                 response.clicked(),
             );
             if started {
-                *anchor = Some(press);
+                view.anchor = Some(press);
             }
-            let start = *anchor;
+            let start = view.anchor;
             // Moving the caret ends a composition, which the input method is told of.
             if engine.composing() && (triple || double || started || clicked) {
                 interrupt_composition = true;
@@ -392,7 +374,7 @@ fn show_engine(
             }));
         }
         if response.drag_stopped() {
-            *anchor = None;
+            view.anchor = None;
         }
     }
 
@@ -404,7 +386,7 @@ fn show_engine(
                 id,
                 EventFilter {
                     // Tab nests a list item; elsewhere it moves focus (RC-RICH-TEXT-EDITOR-3.3).
-                    tab: editable && (engine.in_list() || input.menu_keys),
+                    tab: editable && (engine.in_list() || menu_keys),
                     horizontal_arrows: true,
                     vertical_arrows: true,
                     // Escape keeps focus in the document, as in a browser's editable content.
@@ -412,42 +394,35 @@ fn show_engine(
                 },
             );
         });
-        changed = changed.or(handle_input(
-            ui,
-            id,
-            engine,
-            editable,
-            input.menu_keys,
-            time,
-        ));
+        changed = changed.or(handle_input(ui, id, engine, editable, menu_keys, time));
     }
     // Alt+F10 moves focus into the selection toolbar (RC-RICH-TEXT-EDITOR-7.2).
-    let toolbar_focus =
+    view.toolbar_focus |=
         focused && ui.input_mut(|input| input.consume_key(egui::Modifiers::ALT, egui::Key::F10));
 
     // Keep the caret in view after it moved.
-    ui.fonts_mut(|fonts| engine.ensure(fonts, *scroll, *scroll + height));
+    ui.fonts_mut(|fonts| engine.ensure(fonts, view.scroll, view.scroll + height));
     if changed.selection
         && let Some(caret) = engine.caret_rect()
     {
         let caret = caret.expand2(vec2(0.0, 4.0));
         if options.max_height.is_some() {
-            let view_top = *scroll;
-            let view_bottom = *scroll + height - 2.0 * PAD_Y;
+            let view_top = view.scroll;
+            let view_bottom = view.scroll + height - 2.0 * PAD_Y;
             if caret.top() < view_top {
-                *scroll = caret.top().max(0.0);
+                view.scroll = caret.top().max(0.0);
             } else if caret.bottom() > view_bottom {
-                *scroll = caret.bottom() - (height - 2.0 * PAD_Y);
+                view.scroll = caret.bottom() - (height - 2.0 * PAD_Y);
             }
             let full = (engine.height() + 2.0 * PAD_Y).max(MIN_HEIGHT);
-            *scroll = scroll.clamp(0.0, (full - height).max(0.0));
+            view.scroll = view.scroll.clamp(0.0, (full - height).max(0.0));
         } else {
             ui.scroll_to_rect(caret.translate(origin(0.0).to_vec2()), None);
         }
     }
 
     // Paint what the window shows.
-    let doc_origin = origin(*scroll);
+    let doc_origin = origin(view.scroll);
     let painter = ui.painter_at(rect);
     let (top, bottom) = visible(ui.clip_rect().intersect(rect), doc_origin, engine.height());
     ui.fonts_mut(|fonts| engine.ensure(fonts, top, bottom));
@@ -464,7 +439,7 @@ fn show_engine(
     let theme = Theme::of(ui);
     changed = changed.or(task_boxes(ui, engine, &slots, options, time));
     if max_scroll > 0.0 {
-        paint_scrollbar(ui, rect, *scroll, height, height + max_scroll, &theme);
+        paint_scrollbar(ui, rect, view.scroll, height, height + max_scroll, &theme);
     }
 
     // The input method composes at the caret.
@@ -485,7 +460,9 @@ fn show_engine(
 
     describe(ui, engine, options, &response);
     tell_text(ui, id, engine, (top, bottom), doc_origin);
-    let selection = engine
+    view.origin = doc_origin;
+    view.rect = Some(response.rect);
+    view.selection = engine
         .selection_rect()
         .map(|selected| selected.translate(doc_origin.to_vec2()).intersect(rect))
         .filter(|selected| {
@@ -494,9 +471,6 @@ fn show_engine(
     SurfaceOutput {
         response,
         changed: changed.doc,
-        selection,
-        toolbar_focus,
-        origin: doc_origin,
     }
 }
 

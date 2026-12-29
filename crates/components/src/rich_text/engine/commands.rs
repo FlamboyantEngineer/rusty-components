@@ -61,13 +61,10 @@ pub(super) fn attrs(map: &Map<String, Value>) -> Attrs {
 
 /// Runs `first`, then `next` on what it left, as one change.
 fn then(first: CommandResult, next: impl FnOnce() -> CommandResult) -> CommandResult {
-    let Some(first) = first? else {
-        return Ok(None);
-    };
-    Ok(Some(match next()? {
-        Some(next) => first.then(next),
-        None => first,
-    }))
+    match first? {
+        Some(update) => fold(update, next()),
+        None => Ok(None),
+    }
 }
 
 /// Folds `next` into an update when it applies.
