@@ -69,6 +69,8 @@ struct Levels {
     low: f64,
     high: f64,
     count: u32,
+    /// How far apart the recorded values are, which their numbers are written for.
+    span: f64,
 }
 
 impl Levels {
@@ -232,7 +234,7 @@ impl CalendarHeatmap {
             )
         });
         let span = self.span();
-        let summary = match range {
+        let summary = || match range {
             Some((first, last)) if values.count > 0 => {
                 let days = last.days() - first.days() + 1;
                 format!(
@@ -261,7 +263,7 @@ impl CalendarHeatmap {
                 .unwrap_or_default(),
         };
         let parts = Parts {
-            summary,
+            summary: &summary,
             empty: values.count == 0,
             legend: None,
             table: &table,
@@ -275,7 +277,7 @@ impl CalendarHeatmap {
             &parts,
             |ui, memory| {
                 let (first, last) = range?;
-                self.draw(ui, id, memory, first, last, values)
+                self.draw(ui, id, memory, (first, last), (values, span))
             },
         )
     }
@@ -285,9 +287,8 @@ impl CalendarHeatmap {
         ui: &mut Ui,
         id: egui::Id,
         memory: &mut frame::Memory,
-        first: Date,
-        last: Date,
-        values: Spread,
+        (first, last): (Date, Date),
+        (values, span): (Spread, f64),
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
         let low = finite_end(self.min_value).unwrap_or(values.low.min(0.0));
@@ -296,6 +297,7 @@ impl CalendarHeatmap {
             low,
             high,
             count: self.levels,
+            span,
         };
         // The scale of levels shows above the days, as a chart's legend does (RC-CHART-11.2).
         if self.show_scale {
@@ -423,10 +425,9 @@ impl CalendarHeatmap {
                 );
             }
         }
-        let span = self.span();
         let describe = |at: usize, mark: &Mark<'_>| {
             let date = first.add_days(i64::try_from(mark.index).unwrap_or_default());
-            let text = Self::day_text(*states.get(at)?, span);
+            let text = Self::day_text(*states.get(at)?, levels.span);
             let name = format!("{}: {text}", date.medium());
             let tip = Tip {
                 title: Some(date.medium()),
@@ -461,7 +462,7 @@ impl CalendarHeatmap {
     /// The scale naming each level, then missing and absent days when any draw (RC-CHART-11.2).
     fn scale(&self, ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
         let heat = theme.tokens.category_0.color();
-        let span = self.span();
+        let span = levels.span;
         let mut items: Vec<(Color32, DayState, String)> = vec![(
             theme.canvas(),
             DayState::Value(0.0),

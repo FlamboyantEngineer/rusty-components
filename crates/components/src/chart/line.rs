@@ -334,23 +334,26 @@ impl LineChart {
         let several = self.series.len() > 1 || !memory.hidden.is_empty();
         let legend = self.options.legend(&theme, several, true, &self.series);
         let spans = self.spans(&memory, &read, dates);
-        let mut summary = values_summary(read.len(), values, &self.references, spans.1);
-        let marked: Vec<String> = self
-            .x_references
-            .iter()
-            .filter_map(|reference| reference.summary(dates, spans.0))
-            .collect();
-        if !marked.is_empty() {
+        let summary = || {
+            let summary = values_summary(read.len(), values, &self.references, spans.1);
+            let marked: Vec<String> = self
+                .x_references
+                .iter()
+                .filter_map(|reference| reference.summary(dates, spans.0))
+                .collect();
+            if marked.is_empty() {
+                return summary;
+            }
             let joiner = if summary.contains(". Marked: ") {
                 ", "
             } else {
                 ". Marked: "
             };
-            summary = format!("{summary}{joiner}{}", super::join_list(&marked));
-        }
+            format!("{summary}{joiner}{}", super::join_list(&marked))
+        };
         let table = || self.table(dates, spans);
         let parts = Parts {
-            summary,
+            summary: &summary,
             empty: values.count == 0,
             legend,
             table: &table,

@@ -189,7 +189,8 @@ impl ScatterChart {
         );
         let several = self.series.len() > 1 || !memory.hidden.is_empty();
         let legend = self.options.legend(&theme, several, false, &self.series);
-        let (across, up) = self.spans();
+        let spans = self.spans();
+        let (across, up) = spans;
         let blank = |value: f64, span: f64| {
             if value.is_finite() {
                 format::number_in(value, span)
@@ -223,7 +224,7 @@ impl ScatterChart {
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), ys, &[], up),
+            summary: &|| values_summary(shown.len(), ys, &[], up),
             empty: ys.count == 0,
             legend,
             table: &table,
@@ -235,7 +236,7 @@ impl ScatterChart {
             &self.options,
             memory,
             &parts,
-            |ui, memory| self.draw(ui, id, memory, &shown),
+            |ui, memory| self.draw(ui, id, memory, &shown, spans),
         )
     }
 
@@ -245,6 +246,7 @@ impl ScatterChart {
         id: egui::Id,
         memory: &mut frame::Memory,
         shown: &[(usize, &ScatterSeries)],
+        spans: (f64, f64),
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
         let drawn = || {
@@ -294,7 +296,6 @@ impl ScatterChart {
                 });
             }
         }
-        let spans = self.spans();
         let describe = |_: usize, mark: &Mark<'_>| {
             let series = shown.get(mark.row)?.1;
             let point = series.points.get(mark.index)?;

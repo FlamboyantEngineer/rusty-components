@@ -199,7 +199,7 @@ impl BarChart {
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), values, &self.references, span),
+            summary: &|| values_summary(shown.len(), values, &self.references, span),
             empty: values.count == 0,
             legend,
             table: &table,
@@ -211,7 +211,7 @@ impl BarChart {
             &self.options,
             memory,
             &parts,
-            |ui, memory| self.draw(ui, id, memory, &shown),
+            |ui, memory| self.draw(ui, id, memory, &shown, span),
         )
     }
 
@@ -256,6 +256,7 @@ impl BarChart {
         id: egui::Id,
         memory: &mut frame::Memory,
         shown: &[(usize, &BarSeries)],
+        span: f64,
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
         let vertical = self.orientation == BarOrientation::Vertical;
@@ -352,7 +353,6 @@ impl BarChart {
                 });
             }
         }
-        let span = self.span();
         let describe = |_: usize, mark: &Mark<'_>| {
             let (series, index) = (shown.get(mark.row)?.1, mark.index);
             let category = self.categories.get(index)?;
