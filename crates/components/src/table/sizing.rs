@@ -1,6 +1,8 @@
 //! Column widths: declared tracks, their bounds and how flexible columns share the room
 //! (RC-TABLE-4).
 
+use super::TableColumn;
+
 /// How wide a column is (`width`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ColumnWidth {
@@ -29,6 +31,17 @@ pub(crate) struct Track {
     pub width: ColumnWidth,
     pub min: Option<f32>,
     pub max: Option<f32>,
+}
+
+impl<T> TableColumn<'_, T> {
+    /// The track the column declares.
+    pub(super) fn declared(&self) -> Track {
+        Track {
+            width: self.width,
+            min: self.min_width,
+            max: self.max_width,
+        }
+    }
 }
 
 impl Track {

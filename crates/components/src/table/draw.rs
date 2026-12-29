@@ -43,7 +43,7 @@ use crate::{
         memory::{keep_drawn, recall_drawn},
         paint_focus_inset, press,
         selection::{Range, Select, Selecting, between, clear, toggles},
-        take_escape_key, touch,
+        stop_sense, take_escape_key, touch,
     },
     fit::{TYPEAHEAD_PAUSE, Typeahead, hold_row_keys, one_line},
     strings,
@@ -862,10 +862,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             && run.notice.is_none()
             && !grouped;
         if run.reorders {
-            run.handle_lane = run
-                .lanes
-                .iter()
-                .position(|lane| matches!(lane, Lane::Data(_)));
+            run.handle_lane = run.first_data_lane();
             run.order_at = run
                 .page
                 .iter()
@@ -890,11 +887,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .tree_column
                 .as_ref()
                 .and_then(|id| run.lane_of(id));
-            run.tree_lane = named.or_else(|| {
-                run.lanes
-                    .iter()
-                    .position(|lane| matches!(lane, Lane::Data(_)))
-            });
+            run.tree_lane = named.or_else(|| run.first_data_lane());
         }
         run.forget_gone_columns();
         run.layout_columns(ui);
@@ -951,6 +944,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.column_of(self.lane(lane)?)
     }
 
+    fn first_data_lane(&self) -> Option<usize> {
+        let mut lanes = self.lanes.iter();
+        lanes.position(|lane| matches!(lane, Lane::Data(_)))
+    }
+
     /// The lane that shows the column `id`.
     fn lane_of(&self, id: &str) -> Option<usize> {
         self.lanes
@@ -1003,11 +1001,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The declared track of a data column, with a kept or previewed width over it.
     fn track(&self, ui: &Ui, column: &TableColumn<'_, T>) -> Track {
-        let declared = Track {
-            width: column.width,
-            min: column.min_width,
-            max: column.max_width,
-        };
+        let declared = column.declared();
         let (min, max) = declared.bounds();
         let kept = match &self.memory.resize {
             Some(resize) if resize.column == column.id => {
@@ -1127,6 +1121,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Some(ColumnPin::End) => natural.min(self.view.max.x - self.pin_offset(lane)),
             None => natural,
         }
+    }
+
+    /// A lane's cell in a row that starts at `left`.
+    fn lane_rect(&self, left: f32, lane: usize, top: f32, height: f32) -> Rect {
+        Rect::from_min_size(
+            pos2(left + self.lane_left(lane), top),
+            vec2(self.lane_width(lane), height),
+        )
     }
 
     /// The lanes in drawing order: pinned lanes last, so they cover the lanes scrolled under them.
@@ -1672,11 +1674,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // A hidden column falls back to the row.
         let lane = column.and_then(|id| self.lane_of(&id));
         if focus {
-            self.current = Some(Spot {
-                row: at + 1,
-                lane,
-                part: Part::Cell,
-            });
+            self.current = Some(Spot::at(at + 1, lane));
             self.refocus = true;
             self.memory.refocus = true;
         } else {
@@ -1834,22 +1832,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let row: &'a T = node.row;
         let key = node.key.clone();
         let level = node.level;
-        let spot = Spot {
-            row: at + 1,
-            lane: None,
-            part: Part::Cell,
-        };
+        let spot = Spot::at(at + 1, None);
         let is_current = self.current.is_some_and(|current| current.row == spot.row);
         let id = self.row_id(&key);
-        let response = ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        );
+        let response = ui.interact(rect, id, stop_sense(is_current));
         let name = self
             .columns()
             .get(self.row_header)
@@ -1885,11 +1871,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let reason = "a table row's details";
             crate::common::lay_out_again(ui.ctx(), known.is_none(), reason);
         }
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() && self.current != Some(spot) {
             self.next = Some(spot);
         }
@@ -2032,11 +2014,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             part: Part::Handle,
         };
         let is_current = self.current == Some(spot);
-        let mut sense = if is_current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let mut sense = stop_sense(is_current);
         if enabled {
             sense |= Sense::DRAG;
         }
@@ -2248,11 +2226,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn notice_row(&mut self, ui: &mut Ui, notice: &Notice, rect: Rect) {
         let id = self.notice_id();
         let is_current = self.current.is_some_and(|spot| spot.row == 1);
-        let sense = if is_current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = stop_sense(is_current);
         let response = ui.interact(rect, id, sense);
         let text = match notice {
             Notice::Error(text) | Notice::Loading(text) | Notice::Empty(text) => text.clone(),
@@ -2262,9 +2236,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             node.set_row_index(1);
         });
         if is_current {
-            self.hold_spot(ui, &response, rect, Spot::default().with_row(1));
+            self.hold_spot(ui, &response, rect, Spot::at(1, None));
         } else if response.clicked() {
-            self.next = Some(Spot::default().with_row(1));
+            self.next = Some(Spot::at(1, None));
         }
         // `.ui-table__state-cell { padding: 4px 8px }`.
         let inner = rect.shrink2(vec2(PADDING, 4.0));
@@ -2455,10 +2429,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let Some(kind) = self.lane(lane) else {
                 continue;
             };
-            let cell_rect = Rect::from_min_size(
-                pos2(rect.left() + self.lane_left(lane), rect.top()),
-                vec2(self.lane_width(lane), rect.height() - 1.0),
-            );
+            let cell_rect = self.lane_rect(rect.left(), lane, rect.top(), rect.height() - 1.0);
             if self.lane_pin(lane).is_some() {
                 // A pinned cell covers what scrolls under it with the row's own fills.
                 let full = Rect::from_min_max(cell_rect.min, pos2(cell_rect.max.x, rect.max.y));
@@ -2470,18 +2441,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             {
                 continue;
             }
-            let spot = Spot {
-                row: spot_row,
-                lane: Some(lane),
-                part: Part::Cell,
-            };
+            let spot = Spot::at(spot_row, Some(lane));
             let is_current = current == Some(spot);
             let id = self.cell_id(&key, kind);
-            let mut sense = if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let mut sense = stop_sense(is_current);
             if drags_by_row {
                 sense |= touch::drag_sense(ui);
             }
@@ -2538,11 +2501,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 );
             }
             members.join_id(ui.ctx(), id);
-            if is_current {
-                self.hold_spot(ui, &response, cell_rect, spot);
-            } else {
-                self.offer_focus(ui, &response, spot);
-            }
+            self.hold_or_offer(ui, &response, cell_rect, spot, is_current);
             if response.clicked() || response.double_clicked() {
                 let via = if response.has_focus() {
                     keyed(ui)
@@ -2566,22 +2525,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 theme.canvas().gamma_multiply(1.0 - tokens.dragging_opacity),
             );
         }
+        let spot = Spot::at(spot_row, None);
         if row_current {
-            let spot = Spot {
-                row: spot_row,
-                lane: None,
-                part: Part::Cell,
-            };
             self.hold_spot(ui, &row_response, rect, spot);
             if row_response.clicked() {
                 pressed = Some((spot, false, keyed(ui), false));
             }
         } else {
-            let spot = Spot {
-                row: spot_row,
-                lane: None,
-                part: Part::Cell,
-            };
             self.offer_focus(ui, &row_response, spot);
         }
         match pressed {
@@ -2805,6 +2755,22 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// [`Self::hold_spot`] for the tab stop, [`Self::offer_focus`] for any other place.
+    fn hold_or_offer(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        rect: Rect,
+        spot: Spot,
+        is_current: bool,
+    ) {
+        if is_current {
+            self.hold_spot(ui, response, rect, spot);
+        } else {
+            self.offer_focus(ui, response, spot);
+        }
+    }
+
     /// Fills `rect` with the surface and draws a border line across it at `line`.
     fn paint_surface(&self, ui: &Ui, rect: Rect, line: f32) {
         let theme = self.theme;
@@ -2861,10 +2827,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let top = rect.top() + groups;
         for lane in self.draw_order() {
-            let cell_rect = Rect::from_min_size(
-                pos2(rect.left() + self.lane_left(lane), top),
-                vec2(self.lane_width(lane), self.row_height - 1.0),
-            );
+            let cell_rect = self.lane_rect(rect.left(), lane, top, self.row_height - 1.0);
             if self.lane_pin(lane).is_some() {
                 let full = cell_rect.with_max_y(cell_rect.max.y + 1.0);
                 self.paint_surface(ui, full, full.bottom() - 0.5);
@@ -2957,20 +2920,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let theme = self.theme;
         let tokens = theme.tokens;
-        let spot = Spot {
-            row: 0,
-            lane: Some(lane),
-            part: Part::Cell,
-        };
+        let spot = Spot::at(0, Some(lane));
         let is_current = self.current == Some(spot);
         let id = self.header_id(kind);
         let column = self.column_of(kind);
         let reorderable = column.is_some_and(|column| column.reorderable);
-        let mut sense = if is_current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let mut sense = stop_sense(is_current);
         if reorderable {
             sense |= touch::drag_sense(ui);
         }
@@ -3061,11 +3016,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
         }
 
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() {
             let via = if response.has_focus() {
                 keyed(ui)
@@ -3178,15 +3129,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.column_header_id(&column.id).with("filter");
-        let response = crate::common::press::once(ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        ));
+        let response = crate::common::press::once(ui.interact(rect, id, stop_sense(is_current)));
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
         let filtered = self.state.filters.contains_key(&column_id);
         // A dialog left open with its page stays behind with it (RC-OVERLAY-3.6).
@@ -3212,11 +3155,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Rect::from_center_size(rect.center(), egui::Vec2::splat(icon)),
             color,
         );
-        if is_current {
-            self.hold_spot(ui, &response, rect, spot);
-        } else {
-            self.offer_focus(ui, &response, spot);
-        }
+        self.hold_or_offer(ui, &response, rect, spot, is_current);
         if response.clicked() {
             if self.current != Some(spot) {
                 self.next = Some(spot);
@@ -3390,25 +3329,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.resizer_id(kind);
-        let response = crate::common::press::once(ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click_and_drag()
-            } else {
-                Sense::CLICK | Sense::DRAG
-            },
-        ));
+        let response =
+            crate::common::press::once(ui.interact(rect, id, stop_sense(is_current) | Sense::DRAG));
         let response = crate::common::drag::primary(response);
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
         let width = self.lane_width(lane);
         let name = strings::resize_column(&column.header);
         response.describe(&|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
-        let declared = Track {
-            width: column.width,
-            min: column.min_width,
-            max: column.max_width,
-        };
+        let declared = column.declared();
         let (min, max) = declared.resize_bounds();
         let reach = crate::common::access::Adjustable {
             min: f64::from(min),
@@ -3720,7 +3648,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let forest = Forest::build(rows, self.table.child_rows.as_ref());
         let options = listed(set_options(
-            &[],
             forest.rows.iter().map(|row| (column.value)(row)),
         ));
         self.memory.filter_options = key.map(|key| (key, Arc::clone(&options)));
@@ -3774,10 +3701,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if let Some(index) = found
             && index + 1 != at.row
         {
-            self.next = Some(Spot {
-                part: Part::Cell,
-                ..at.with_row(index + 1)
-            });
+            self.next = Some(Spot::at(index + 1, at.lane));
         }
     }
 
@@ -3852,19 +3776,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .map(|(_, press)| press);
             }
             if modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.command {
-                if input.consume_key(Modifiers::ALT, Key::ArrowLeft) {
-                    return Some(Press::Column(-1));
-                }
-                if input.consume_key(Modifiers::ALT, Key::ArrowRight) {
-                    return Some(Press::Column(1));
-                }
-                if input.consume_key(Modifiers::ALT, Key::ArrowUp) {
-                    return Some(Press::Row(-1));
-                }
-                if input.consume_key(Modifiers::ALT, Key::ArrowDown) {
-                    return Some(Press::Row(1));
-                }
-                return None;
+                return [
+                    (Key::ArrowLeft, Press::Column(-1)),
+                    (Key::ArrowRight, Press::Column(1)),
+                    (Key::ArrowUp, Press::Row(-1)),
+                    (Key::ArrowDown, Press::Row(1)),
+                ]
+                .into_iter()
+                .find(|(key, _)| input.consume_key(Modifiers::ALT, *key))
+                .map(|(_, press)| press);
             }
             if modifiers.alt || modifiers.ctrl || modifiers.command {
                 return None;
@@ -3974,11 +3894,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 if let Some(row) =
                     parent.and_then(|parent| self.page.iter().position(|node| node.key == parent))
                 {
-                    self.next = Some(Spot {
-                        row: row + 1,
-                        lane: None,
-                        part: Part::Cell,
-                    });
+                    self.next = Some(Spot::at(row + 1, None));
                 }
                 true
             }
@@ -4141,11 +4057,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
         }
         match (step, at.lane) {
-            (Move::Up, lane) if at.row == 1 => Spot {
-                row: 0,
-                lane: Some(lane.unwrap_or(0)),
-                part: Part::Cell,
-            },
+            (Move::Up, lane) if at.row == 1 => Spot::at(0, Some(lane.unwrap_or(0))),
             (Move::Up, lane) => body(at.row - 1, lane),
             (Move::Down, lane) => body((at.row + 1).min(last), lane),
             (Move::PageUp, lane) => body(at.row.saturating_sub(page).max(1), lane),
@@ -4190,9 +4102,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 }
 
 impl Spot {
-    fn with_row(mut self, row: usize) -> Self {
-        self.row = row;
-        self
+    /// The body or header cell of `lane` in `row`, or the whole row.
+    const fn at(row: usize, lane: Option<usize>) -> Self {
+        Self {
+            row,
+            lane,
+            part: Part::Cell,
+        }
     }
 }
 

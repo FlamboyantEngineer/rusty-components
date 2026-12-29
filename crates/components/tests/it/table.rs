@@ -894,6 +894,24 @@ fn a_set_filter_lists_the_column_values_and_keeps_the_ticked_ones() {
 }
 
 #[test]
+fn a_set_filter_given_options_lists_only_them() {
+    // RC-TABLE-2.8
+    let mut harness = window(vec2(600.0, 500.0), |ui| {
+        let given = vec!["Red".to_owned(), "Green".to_owned()];
+        let columns = [
+            TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                .filter(ColumnFilter::Set(given)),
+        ];
+        let rows = fruit();
+        let key = |row: &Fruit| row.id.clone();
+        let _ = Table::new("Fruit", &rows, &columns, key).show(ui, &mut TableState::default());
+    });
+    harness.run();
+    harness.click(Role::Button, "Filter Color").run();
+    assert_eq!(names_of(&harness, Role::CheckBox), ["Red", "Green"]);
+}
+
+#[test]
 fn a_text_filter_keeps_rows_containing_its_text() {
     // RC-TABLE-2.8, RC-TABLE-2.9
     let mut harness = filter_table(TableState::default(), false);
