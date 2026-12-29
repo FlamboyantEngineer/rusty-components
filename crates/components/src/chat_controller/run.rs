@@ -197,7 +197,7 @@ impl ChatController {
                     | ChatStreamEvent::Reaction { .. }
                     | ChatStreamEvent::Status(_)) => {
                         if self.apply_event(&event).is_err() {
-                            let error = ChatReplyOutcome::Error(self.failure_text.clone());
+                            let error = self.failure();
                             self.end_run(serial, &error);
                         }
                     }
@@ -364,7 +364,7 @@ impl ChatController {
         });
         if !holds {
             let serial = run.serial;
-            let error = ChatReplyOutcome::Error(self.failure_text.clone());
+            let error = self.failure();
             self.end_run(serial, &error);
         }
     }
@@ -540,8 +540,7 @@ impl ChatController {
     /// delivered, nothing continues the reply for it.
     fn steer_answer(&mut self, message_id: &str, part_id: &str) {
         let Some(card) = self
-            .index_of(message_id)
-            .and_then(|index| self.messages.get(index))
+            .message(message_id)
             .and_then(|message| message.parts.iter().find(|part| part.id() == Some(part_id)))
             .cloned()
         else {
@@ -659,7 +658,7 @@ impl ChatController {
     /// The reply `id` when it can still continue: it waits for the reader, or holds a response
     /// to a scheduled part.
     fn continuation_reply(&self, id: &str, targets: &HashSet<String>) -> Option<ChatMessageData> {
-        let reply = self.messages.get(self.index_of(id)?)?;
+        let reply = self.message(id)?;
         if reply::is_closed(reply) {
             return None;
         }

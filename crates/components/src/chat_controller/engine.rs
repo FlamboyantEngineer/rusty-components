@@ -4,8 +4,9 @@
 use std::collections::HashSet;
 
 use super::reply::{self, is_awaiting_reader, to_dismissal};
-use super::uploads::{pasted_pictures, to_uploaded};
+use super::uploads::pasted_pictures;
 use super::{ChatController, ChatControllerReaction, ChatReaderResponse, ChatSendOptions};
+use crate::chat::to_uploaded;
 use crate::{
     ApprovalDecision, AttachmentStatus, ChatMessageData, ChatOutgoingMessage, ChatPart,
     ChatQuestionAnswer, ChatQuestionStatus, ChatQueueOperation, ChatQueuedMessage,
@@ -16,10 +17,10 @@ use crate::{
 impl ChatController {
     /// The reply the controller answers for: the one it streams or last streamed into, wherever
     /// the host's updates put it, or, before it streamed any, the conversation's last message.
-    pub(super) fn current_reply_index(&self) -> Option<usize> {
+    pub(super) fn current_reply(&self) -> Option<&ChatMessageData> {
         match &self.reply_id {
-            Some(id) => self.index_of(id),
-            None => self.messages.len().checked_sub(1),
+            Some(id) => self.message(id),
+            None => self.messages.last(),
         }
     }
 
@@ -28,7 +29,7 @@ impl ChatController {
     /// calls are cancelled.
     fn dismiss_reply(&mut self, id: &str) {
         self.continuations.remove(id);
-        let Some(message) = self.index_of(id).and_then(|index| self.messages.get(index)) else {
+        let Some(message) = self.message(id) else {
             return;
         };
         let waiting: Vec<(String, ChatReaderResponse)> = message
@@ -59,17 +60,13 @@ impl ChatController {
         for id in earlier.unwrap_or_default() {
             self.dismiss_reply(&id);
         }
-        if let Some(message) = self
-            .current_reply_index()
-            .and_then(|index| self.messages.get(index))
-        {
+        if let Some(message) = self.current_reply() {
             let id = message.id.clone();
             self.dismiss_reply(&id);
         }
         for id in self.continuations.keys() {
             let waits = self
-                .index_of(&id)
-                .and_then(|index| self.messages.get(index))
+                .message(&id)
                 .is_some_and(|message| message.parts.iter().any(is_awaiting_reader));
             if waits {
                 self.dismiss_reply(&id);
@@ -292,11 +289,7 @@ impl ChatController {
     /// Retries only when `message_id` is the failed reply (`onRetry`).
     pub fn retry_message(&mut self, message_id: Option<&str>) {
         self.drain();
-        let Some(reply) = self
-            .current_reply_index()
-            .and_then(|index| self.messages.get(index))
-            .cloned()
-        else {
+        let Some(reply) = self.current_reply().cloned() else {
             return;
         };
         if !self.can_retry(&reply) || message_id.is_some_and(|id| id != reply.id) {
@@ -322,7 +315,7 @@ impl ChatController {
         let mut next = self.messages.clone();
         update(&mut next);
         if let Some(changed) = reply::find_changed_approval(&self.requests, &next) {
-            let outcome = ChatReplyOutcome::Error(self.failure_text.clone());
+            let outcome = self.failure();
             let running = self
                 .run
                 .as_ref()

@@ -3,6 +3,7 @@
 //! prepended, offers jumps to either edge and announces completed arrivals
 //! (`specs/MESSAGE-SCROLLER.md`, after ui-components' `MessageScroller`).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
@@ -99,7 +100,7 @@ pub struct ScrollerResponse {
 struct Memory {
     opened: bool,
     scanned: bool,
-    known: HashSet<String>,
+    /// Last frame's messages, each with whether it was marked an anchor.
     anchors: HashMap<String, bool>,
     pending: HashSet<String>,
     heights: Vec<(Option<String>, f32)>,
@@ -117,14 +118,16 @@ enum Settle {
 }
 
 /// The rows newly added after the last row that was there before, or none on the first scan.
-fn new_tail<'i>(items: &'i [ScrollerItem], known: &HashSet<String>) -> Vec<&'i ScrollerItem> {
+fn new_tail<'i>(items: &'i [ScrollerItem], known: &HashMap<String, bool>) -> Vec<&'i ScrollerItem> {
     let messages: Vec<&ScrollerItem> = items.iter().filter(|i| i.message_id.is_some()).collect();
     if known.is_empty() {
         return messages;
     }
-    let last = messages
-        .iter()
-        .rposition(|i| i.message_id.as_ref().is_some_and(|id| known.contains(id)));
+    let last = messages.iter().rposition(|i| {
+        i.message_id
+            .as_ref()
+            .is_some_and(|id| known.contains_key(id))
+    });
     last.map_or_else(Vec::new, |last| slice_part(&messages, last + 1..).to_vec())
 }
 
@@ -224,7 +227,7 @@ impl Memory {
         opening: ScrollerOpening,
     ) -> usize {
         let tail = if self.scanned {
-            new_tail(items, &self.known)
+            new_tail(items, &self.anchors)
         } else {
             Vec::new()
         };
@@ -282,7 +285,6 @@ impl Memory {
             }
         }
         self.scanned = true;
-        self.known = items.iter().filter_map(|i| i.message_id.clone()).collect();
         self.anchors = items
             .iter()
             .filter_map(|i| i.message_id.clone().map(|id| (id, i.scroll_anchor)))
@@ -442,10 +444,10 @@ impl<'a> MessageScroller<'a> {
                             let top = ui.cursor().min.y;
                             let key = item
                                 .message_id
-                                .clone()
-                                .unwrap_or_else(|| format!("#{index}"));
+                                .as_deref()
+                                .map_or_else(|| Cow::Owned(format!("#{index}")), Cow::Borrowed);
                             let inner = ui.scope_builder(
-                                crate::common::keyed(ui, ("scroller-item", &key)),
+                                crate::common::keyed(ui, ("scroller-item", key.as_ref())),
                                 |ui| {
                                     if item.streaming {
                                         accesskit_node(
@@ -614,7 +616,9 @@ mod tests {
             ScrollerItem::message("b"),
             ScrollerItem::message("c"),
         ];
-        let known: HashSet<String> = ["a".to_owned(), "b".to_owned()].into_iter().collect();
+        let known = [("a".to_owned(), false), ("b".to_owned(), true)]
+            .into_iter()
+            .collect();
         let tail: Vec<_> = new_tail(&items, &known)
             .into_iter()
             .filter_map(|i| i.message_id.clone())

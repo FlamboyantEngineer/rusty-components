@@ -199,6 +199,16 @@ impl ChatOutgoingMessage {
     }
 }
 
+/// The file as a sent or queued message carries it: without its upload status.
+pub(crate) fn to_uploaded(file: &AttachmentData) -> AttachmentData {
+    AttachmentData {
+        status: None,
+        progress: None,
+        error: None,
+        ..file.clone()
+    }
+}
+
 /// The uploaded files of `files`, without their upload status, as a sent message carries them.
 pub(crate) fn complete_files<'f>(
     files: impl IntoIterator<Item = &'f AttachmentData>,
@@ -206,12 +216,7 @@ pub(crate) fn complete_files<'f>(
     files
         .into_iter()
         .filter(|file| file.upload_status() == AttachmentStatus::Complete)
-        .map(|file| AttachmentData {
-            status: None,
-            progress: None,
-            error: None,
-            ..file.clone()
-        })
+        .map(to_uploaded)
         .collect()
 }
 
@@ -343,21 +348,15 @@ pub(crate) fn has_written_text(message: &ChatMessageData, updates: bool) -> bool
 
 /// The message's first text part as the composer edits it.
 pub(crate) fn editable_text(message: &ChatMessageData) -> Option<ComposerMessage> {
-    message.parts.iter().find_map(|part| match part {
-        ChatPart::Text(text) => Some(ComposerMessage {
-            text: text.text.clone(),
-            tokens: text.tokens.clone(),
-        }),
-        ChatPart::Reasoning(_)
-        | ChatPart::ToolCall(_)
-        | ChatPart::Question(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Compaction(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => None,
+    message.parts.iter().find_map(|part| {
+        if let ChatPart::Text(text) = part {
+            Some(ComposerMessage {
+                text: text.text.clone(),
+                tokens: text.tokens.clone(),
+            })
+        } else {
+            None
+        }
     })
 }
 

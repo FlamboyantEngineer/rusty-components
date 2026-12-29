@@ -6,7 +6,7 @@ use super::{
     ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, ChatMessageMenuAction,
     Command,
 };
-use crate::{Glyph, Menu, MenuItem, Tone, strings};
+use crate::{Glyph, Menu, MenuItem, Tone};
 
 impl ChatMessageActions<'_> {
     /// Offers the commands in a context menu on `target`, the message: a secondary click,
@@ -55,77 +55,20 @@ impl ChatMessageActions<'_> {
     ) -> Option<Command> {
         crate::menu::name_menu(menu, &self.label);
         let mut chosen = None;
-        if self.copy_text.is_some()
-            && menu
-                .add(self.item(
-                    ChatMessageMenuAction::Copy,
-                    Glyph::DocumentDuplicate,
-                    strings::COPY,
-                ))
-                .clicked()
-        {
-            chosen = Some(Command::Copy);
-        }
-        if self.ratings {
-            for (value, action, glyph, label) in [
-                (
-                    ChatFeedbackRating::Up,
-                    ChatMessageMenuAction::Up,
-                    Glyph::HandThumbUp,
-                    strings::GOOD_RESPONSE,
-                ),
-                (
-                    ChatFeedbackRating::Down,
-                    ChatMessageMenuAction::Down,
-                    Glyph::HandThumbDown,
-                    strings::BAD_RESPONSE,
-                ),
-            ] {
-                let item = self
-                    .item(action, glyph, label)
-                    .checked(rating == Some(value));
-                if menu.add(item).clicked() {
-                    chosen = Some(Command::Rate(value));
-                }
+        for command in Command::ALL {
+            if !self.offers(command) {
+                continue;
             }
-        }
-        let rows = [
-            (
-                self.reply,
-                Command::Reply,
-                ChatMessageMenuAction::Reply,
-                Glyph::ArrowUturnLeft,
-                strings::REPLY,
-            ),
-            (
-                self.react,
-                Command::React,
-                ChatMessageMenuAction::React,
-                Glyph::FaceSmile,
-                strings::ADD_REACTION,
-            ),
-            (
-                self.edit,
-                Command::Edit,
-                ChatMessageMenuAction::Edit,
-                Glyph::PencilSquare,
-                strings::EDIT,
-            ),
-        ];
-        for (shown, command, action, glyph, label) in rows {
-            if shown && menu.add(self.item(action, glyph, label)).clicked() {
+            let (action, glyph, label) = command.face();
+            let item = self.item(action, glyph, label);
+            let item = match command {
+                Command::Rate(value) => item.checked(rating == Some(value)),
+                Command::Delete => item.tone(Tone::Danger),
+                Command::Copy | Command::Reply | Command::React | Command::Edit => item,
+            };
+            if menu.add(item).clicked() {
                 chosen = Some(command);
             }
-        }
-        if self.delete
-            && menu
-                .add(
-                    self.item(ChatMessageMenuAction::Delete, Glyph::Trash, strings::DELETE)
-                        .tone(Tone::Danger),
-                )
-                .clicked()
-        {
-            chosen = Some(Command::Delete);
         }
         chosen
     }
