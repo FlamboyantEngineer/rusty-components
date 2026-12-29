@@ -12,7 +12,9 @@ use rusty_components::{
 use serde_json::{Value, json};
 
 use super::drawing::{rects, segments};
-use super::support::{Drive as _, page_of, primary, wheel_event, window_of};
+use super::support::{
+    Drive as _, focused_label, page_of, preedit, primary, wheel_event, window_of,
+};
 
 #[derive(Default)]
 struct Page {
@@ -78,9 +80,7 @@ fn content(harness: &Harness<'_, Page>) -> Value {
 // value is its text; RC-RICH-TEXT-EDITOR-1.4: it names its placeholder.
 #[test]
 fn the_document_is_a_labelled_multiline_text_box() {
-    let harness = harness(doc(json!({ "type": "doc", "content": [
-        { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
-    ]})));
+    let harness = harness(doc(paragraph("Hello")));
     let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
     assert_eq!(node.accesskit_node().value().as_deref(), Some("Hello"));
     // AccessKit tells it of an empty document only.
@@ -170,9 +170,7 @@ fn outside_changes_are_one_undo_step_and_blur_commits() {
     let mut harness = harness(RichTextDocument::empty());
     focus(&mut harness);
     type_text(&mut harness, "mine");
-    harness.state_mut().doc = doc(json!({ "type": "doc", "content": [
-        { "type": "paragraph", "content": [{ "type": "text", "text": "theirs" }] },
-    ]}));
+    harness.state_mut().doc = doc(paragraph("theirs"));
     harness.run();
     let node = harness.get_by_role_and_label(Role::MultilineTextInput, "Notes");
     assert_eq!(node.accesskit_node().value().as_deref(), Some("theirs"));
@@ -222,9 +220,7 @@ fn unreadable_documents_are_refused() {
 // RC-RICH-TEXT-EDITOR-3.5: a press in the document focuses it and puts the caret there.
 #[test]
 fn a_press_focuses_the_document() {
-    let mut harness = harness(doc(json!({ "type": "doc", "content": [
-        { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
-    ]})));
+    let mut harness = harness(doc(paragraph("Hello")));
     harness.click(Role::MultilineTextInput, "Notes").run();
     assert!(harness.has_focus(Role::MultilineTextInput, "Notes"));
     type_text(&mut harness, "!");
@@ -440,10 +436,7 @@ fn a_selection_toolbar_button_returns_focus() {
 }
 
 fn compose(harness: &mut Harness<'_, Page>, text: &str) {
-    harness.event(Event::Ime(ImeEvent::Preedit {
-        text: text.to_owned(),
-        active_range_chars: None,
-    }));
+    harness.event(preedit(text));
     harness.run();
 }
 
@@ -627,13 +620,10 @@ fn tab_stops(second_read_only: bool) -> Vec<String> {
     let mut stops = Vec::new();
     for _ in 0..40 {
         harness.press(Key::Tab).run();
-        let focused = harness
-            .root()
-            .children_recursive()
-            .find(egui_kittest::Node::is_focused);
-        stops.push(focused.map_or_else(String::new, |node| {
-            node.accesskit_node().label().unwrap_or_default()
-        }));
+        stops.push(focused_label(&harness).unwrap_or_default());
+        if stops.last().is_some_and(|stop| stop == "after") {
+            break;
+        }
     }
     stops
 }
@@ -679,11 +669,7 @@ fn the_format_toolbar_is_one_tab_stop() {
         (none, Key::ArrowLeft),
     ] {
         press(&mut harness, modifiers, key);
-        let focused = harness
-            .root()
-            .children_recursive()
-            .find(egui_kittest::Node::is_focused);
-        seen.push(focused.and_then(|node| node.accesskit_node().label()));
+        seen.push(focused_label(&harness));
     }
     let seen: Vec<&str> = seen
         .iter()
@@ -834,10 +820,7 @@ fn name(n: usize) -> String {
 }
 
 fn numbered_paragraphs(count: usize) -> RichTextDocument {
-    let content: Vec<Value> = (0..count)
-        .map(|n| json!({ "type": "paragraph", "content": [{ "type": "text", "text": name(n) }] }))
-        .collect();
-    doc(json!({ "type": "doc", "content": content }))
+    paragraphs(&(0..count).map(name).collect::<Vec<_>>())
 }
 
 /// An editor of `count` paragraphs: bounded by `max_height`, or in a page that scrolls 300 tall.
@@ -1182,9 +1165,10 @@ fn the_document_draws_in_the_editors_look() {
 }
 
 /// A document of one paragraph for each text.
-fn paragraphs(texts: &[&str]) -> RichTextDocument {
+fn paragraphs(texts: &[impl AsRef<str>]) -> RichTextDocument {
     let content: Vec<Value> = texts
         .iter()
+        .map(AsRef::as_ref)
         .map(|text| json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] }))
         .collect();
     doc(json!({ "type": "doc", "content": content }))
@@ -1229,7 +1213,6 @@ fn an_outside_change_keeps_the_caret() {
 #[test]
 fn a_dismissed_selection_toolbar_stays_hidden_while_the_text_scrolls() {
     let texts: Vec<String> = (0..60).map(|at| format!("Paragraph {at}")).collect();
-    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
     let mut harness = page_of(paragraphs(&texts), |ui, notes: &mut RichTextDocument| {
         let _ = RichTextEditor::new("Notes", notes)
             .max_height(300.0)
@@ -1343,9 +1326,7 @@ fn a_placeholder_is_not_told_as_text() {
 fn dictated_text_replaces_the_selection() {
     for read_only in [false, true] {
         let mut harness = harness_with(Page {
-            doc: doc(json!({ "type": "doc", "content": [
-                { "type": "paragraph", "content": [{ "type": "text", "text": "Hello" }] },
-            ]})),
+            doc: doc(paragraph("Hello")),
             read_only,
             ..Page::default()
         });
