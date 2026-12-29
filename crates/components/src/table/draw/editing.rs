@@ -119,7 +119,7 @@ impl<T> Run<'_, '_, T> {
     ) {
         let (Some(column), Some(row), Some(editing)) = (
             self.data_column(lane),
-            self.node(at).map(|node| node.row),
+            self.row_at(at),
             self.memory.editing.clone(),
         ) else {
             return;

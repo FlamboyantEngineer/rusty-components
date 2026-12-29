@@ -188,6 +188,8 @@ struct Memory {
     order: Option<Arc<OrderCache>>,
     /// The keys of the rows presented in that order.
     reached: Option<Reached>,
+    /// The drawn rows of the page in that order.
+    page: Option<KeptPage>,
     /// The summary row's texts by column id, worked out under that kept order (RC-TABLE-12.1).
     footers: Option<(Arc<OrderCache>, BTreeMap<String, String>)>,
 }
@@ -198,6 +200,16 @@ struct Reached {
     order: Arc<OrderCache>,
     expanded: BTreeSet<String>,
     keys: ReachedKeys,
+}
+
+/// The drawn rows a kept order gives the page of its top-level rows `roots` while the rows of
+/// `expanded` are open.
+#[derive(Clone, Debug)]
+struct KeptPage {
+    order: Arc<OrderCache>,
+    expanded: BTreeSet<String>,
+    roots: std::ops::Range<usize>,
+    nodes: Arc<[Node]>,
 }
 
 /// The keys of every row the table presents, on any page, in order, and those select all reaches
@@ -352,7 +364,7 @@ pub(super) fn show<T>(
             theme,
             ui,
             id,
-            presented.page,
+            (presented.page, presented.rows),
         );
         run.presented = presented.keys.presented;
         run.selectable = presented.keys.selectable;
@@ -467,8 +479,8 @@ fn present<'a, T>(
     let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
     let (pinned_top, pinned_bottom) = order_rows(table, state, &mut forest, &mut memory.order);
     let roots = forest.roots.as_slice();
-    let (page_roots, pages) = match table.page_size {
-        None => (roots, None),
+    let (shown, pages) = match table.page_size {
+        None => (0..roots.len(), None),
         Some(size) => {
             let count = table.row_count.unwrap_or(roots.len());
             let pages = count.div_ceil(size).max(1);
@@ -476,25 +488,126 @@ fn present<'a, T>(
             state.page = state.page.max(1);
             let shown = state.page.min(pages);
             if table.row_count.is_some() {
-                (roots, Some(pages))
+                (0..roots.len(), Some(pages))
             } else {
                 let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
-                (slice_part(roots, start.min(end)..end), Some(pages))
+                (start.min(end)..end, Some(pages))
             }
         }
     };
+    let page_roots = slice_part(roots, shown.clone());
     let key: &dyn Fn(&T) -> String = &table.key;
-    let has_detail = table.has_detail.as_deref();
     let groupings = resolve_groupings(table, state);
     let mut groups = Vec::new();
+    let pinned = [pinned_top.as_slice(), pinned_bottom.as_slice()];
+    // Groups' values and `has_detail` may change under the owner's revision.
+    let order = memory
+        .order
+        .clone()
+        .filter(|_| groupings.is_empty() && table.has_detail.is_none());
+    let earlier = memory.page.take().filter(|kept| {
+        let same = |order| Arc::ptr_eq(order, &kept.order);
+        order.as_ref().is_some_and(same) && kept.roots == shown && kept.expanded == state.expanded
+    });
+    let page = match &earlier {
+        Some(kept) => Arc::clone(&kept.nodes),
+        None => page_nodes(
+            table,
+            state,
+            &forest,
+            page_roots,
+            pinned,
+            &groupings,
+            &mut groups,
+        ),
+    };
+    memory.page = earlier.or_else(|| {
+        Some(KeptPage {
+            order: order?,
+            expanded: state.expanded.clone(),
+            roots: shown,
+            nodes: Arc::clone(&page),
+        })
+    });
+    let (kept, page_root_keys) = if table.reveal.is_some() {
+        let kept = forest
+            .walk(&forest.roots, |_| true)
+            .into_iter()
+            .map(|(at, _)| at)
+            .chain(pinned_top.iter().copied())
+            .chain(pinned_bottom.iter().copied())
+            .filter_map(|at| forest.row(at).map(key))
+            .collect();
+        let page_root_keys = page_roots
+            .iter()
+            .chain(&pinned_top)
+            .chain(&pinned_bottom)
+            .filter_map(|at| forest.row(*at).map(key))
+            .collect();
+        (kept, page_root_keys)
+    } else {
+        (BTreeSet::new(), BTreeSet::new())
+    };
+    let keys = reach(table, state, &forest, pinned, memory);
+    let top = if table.columns.iter().any(|column| column.footer.is_some()) {
+        pinned_top
+            .iter()
+            .chain(roots)
+            .chain(&pinned_bottom)
+            .filter_map(|at| forest.row(*at))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Presented {
+        kept,
+        page_roots: page_root_keys,
+        page,
+        rows: forest.rows,
+        keys,
+        top,
+        pages,
+        groups,
+    }
+}
+
+/// The drawn rows of the page of `page_roots`, between the ones `pinned` at each edge, and the page's
+/// `groups`.
+fn page_nodes<'a, T>(
+    table: &Table<'a, T>,
+    state: &TableState,
+    forest: &Forest<'a, T>,
+    page_roots: &[usize],
+    [top, bottom]: [&[usize]; 2],
+    groupings: &[Grouping<'_, T>],
+    groups: &mut Vec<GroupHead<'a, T>>,
+) -> Arc<[Node]> {
+    let key: &dyn Fn(&T) -> String = &table.key;
+    let has_detail = table.has_detail.as_deref();
+    let pinned_nodes = |rows: &[usize], pin| -> Vec<Node> {
+        let nodes = rows.iter().filter_map(|at| {
+            Some(Node {
+                row: Some(*at),
+                key: key(forest.row(*at)?),
+                level: 1,
+                kind: NodeKind::Data,
+                expandable: false,
+                expanded: false,
+                parent: None,
+                group: None,
+                pin: Some(pin),
+            })
+        });
+        nodes.collect()
+    };
     let layout = RowLayout {
-        forest: &forest,
+        forest,
         key,
         has_detail,
         expanded: &state.expanded,
     };
-    let mut nodes = Vec::new();
+    let mut nodes = pinned_nodes(top, RowPin::Top);
     if groupings.is_empty() {
         layout.add(page_roots, 0, None, &mut nodes);
     } else {
@@ -504,22 +617,19 @@ fn present<'a, T>(
             .iter()
             .filter_map(|at| Some((*at, forest.row(*at)?)))
             .collect();
-        let grouped = group_rows(&positioned, &groupings, &mut reserved, &mut groups);
+        let grouped = group_rows(&positioned, groupings, &mut reserved, groups);
         let depth = groupings.len();
         let mut stack: Vec<(&Grouped, Option<String>)> =
             grouped.iter().rev().map(|item| (item, None)).collect();
         while let Some((item, parent)) = stack.pop() {
             match item {
                 Grouped::Group(at, children) => {
-                    let Some((head, &first)) = groups
-                        .get(*at)
-                        .and_then(|head: &GroupHead<'a, T>| Some((head, head.rows.first()?)))
-                    else {
+                    let Some(head) = groups.get(*at).filter(|head| !head.rows.is_empty()) else {
                         continue;
                     };
                     let open = !state.collapsed_groups.contains(&head.key);
                     nodes.push(Node {
-                        row: first,
+                        row: None,
                         key: head.key.clone(),
                         level: head.level,
                         kind: NodeKind::Group,
@@ -544,69 +654,8 @@ fn present<'a, T>(
             }
         }
     }
-    let (kept, page_root_keys) = if table.reveal.is_some() {
-        let kept = forest
-            .walk(&forest.roots, |_| true)
-            .into_iter()
-            .map(|(at, _)| at)
-            .chain(pinned_top.iter().copied())
-            .chain(pinned_bottom.iter().copied())
-            .filter_map(|at| forest.row(at).map(key))
-            .collect();
-        let page_root_keys = page_roots
-            .iter()
-            .chain(&pinned_top)
-            .chain(&pinned_bottom)
-            .filter_map(|at| forest.row(*at).map(key))
-            .collect();
-        (kept, page_root_keys)
-    } else {
-        (BTreeSet::new(), BTreeSet::new())
-    };
-    let pinned_node = |at: &usize, pin| {
-        let row = forest.row(*at)?;
-        Some(Node {
-            row,
-            key: key(row),
-            level: 1,
-            kind: NodeKind::Data,
-            expandable: false,
-            expanded: false,
-            parent: None,
-            group: None,
-            pin: Some(pin),
-        })
-    };
-    let page: Vec<Node<'a, T>> = pinned_top
-        .iter()
-        .filter_map(|at| pinned_node(at, RowPin::Top))
-        .chain(nodes)
-        .chain(
-            pinned_bottom
-                .iter()
-                .filter_map(|at| pinned_node(at, RowPin::Bottom)),
-        )
-        .collect();
-    let keys = reach(table, state, &forest, [&pinned_top, &pinned_bottom], memory);
-    let top = if table.columns.iter().any(|column| column.footer.is_some()) {
-        pinned_top
-            .iter()
-            .chain(roots)
-            .chain(&pinned_bottom)
-            .filter_map(|at| forest.row(*at))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Presented {
-        kept,
-        page_roots: page_root_keys,
-        page,
-        keys,
-        top,
-        pages,
-        groups,
-    }
+    nodes.extend(pinned_nodes(bottom, RowPin::Bottom));
+    nodes.into()
 }
 
 /// The keys the rows of `forest` give between the ones `pinned` at each edge, those of the last pass
@@ -703,7 +752,9 @@ struct Presented<'a, T> {
     /// filters keep, nested ones included, and the keys of the page's top-level rows.
     kept: BTreeSet<String>,
     page_roots: BTreeSet<String>,
-    page: Vec<Node<'a, T>>,
+    page: Arc<[Node]>,
+    /// Every row given, by the place its nodes name.
+    rows: Vec<&'a T>,
     keys: ReachedKeys,
     top: Vec<&'a T>,
     pages: Option<usize>,
@@ -729,7 +780,9 @@ struct Run<'r, 'a, T> {
     widths: Vec<f32>,
     lefts: Vec<f32>,
     /// The drawn rows of the current page.
-    page: Vec<Node<'a, T>>,
+    page: Arc<[Node]>,
+    /// Every row given, nested ones included, by the place a node names.
+    rows: Vec<&'a T>,
     /// The keys of every row the table presents, on any page, in order; empty where nothing reads
     /// them ([`reach`]).
     presented: Arc<[String]>,
@@ -776,7 +829,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         theme: Theme,
         ui: &Ui,
         id: Id,
-        page: Vec<Node<'a, T>>,
+        (page, rows): (Arc<[Node]>, Vec<&'a T>),
     ) -> Self {
         let mut lanes = Vec::new();
         let mut pins = Vec::new();
@@ -848,10 +901,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             widths: Vec::new(),
             lefts: Vec::new(),
             page: if notice.is_some() || no_columns {
-                Vec::new()
+                Arc::default()
             } else {
                 page
             },
+            rows,
             presented: Arc::default(),
             selectable: None,
             tops: Vec::new(),
@@ -943,8 +997,18 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.lanes.get(lane).copied()
     }
 
-    fn node(&self, at: usize) -> Option<&Node<'a, T>> {
+    fn node(&self, at: usize) -> Option<&Node> {
         self.page.get(at)
+    }
+
+    /// The row `node` draws; none for a group's header.
+    fn row_of(&self, node: &Node) -> Option<&'a T> {
+        self.rows.get(node.row?).copied()
+    }
+
+    /// The row the body row `at` draws.
+    fn row_at(&self, at: usize) -> Option<&'a T> {
+        self.row_of(self.node(at)?)
     }
 
     fn column(&self, at: usize) -> Option<&'a TableColumn<'a, T>> {
@@ -1112,11 +1176,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if column.sortable {
             widest += SORT_GAP + tokens.icon_size_sm;
         }
-        for node in &self.page {
+        for node in self.page.iter() {
             if node.kind == NodeKind::Data
-                && let Some(text) = column.text_of(node.row)
+                && let Some(row) = self.row_of(node)
+                && let Some(text) = column.text_of(row)
             {
-                let font = if column.is_strong(node.row) {
+                let font = if column.is_strong(row) {
                     header_font.clone()
                 } else {
                     font.clone()
@@ -1256,10 +1321,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// The height each row of the page needs for its texts in the `wrapping` lanes; none for a
     /// row without cells.
     fn text_heights(&self, ui: &Ui, wrapping: &[(usize, &TableColumn<'_, T>)]) -> Arc<[f32]> {
-        let height = |node: &Node<'a, T>| {
+        let height = |node: &Node| {
             let texts = wrapping.iter().filter_map(|&(lane, column)| {
-                let text = column.text_of(node.row)?;
-                let look = (Color32::WHITE, column.is_strong(node.row));
+                let row = self.row_of(node)?;
+                let text = column.text_of(row)?;
+                let look = (Color32::WHITE, column.is_strong(row));
                 let galley = self.cell_galley(ui, &text, column, lane, look);
                 Some(galley.size().y + 2.0 * WRAP_PADDING)
             });
@@ -1910,10 +1976,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let Some(node) = self.node(at) else {
+        let (Some(node), Some(row)) = (self.node(at), self.row_at(at)) else {
             return;
         };
-        let row: &'a T = node.row;
         let key = node.key.clone();
         let level = node.level;
         let spot = Spot::at(at + 1, None);
@@ -2036,7 +2101,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let Some(node) = self.order_at.get(at).and_then(|&row| self.node(row)) else {
             return false;
         };
-        self.table.can_move.as_ref().is_none_or(|can| can(node.row))
+        let can_move = self.table.can_move.as_ref();
+        can_move.is_none_or(|can| self.row_of(node).is_some_and(can))
     }
 
     /// Whether body row `row` (from 1) draws a drag handle: a top-level row while reordering.
@@ -2445,10 +2511,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let Some(node) = self.node(at) else {
+        let (Some(node), Some(row)) = (self.node(at), self.row_at(at)) else {
             return;
         };
-        let row: &'a T = node.row;
         let key = node.key.clone();
         let spot_row = at + 1;
         let selected = self.holds(&key);
@@ -3773,7 +3838,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .iter()
             .map(|node| {
                 let named = header.filter(|_| node.kind == NodeKind::Data);
-                named.and_then(|column| column.text_of(node.row))
+                named.and_then(|column| column.text_of(self.row_of(node)?))
             })
             .collect();
         let found = self

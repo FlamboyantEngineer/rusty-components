@@ -2462,7 +2462,13 @@ fn an_open_set_filter_lists_its_values_once_a_revision() {
 
 #[test]
 fn a_revision_keeps_the_keys_between_idle_passes() {
-    // RC-TABLE-7.4, RC-TABLE-10.1: with pages, an idle pass asks for the keys it draws.
+    // RC-TABLE-7.4, RC-TABLE-10.1: an idle pass asks for the keys it draws, with pages or without.
+    for page_size in [Some(10), None] {
+        assert_an_idle_pass_asks_for_few_keys(page_size);
+    }
+}
+
+fn assert_an_idle_pass_asks_for_few_keys(page_size: Option<usize>) {
     let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
     let seen = std::rc::Rc::clone(&calls);
     let rows: Vec<u32> = (0..2_000).collect();
@@ -2478,11 +2484,14 @@ fn a_revision_keeps_the_keys_between_idle_passes() {
                 seen.set(seen.get() + 1);
                 row.to_string()
             };
-            let _ = Table::new("Numbers", &rows, &columns, key)
+            let mut table = Table::new("Numbers", &rows, &columns, key)
                 .selection_mode(SelectionMode::Multiple)
-                .page_size(10)
-                .revision(1)
-                .show(ui, state);
+                .max_height(500.0)
+                .revision(1);
+            if let Some(size) = page_size {
+                table = table.page_size(size);
+            }
+            let _ = table.show(ui, state);
         },
     );
     harness.run();

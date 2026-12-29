@@ -140,7 +140,7 @@ pub(super) enum NodeKind {
     Data,
     /// The full-width detail row under an expanded row (RC-TABLE-9.2).
     Detail,
-    /// A group header row (RC-TABLE-13.2); its `row` is the group's first row.
+    /// A group header row (RC-TABLE-13.2).
     Group,
 }
 
@@ -152,8 +152,10 @@ pub(super) enum RowPin {
 }
 
 /// A drawn body row.
-pub(super) struct Node<'a, T> {
-    pub row: &'a T,
+#[derive(Clone, Debug)]
+pub(super) struct Node {
+    /// The row's place in the forest; none for a group's header.
+    pub row: Option<usize>,
     /// The row's key; a detail row's is its row's key and a NUL and `detail`.
     pub key: String,
     /// From 1 for a top-level row.
@@ -183,16 +185,10 @@ pub(super) struct RowLayout<'f, 'a, T> {
     pub expanded: &'f BTreeSet<String>,
 }
 
-impl<'a, T> RowLayout<'_, 'a, T> {
+impl<T> RowLayout<'_, '_, T> {
     /// Adds the drawn rows of `roots` to `nodes`, under `parent` and `depth` levels of groups: each
     /// row, then while expanded its detail row and its nested rows (RC-TABLE-9.1, RC-TABLE-9.2).
-    pub fn add(
-        &self,
-        roots: &[usize],
-        depth: usize,
-        parent: Option<&str>,
-        nodes: &mut Vec<Node<'a, T>>,
-    ) {
+    pub fn add(&self, roots: &[usize], depth: usize, parent: Option<&str>, nodes: &mut Vec<Node>) {
         // Each waiting row with its level and the place of the node it is nested under.
         let mut stack: Vec<(usize, usize, Option<usize>)> = roots
             .iter()
@@ -221,7 +217,7 @@ impl<'a, T> RowLayout<'_, 'a, T> {
                 );
             }
             let detail = (open && with_detail).then(|| Node {
-                row,
+                row: Some(at),
                 key: detail_key(&key),
                 level,
                 kind: NodeKind::Detail,
@@ -232,7 +228,7 @@ impl<'a, T> RowLayout<'_, 'a, T> {
                 pin: None,
             });
             nodes.push(Node {
-                row,
+                row: Some(at),
                 key,
                 level,
                 kind: NodeKind::Data,
