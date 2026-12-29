@@ -12,7 +12,7 @@ use rusty_components::{
 };
 
 use super::fingers::{swipe, tap};
-use super::support::{Drive as _, calendar_button, primary};
+use super::support::{Drive as _, assert_edge_scrolls_the_page, calendar_button, primary};
 
 #[derive(Clone)]
 struct Item {
@@ -884,36 +884,11 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
     let columns = [TableColumn::new("name", "Name", |row: &String| {
         row.as_str().into()
     })];
-    let mut harness = Harness::builder()
-        .with_size(vec2(400.0, 300.0))
-        .build_ui_state(
-            move |ui, offset: &mut f32| {
-                *offset = egui::ScrollArea::vertical()
-                    .max_height(200.0)
-                    .show(ui, |ui| {
-                        ui.set_max_height(3000.0);
-                        let _ = Table::new("Items", &rows, &columns, String::clone)
-                            .reorder(Some(DragTrigger::Row))
-                            .show(ui, &mut TableState::default());
-                    })
-                    .state
-                    .clamped_offset()
-                    .y;
-            },
-            0.0,
-        );
-    harness.run();
-    let from = harness.rect_of(Role::RowHeader, "row 1").center();
-    harness.event(Event::PointerMoved(from));
-    harness.step();
-    harness.event(primary(from, true));
-    harness.step();
-    let edge = pos2(from.x, 204.0);
-    harness.event(Event::PointerMoved(edge));
-    harness.run_steps(120);
-    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
-    harness.event(primary(edge, false));
-    harness.run();
+    assert_edge_scrolls_the_page((Role::RowHeader, "row 1"), move |ui| {
+        let _ = Table::new("Items", &rows, &columns, String::clone)
+            .reorder(Some(DragTrigger::Row))
+            .show(ui, &mut TableState::default());
+    });
 }
 
 #[test]

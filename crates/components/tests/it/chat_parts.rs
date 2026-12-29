@@ -18,7 +18,7 @@ use rusty_components::{
     ToolCallData, ToolCallStatus, ToolGrouping, ToolReplaces,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, opened_links};
 
 struct Host {
     parts: Vec<ChatPart>,
@@ -686,14 +686,7 @@ fn links_of_the_hosts_own_are_reported() {
             std::mem::take(harness.state_mut()),
             [format!("#record={name}")]
         );
-        let opened = harness.output().platform_output.commands.iter();
-        assert_eq!(
-            opened
-                .filter(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
-                .count(),
-            0,
-            "{name}"
-        );
+        assert_eq!(opened_links(&harness), [], "{name}");
     }
 }
 
@@ -1225,19 +1218,8 @@ fn rc_chat_sources_2_1_the_marker() {
     harness.run_steps(2);
     assert!(underline(&harness), "underlined on hover");
     harness.click(Role::Link, "Source 1: Grain storage").step();
-    let opened: Vec<String> = harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
-            egui::OutputCommand::CopyText(_)
-            | egui::OutputCommand::TextSelectionSettled(_)
-            | egui::OutputCommand::CopyImage(_) => None,
-        })
-        .collect();
-    assert_eq!(opened, ["https://example.com/grain"]);
+    let opened = opened_links(&harness);
+    assert_eq!(opened, [("https://example.com/grain".to_owned(), true)]);
     harness.get_by_role_and_label(Role::Button, "Source 2: Unsafe");
 }
 

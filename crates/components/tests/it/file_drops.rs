@@ -276,6 +276,17 @@ fn drop_zones_share_the_registry_with_the_upload_and_the_composer() {
     assert_eq!(harness.state().taken, 4);
 }
 
+/// Holds one file over the drop zone named "Panel" and gives its place.
+fn drag_over_the_panel<S>(harness: &mut Harness<'_, S>) -> egui::Rect {
+    let rect = harness.rect_of(Role::Group, "Panel");
+    harness.event(Event::PointerMoved(rect.center()));
+    let files = &mut harness.input_mut().hovered_files;
+    files.push(egui::HoveredFile::default());
+    // A drag repaints every pass while it lasts.
+    harness.run_steps(3);
+    rect
+}
+
 /// RC-FILE-UPLOAD-4.2: a drag over a panel draws the drop zone's success border and tint; a
 /// disabled panel takes nothing.
 #[test]
@@ -298,14 +309,7 @@ fn a_drop_zone_shows_a_drag_and_a_disabled_one_takes_nothing() {
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let success = theme.tokens.success.color();
-    let rect = harness.get_by_role_and_label(Role::Group, "Panel").rect();
-    harness.event(Event::PointerMoved(rect.center()));
-    harness
-        .input_mut()
-        .hovered_files
-        .push(egui::HoveredFile::default());
-    // A drag repaints every pass while it lasts.
-    harness.run_steps(3);
+    let rect = drag_over_the_panel(&mut harness);
     let shapes = &harness.output().shapes;
     let tint = theme.tint(success, theme.tokens.tint_subtle);
     assert!(
@@ -457,13 +461,7 @@ fn a_drop_zone_in_a_disabled_region_takes_nothing() {
         );
     harness.run();
     assert!(harness.is_disabled(Role::Group, "Panel"));
-    let rect = harness.get_by_role_and_label(Role::Group, "Panel").rect();
-    harness.event(Event::PointerMoved(rect.center()));
-    harness
-        .input_mut()
-        .hovered_files
-        .push(egui::HoveredFile::default());
-    harness.run_steps(3);
+    drag_over_the_panel(&mut harness);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let rings = crate::drawing::rings_in(&harness.output().shapes, theme.tokens.success.color());
     assert_eq!(rings, Vec::new(), "no border");

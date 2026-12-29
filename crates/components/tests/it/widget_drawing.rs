@@ -13,7 +13,7 @@ use rusty_components::{
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, opened_links};
 
 /// A button's frame fill, border and label color.
 type Look = (Color32, Color32, Color32);
@@ -382,18 +382,12 @@ fn links_report_clicks_and_open_their_url() {
     );
     assert_eq!(painted_text(&harness, "Quiet").color, theme.text());
     harness.click(Role::Link, "Read the guide").step();
-    let opened = harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .any(|command| {
-            *command
-                == egui::OutputCommand::OpenUrl(egui::OpenUrl::same_tab(
-                    "https://example.com/guide",
-                ))
-        });
-    assert!(opened, "the URL opens in the same tab");
+    let opened = opened_links(&harness);
+    assert_eq!(
+        opened,
+        [("https://example.com/guide".to_owned(), false)],
+        "in the same tab"
+    );
     harness.run();
     assert_eq!(*harness.state(), 1);
 }

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, OutputCommand, Role, Ui, vec2};
+use egui::{Key, Modifiers, Role, Ui, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 #[cfg(feature = "charts")]
 use rusty_components::{BarChart, BarSeries};
@@ -17,32 +17,7 @@ use rusty_components::{
     ChatQuote, ChatSource, ChatSources, ChatToolCall, ToolCallData, ToolCallStatus,
 };
 
-use super::support::Drive as _;
-
-/// Presses `key` and holds it for five frames: one press, four repeats, no release.
-fn hold<S>(harness: &mut Harness<'_, S>, key: Key) {
-    for step in 0..5 {
-        harness.input_mut().events.push(Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: step > 0,
-            modifiers: Modifiers::NONE,
-        });
-        harness.step();
-    }
-}
-
-fn release<S>(harness: &mut Harness<'_, S>, key: Key) {
-    harness.input_mut().events.push(Event::Key {
-        key,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    });
-    harness.step();
-}
+use super::support::{Drive as _, hold, key_held, key_up, opened_so_far};
 
 // RC-FOCUS-1.4: a held Enter or Space presses a button once; the next press counts again.
 #[test]
@@ -55,10 +30,11 @@ fn a_held_key_presses_a_button_once() {
             0,
         );
         harness.focus_label("Save").run();
-        hold(&mut harness, key);
+        hold(&mut harness, Modifiers::NONE, key, |_| ());
         assert_eq!(*harness.state(), 1, "{key:?} held");
-        release(&mut harness, key);
-        hold(&mut harness, key);
+        harness.event(key_up(key, Modifiers::NONE));
+        harness.step();
+        hold(&mut harness, Modifiers::NONE, key, |_| ());
         assert_eq!(*harness.state(), 2, "{key:?} pressed again");
     }
 }
@@ -87,13 +63,7 @@ fn a_held_space_turns_a_mark_once() {
         harness.focus_label(label).run();
         // An even number of toggles would leave the mark off, an odd one on: check every frame.
         for step in 0..4 {
-            harness.input_mut().events.push(Event::Key {
-                key: Key::Space,
-                physical_key: None,
-                pressed: true,
-                repeat: step > 0,
-                modifiers: Modifiers::NONE,
-            });
+            harness.event(key_held(Key::Space, Modifiers::NONE, step));
             harness.step();
             let marks = harness.state();
             let on = match label {
@@ -103,7 +73,8 @@ fn a_held_space_turns_a_mark_once() {
             };
             assert!(on, "{label} after press {step}");
         }
-        release(&mut harness, Key::Space);
+        harness.event(key_up(Key::Space, Modifiers::NONE));
+        harness.step();
     }
 }
 
@@ -119,13 +90,7 @@ fn followed(
         .build_ui_state(
             |ui, opened: &mut Vec<(String, bool)>| {
                 show(ui);
-                ui.ctx().output(|output| {
-                    for command in &output.commands {
-                        if let OutputCommand::OpenUrl(open) = command {
-                            opened.push((open.url.clone(), open.new_tab));
-                        }
-                    }
-                });
+                opened.extend(opened_so_far(ui));
             },
             Vec::new(),
         );
@@ -206,19 +171,9 @@ fn held<S, T>(
 ) -> Vec<T> {
     harness.run_steps(2);
     harness.focus(role, label).run_steps(2);
-    (0..5)
-        .map(|step| {
-            harness.input_mut().events.push(Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: step > 0,
-                modifiers: Modifiers::NONE,
-            });
-            harness.step();
-            read(harness.state())
-        })
-        .collect()
+    hold(harness, Modifiers::NONE, key, |harness| {
+        read(harness.state())
+    })
 }
 
 // RC-FOCUS-1.4: a held Enter opens a closed select or cascader and picks nothing.
@@ -344,16 +299,7 @@ fn a_held_submit_runs_a_dialogs_action_once() {
         0,
     );
     harness.run_steps(3);
-    for step in 0..5 {
-        harness.input_mut().events.push(Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: step > 0,
-            modifiers: Modifiers::COMMAND,
-        });
-        harness.step();
-    }
+    hold(&mut harness, Modifiers::COMMAND, Key::Enter, |_| ());
     assert_eq!(*harness.state(), 1);
 }
 
@@ -424,18 +370,9 @@ fn expect_one_change(name: &str, label: &str, show: impl Fn(&mut Ui)) {
     }
     harness.run_steps(2);
     let before = told(&harness, label);
-    let mut states = Vec::new();
-    for step in 0..5 {
-        harness.input_mut().events.push(Event::Key {
-            key: Key::Space,
-            physical_key: None,
-            pressed: true,
-            repeat: step > 0,
-            modifiers: Modifiers::NONE,
-        });
-        harness.step();
-        states.push(told(&harness, label));
-    }
+    let states = hold(&mut harness, Modifiers::NONE, Key::Space, |harness| {
+        told(harness, label)
+    });
     let after = &states[1];
     assert_ne!(*after, before, "{name}: the press changes it");
     assert!(
@@ -460,7 +397,7 @@ fn a_held_space_turns_a_boolean_switch_once() {
         Some(false),
     );
     harness.focus(Role::Switch, "Alerts").run();
-    hold(&mut harness, Key::Space);
+    hold(&mut harness, Modifiers::NONE, Key::Space, |_| ());
     assert_eq!(changes.get(), 1);
     assert_eq!(*harness.state(), Some(true));
 }
@@ -503,7 +440,7 @@ fn a_held_space_turns_the_disclosures_of_a_chat_once() {
         0,
     );
     harness.focus_label("Quote from Ana: See you at noon").run();
-    hold(&mut harness, Key::Space);
+    hold(&mut harness, Modifiers::NONE, Key::Space, |_| ());
     assert_eq!(*harness.state(), 1);
 }
 
@@ -587,22 +524,14 @@ fn a_held_key_decides_a_tool_call_once() {
         "the reason is asked for"
     );
     // The next press sends it.
-    release(&mut harness, Key::Enter);
-    hold(&mut harness, Key::Enter);
+    harness.event(key_up(Key::Enter, Modifiers::NONE));
+    harness.step();
+    hold(&mut harness, Modifiers::NONE, Key::Enter, |_| ());
     assert_eq!(*harness.state(), ["denied None"]);
 
     let mut harness = asking();
     harness.run_steps(2);
     harness.focus(Role::Button, "Approve").run_steps(2);
-    for step in 0..5 {
-        harness.input_mut().events.push(Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: step > 0,
-            modifiers: Modifiers::COMMAND,
-        });
-        harness.step();
-    }
+    hold(&mut harness, Modifiers::COMMAND, Key::Enter, |_| ());
     assert_eq!(*harness.state(), ["approved"]);
 }

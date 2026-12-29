@@ -9,7 +9,7 @@ use egui_kittest::{
 
 use rusty_components::{Button, CommentComposer, MentionCandidate, MentionSearch, Submission};
 
-use super::support::{Drive as _, names_of};
+use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up, names_of};
 
 /// A host of one composer that saves at once, or later while `slow`.
 #[derive(Default)]
@@ -225,15 +225,8 @@ fn typing_after_a_choice_follows_the_pill() {
     harness.run();
     type_reply(&mut harness, "Hi @an");
     harness.run();
-    for pressed in [true, false] {
-        harness.event(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        });
-    }
+    harness.event(key_held(Key::Enter, Modifiers::NONE, 0));
+    harness.event(key_up(Key::Enter, Modifiers::NONE));
     harness.event(egui::Event::Text("now".to_owned()));
     harness.run();
     assert_eq!(harness.state().draft, "Hi @[Ana Lopez](1) now");
@@ -602,24 +595,6 @@ fn rc_comment_composer_1_1_no_focus_frame() {
             ..Host::default()
         });
         type_reply(&mut harness, "Hello");
-        assert!(harness.has_focus(Role::MultilineTextInput, "Reply"));
-        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-        let field = harness.rect_of(Role::MultilineTextInput, "Reply");
-        let frames: Vec<_> = crate::drawing::painted_rects(&harness.output().shapes)
-            .into_iter()
-            .filter(|frame| frame.rect.contains_rect(field) && frame.stroke.width > 0.0)
-            .collect();
-        assert!(
-            frames
-                .iter()
-                .any(|frame| frame.stroke.color == theme.tokens.field_border.color()),
-            "the rest border: {frames:?}"
-        );
-        assert!(
-            frames
-                .iter()
-                .all(|frame| frame.stroke.color != theme.focus()),
-            "no focus color or ring: {frames:?}"
-        );
+        assert_no_focus_frame(&harness, "Reply");
     }
 }

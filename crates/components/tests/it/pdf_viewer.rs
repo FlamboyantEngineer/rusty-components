@@ -18,7 +18,7 @@ use rusty_components::{
     resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 
-use super::support::{Drive as _, button_event, copied_texts};
+use super::support::{Drive as _, button_event, copied_texts, opened_links};
 
 use wakes::Wakes;
 
@@ -1211,15 +1211,9 @@ fn rc_pdf_viewer_2_4_checks_the_addresses_of_links() {
         // The frame that takes the click asks the platform to open the address.
         let opened = (0..4).find_map(|_| {
             harness.step();
-            let mut commands = harness.output().platform_output.commands.iter();
-            commands.find_map(|command| match command {
-                egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
-                egui::OutputCommand::CopyText(_)
-                | egui::OutputCommand::TextSelectionSettled(_)
-                | egui::OutputCommand::CopyImage(_) => None,
-            })
+            opened_links(&harness).pop()
         });
-        assert_eq!(opened.as_deref(), Some(address));
+        assert_eq!(opened, Some((address.to_owned(), true)));
         assert_eq!(
             harness.state().followed.last(),
             Some(&PdfLinkTarget::Uri(address.to_owned()))

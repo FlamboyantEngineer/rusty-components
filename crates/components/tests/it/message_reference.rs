@@ -1,7 +1,7 @@
 //! Behaviour of record references, alone and in a message's text, driven by role and label as a
 //! user would.
 
-use egui::{OutputCommand, accesskit::Role};
+use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
@@ -10,7 +10,7 @@ use rusty_components::{
     MessageReferenceVariant, MessageToken, TokenKind,
 };
 
-use super::support::{Drive as _, button_event};
+use super::support::{Drive as _, button_event, opened_so_far};
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
 
@@ -49,28 +49,13 @@ fn alone(label_link: bool) -> Harness<'static, Alone> {
                     .show(ui);
                 state.opened.extend(response.opened);
                 state.removed += usize::from(response.removed);
-                state.urls.extend(opened_urls(ui));
+                state.urls.extend(opened_so_far(ui));
             },
             Alone {
                 label_link,
                 ..Alone::default()
             },
         )
-}
-
-pub(super) fn opened_urls(ui: &egui::Ui) -> Vec<(String, bool)> {
-    ui.ctx().output(|output| {
-        output
-            .commands
-            .iter()
-            .filter_map(|command| match command {
-                OutputCommand::OpenUrl(open) => Some((open.url.clone(), open.new_tab)),
-                OutputCommand::CopyText(_)
-                | OutputCommand::TextSelectionSettled(_)
-                | OutputCommand::CopyImage(_) => None,
-            })
-            .collect()
-    })
 }
 
 // RC-MESSAGE-REFERENCE-1.1, RC-MESSAGE-REFERENCE-1.2, RC-MESSAGE-REFERENCE-1.3: the label links to
@@ -160,7 +145,7 @@ fn in_text(text: &str, format: ChatTextFormat) -> Harness<'static, InText> {
                 ) -> Option<MessageReferencePresentation> = &lookup;
                 let shown = ChatParts::new("m1", &parts).references(resolve).show(ui);
                 state.clicked.extend(shown.clicked_link);
-                state.urls.extend(opened_urls(ui));
+                state.urls.extend(opened_so_far(ui));
             },
             InText {
                 format: Some(format),
@@ -353,7 +338,7 @@ fn with_options(variant: MessageReferenceVariant, menu: Option<&str>) -> Harness
                     .references(&resolve)
                     .show(ui);
                 state.clicked.extend(shown.clicked_link);
-                state.urls.extend(opened_urls(ui));
+                state.urls.extend(opened_so_far(ui));
             },
             Options {
                 variant,
@@ -499,7 +484,7 @@ fn a_reference_to_a_script_address_opens_nothing() {
                     })
                     .show(ui);
                 opened.extend(response.opened);
-                urls.extend(opened_urls(ui));
+                urls.extend(opened_so_far(ui));
             },
             Default::default(),
         );
@@ -534,7 +519,7 @@ fn opens_addresses_with_a_scheme() {
                         })
                         .show(ui);
                     opened.extend(response.opened);
-                    urls.extend(opened_urls(ui));
+                    urls.extend(opened_so_far(ui));
                 },
                 Default::default(),
             );

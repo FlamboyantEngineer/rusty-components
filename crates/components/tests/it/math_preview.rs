@@ -443,22 +443,26 @@ fn text_reads_on_a_ground_the_source_names() {
     }
 }
 
-// RC-MATH-PREVIEW-1.7: on a named ground, a color named inside it stays, and only the rest takes
-// the ink that reads there.
-#[test]
-fn a_color_named_on_a_ground_stays() {
+/// A preview whose renderer answers `markup` inside `<math>`.
+fn typeset(markup: &'static str) -> Harness<'static, Shown> {
     let mut harness = Harness::new_ui_state(
-        |ui, _: &mut Shown| {
-            let renderer = |_: &str, _: MathDisplay| {
-                let marked =
-                    "<mrow mathbackground=\"#ff0\"><mi mathcolor=\"#f00\">a</mi><mi>b</mi></mrow>";
-                MathTypeset::Ready(format!("<math>{marked}</math>"))
-            };
+        move |ui, _: &mut Shown| {
+            let renderer =
+                |_: &str, _: MathDisplay| MathTypeset::Ready(format!("<math>{markup}</math>"));
             let _ = MathPreview::new("x").renderer(&renderer).show(ui);
         },
         Shown::default(),
     );
-    rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+    install_theme(&mut harness);
+    harness
+}
+
+// RC-MATH-PREVIEW-1.7: on a named ground, a color named inside it stays, and only the rest takes
+// the ink that reads there.
+#[test]
+fn a_color_named_on_a_ground_stays() {
+    let mut harness =
+        typeset("<mrow mathbackground=\"#ff0\"><mi mathcolor=\"#f00\">a</mi><mi>b</mi></mrow>");
     harness.ctx.set_theme(egui::Theme::Dark);
     harness.run_steps(3);
     let dark = rusty_components::Theme::of_ctx(&harness.ctx).canvas();
@@ -658,18 +662,7 @@ fn the_source_is_set_as_code() {
 // RC-MATH-PREVIEW-1.7: `mathbackground` fills the part it stands on, behind its letters.
 #[test]
 fn a_formulas_ground_is_filled() {
-    let mut harness = Harness::new_ui_state(
-        |ui, _: &mut Shown| {
-            let renderer = |_: &str, _: MathDisplay| {
-                MathTypeset::Ready(
-                    "<math><mi>a</mi><mi mathbackground=\"#ff0\">b</mi></math>".to_owned(),
-                )
-            };
-            let _ = MathPreview::new("x").renderer(&renderer).show(ui);
-        },
-        Shown::default(),
-    );
-    install_theme(&mut harness);
+    let mut harness = typeset("<mi>a</mi><mi mathbackground=\"#ff0\">b</mi>");
     harness.run_steps(3);
     let grounds = crate::drawing::fills_in(&harness, egui::Color32::YELLOW);
     let letter = |name: &str| crate::drawing::painted_text(&harness, name).rect;

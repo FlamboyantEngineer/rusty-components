@@ -1,7 +1,8 @@
 //! One link policy for every widget that opens links (RC-LINK-2): the links the host follows
 //! itself are reported and never opened, the others open as before.
 
-use egui::{OutputCommand, accesskit::Role};
+use super::support::opened_so_far;
+use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Chat, ChatMessageData, ChatPart, ChatParticipant, ChatTextFormat, ChatTextPart, CommentAuthor,
@@ -24,18 +25,8 @@ impl Seen {
     fn record(&mut self, ui: &egui::Ui, clicked: Option<String>) {
         self.clicked.extend(clicked);
         self.followed.extend(host_link_followed(ui.ctx()));
-        self.opened.extend(ui.ctx().output(|output| {
-            output
-                .commands
-                .iter()
-                .filter_map(|command| match command {
-                    OutputCommand::OpenUrl(open) => Some(open.url.clone()),
-                    OutputCommand::CopyText(_)
-                    | OutputCommand::TextSelectionSettled(_)
-                    | OutputCommand::CopyImage(_) => None,
-                })
-                .collect::<Vec<_>>()
-        }));
+        self.opened
+            .extend(opened_so_far(ui).into_iter().map(|(url, _)| url));
     }
 }
 

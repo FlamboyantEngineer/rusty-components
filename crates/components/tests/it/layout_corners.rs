@@ -15,7 +15,7 @@ use rusty_components::{
     Section, SectionHeader, SplitTabs, SplitTabsNode, SplitView, Tabs, ToolbarRow,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, hold, primary};
 
 /// Where the text `words` shows this frame, cut by its clip rectangle; `None` where it is not
 /// painted or wholly cut away.
@@ -318,16 +318,7 @@ fn a_held_enter_toggles_a_pane_once() {
     harness.get_by_role(Role::Splitter).focus();
     harness.run();
     harness.state_mut().clear();
-    for repeat in [false, true, true, true, true] {
-        harness.event(Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat,
-            modifiers: Modifiers::NONE,
-        });
-        harness.run_steps(1);
-    }
+    hold(&mut harness, Modifiers::NONE, Key::Enter, |_| ());
     assert_eq!(*harness.state(), [true; 5]);
 }
 

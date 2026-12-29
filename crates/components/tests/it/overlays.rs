@@ -9,10 +9,11 @@ use egui_kittest::{
 use rusty_components::{
     Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
     DialogActionKind, DialogSize, Disclosure, Drawer, HoverCard, LeaveCheck, LeaveDecision,
-    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastOptions, ToastQueue,
-    ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastKey, ToastOptions,
+    ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
+use super::drawing::assert_painted;
 use super::support::{Drive as _, focused_label, names_of, primary};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
@@ -114,24 +115,17 @@ fn accordion(ui: &mut egui::Ui, multiple: bool) {
         });
 }
 
-// RC-DISCLOSURE-3.1: one disclosure of an accordion is expanded at a time by default.
+// RC-DISCLOSURE-3.1, RC-DISCLOSURE-3.2: one disclosure of an accordion is expanded at a time by
+// default; with several allowed, they stay expanded together.
 #[test]
-fn accordion_expands_one_at_a_time() {
-    let mut harness = harness((), |ui, ()| accordion(ui, false));
-    harness.click(Role::Button, "First").run();
-    harness.click(Role::Button, "Second").run();
-    assert!(!harness.shows_label("First answer"));
-    assert!(harness.shows_label("Second answer"));
-}
-
-// RC-DISCLOSURE-3.2: with several allowed, they stay expanded together.
-#[test]
-fn accordion_allows_several() {
-    let mut harness = harness((), |ui, ()| accordion(ui, true));
-    harness.click(Role::Button, "First").run();
-    harness.click(Role::Button, "Second").run();
-    assert!(harness.shows_label("First answer"));
-    assert!(harness.shows_label("Second answer"));
+fn an_accordion_expands_one_or_several() {
+    for several in [false, true] {
+        let mut harness = harness((), move |ui, ()| accordion(ui, several));
+        harness.click(Role::Button, "First").run();
+        harness.click(Role::Button, "Second").run();
+        assert_eq!(harness.shows_label("First answer"), several);
+        assert!(harness.shows_label("Second answer"));
+    }
 }
 
 // RC-DISCLOSURE-4.2: arrows move between the triggers, wrapping; Home and End go to the ends.
@@ -617,10 +611,7 @@ fn toast_ids_replace_and_update_changes() {
 fn dismiss_closes_a_toast() {
     let queue = ToastQueue::new();
     let key = queue.add(ToastContent::new("Saved"), ToastOptions::default());
-    let shown = queue.clone();
-    let mut harness = harness(Vec::new(), move |ui, dismissed| {
-        dismissed.extend(ToastRegion::new(&shown).show(ui.ctx()).dismissed);
-    });
+    let mut harness = toasts(&queue);
     harness.click(Role::Button, "Dismiss").run();
     assert_eq!(*harness.state(), [key]);
     assert!(queue.toasts().iter().all(|(open, _)| *open != key));
@@ -631,28 +622,10 @@ fn dismiss_closes_a_toast() {
 // the context twice (the drag delta was read inside `data_mut`), so the first drag hung.
 #[test]
 fn swiping_a_toast_springs_back_then_dismisses() {
-    let queue = ToastQueue::new();
-    let key = queue.add(
-        ToastContent::new("Saved"),
-        ToastOptions::default().timeout(0),
-    );
-    let shown = queue.clone();
-    let mut harness = Harness::builder()
-        .with_size(vec2(900.0, 700.0))
-        .build_ui_state(
-            move |ui, dismissed: &mut Vec<_>| {
-                dismissed.extend(ToastRegion::new(&shown).show(ui.ctx()).dismissed);
-            },
-            Vec::new(),
-        );
-    harness.run_steps(PASSES);
+    let (queue, key) = saved_toast();
+    let mut harness = toasts(&queue);
     let title = harness.rect_of(Role::Status, "Saved");
-    // The card's start padding, left of its glyph: no button or selectable text there.
-    let grab = |harness: &Harness<'_, Vec<_>>| {
-        let title = harness.rect_of(Role::Status, "Saved");
-        Pos2::new(900.0 - 16.0 - 400.0 + 4.0, title.center().y)
-    };
-    let start = grab(&harness);
+    let start = toast_grip(&harness);
 
     swipe(&mut harness, start, 30.0);
     assert!(harness.state().is_empty(), "released short, it is kept");
@@ -663,7 +636,7 @@ fn swiping_a_toast_springs_back_then_dismisses() {
         "released short, it springs back"
     );
 
-    let again = grab(&harness);
+    let again = toast_grip(&harness);
     swipe(&mut harness, again, 80.0);
     assert_eq!(
         *harness.state(),
@@ -671,6 +644,30 @@ fn swiping_a_toast_springs_back_then_dismisses() {
         "swiped far enough, it is dismissed"
     );
     assert!(queue.toasts().iter().all(|(open, _)| *open != key));
+}
+
+/// Shows `queue` and notes the toasts dismissed.
+fn toasts(queue: &ToastQueue) -> Harness<'static, Vec<ToastKey>> {
+    let queue = queue.clone();
+    harness(Vec::new(), move |ui, dismissed| {
+        dismissed.extend(ToastRegion::new(&queue).show(ui.ctx()).dismissed);
+    })
+}
+
+/// A toast named "Saved" that stays, in its queue.
+fn saved_toast() -> (ToastQueue, ToastKey) {
+    let queue = ToastQueue::new();
+    let key = queue.add(
+        ToastContent::new("Saved"),
+        ToastOptions::default().timeout(0),
+    );
+    (queue, key)
+}
+
+/// The start padding of the toast's card, left of its glyph: no button or selectable text there.
+fn toast_grip<S>(harness: &Harness<'_, S>) -> Pos2 {
+    let title = harness.rect_of(Role::Status, "Saved");
+    Pos2::new(harness.ctx.content_rect().right() - 412.0, title.center().y)
 }
 
 /// Presses at `from`, drags `distance` toward the end in four moves, and releases.
@@ -947,22 +944,12 @@ fn a_drawer_closed_during_a_swipe_opens_in_place() {
 fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
     super::drags::assert_only_the_primary_button_drags(
         "toast",
-        || {
-            let queue = ToastQueue::new();
-            queue.add(
-                ToastContent::new("Saved"),
-                ToastOptions::default().timeout(0),
-            );
-            spinning(0_usize, move |ui, dismissed| {
-                *dismissed += ToastRegion::new(&queue).show(ui.ctx()).dismissed.len();
-            })
-        },
+        || toasts(&saved_toast().0),
         |harness| {
-            let title = harness.rect_of(Role::Status, "Saved");
-            let from = Pos2::new(900.0 - 16.0 - 400.0 + 4.0, title.center().y);
+            let from = toast_grip(harness);
             (from, from + vec2(120.0, 0.0))
         },
-        |harness| harness.state().to_string(),
+        |harness| harness.state().len().to_string(),
     );
     super::drags::assert_only_the_primary_button_drags(
         "drawer",
@@ -1525,24 +1512,6 @@ fn danger_makes_the_action_destructive() {
     assert_eq!(info.map(|(fill, _)| fill), Some(theme.accent()));
 }
 
-/// Where `text` is painted in the last pass.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn text_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.text() == text => {
-                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
-            }
-            _ => None,
-        })
-}
-
 // RC-DISCLOSURE-1.4: the indicator sits before the title by default, so the title starts after
 // it, or at the row's end, so the title starts at the trigger's padding.
 #[test]
@@ -1560,11 +1529,10 @@ fn disclosure_indicator_sits_at_the_start_or_the_end() {
                 });
         });
         let trigger = harness.rect_of(Role::Button, "Details");
-        let title = text_at(&harness, "Details");
-        let left = title.map(|title| title.left() - trigger.left());
+        let left = assert_painted(&harness, "Details").left() - trigger.left();
         assert!(
-            left.is_some_and(|left| (left - inset).abs() < 1.0),
-            "{position:?}: the title starts {left:?} px into the trigger"
+            (left - inset).abs() < 1.0,
+            "{position:?}: the title starts {left} px into the trigger"
         );
     }
 }
@@ -1779,7 +1747,7 @@ fn flush_popover_drops_the_body_padding() {
 }
 
 /// The spotlight's ring: a 4 px stroke in the accent ink, as painted.
-fn spotlight_ring<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
+pub(super) fn spotlight_ring<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
     let ink = rusty_components::Theme::of_ctx(&harness.ctx).accent_ink();
     harness.output().shapes.iter().find_map(|clipped| {
         if let egui::Shape::Rect(rect) = &clipped.shape
@@ -1846,10 +1814,9 @@ fn tour_steps_place_against_their_target() {
     let below = one_step(TourStep::new("Below", "Under the box.").target(TourTarget::Rect(SPOT)));
     assert!(next(&below).top() > SPOT.bottom(), "{:?}", next(&below));
     let centred = one_step(TourStep::new("Centred", "Nowhere in particular."));
-    let content = text_at(&centred, "Nowhere in particular.");
+    let content = assert_painted(&centred, "Nowhere in particular.");
     assert!(
-        content.is_some_and(|rect| (rect.center().x - 450.0).abs() < 160.0
-            && (rect.center().y - 350.0).abs() < 120.0),
+        (content.center().x - 450.0).abs() < 160.0 && (content.center().y - 350.0).abs() < 120.0,
         "{content:?}"
     );
 }
@@ -1924,7 +1891,7 @@ fn loading_card_defaults_and_hint() {
     let _ = harness.get_by_role_and_label(Role::Status, "Loading");
     let frame = raised_frame(&harness).unwrap_or(egui::Rect::NOTHING);
     assert!((frame.width() - 400.0).abs() < 0.5, "{frame:?}");
-    let title = text_at(&harness, "Loading").unwrap_or(egui::Rect::NOTHING);
+    let title = assert_painted(&harness, "Loading");
     assert!(
         // The 16 px padding inside the 1 px border; the title's line sits within its row.
         (title.left() - frame.left() - 17.0).abs() < 0.5 && title.top() - frame.top() >= 17.0,
@@ -2055,18 +2022,8 @@ fn control_enter_in_a_dialog_leaves_the_focused_control_alone() {
 #[test]
 fn escape_gives_up_a_toasts_swipe() {
     for (escape, dismissed) in [(false, 1), (true, 0)] {
-        let queue = ToastQueue::new();
-        queue.add(
-            ToastContent::new("Saved"),
-            ToastOptions::default().timeout(0),
-        );
-        let mut harness = harness(0, move |ui, count: &mut usize| {
-            *count += ToastRegion::new(&queue).show(ui.ctx()).dismissed.len();
-        });
-        harness.run_steps(PASSES);
-        let title = harness.rect_of(Role::Status, "Saved");
-        // The card's start padding, left of its glyph: no button or selectable text there.
-        let from = Pos2::new(harness.ctx.content_rect().right() - 412.0, title.center().y);
+        let mut harness = toasts(&saved_toast().0);
+        let from = toast_grip(&harness);
         let to = from + vec2(80.0, 0.0);
         for event in [
             Event::PointerMoved(from),
@@ -2082,7 +2039,7 @@ fn escape_gives_up_a_toasts_swipe() {
         }
         harness.event(primary(to, false));
         harness.run_steps(PASSES);
-        assert_eq!(*harness.state(), dismissed, "escape: {escape}");
+        assert_eq!(harness.state().len(), dismissed, "escape: {escape}");
     }
 }
 
@@ -2276,7 +2233,7 @@ fn a_dialogs_tone_draws_its_glyph() {
             let _ = dialog.show(ui.ctx(), open, |ui, _| ui.label("Body"));
         });
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-        let title = text_at(&harness, "Move the files?").expect("the title is painted");
+        let title = assert_painted(&harness, "Move the files?");
         if tone == Tone::Neutral {
             plain = title.left();
         }

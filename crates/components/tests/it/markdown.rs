@@ -11,7 +11,7 @@ use rusty_components::{
     list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 
-use super::support::{Drive as _, copied_texts, drag, primary};
+use super::support::{Drive as _, copied_texts, drag, opened_links, opened_so_far, primary};
 
 fn text(value: &str) -> MarkdownInline {
     MarkdownInline::Text(value.to_owned())
@@ -274,12 +274,7 @@ fn rc_markdown_2_2_prefixes_heading_ids() {
                     .into_iter()
                     .map(|heading| heading.id)
                     .collect();
-                state.1 += ui.output(|output| {
-                    let opens = |command: &&egui::OutputCommand| {
-                        matches!(command, egui::OutputCommand::OpenUrl(_))
-                    };
-                    output.commands.iter().filter(opens).count()
-                });
+                state.1 += opened_so_far(ui).len();
             },
             (Vec::new(), 0),
         );
@@ -387,24 +382,18 @@ fn rc_markdown_2_17_tab_reaches_links_out_of_view() {
 }
 
 /// Clicks the only link of `source`: the reported destination and what the platform opens.
-fn follow(source: &'static str) -> (Option<String>, Option<egui::OpenUrl>) {
+fn follow(source: &'static str) -> (Option<String>, Vec<(String, bool)>) {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(500.0, 300.0))
         .build_ui_state(
-            move |ui, state: &mut (Option<String>, Option<egui::OpenUrl>)| {
+            move |ui, state: &mut (Option<String>, Vec<(String, bool)>)| {
                 let shown = Markdown::new("doc", source).show(ui);
                 if shown.clicked_link.is_some() {
                     state.0 = shown.clicked_link;
                 }
-                ui.output(|output| {
-                    for command in &output.commands {
-                        if let egui::OutputCommand::OpenUrl(open) = command {
-                            state.1 = Some(open.clone());
-                        }
-                    }
-                });
+                state.1.extend(opened_so_far(ui));
             },
-            (None, None),
+            (None, Vec::new()),
         );
     harness.run();
     harness.click(Role::Link, "Report").run();
@@ -429,7 +418,7 @@ fn rc_markdown_2_3_never_opens_files_or_shares() {
     ] {
         let (clicked, opened) = follow(source);
         assert_eq!(clicked.as_deref(), Some(href));
-        assert_eq!(opened, None, "{href}");
+        assert_eq!(opened, [], "{href}");
     }
 }
 
@@ -442,7 +431,7 @@ fn rc_markdown_2_3_other_sites_open_in_a_new_tab() {
         "[Report](https:example.com)",
     ] {
         let (_, opened) = follow(source);
-        assert!(opened.is_some_and(|open| open.new_tab), "{source}");
+        assert!(matches!(opened[..], [(_, true)]), "{source}");
     }
 }
 
@@ -683,13 +672,7 @@ fn a_held_enter_follows_a_link_in_text_once() {
             modifiers: egui::Modifiers::NONE,
         });
         harness.step();
-        opened += harness
-            .output()
-            .platform_output
-            .commands
-            .iter()
-            .filter(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
-            .count();
+        opened += opened_links(&harness).len();
     }
     assert_eq!(opened, 2);
 }

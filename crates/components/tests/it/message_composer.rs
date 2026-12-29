@@ -15,7 +15,7 @@ use rusty_components::{
 
 use rusty_theme::Theme;
 
-use super::support::Drive as _;
+use super::support::{Drive as _, assert_no_focus_frame, key_held, key_up};
 
 #[derive(Default)]
 struct Host {
@@ -552,15 +552,8 @@ fn typing_after_a_choice_follows_the_pill() {
     harness.run_steps(2);
     type_message(&mut harness, "Ask @be");
     harness.run_steps(2);
-    for pressed in [true, false] {
-        harness.event(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        });
-    }
+    harness.event(key_held(Key::Enter, Modifiers::NONE, 0));
+    harness.event(key_up(Key::Enter, Modifiers::NONE));
     harness.event(egui::Event::Text("now".to_owned()));
     harness.run_steps(3);
     assert_eq!(harness.state().draft.text, "Ask @Ben Okafor now");
@@ -972,13 +965,7 @@ fn host_controls_read_compact_and_enabled() {
 /// Holds Enter for `repeats` more key events, a frame each, after a first press.
 fn hold_enter(harness: &mut Harness<'_, Host>, modifiers: Modifiers, repeats: usize) {
     for step in 0..=repeats {
-        harness.event(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: step > 0,
-            modifiers,
-        });
+        harness.event(key_held(Key::Enter, modifiers, step));
         harness.run_steps(2);
     }
 }
@@ -996,13 +983,7 @@ fn a_held_enter_never_sends_after_a_completion() {
     hold_enter(&mut harness, Modifiers::NONE, 4);
     assert_eq!(harness.state().draft.text, "Hi @Ana Lopez ");
     assert_eq!(harness.state().sent, Vec::<String>::new());
-    harness.event(egui::Event::Key {
-        key: Key::Enter,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(key_up(Key::Enter, Modifiers::NONE));
     hold_enter(&mut harness, Modifiers::NONE, 0);
     assert_eq!(harness.state().sent, ["Hi @Ana Lopez "]);
 }
@@ -1556,27 +1537,5 @@ fn a_narrow_row_is_compact_from_the_first_frame() {
 fn rc_message_composer_1_1_no_focus_frame() {
     let mut harness = harness(host());
     type_message(&mut harness, "Hello");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .is_focused()
-    );
-    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let input = harness.rect_of(Role::MultilineTextInput, "Message");
-    let frames: Vec<_> = crate::drawing::painted_rects(&harness.output().shapes)
-        .into_iter()
-        .filter(|frame| frame.rect.contains_rect(input) && frame.stroke.width > 0.0)
-        .collect();
-    assert!(
-        frames
-            .iter()
-            .any(|frame| frame.stroke.color == theme.tokens.field_border.color()),
-        "the rest border: {frames:?}"
-    );
-    assert!(
-        frames
-            .iter()
-            .all(|frame| frame.stroke.color != theme.focus()),
-        "no focus color or ring: {frames:?}"
-    );
+    assert_no_focus_frame(&harness, "Message");
 }

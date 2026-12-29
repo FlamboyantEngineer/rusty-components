@@ -274,29 +274,35 @@ fn removes_and_restores_a_file() {
     assert!(!harness.shows(Role::Group, "Removed files"));
 }
 
-/// RC-FILE-FIELD-1.2: a single-file field takes one file and reads `Add a file`.
+/// RC-FILE-FIELD-1.2: a single-file field takes one file and reads `Add a file`; one that holds its
+/// file takes no other.
 #[test]
 fn a_single_file_field_takes_one_file() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut FieldState| {
-            let response = FileField::new("Photo", &mut state.value)
-                .offer(std::mem::take(&mut state.offer))
-                .show(ui);
-            state
-                .selected
-                .extend(response.selected.iter().map(|file| file.name.clone()));
-        },
-        FieldState {
-            offer: vec![
-                OfferedFile::new("one.png", "image/png", 10),
-                OfferedFile::new("two.png", "image/png", 10),
-            ],
-            ..FieldState::default()
-        },
+    let photo = |value: Vec<FileFieldItem>| {
+        let offer = ["one.png", "two.png"].map(|name| OfferedFile::new(name, "image/png", 10));
+        let mut harness = Harness::new_ui_state(
+            |ui, state: &mut FieldState| {
+                let field = FileField::new("Photo", &mut state.value);
+                let response = field.offer(std::mem::take(&mut state.offer)).show(ui);
+                let names = response.selected.iter().map(|file| file.name.clone());
+                state.selected.extend(names);
+            },
+            FieldState {
+                value,
+                offer: offer.into(),
+                ..FieldState::default()
+            },
+        );
+        harness.run();
+        harness
+    };
+    let empty = photo(Vec::new());
+    assert_eq!(empty.state().selected, ["one.png"]);
+    empty.get_by_role_and_label(Role::Button, "Photo Add a file");
+    assert_eq!(
+        photo(vec![stored("kept")]).state().selected,
+        Vec::<String>::new()
     );
-    harness.run();
-    assert_eq!(harness.state().selected, ["one.png"]);
-    harness.get_by_role_and_label(Role::Button, "Photo Add a file");
 }
 
 #[derive(Default)]
@@ -320,26 +326,34 @@ impl Drops {
     }
 }
 
-/// RC-FILE-UPLOAD-2.1, RC-FILE-UPLOAD-2.4: a dropped document passes by the type of its
-/// extension; one whose extension says nothing passes by the type its drag told.
-#[test]
-fn a_drop_zone_takes_documents_by_their_type() {
+/// A drop zone set up by `configure`, the pointer over it.
+fn drop_zone(
+    configure: impl Fn(FileUpload<'_>) -> FileUpload<'_> + 'static,
+) -> Harness<'static, Drops> {
     let mut harness = Harness::new_ui_state(
-        |ui, state: &mut Drops| {
-            let response = FileUpload::new("Upload")
-                .variant(FileUploadVariant::Dropzone)
-                .allows_multiple(true)
-                .accepted_file_types(&[
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    "model/*",
-                ])
-                .show(ui);
-            state.take(response);
+        move |ui, drops: &mut Drops| {
+            let zone = FileUpload::new("Upload").variant(FileUploadVariant::Dropzone);
+            let response = configure(zone).show(ui);
+            assert_eq!(response.read_failure, None);
+            drops.take(response);
         },
         Drops::default(),
     );
     harness.get_by_label("Browse").hover();
     harness.run();
+    harness
+}
+
+/// RC-FILE-UPLOAD-2.1, RC-FILE-UPLOAD-2.4: a dropped document passes by the type of its
+/// extension; one whose extension says nothing passes by the type its drag told.
+#[test]
+fn a_drop_zone_takes_documents_by_their_type() {
+    let mut harness = drop_zone(|zone| {
+        zone.allows_multiple(true).accepted_file_types(&[
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "model/*",
+        ])
+    });
     drop_file(&mut harness, "/tmp/report.docx");
     harness.input_mut().hovered_files.push(egui::HoveredFile {
         mime: "model/part".to_owned(),
@@ -397,19 +411,7 @@ fn a_form_waits_for_a_running_upload() {
 /// size limits, says so, and comes with egui's handle to read it.
 #[test]
 fn a_dropped_file_of_unknown_size_is_not_refused_for_it() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut Drops| {
-            let response = FileUpload::new("Upload")
-                .variant(FileUploadVariant::Dropzone)
-                .min_size(1)
-                .max_size(10)
-                .show(ui);
-            state.take(response);
-        },
-        Drops::default(),
-    );
-    harness.get_by_label("Browse").hover();
-    harness.run();
+    let mut harness = drop_zone(|zone| zone.min_size(1).max_size(10));
     drop_file(&mut harness, "/nowhere/unread.txt");
     let state = harness.state();
     assert_eq!(state.refused, []);
@@ -438,19 +440,7 @@ fn a_dropped_folder_passes_over_links_it_cannot_follow() {
     symlink(&folder, folder.join("inner/up")).unwrap();
     symlink(&outside, folder.join("elsewhere")).unwrap();
     symlink(folder.join("a.png"), folder.join("same.png")).unwrap();
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut Drops| {
-            let response = FileUpload::new("Upload")
-                .variant(FileUploadVariant::Dropzone)
-                .accept_directory(true)
-                .show(ui);
-            assert_eq!(response.read_failure, None);
-            state.take(response);
-        },
-        Drops::default(),
-    );
-    harness.get_by_label("Browse").hover();
-    harness.run();
+    let mut harness = drop_zone(|zone| zone.accept_directory(true));
     drop_file(&mut harness, &folder.to_string_lossy());
     assert_eq!(harness.state().names(), ["a.png", "b.png", "same.png"]);
     std::fs::remove_dir_all(&root).unwrap();
@@ -1385,25 +1375,4 @@ fn a_removed_row_keeps_its_commands_at_its_end() {
         harness.press(egui::Key::Tab).run();
         assert!(harness.has_focus(Role::Button, &format!("Restore {id}.pdf")));
     }
-}
-
-// RC-FILE-FIELD-1.2: a single-file field that holds its file takes no other.
-#[test]
-fn a_full_single_file_field_takes_no_more() {
-    let mut harness = Harness::new_ui_state(
-        |ui, state: &mut FieldState| {
-            let response = FileField::new("Photo", &mut state.value)
-                .offer(std::mem::take(&mut state.offer))
-                .show(ui);
-            let names = response.selected.iter().map(|file| file.name.clone());
-            state.selected.extend(names);
-        },
-        FieldState {
-            value: vec![stored("kept")],
-            offer: vec![OfferedFile::new("one.png", "image/png", 10)],
-            ..FieldState::default()
-        },
-    );
-    harness.run();
-    assert_eq!(harness.state().selected, Vec::<String>::new());
 }

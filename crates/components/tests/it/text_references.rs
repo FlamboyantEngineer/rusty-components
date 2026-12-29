@@ -1,6 +1,7 @@
 //! References where hosts put them: in Markdown table cells and in comments, and text selected
 //! across their chips (RC-MARKDOWN-2.19, RC-MARKDOWN-2.20, RC-COMMENT-THREAD-3.9).
 
+use super::support::copied_texts;
 use egui::{Event, OutputCommand, PointerButton, accesskit::Role, pos2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
@@ -182,18 +183,7 @@ fn a_selection_across_a_chip_copies_the_whole_text() {
     harness.event(Event::Copy);
     harness.step();
     // The selection copies at the end of the pass, after the widgets drew.
-    let copied: Vec<String> = harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            OutputCommand::CopyText(text) => Some(text.clone()),
-            OutputCommand::OpenUrl(_)
-            | OutputCommand::TextSelectionSettled(_)
-            | OutputCommand::CopyImage(_) => None,
-        })
-        .collect();
+    let copied = copied_texts(&harness);
     assert_eq!(copied.len(), 1, "{copied:?}");
     // The chip copies as it reads, its label and name; its padding is no-break space.
     let copied: String = copied

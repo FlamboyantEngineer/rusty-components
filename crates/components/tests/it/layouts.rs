@@ -12,7 +12,7 @@ use rusty_components::{
 };
 
 use super::drawing::fills_in;
-use super::support::Drive as _;
+use super::support::{Drive as _, drag};
 
 /// Asserts two lengths match to a hundredth of a pixel.
 fn expect_near(actual: f32, expected: f32) {
@@ -87,13 +87,7 @@ fn resize_handle_follows_a_drag() {
         200.0,
     );
     let center = harness.rect_of_label("Resize the box").center();
-    harness.hover_at(center);
-    harness.drag_at(center);
-    harness.run();
-    harness.hover_at(center + vec2(30.0, 0.0));
-    harness.run();
-    harness.drop_at(center + vec2(30.0, 0.0));
-    harness.run();
+    drag(&mut harness, center, center + vec2(30.0, 0.0), 1);
     expect_near(*harness.state(), 230.0);
 }
 
@@ -276,13 +270,7 @@ fn dock_panel_drag_on_the_rail_expands_it() {
         );
     harness.run();
     let handle = harness.rect_of_label("Resize Details").center();
-    harness.hover_at(handle);
-    harness.drag_at(handle);
-    harness.run();
-    harness.hover_at(handle + vec2(40.0, 0.0));
-    harness.run();
-    harness.drop_at(handle + vec2(40.0, 0.0));
-    harness.run();
+    drag(&mut harness, handle, handle + vec2(40.0, 0.0), 1);
     let state = harness
         .state()
         .state
@@ -1212,13 +1200,7 @@ fn a_reversed_handle_sizes_the_pane_after_it_in_percent() {
     harness.run();
     harness.press(Key::ArrowLeft).run();
     expect_near(*harness.state(), 45.0);
-    harness.hover_at(center);
-    harness.drag_at(center);
-    harness.run();
-    harness.hover_at(center + vec2(20.0, 0.0));
-    harness.run();
-    harness.drop_at(center + vec2(20.0, 0.0));
-    harness.run();
+    drag(&mut harness, center, center + vec2(20.0, 0.0), 1);
     expect_near(*harness.state(), 40.0);
 }
 
@@ -1242,13 +1224,7 @@ fn a_collapsed_panel_that_does_not_resize_ignores_a_drag() {
         );
     harness.run();
     let handle = harness.rect_of_label("Resize Details").center();
-    harness.hover_at(handle);
-    harness.drag_at(handle);
-    harness.run();
-    harness.hover_at(handle + vec2(40.0, 0.0));
-    harness.run();
-    harness.drop_at(handle + vec2(40.0, 0.0));
-    harness.run();
+    drag(&mut harness, handle, handle + vec2(40.0, 0.0), 1);
     let expanded = harness.state().state.as_ref().map(|state| state.expanded);
     assert_eq!(expanded, Some(false));
 }

@@ -11,8 +11,7 @@ use rusty_components::{
     MessageReferenceVariant, MessageToken, TokenKind,
 };
 
-use super::message_reference::opened_urls;
-use super::support::{Drive as _, button_event, names_of, primary};
+use super::support::{Drive as _, button_event, names_of, opened_so_far, primary};
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
 
@@ -82,7 +81,7 @@ fn harness(width: f32, name: &str, format: Option<ChatTextFormat>) -> Harness<'s
                         .show(ui);
                     state.clicked.extend(shown.clicked_link);
                 }
-                state.urls.extend(opened_urls(ui));
+                state.urls.extend(opened_so_far(ui));
             },
             State {
                 name: name.to_owned(),

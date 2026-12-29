@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use rusty_components::{Button, InlineEdit, SelectionMode, Tag, TagGroup, TagsInput};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, key_held, key_up};
 
 /// A host of one inline edit that saves at once, or later while `slow`.
 #[derive(Default)]
@@ -714,26 +714,16 @@ fn the_pencil_fades_in_and_out() {
     );
 }
 
-/// Presses `key` as its first event, or as one that a held key repeats.
-fn press_or_hold(harness: &mut Harness<'_, Tags>, key: Key, repeat: bool) {
-    harness.event(Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat,
-        modifiers: Modifiers::NONE,
-    });
-    harness.run();
+/// Holds `key` from step `from` on for `frames` passes.
+fn hold_key(harness: &mut Harness<'_, Tags>, key: Key, frames: usize) {
+    for step in 0..frames {
+        harness.event(key_held(key, Modifiers::NONE, step));
+        harness.run();
+    }
 }
 
 fn release(harness: &mut Harness<'_, Tags>, key: Key) {
-    harness.event(Event::Key {
-        key,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(key_up(key, Modifiers::NONE));
     harness.run();
 }
 
@@ -746,21 +736,15 @@ fn a_held_backspace_removes_no_tag() {
     field.focus();
     field.type_text("ab");
     harness.run();
-    press_or_hold(&mut harness, Key::Backspace, false);
-    for _ in 0..6 {
-        press_or_hold(&mut harness, Key::Backspace, true);
-    }
+    hold_key(&mut harness, Key::Backspace, 7);
     assert_eq!(input(&harness), "");
     assert_eq!(harness.state().value, ["one", "two", "three"]);
     assert!(harness.has_focus(Role::TextInput, "Labels"));
     release(&mut harness, Key::Backspace);
-    press_or_hold(&mut harness, Key::Backspace, false);
-    for _ in 0..3 {
-        press_or_hold(&mut harness, Key::Backspace, true);
-    }
+    hold_key(&mut harness, Key::Backspace, 4);
     assert_eq!(harness.state().value, ["one", "two", "three"]);
     release(&mut harness, Key::Backspace);
-    press_or_hold(&mut harness, Key::Backspace, false);
+    harness.press(Key::Backspace).run();
     assert_eq!(harness.state().value, ["one", "two"]);
 }
 
@@ -773,7 +757,7 @@ fn a_split_keeps_the_caret_before_the_rest() {
     harness.event(Event::Text("foobar".to_owned()));
     harness.run();
     for _ in 0..3 {
-        press_or_hold(&mut harness, Key::ArrowLeft, false);
+        harness.press(Key::ArrowLeft).run();
     }
     harness.event(Event::Text(",".to_owned()));
     harness.run();
@@ -786,7 +770,7 @@ fn a_split_keeps_the_caret_before_the_rest() {
     harness.focus(Role::TextInput, "Labels").run();
     harness.event(Event::Text("b".to_owned()));
     harness.run();
-    press_or_hold(&mut harness, Key::Home, false);
+    harness.press(Key::Home).run();
     harness.event(Event::Paste("a,".to_owned()));
     harness.run();
     assert_eq!(input(&harness), "a");

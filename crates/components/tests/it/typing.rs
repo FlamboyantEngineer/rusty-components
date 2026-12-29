@@ -11,7 +11,7 @@ use rusty_components::{
 #[cfg(feature = "rich-text")]
 use rusty_components::{RichTextDocument, RichTextEditor};
 
-use super::support::{Drive as _, calendar_button, key_event, preedit};
+use super::support::{Drive as _, calendar_button, key_event, key_up, preedit};
 
 /// What two fields of one kind hold and reported.
 #[derive(Default)]
@@ -205,13 +205,7 @@ fn press(key: Key) -> Event {
 }
 
 fn release(key: Key) -> Event {
-    Event::Key {
-        key,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }
+    key_up(key, Modifiers::NONE)
 }
 
 fn focus_text<S>(harness: &mut Harness<'_, S>) {

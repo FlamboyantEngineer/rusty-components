@@ -13,7 +13,7 @@ use rusty_components::{
     Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
-use super::support::{Drive as _, focused_label, press_at, primary, wheel_event};
+use super::support::{Drive as _, focused_label, opened_links, press_at, primary, wheel_event};
 
 fn trail() -> Vec<Crumb> {
     vec![
@@ -94,26 +94,6 @@ fn two_breadcrumbs_in_one_place_keep_apart() {
     assert_eq!(harness.state(), &vec![0, 1]);
 }
 
-// RC-BREADCRUMB-1.7: a narrow menu trail keeps the first and current crumbs and lists the
-// hidden ones in a menu named by their count.
-#[test]
-fn breadcrumb_menu_keeps_first_and_current() {
-    let mut harness = Harness::builder()
-        .with_size(vec2(260.0, 80.0))
-        .build_ui(|ui| {
-            let _ = Breadcrumb::new(trail())
-                .overflow(BreadcrumbOverflow::Menu)
-                .show(ui);
-        });
-    harness.run();
-    let _ = harness.get_by_label("Home");
-    let _ = harness.get_by_label("Row four");
-    assert!(!harness.shows_label("Garden"));
-    harness.get_by_label_contains("more item").click();
-    harness.run();
-    let _ = harness.get_by_label("Garden");
-}
-
 // RC-BREADCRUMB-1.8: a crumb's menu of nearby places reports the chosen place.
 #[test]
 fn breadcrumb_places_menu_reports_the_place() {
@@ -135,38 +115,6 @@ fn breadcrumb_places_menu_reports_the_place() {
     harness.click_label("Places beside South wall").run();
     harness.click_label("North wall").run();
     assert_eq!(harness.state(), &vec!["north".to_owned()]);
-}
-
-// RC-OVERFLOW-LIST-1.1: a narrow row draws the items that fit and leaves the rest to the
-// indicator.
-#[test]
-fn overflow_list_hides_what_does_not_fit() {
-    let fruit = ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"];
-    let mut harness = Harness::builder()
-        .with_size(vec2(220.0, 60.0))
-        .build_ui_state(
-            |ui, hidden: &mut usize| {
-                let response = OverflowList::new("fruit").show(
-                    ui,
-                    &fruit,
-                    |fruit| *fruit,
-                    |ui, fruit, _| {
-                        ui.add(Badge::new(*fruit));
-                    },
-                    |ui, rest| {
-                        ui.add(Badge::new(format!("+{}", rest.len())));
-                    },
-                );
-                *hidden = response.hidden.len();
-            },
-            0,
-        );
-    harness.run();
-    let hidden = *harness.state();
-    assert!(hidden > 0 && hidden < fruit.len(), "hid {hidden}");
-    let _ = harness.get_by_label(&format!("+{hidden}"));
-    assert!(!harness.shows_label("Fig"));
-    let _ = harness.get_by_label("Apple");
 }
 
 // RC-NAVIGATION-MENU-2.2, RC-NAVIGATION-MENU-2.4: a press opens an item's panel and Escape
@@ -853,8 +801,9 @@ fn cut_crumbs_show_their_whole_label() {
     );
 }
 
-// RC-OVERFLOW-LIST-1.2: collapsing from the start keeps the last items, with the indicator
-// before them; the default keeps the first ones with the indicator after.
+// RC-OVERFLOW-LIST-1.1, RC-OVERFLOW-LIST-1.2: a narrow row draws the items that fit; collapsing
+// from the start keeps the last items, with the indicator before them; the default keeps the first
+// ones with the indicator after.
 #[test]
 fn overflow_list_collapses_from_either_end() {
     let fruit = ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"];
@@ -880,6 +829,7 @@ fn overflow_list_collapses_from_either_end() {
             );
         harness.run();
         let hidden = *harness.state();
+        assert!(hidden > 0 && hidden < fruit.len(), "hid {hidden}");
         let indicator = harness.rect_of_label(&format!("+{hidden}"));
         let shown: Vec<(&str, egui::Rect)> = fruit
             .iter()
@@ -900,6 +850,7 @@ fn overflow_list_collapses_from_either_end() {
             .all(|(_, rect)| rect.left() >= indicator.right())
     );
     let (indicator, shown) = row(rusty_components::CollapseFrom::End);
+    assert!(shown.iter().all(|(name, _)| *name != "Fig"));
     assert_eq!(shown.first().map(|(name, _)| *name), Some("Apple"));
     assert!(
         shown
@@ -1935,9 +1886,10 @@ fn a_pending_action_refuses_its_press_and_its_menu() {
     assert_eq!(harness.state().pressed, Vec::<String>::new());
 }
 
-// RC-BREADCRUMB-1.7: the menu of hidden crumbs reports the one chosen.
+// RC-BREADCRUMB-1.7: a narrow menu trail keeps the first and current crumbs and lists the hidden
+// ones in a menu, which reports the one chosen.
 #[test]
-fn a_hidden_crumb_is_reported_from_the_menu() {
+fn a_narrow_trail_lists_its_hidden_crumbs_in_a_menu() {
     let mut harness = Harness::builder()
         .with_size(vec2(260.0, 80.0))
         .build_ui_state(
@@ -1948,6 +1900,8 @@ fn a_hidden_crumb_is_reported_from_the_menu() {
             Vec::new(),
         );
     harness.run();
+    assert!(harness.shows_label("Home") && harness.shows_label("Row four"));
+    assert!(!harness.shows_label("Garden"));
     harness.get_by_label_contains("more item").click();
     harness.run();
     harness.click_label("Garden").run();
@@ -2205,17 +2159,10 @@ fn a_hidden_crumb_opens_its_address() {
         harness.event(super::support::primary(entry, pressed));
         for _ in 0..3 {
             harness.step();
-            let commands = &harness.output().platform_output.commands;
-            opened.extend(commands.iter().filter_map(|command| {
-                if let egui::OutputCommand::OpenUrl(open) = command {
-                    Some(open.url.clone())
-                } else {
-                    None
-                }
-            }));
+            opened.extend(opened_links(&harness));
         }
     }
-    assert_eq!(opened, ["#garden"]);
+    assert_eq!(opened, [("#garden".to_owned(), false)]);
 }
 
 // RC-NAVIGATION-MENU-2.3: the panel a resting mouse opened stays while the pointer is over it,

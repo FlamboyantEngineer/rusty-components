@@ -219,19 +219,6 @@ fn relative_words() {
     assert_eq!(long.as_deref(), Some("1,406 days ago"));
 }
 
-// RC-RELATIVE-TIME-1.4, RC-RELATIVE-TIME-3.1: the words are read, the absolute date describes
-// them; an unreadable value shows its placeholder.
-#[test]
-fn relative_time_reads_its_words() {
-    let mut harness = Harness::new_ui(|ui| {
-        ui.add(RelativeTime::new("2026-12-14T11:55:00Z", NOON));
-        ui.add(RelativeTime::new("", NOON).placeholder("Never"));
-    });
-    harness.run();
-    harness.get_by_label("5 minutes ago");
-    harness.get_by_label("Never");
-}
-
 // RC-RELATIVE-TIME-1.5, RC-RELATIVE-TIME-3.2: mid-sentence words keep their lower case, an
 // absolute date is never re-cased, and without a tooltip the words stay a plain label.
 #[test]
@@ -952,8 +939,10 @@ fn a_truncated_value_shows_whole_in_a_tooltip() {
     );
 }
 
-// RC-RELATIVE-TIME-3.3: words with an exact date in their tooltip show it by a dotted line, and the
-// keyboard reaches the tooltip; words without one are plain text and no tab stop.
+// RC-RELATIVE-TIME-1.4, RC-RELATIVE-TIME-3.1, RC-RELATIVE-TIME-3.3: the words are read, and an
+// unreadable value shows its placeholder; words with an exact date in their tooltip show it by a
+// dotted line, and the keyboard reaches the tooltip; words without one are plain text and no tab
+// stop.
 #[test]
 fn relative_time_shows_that_it_tells_more() {
     let mut harness = Harness::new_ui(|ui| {
