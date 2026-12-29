@@ -6,9 +6,7 @@
 use std::collections::BTreeMap;
 
 use egui::scroll_area::ScrollBarVisibility as EguiVisibility;
-use egui::{
-    Color32, Id, Key, Mesh, Pos2, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
-};
+use egui::{Color32, Id, Key, Mesh, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use rusty_theme::Theme;
 
 use crate::common::keys::take_exact;
@@ -587,35 +585,18 @@ fn fade(painter: &egui::Painter, rect: Rect, side: Side, depth: f32, shade: Colo
     if depth <= 0.0 {
         return;
     }
-    let (band, from_edge): (Rect, [Pos2; 2]) = match side {
-        Side::Top => (
-            Rect::from_min_size(rect.min, vec2(rect.width(), depth)),
-            [rect.left_top(), rect.right_top()],
-        ),
-        Side::Bottom => (
-            Rect::from_min_max(pos2(rect.left(), rect.bottom() - depth), rect.max),
-            [rect.left_bottom(), rect.right_bottom()],
-        ),
-        Side::Left => (
-            Rect::from_min_size(rect.min, vec2(depth, rect.height())),
-            [rect.left_top(), rect.left_bottom()],
-        ),
-        Side::Right => (
-            Rect::from_min_max(pos2(rect.right() - depth, rect.top()), rect.max),
-            [rect.right_top(), rect.right_bottom()],
-        ),
-    };
-    let inner: [Pos2; 2] = match side {
-        Side::Top => [band.left_bottom(), band.right_bottom()],
-        Side::Bottom => [band.left_top(), band.right_top()],
-        Side::Left => [band.right_top(), band.right_bottom()],
-        Side::Right => [band.left_top(), band.left_bottom()],
+    // The side's two corners, and the way in.
+    let (from, to, inward) = match side {
+        Side::Top => (rect.left_top(), rect.right_top(), vec2(0.0, depth)),
+        Side::Bottom => (rect.left_bottom(), rect.right_bottom(), vec2(0.0, -depth)),
+        Side::Left => (rect.left_top(), rect.left_bottom(), vec2(depth, 0.0)),
+        Side::Right => (rect.right_top(), rect.right_bottom(), vec2(-depth, 0.0)),
     };
     let mut mesh = Mesh::default();
-    mesh.colored_vertex(from_edge[0], shade);
-    mesh.colored_vertex(from_edge[1], shade);
-    mesh.colored_vertex(inner[1], Color32::TRANSPARENT);
-    mesh.colored_vertex(inner[0], Color32::TRANSPARENT);
+    mesh.colored_vertex(from, shade);
+    mesh.colored_vertex(to, shade);
+    mesh.colored_vertex(to + inward, Color32::TRANSPARENT);
+    mesh.colored_vertex(from + inward, Color32::TRANSPARENT);
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(mesh);
@@ -641,9 +622,11 @@ pub fn overview_segments(
         return Vec::new();
     }
     let scale = height / content_height;
-    let mut per_layer: Vec<Vec<Option<(i32, Color32)>>> = Vec::with_capacity(layers.len());
+    // Each pixel's color so far, and how many layers it is mixed from.
+    let mut mixed: Vec<Option<(Color32, f32)>> = vec![None; pixels];
+    let mut column: Vec<Option<(i32, Color32)>> = vec![None; pixels];
     for markers in layers.values() {
-        let mut column: Vec<Option<(i32, Color32)>> = vec![None; pixels];
+        column.fill(None);
         for marker in markers {
             let start = (marker.top * scale).floor().max(0.0);
             // At least two pixels.
@@ -657,25 +640,21 @@ pub fn overview_segments(
                 }
             }
         }
-        per_layer.push(column);
+        for (mixed, marked) in mixed.iter_mut().zip(&column) {
+            if let Some((_, color)) = *marked {
+                // Equal weights: mixing the n-th color in at 1/n keeps every color at 1/n.
+                *mixed = Some(mixed.map_or((color, 1.0), |(so_far, count)| {
+                    let count = count + 1.0;
+                    (Theme::mix(so_far, color, 1.0 / count), count)
+                }));
+            }
+        }
     }
     let mut segments: Vec<((f32, f32), Color32)> = Vec::new();
-    for pixel in 0..pixels {
-        let colors: Vec<Color32> = per_layer
-            .iter()
-            .filter_map(|column| column.get(pixel).copied().flatten().map(|(_, color)| color))
-            .collect();
-        let Some(first) = colors.first().copied() else {
+    for (pixel, mixed) in mixed.into_iter().enumerate() {
+        let Some((color, _)) = mixed else {
             continue;
         };
-        // Equal weights: mixing the n-th color in at 1/n keeps every color at 1/n.
-        let color = colors
-            .iter()
-            .enumerate()
-            .skip(1)
-            .fold(first, |mixed, (index, color)| {
-                Theme::mix(mixed, *color, 1.0 / (index as f32 + 1.0))
-            });
         match segments.last_mut() {
             Some(((_, end), last)) if *last == color && (*end - pixel as f32).abs() < 0.5 => {
                 *end += 1.0;
