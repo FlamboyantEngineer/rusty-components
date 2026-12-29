@@ -4,6 +4,8 @@
 //! with SVG animation elements; here each frame is computed from the same key times, values and
 //! splines, and its masks and clips are cut from the strokes.
 
+use std::sync::LazyLock;
+
 use egui::{Color32, Painter, Pos2, Rect, Ui, Vec2, pos2, vec2};
 
 use super::Glyph;
@@ -284,8 +286,11 @@ fn is_inside(point: Pos2, outline: &[Pos2]) -> bool {
 fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
     // The outline closed back to its start, the spine, for the distance to its edges.
     let edges: Vec<Pos2> = page.iter().chain(page.first()).copied().collect();
+    // A point outside these bounds is neither inside the page nor in its cut.
+    let near = Rect::from_points(page).expand(PAGE_CUT);
     visible_runs(points, &|point| {
-        is_inside(point, page) || distance_to(point, &edges) < PAGE_CUT / 2.0
+        near.contains(point)
+            && (is_inside(point, page) || distance_to(point, &edges) < PAGE_CUT / 2.0)
     })
 }
 
@@ -316,9 +321,16 @@ fn visible_runs(points: &[Pos2], hidden: &dyn Fn(Pos2) -> bool) -> Vec<Vec<Pos2>
     runs.into_iter().filter(|run| run.len() > 1).collect()
 }
 
-fn book(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
-    let page = page_outline(page_angle(t));
-    let width = view.width(STROKE);
+/// The book with its page turned by an angle, on the view box: its lines where the page leaves
+/// them in view, and the page's outline closed back to the spine.
+struct BookPose {
+    lines: Vec<Vec<Pos2>>,
+    page: Vec<Pos2>,
+}
+
+fn book_pose(angle: f32) -> BookPose {
+    let mut page = page_outline(angle);
+    let mut lines = Vec::new();
     for part in Glyph::BookOpen.strokes() {
         for subpath in path::flattened(part.d).iter() {
             let mut points = subpath.points.clone();
@@ -327,18 +339,32 @@ fn book(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
             {
                 points.push(first);
             }
-            for run in behind_page(&points, &page) {
-                draw::polyline(painter, &view.points(&run), false, width, color, true);
-            }
+            lines.extend(behind_page(&points, &page));
         }
     }
     // At the midpoint of a turn the edges nearly double back on themselves. egui limits
     // sharp joins on open strokes only, so close the page explicitly at the spine.
-    let mut outline = view.points(&page);
-    if let Some(&first) = outline.first() {
-        outline.push(first);
+    if let Some(&first) = page.first() {
+        page.push(first);
     }
-    draw::polyline(painter, &outline, false, width, color, true);
+    BookPose { lines, page }
+}
+
+fn book(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
+    // Every read that ended rests in this pose, in every frame.
+    static REST: LazyLock<BookPose> = LazyLock::new(|| book_pose(REST_ANGLE));
+    let angle = page_angle(t);
+    let turned;
+    let pose = if angle.to_bits() == REST_ANGLE.to_bits() {
+        &*REST
+    } else {
+        turned = book_pose(angle);
+        &turned
+    };
+    let width = view.width(STROKE);
+    for line in pose.lines.iter().chain([&pose.page]) {
+        draw::polyline(painter, &view.points(line), false, width, color, true);
+    }
 }
 
 // The document: a page with lines of text, masked by a grid of 6 by 7 pixels of 3 units. Each
@@ -824,6 +850,23 @@ mod tests {
         let runs = behind_page(&across, &page);
         assert_eq!(runs.len(), 2);
         assert!(runs[0].last().unwrap().x < 6.0 && runs[1][0].x > 13.0);
+    }
+
+    // RC-GLYPH-3.2: only points near the page are tested against its edges, and none is missed.
+    #[test]
+    fn the_bounds_of_the_page_hide_no_more_and_no_less() {
+        for time in [0.0, 0.3, 0.7, 1.34, 2.5, 3.5] {
+            let page = page_outline(page_angle(time));
+            let edges: Vec<Pos2> = page.iter().chain(page.first()).copied().collect();
+            for y in 0..96 {
+                let y = y as f32 / 4.0;
+                let across = [pos2(0.0, y), pos2(24.0, y)];
+                let tested = visible_runs(&across, &|point| {
+                    is_inside(point, &page) || distance_to(point, &edges) < PAGE_CUT / 2.0
+                });
+                assert_eq!(behind_page(&across, &page), tested, "at {time}s, y {y}");
+            }
+        }
     }
 
     // A curve drawn anew in each frame is built from its points, as its path text would read.
