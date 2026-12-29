@@ -112,6 +112,9 @@ pub struct ChatResponse {
     pub load_older: bool,
     /// The newest message the reader has seen (`onRead`).
     pub read: Option<String>,
+    /// With [`Chat::seen`], the position once the reader saw more this frame: the newest message
+    /// in view with everything it holds now (`onSeenChange`, RC-CHAT-46.3).
+    pub seen: Option<crate::ChatSeen>,
     /// Steer was pressed on a queued message, by id (`onSteer`).
     pub steered: Option<String>,
     /// The queue the reader proposes, and what they did to it (`onQueueChange`).
@@ -186,6 +189,7 @@ impl ChatResponse {
             menu: None,
             load_older: false,
             read: None,
+            seen: None,
             steered: None,
             queue_change: None,
             steers_while_pending_changed: None,
@@ -548,6 +552,8 @@ pub struct Chat<'a> {
     typing: &'a [String],
     read_positions: &'a [(String, String)],
     first_unread: Option<&'a str>,
+    tracks_seen: bool,
+    seen: Option<&'a crate::ChatSeen>,
     now: Option<f64>,
     time_zone: jiff::tz::TimeZone,
     height: Option<f32>,
@@ -639,6 +645,8 @@ impl<'a> Chat<'a> {
             typing: &[],
             read_positions: &[],
             first_unread: None,
+            tracks_seen: false,
+            seen: None,
             now: None,
             time_zone: jiff::tz::TimeZone::UTC,
             height: None,
@@ -1326,6 +1334,15 @@ impl<'a> Chat<'a> {
             .and_then(|m| m.status_text.clone())
     }
 
+    /// How far the reader has seen the conversation, from a [`crate::ChatSeenTracker`] or the
+    /// host's own store: the chat then reports in [`ChatResponse::seen`] the position it moves on
+    /// to as messages and tool calls come into view while it is drawn (`seen`, RC-CHAT-46.3).
+    pub fn seen(mut self, seen: Option<&'a crate::ChatSeen>) -> Self {
+        self.tracks_seen = true;
+        self.seen = seen;
+        self
+    }
+
     /// Shows the chat.
     pub fn show(self, ui: &mut Ui) -> ChatResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
@@ -1699,6 +1716,10 @@ impl<'a> Chat<'a> {
         });
         out.load_older = shown.load_older;
         out.read = shown.read;
+        if let (true, Some(id)) = (self.tracks_seen, shown.in_view.as_deref()) {
+            out.seen = crate::mark_chat_seen(self.messages, id, self.seen)
+                .filter(|next| Some(next) != self.seen);
+        }
     }
 
     /// The messages grouped by day and author: last frame's while the ids, authors, times,

@@ -65,6 +65,7 @@ pub struct ConversationState {
     pub(crate) approval: Option<crate::chat_approval_lab::ApprovalLab>,
     pub(crate) controller: Option<crate::chat_controller_lab::ControllerLab>,
     pub(crate) reply_scroll: Option<crate::chat_reply_scroll_lab::ReplyScrollLab>,
+    pub(crate) seen: Option<crate::chat_seen_lab::SeenLab>,
     chat_lab: crate::chat_lab::ChatLab,
     images: crate::comment_image_labs::ImageLabState,
 }

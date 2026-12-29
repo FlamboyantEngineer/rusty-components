@@ -43,6 +43,8 @@ mod chat_parts;
 #[cfg(feature = "conversation")]
 mod chat_question;
 #[cfg(feature = "conversation")]
+mod chat_seen;
+#[cfg(feature = "conversation")]
 mod chat_stream;
 #[cfg(feature = "conversation")]
 mod chat_tool_call;
