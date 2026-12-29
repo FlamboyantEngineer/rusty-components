@@ -1414,6 +1414,28 @@ fn rc_chat_1_2_a_draft_ends_with_its_session() {
     }
 }
 
+#[test]
+fn rc_chat_controller_3_4_a_view_keeps_the_original_messages_and_stop() {
+    let mut f = Fixture::new();
+    f.send("Plan a walk");
+    let mut view = f.controller.messages().to_vec();
+    view[0].parts = vec![super::chat::text("Walking itinerary")];
+    let mut h = window(egui::vec2(600.0, 500.0), |ui| {
+        let response = f
+            .controller
+            .chat("chat", &participants())
+            .messages(&view)
+            .show(ui);
+        f.controller.apply(&response);
+    });
+    h.run_steps(3);
+    h.get_by_label("Walking itinerary");
+    h.click(Role::Button, "Stop").run_steps(2);
+    drop(h);
+    assert!(f.stream(0).is_stopped());
+    assert_eq!(text_of(&f.controller.messages()[0]), "Plan a walk");
+}
+
 // RC-CHAT-CONTROLLER-3.4, RC-CHAT-1.4: the chat the controller sets up reads times and days
 // against the controller's clock.
 #[test]

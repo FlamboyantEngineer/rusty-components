@@ -362,6 +362,37 @@ fn open_history(harness: &mut Harness<'_, Host>) {
 }
 
 #[test]
+fn rc_chat_5_5_only_the_open_menu_requests_recent_chats() {
+    let calls = std::cell::Cell::new(0);
+    let title = std::cell::Cell::new("Tickets");
+    let recent = || {
+        calls.set(calls.get() + 1);
+        vec![ChatConversation::new("c2", title.get())]
+    };
+    let messages = conversation();
+    let mut h = window_of(egui::vec2(720.0, 640.0), None, |ui, selected| {
+        let out = Chat::new("chat", &messages, &people(), "me")
+            .preset(ChatPreset::Assistant)
+            .history_menu_with(&recent)
+            .show(ui);
+        if out.history_selected.is_some() {
+            *selected = out.history_selected;
+        }
+    });
+    h.run_steps(4);
+    assert_eq!(calls.get(), 0);
+    h.click(Role::Button, "Chat history").run_steps(8);
+    h.get_by_role_and_label(Role::ListBoxOption, "Tickets");
+    title.set("Train tickets");
+    h.run_steps(3);
+    h.click(Role::ListBoxOption, "Train tickets").run_steps(4);
+    assert_eq!(h.state().as_deref(), Some("c2"));
+    let after_selection = calls.get();
+    h.run_steps(4);
+    assert_eq!(calls.get(), after_selection);
+}
+
+#[test]
 fn rc_chat_5_5_search_recent_chats_and_choose_by_id() {
     let mut host = host(conversation(), ChatPreset::Assistant);
     host.recent = Some(vec![

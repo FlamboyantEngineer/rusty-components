@@ -1,6 +1,8 @@
 //! The header's recent conversations (RC-CHAT-5.5). The host supplies the same rows as a
 //! `ChatList` and owns the actual switch. Focus stays in the search field while picking.
 
+use std::borrow::Cow;
+
 use egui::{
     Frame, Key, Modifiers, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
     accesskit::Role, pos2, vec2,
@@ -14,6 +16,12 @@ use crate::{
     chat_transcript::chat_timestamp, common::access, fit::one_line, strings,
     text_match::text_filter,
 };
+
+#[derive(Clone, Copy)]
+pub(super) enum Rows<'a> {
+    Ready(&'a [ChatConversation]),
+    Build(&'a dyn Fn() -> Vec<ChatConversation>),
+}
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Menu {
@@ -29,7 +37,7 @@ impl Menu {
         &mut self,
         trigger: &Response,
         chat_rect: Rect,
-        chats: &[ChatConversation],
+        chats: Rows<'_>,
         chat: &Chat<'_>,
     ) -> Option<String> {
         let screen = trigger.ctx.content_rect().shrink(12.0); // RC-OVERLAY-1.1
@@ -61,7 +69,11 @@ impl Menu {
                 Some(trigger),
                 anchor,
                 |ui, close| {
-                    let picked = self.contents(ui, room, chats, chat);
+                    let rows = match chats {
+                        Rows::Ready(rows) => Cow::Borrowed(rows),
+                        Rows::Build(build) => Cow::Owned(build()),
+                    };
+                    let picked = self.contents(ui, room, &rows, chat);
                     if picked.is_some() {
                         close.close();
                     }

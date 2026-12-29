@@ -261,7 +261,8 @@ the transcript overlay, hook classes and caller attributes.
   reports `settings_opened` as the button does and inserts nothing. A host command that `runs`
   is reported in `command_ran` from either place.
 - **5.5** `history_menu(&[ChatConversation])` shows Chat history and opens a dropdown at the
-  header's end. Opening reports `history_opened` and focuses an empty "Search recent chats"
+  header's end. `history_menu_with(&rows)` asks the host for the same list only when drawing
+  the dropdown. Opening reports `history_opened` and focuses an empty "Search recent chats"
   field above the scrolling rows. Each row shows just its title and optional time in the order
   supplied. The current `conversation` is selected. The title fits on one line with an ellipsis
   where needed, reserving space for the muted, right-aligned time. The full title stays available

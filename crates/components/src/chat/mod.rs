@@ -599,7 +599,7 @@ pub struct Chat<'a> {
     disclaimer: Option<String>,
     searchable: bool,
     header_buttons: header::HeaderButtons,
-    recent_chats: Option<&'a [crate::ChatConversation]>,
+    recent_chats: Option<history::Rows<'a>>,
     queue: &'a [ChatQueuedMessage],
     queue_changes: bool,
     queue_steers: bool,
@@ -724,6 +724,10 @@ impl<'a> Chat<'a> {
     }
 
     setters! {
+        /// Shows another view of the messages, keeping the rest of the setup from
+        /// [`ChatController::chat`](crate::ChatController::chat). Keep the message ids so
+        /// actions still address the same messages (RC-CHAT-CONTROLLER-3.4).
+        messages(messages: &'a [ChatMessageData]) = messages;
         /// Starts the chat's view afresh whenever `key` changes, even when the conversation and its
         /// message ids stay the same (`sessionKey`, RC-CHAT-1.10): the reply, edit and expansion
         /// choices of the old one never carry over.
@@ -752,7 +756,14 @@ impl<'a> Chat<'a> {
     ///
     /// This is independent of the composer's [prompt history](Self::history).
     pub fn history_menu(mut self, conversations: &'a [crate::ChatConversation]) -> Self {
-        self.recent_chats = Some(conversations);
+        self.recent_chats = Some(history::Rows::Ready(conversations));
+        self.history_button(true)
+    }
+
+    /// Like [`Self::history_menu`], but asks for rows only when drawing the dropdown
+    /// (RC-CHAT-5.5). Use this when preparing the list would cost work on every frame.
+    pub fn history_menu_with(mut self, rows: &'a dyn Fn() -> Vec<crate::ChatConversation>) -> Self {
+        self.recent_chats = Some(history::Rows::Build(rows));
         self.history_button(true)
     }
 
