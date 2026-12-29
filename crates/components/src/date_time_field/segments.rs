@@ -5,7 +5,7 @@
 use super::value::{DateTimeMode, Granularity, HourCycle, Moment, Time};
 use crate::{Date, date::days_in_month};
 
-/// One editable part of a value.
+/// One editable part of a value. Its place here is its place in [`Part`]'s values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     Month,
@@ -18,23 +18,6 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    const ALL: [Self; 7] = [
-        Self::Month,
-        Self::Day,
-        Self::Year,
-        Self::Hour,
-        Self::Minute,
-        Self::Second,
-        Self::Period,
-    ];
-
-    fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|kind| *kind == self)
-            .unwrap_or_default()
-    }
-
     /// The segment's name, before the field's label.
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -139,10 +122,7 @@ impl Part {
     pub(crate) fn of(moment: Moment, cycle: HourCycle) -> Self {
         let mut part = Self::default();
         if let Some(date) = moment.date {
-            let (year, month, day) = date.ymd();
-            part.set(Kind::Year, u32::try_from(year).ok());
-            part.set(Kind::Month, Some(month));
-            part.set(Kind::Day, Some(day));
+            part.set_date(date);
         }
         if let Some(time) = moment.time {
             part.set_time(time, cycle);
@@ -151,11 +131,11 @@ impl Part {
     }
 
     pub(crate) fn get(&self, kind: Kind) -> Option<u32> {
-        self.values.get(kind.index()).copied().flatten()
+        self.values.get(kind as usize).copied().flatten()
     }
 
     pub(crate) fn set(&mut self, kind: Kind, value: Option<u32>) {
-        if let Some(slot) = self.values.get_mut(kind.index()) {
+        if let Some(slot) = self.values.get_mut(kind as usize) {
             *slot = value;
         }
     }

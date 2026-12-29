@@ -84,6 +84,16 @@ pub(crate) struct Moment {
     pub time: Option<Time>,
 }
 
+impl Moment {
+    /// A `date` without a time.
+    pub(crate) fn day(date: Date) -> Self {
+        Self {
+            date: Some(date),
+            time: None,
+        }
+    }
+}
+
 /// Reads `HH:mm`, `HH:mm:ss` or `HH:mm:ss.sss`.
 pub(crate) fn parse_time(text: &str) -> Option<Time> {
     let (clock, fraction) = text.split_once('.').unwrap_or((text, ""));
@@ -112,10 +122,7 @@ pub(crate) fn parse_time(text: &str) -> Option<Time> {
 pub(crate) fn parse(text: &str, mode: DateTimeMode) -> Option<Moment> {
     let text = text.trim();
     match mode {
-        DateTimeMode::Date | DateTimeMode::DateRange => Date::parse(text).map(|date| Moment {
-            date: Some(date),
-            time: None,
-        }),
+        DateTimeMode::Date | DateTimeMode::DateRange => Date::parse(text).map(Moment::day),
         DateTimeMode::Time => parse_time(text).map(|time| Moment {
             date: None,
             time: Some(time),
@@ -152,10 +159,13 @@ pub(crate) fn write(moment: Moment, mode: DateTimeMode, granularity: Granularity
     }
 }
 
-/// A date field's `min` or `max` as a day.
-pub(crate) fn date_bound(text: Option<&str>, maximum: bool) -> Option<Date> {
-    text.and_then(|text| parse_bound(text, DateTimeMode::Date, maximum))
-        .and_then(|bound| bound.date)
+/// A date field's `min` and `max` as days.
+pub(crate) fn date_bounds(min: Option<&str>, max: Option<&str>) -> (Option<Date>, Option<Date>) {
+    let day = |text: &str, maximum| parse_bound(text, DateTimeMode::Date, maximum)?.date;
+    (
+        min.and_then(|text| day(text, false)),
+        max.and_then(|text| day(text, true)),
+    )
 }
 
 /// Reads a bound (`minValue`, `maxValue`) by its meaning: a day bounds a date and time from its
@@ -167,10 +177,7 @@ pub(crate) fn parse_bound(text: &str, mode: DateTimeMode, maximum: bool) -> Opti
         DateTimeMode::Date | DateTimeMode::DateRange => {
             let date = Date::parse(text)
                 .or_else(|| parse(text, DateTimeMode::DateTime).and_then(|moment| moment.date))?;
-            Some(Moment {
-                date: Some(date),
-                time: None,
-            })
+            Some(Moment::day(date))
         }
         DateTimeMode::DateTime => parse(text, mode).or_else(|| {
             let date = Date::parse(text)?;

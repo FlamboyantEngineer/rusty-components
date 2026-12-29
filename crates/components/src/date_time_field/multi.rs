@@ -7,9 +7,9 @@ use egui::{Id, Response, Sense, Shape, Ui, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
 use super::{
-    calendar::Calendar,
+    calendar::{Calendar, start_day},
     clock_date,
-    value::{date_bound, display_date},
+    value::{date_bounds, display_date},
 };
 use crate::common::access::accesskit_node;
 use crate::common::memory;
@@ -100,19 +100,12 @@ impl<'a> MultiDateField<'a> {
         error(message: Option<&str>) = message.map(str::to_owned);
     }
 
-    fn bound(&self, maximum: bool) -> Option<Date> {
-        date_bound(
-            if maximum { &self.max } else { &self.min }.as_deref(),
-            maximum,
-        )
-    }
-
     /// The first reason the set is refused (RC-MULTI-DATE-FIELD-1.2, RC-MULTI-DATE-FIELD-1.4).
     fn issue(&self, dates: &[Date], unreadable: bool) -> Option<Issue> {
         if unreadable {
             return Some(Issue::error(strings::DATE_UNREADABLE).with_validity(Validity::BadInput));
         }
-        let bounds = (self.bound(false), self.bound(true));
+        let bounds = date_bounds(self.min.as_deref(), self.max.as_deref());
         if let Some(issue) = field_value::bound_issue(dates, bounds, display_date) {
             return Some(issue);
         }
@@ -176,16 +169,12 @@ impl<'a> MultiDateField<'a> {
         let set: BTreeSet<Date> = crate::common::sort::ordered(read);
         let dates: Vec<Date> = set.iter().copied().collect();
         let today = self.now.map(clock_date);
-        let focus = *memory.focus.get_or_insert_with(|| {
-            dates
-                .first()
-                .copied()
-                .or(today)
-                .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)))
-        });
+        let focus = *memory
+            .focus
+            .get_or_insert_with(|| dates.first().copied().or(today).unwrap_or_else(start_day));
         let view = *memory.view.get_or_insert(focus.month_start(0));
         let full = self.max_values.is_some_and(|max| dates.len() >= max);
-        let (min, max) = (self.bound(false), self.bound(true));
+        let (min, max) = date_bounds(self.min.as_deref(), self.max.as_deref());
         let unavailable = self.unavailable.as_deref();
         // A read-only calendar draws its days as available but picks none.
         let allowed = |date: Date| {

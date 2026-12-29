@@ -744,13 +744,7 @@ impl DateTimeField<'_> {
             .take(pass.part_count)
             .map(|part| part.fill(&pass.kinds, pass.cycle))
             .collect();
-        let complete: Option<Vec<Moment>> = fills
-            .iter()
-            .map(|fill| match fill {
-                Fill::Complete(moment) => Some(*moment),
-                Fill::Empty | Fill::Partial => None,
-            })
-            .collect();
+        let complete: Option<Vec<Moment>> = fills.iter().map(|fill| fill.moment()).collect();
         let all_empty = fills.iter().all(|fill| *fill == Fill::Empty);
         let incomplete = !all_empty && complete.is_none();
         if run.edited {
@@ -846,7 +840,7 @@ impl DateTimeField<'_> {
         let start = chosen
             .or_else(|| pass.now.and_then(|now| now.date))
             .or_else(|| self.bound(false).and_then(|bound| bound.date))
-            .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)));
+            .unwrap_or_else(calendar::start_day);
         run.memory.view = Some(start.month_start(0));
         run.memory.focus_day = Some(start);
         run.memory.focus_day_now = true;
@@ -893,10 +887,7 @@ impl DateTimeField<'_> {
             DateTimeMode::Time | DateTimeMode::DateRange => None,
         };
         let quick_moment = pass.now.map(|now| match self.mode {
-            DateTimeMode::Date => Moment {
-                date: now.date,
-                time: None,
-            },
+            DateTimeMode::Date => Moment { time: None, ..now },
             DateTimeMode::Time | DateTimeMode::DateTime | DateTimeMode::DateRange => now,
         });
         if let (Some(label), Some(moment)) = (quick, quick_moment) {
@@ -954,10 +945,6 @@ impl DateTimeField<'_> {
 
     /// The moments a picked day sets: a range's first day only anchors it.
     fn pick_day(&self, pass: &Pass, memory: &mut Memory, day: Date) -> Option<Vec<Moment>> {
-        let at = |date: Date| Moment {
-            date: Some(date),
-            time: None,
-        };
         match (&self.value, memory.anchor) {
             (Value::Range(_), None) => {
                 memory.anchor = Some(day);
@@ -965,7 +952,10 @@ impl DateTimeField<'_> {
             }
             (Value::Range(_), Some(anchor)) => {
                 memory.anchor = None;
-                Some(vec![at(anchor.min(day)), at(anchor.max(day))])
+                Some(vec![
+                    Moment::day(anchor.min(day)),
+                    Moment::day(anchor.max(day)),
+                ])
             }
             (Value::Single(_), _) => {
                 let time = self
@@ -1602,14 +1592,7 @@ impl Fill {
 
 /// What an empty segment steps to first: the clock's part.
 fn start_of(kind: Kind, now: Moment, cycle: HourCycle) -> u32 {
-    let mut part = Part::default();
-    if let Some(date) = now.date {
-        part.set_date(date);
-    }
-    if let Some(time) = now.time {
-        part.set_time(time, cycle);
-    }
-    part.get(kind).unwrap_or(0)
+    Part::of(now, cycle).get(kind).unwrap_or(0)
 }
 
 /// The segment `step` places after `at` in `order`, not wrapping.

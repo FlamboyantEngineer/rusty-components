@@ -116,7 +116,8 @@ fn clock(seconds: i64) -> String {
     crate::date::format_time((seconds.rem_euclid(86_400) / 60) as u32)
 }
 
-fn unit(count: i64, singular: &str) -> String {
+/// `3 days`, `1 week`.
+pub(crate) fn count_of(count: impl std::fmt::Display, singular: &str) -> String {
     crate::strings::counted(count, singular, &format!("{singular}s"))
 }
 
@@ -241,9 +242,9 @@ pub(crate) fn describe_on(
     };
     let phrase = |count: i64, name: &str, future: bool| {
         if future {
-            format!("In {}", unit(count, name))
+            format!("In {}", count_of(count, name))
         } else {
-            format!("{} ago", unit(count, name))
+            format!("{} ago", count_of(count, name))
         }
     };
     if let Some(instant) = instant {
