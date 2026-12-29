@@ -35,8 +35,6 @@ jobs:
           toolchain: 1.100.1
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
-      - name: System libraries for the native labs
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
       - name: Format
         run: cargo fmt --all --check
       - name: Tools parse
@@ -56,7 +54,7 @@ jobs:
         run: cargo deny --locked check
       - name: No unused dependencies
         run: cargo machete
-      - name: Lint workspace, persistence, defaults, no defaults, each feature in isolation and the web, then the API documentation
+      - name: Lint every feature, full, defaults, no defaults, each feature in isolation and the web, then the API documentation
         run: python3 tools/clean-build.py lint
 
   test:
@@ -66,8 +64,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-      - name: System libraries for the native labs and a color emoji font for the emoji tests
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev fonts-noto-color-emoji
+      # The native labs load the windowing libraries as they open: building needs no package.
+      - name: The color emoji font the tests draw with
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-color-emoji
       - name: Test with every widget family and with none
         run: python3 tools/clean-build.py verify
 
@@ -99,8 +98,6 @@ jobs:
           name: web-labs
           path: dist/web/
       # Here because this job is the shortest. It reuses nothing: another toolchain builds anew.
-      - name: System libraries for the native labs
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
       - name: Check the libraries with the declared rust-version
         env: { RUSTUP_TOOLCHAIN: 1.95.0 }
         run: |
