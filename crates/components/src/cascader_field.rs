@@ -222,20 +222,18 @@ impl<'a> CascaderField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> CascaderFieldResponse {
         let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
-        let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        CascaderFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            load_requested: outcome.load_requested,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     /// The labels of the chosen path; an id whose option is not known shows as itself.
@@ -307,19 +305,20 @@ impl<'a> CascaderField<'a> {
         ui: &mut Ui,
         id: Id,
         trigger_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (CascaderFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("cascader");
         let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
-        let mut outcome = Outcome {
+        let mut outcome = CascaderFieldResponse {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
             changed: false,
             open_changed: None,
             open: false,
             load_requested: Vec::new(),
+            validation: Validation::default(),
         };
         let mut focus_trigger = false;
         if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
@@ -501,15 +500,16 @@ impl<'a> CascaderField<'a> {
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
-        outcome.response = trigger;
+        outcome.response = crate::common::marked(trigger, outcome.changed);
+        outcome.validation = validation;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         memory::store(ui.ctx(), memory_id, memory);
-        (outcome, validation, actual)
+        (outcome, actual)
     }
 
     /// Moves a pending focus on as far as the loaded levels allow, asking for the loads it
     /// waits on.
-    fn settle_pending(&self, memory: &mut Memory, outcome: &mut Outcome) {
+    fn settle_pending(&self, memory: &mut Memory, outcome: &mut CascaderFieldResponse) {
         let Some(pending) = memory.pending.clone() else {
             return;
         };
@@ -584,7 +584,7 @@ impl<'a> CascaderField<'a> {
         id: Id,
         anchor: Rect,
         memory: &mut Memory,
-        outcome: &mut Outcome,
+        outcome: &mut CascaderFieldResponse,
     ) -> (Option<Vec<String>>, bool) {
         let theme = Theme::of(ui);
         self.settle_pending(memory, outcome);
@@ -893,14 +893,6 @@ enum Move {
     Focus(usize, String),
     /// Open a branch, focusing it, or with `true` moving into its level.
     Open(usize, String, bool),
-}
-
-struct Outcome {
-    response: Response,
-    changed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-    load_requested: Vec<Vec<String>>,
 }
 
 #[cfg(test)]

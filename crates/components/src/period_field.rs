@@ -241,19 +241,18 @@ impl<'a> PeriodField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> PeriodFieldResponse {
         let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
-        let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        PeriodFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     fn bounds(&self) -> (Option<i64>, Option<i64>) {
@@ -270,7 +269,7 @@ impl<'a> PeriodField<'a> {
         ui: &mut Ui,
         id: Id,
         trigger_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (PeriodFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let granularity = self.granularity;
@@ -619,23 +618,16 @@ impl<'a> PeriodField<'a> {
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         memory::store(ui.ctx(), memory_id, memory);
         (
-            Outcome {
-                response: trigger,
+            PeriodFieldResponse {
+                response: crate::common::marked(trigger, changed),
                 changed,
                 open_changed,
                 open,
+                validation,
             },
-            validation,
             actual,
         )
     }
-}
-
-struct Outcome {
-    response: Response,
-    changed: bool,
-    open_changed: Option<bool>,
-    open: bool,
 }
 
 #[cfg(test)]

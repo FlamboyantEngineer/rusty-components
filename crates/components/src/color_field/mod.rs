@@ -204,21 +204,18 @@ impl<'a> ColorField<'a> {
     pub fn show(mut self, ui: &mut Ui) -> ColorFieldResponse {
         let (field, salt) = self.options.field(ui);
         let read_only = self.options.read_only;
-        let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        ColorFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            committed: outcome.committed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            format_changed: outcome.format_changed,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     /// Writes a picked color in the stored format, and sets it when it differs.
@@ -311,7 +308,7 @@ impl<'a> ColorField<'a> {
         ui: &mut Ui,
         id: Id,
         control_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (ColorFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("color");
@@ -319,13 +316,14 @@ impl<'a> ColorField<'a> {
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
         let format = self.format.or(memory.format).unwrap_or(self.default_format);
-        let mut outcome = Outcome {
+        let mut outcome = ColorFieldResponse {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
             changed: false,
             committed: false,
             open_changed: None,
             open: false,
             format_changed: None,
+            validation: Validation::default(),
         };
         let mut focus_trigger = false;
         // Locking the field closes the picker; unlocking does not reopen it (RC-COLOR-FIELD-1.3).
@@ -555,10 +553,11 @@ impl<'a> ColorField<'a> {
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
-        outcome.response = trigger;
+        outcome.response = crate::common::marked(trigger, outcome.changed);
+        outcome.validation = validation;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         memory::store(ui.ctx(), memory_id, memory);
-        (outcome, validation, actual)
+        (outcome, actual)
     }
 
     /// With typing: the group's swatch button and text input (RC-COLOR-FIELD-4.1). Returns the
@@ -567,7 +566,7 @@ impl<'a> ColorField<'a> {
         &mut self,
         ui: &mut Ui,
         memory: &mut Memory,
-        outcome: &mut Outcome,
+        outcome: &mut ColorFieldResponse,
         (id, control_id): (Id, Id),
         format: ColorFormat,
     ) -> (Response, Rect, Response) {
@@ -686,7 +685,7 @@ impl<'a> ColorField<'a> {
 
     /// Typed text applies as it is typed: a color sets the value, empty text clears an optional
     /// one, other text leaves it.
-    fn apply_typed(&mut self, text: &str, outcome: &mut Outcome) {
+    fn apply_typed(&mut self, text: &str, outcome: &mut ColorFieldResponse) {
         if text.trim().is_empty() {
             if !self.options.required && self.value.is_some() {
                 *self.value = None;
@@ -706,7 +705,7 @@ impl<'a> ColorField<'a> {
         memory: &mut Memory,
         text: &str,
         start: Option<String>,
-        outcome: &mut Outcome,
+        outcome: &mut ColorFieldResponse,
     ) {
         let unreadable = if text.trim().is_empty() {
             self.options.required
@@ -719,13 +718,4 @@ impl<'a> ColorField<'a> {
         }
         memory.typed = None;
     }
-}
-
-struct Outcome {
-    response: Response,
-    changed: bool,
-    committed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-    format_changed: Option<ColorFormat>,
 }

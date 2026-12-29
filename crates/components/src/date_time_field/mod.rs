@@ -235,15 +235,6 @@ impl<'a> DateTimeField<'a> {
     }
 }
 
-/// What the control decided, for the field's response.
-struct Outcome {
-    response: Response,
-    changed: bool,
-    committed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-}
-
 /// The day of a wall clock reading in seconds since 1970.
 fn clock_date(now: f64) -> Date {
     Date::of_seconds(now.floor() as i64)
@@ -288,30 +279,23 @@ impl DateTimeField<'_> {
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> DateTimeFieldResponse {
         let (field, salt) = self.options.field(ui);
-        let response = field.show(ui, salt, |ui, context| {
-            let read_only = self.options.read_only;
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                // Each segment is named and described by the control itself.
-                control_id: None,
-                read_only,
-                actual,
-                // A form focuses the first segment.
-                focus_id: Some(context.control_id),
-            };
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        DateTimeFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            committed: outcome.committed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let read_only = self.options.read_only;
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport {
+                    validation: out.validation.clone(),
+                    note: None,
+                    // Each segment is named and described by the control itself.
+                    control_id: None,
+                    read_only,
+                    actual,
+                    // A form focuses the first segment.
+                    focus_id: Some(context.control_id),
+                };
+                (out, report)
+            })
+            .inner
     }
 
     fn bound(&self, maximum: bool) -> Option<Moment> {
@@ -476,7 +460,7 @@ impl DateTimeField<'_> {
         ui: &mut Ui,
         id: Id,
         first_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (DateTimeFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let memory_id = id.with("date-time");
         let pass = self.pass(ui, id, first_id);
@@ -563,14 +547,14 @@ impl DateTimeField<'_> {
         let response =
             first_response.unwrap_or_else(|| ui.interact(frame_rect, id, Sense::hover()));
         (
-            Outcome {
-                response,
+            DateTimeFieldResponse {
+                response: crate::common::marked(response, run.changed),
                 changed: run.changed,
                 committed: did_commit,
                 open_changed: run.open_changed,
                 open,
+                validation,
             },
-            validation,
             actual,
         )
     }

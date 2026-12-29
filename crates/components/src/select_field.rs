@@ -227,34 +227,23 @@ fn filter_entries<'e>(
     }))
 }
 
-/// What the control decided, for the field's response.
-struct Outcome {
-    response: Response,
-    changed: bool,
-    open_changed: Option<bool>,
-    open: bool,
-    value: Vec<String>,
-}
-
 impl SelectField<'_> {
     /// Draws the field.
     pub fn show(mut self, ui: &mut Ui) -> SelectFieldResponse {
         let (field, salt) = self.options.field(ui);
-        let response = field.show(ui, salt, |ui, context| {
-            let read_only = self.options.read_only;
-            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport::of(context.control_id, validation, read_only, actual);
-            (outcome, report)
-        });
-        let outcome = response.inner;
-        SelectFieldResponse {
-            response: crate::common::marked(outcome.response, outcome.changed),
-            changed: outcome.changed,
-            open_changed: outcome.open_changed,
-            open: outcome.open,
-            value: outcome.value,
-            validation: response.validation,
-        }
+        field
+            .show(ui, salt, |ui, context| {
+                let read_only = self.options.read_only;
+                let (out, actual) = self.control(ui, context.id, context.control_id);
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    read_only,
+                    actual,
+                );
+                (out, report)
+            })
+            .inner
     }
 
     /// The select: its trigger, clear button, chips and open list.
@@ -263,7 +252,7 @@ impl SelectField<'_> {
         ui: &mut Ui,
         id: Id,
         trigger_id: Id,
-    ) -> (Outcome, Validation, Option<Validation>) {
+    ) -> (SelectFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("select");
@@ -564,14 +553,14 @@ impl SelectField<'_> {
         run.memory.baseline.end(&value, focused);
         memory::store(ui.ctx(), memory_id, run.memory);
         (
-            Outcome {
-                response: trigger,
+            SelectFieldResponse {
+                response: crate::common::marked(trigger, run.changed),
                 changed: run.changed,
                 open_changed: run.open_changed,
                 open,
                 value,
+                validation,
             },
-            validation,
             actual,
         )
     }
