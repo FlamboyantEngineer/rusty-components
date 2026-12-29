@@ -70,6 +70,40 @@ fn marks_a_message_seen_and_never_back() {
     assert_eq!(mark_all_chat_seen(&messages, None), seen);
 }
 
+// RC-CHAT-46.1, 46.2: a missing message leaves a position in time, even across offsets.
+#[test]
+fn places_a_missing_message_by_instant() {
+    let seen = mark_all_chat_seen(&history(), None);
+    let at = |id: &str, time: &str| ChatMessageData::new(id, Some("ana"), time, vec![text("Hi")]);
+    let messages = [
+        at("older", "2026-03-02T11:59:59+02:00"),
+        at("same", "2026-03-02T11:00:00+01:00"),
+        at("newer", "2026-03-02T10:00:00.200Z"),
+        at("latest", "2026-03-02T09:00:01-01:00"),
+    ];
+    let unseen = list_unseen_chat_items(&messages, seen.as_ref(), "me");
+    let ids: Vec<_> = unseen.iter().map(|item| item.message_id.as_str()).collect();
+    assert_eq!(ids, ["newer", "latest"]);
+    assert_eq!(mark_chat_seen(&messages, "older", seen.as_ref()), seen);
+    assert_eq!(
+        mark_all_chat_seen(&messages, seen.as_ref()),
+        mark_all_chat_seen(&messages, None)
+    );
+}
+
+// RC-CHAT-46.1, 46.2: keep ordering by label when a host supplies unreadable timestamps.
+#[test]
+fn keeps_text_order_for_unreadable_times() {
+    let at = |id: &str| ChatMessageData::new(id, Some("ana"), id, vec![text("Hi")]);
+    let seen = mark_all_chat_seen(&[at("b")], None);
+    let messages = [at("a"), at("c")];
+    assert_eq!(
+        count_unseen_chat_items(&messages, seen.as_ref(), "me"),
+        count(1, 0)
+    );
+    assert_eq!(mark_chat_seen(&messages, "a", seen.as_ref()), seen);
+}
+
 // RC-CHAT-46.2: new messages and new tool calls are told apart; a reply seen while empty turns
 // unseen when its text arrives; the reader's own, system and deleted messages hold nothing.
 #[test]

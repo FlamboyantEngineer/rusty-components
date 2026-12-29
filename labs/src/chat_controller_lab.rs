@@ -245,7 +245,7 @@ impl ControllerLab {
             "2026-03-02T10:00:00Z",
             vec![rusty_components::ChatPart::text(
                 "Hello! Ask me about the coastal walk. Try “delete the old route” for an approval, \
-                 “which day?” for a question, “fail” for an error to retry, and attach a file.",
+                 “which day?” for a question, “fail” to retry a failed assistant reply, and attach a file.",
             )],
         );
         Self {

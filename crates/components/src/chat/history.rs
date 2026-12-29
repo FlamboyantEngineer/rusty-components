@@ -27,8 +27,8 @@ pub(super) enum Rows<'a> {
 pub(super) struct Menu {
     pub(super) open: bool,
     query: String,
-    /// The highlighted row; none until the panel's rows first show.
-    active: Option<usize>,
+    /// Keep the keyboard target by id. Its last index avoids searching unchanged rows.
+    active: Option<(usize, egui::Id)>,
     offset: f32,
 }
 
@@ -112,6 +112,8 @@ impl Menu {
         let viewport =
             (room - field.rect.height() - 2.0 * f32::from(padding)).clamp(height, 9.0 * height);
         if count == 0 {
+            self.active = None;
+            self.offset = 0.0;
             let message = if filter.is_none() {
                 strings::NO_CONVERSATIONS
             } else {
@@ -128,21 +130,26 @@ impl Menu {
             let top = index as f32 * height;
             offset.clamp((top + height - viewport).max(0.0), top)
         };
-        let mut active = match self.active {
-            Some(active) if active < count && !field.changed() => active,
-            Some(_) => {
-                self.offset = 0.0;
-                0
-            }
-            // The menu opens on the current conversation, so Enter stays on it.
-            None => {
-                let current = rows
+        let row_id = |row: &ChatConversation| field.id.with(&row.id);
+        let mut active = if field.changed() {
+            self.offset = 0.0;
+            0
+        } else if let Some((index, id)) = self.active
+            && rows.get(index).is_some_and(|row| row_id(row) == id)
+        {
+            index
+        } else {
+            let target = match self.active {
+                Some((_, id)) => rows.iter().position(|row| row_id(row) == id),
+                // Open on the current conversation, so Enter stays on it.
+                None if self.query.is_empty() => rows
                     .iter()
-                    .position(|row| chat.conversation == Some(row.id.as_str()))
-                    .unwrap_or(0);
-                self.offset = into_view(0.0, current);
-                current
-            }
+                    .position(|row| chat.conversation == Some(row.id.as_str())),
+                None => None,
+            };
+            let index = target.unwrap_or(0);
+            self.offset = into_view(self.offset, index);
+            index
         };
         let mut picked = None;
         if field.has_focus()
@@ -167,7 +174,6 @@ impl Menu {
                 .request_repaint_after(std::time::Duration::from_mins(1));
             jiff::Timestamp::now().as_second() as f64
         });
-        let row_id = |row: &ChatConversation| field.id.with(&row.id);
         let list = UiBuilder::new()
             .accessibility_role(Role::ListBox)
             .accessibility_label(strings::CHAT_HISTORY);
@@ -201,10 +207,11 @@ impl Menu {
                 }
             });
         });
-        self.active = Some(active);
-        if let Some(&active) = rows.get(active) {
+        if let Some(row) = rows.get(active) {
+            let id = row_id(row);
+            self.active = Some((active, id));
             access::accesskit_node(ui.ctx(), field.id, &mut |node| {
-                node.set_active_descendant(row_id(active).accesskit_id());
+                node.set_active_descendant(id.accesskit_id());
             });
         }
         picked

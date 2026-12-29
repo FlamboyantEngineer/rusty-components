@@ -244,7 +244,9 @@ the transcript overlay, hook classes and caller attributes.
   actions at the end; a bottom border.
 - **5.3** With `searchable`, a search button after the host's header actions opens a find bar under
   the header, focused: matching ignores case and accents and skips deleted messages; the newest
-  match is current first, Enter and Next step to newer ones (wrapping), Shift+Enter and Previous
+  match is current first, including when results arrive after an empty search result. The
+  current match stays selected while it still matches as messages change.
+  Enter and Next step to newer ones (wrapping), Shift+Enter and Previous
   to older ones, and the current match scrolls into view tinted without taking focus. While the bar
   is open its terms are marked in the messages themselves (RC-TEXT-MATCH-2.5): in prose, headings,
   lists, quotes, links, table cells, inline and fenced code, code parts, mentions and reference
@@ -273,8 +275,10 @@ the transcript overlay, hook classes and caller attributes.
   Typing matches every term anywhere in the title, ignoring case and accents. An empty list
   reads "No conversations yet" or, while filtering, "No matching conversations". The
   current conversation starts highlighted and scrolled into view, or the first row when the list
-  does not hold it; typing highlights the first match. Up and Down wrap through results and scroll the highlight into
-  view while focus stays in the search field. Enter or a click reports `history_selected` with
+  does not hold it. Typing highlights the first match. When the host refreshes the rows, the
+  highlight follows the conversation id into view or moves to the first result if that id has
+  left the list. Up and Down wrap through results and scroll the highlight into view while
+  focus stays in the search field. Enter or a click reports `history_selected` with
   the conversation id for the host to open. Selection, Escape and outside clicks close the menu.
   This dropdown is separate from searching the open conversation (5.3) and prompt recall (4.2).
 
@@ -290,7 +294,9 @@ the reader has not seen, filtered to messages, tool calls or both, with the noti
   position once the message is gone. `mark_chat_seen(messages, through, seen)` gives the position
   once the reader has seen `through` with everything it holds now and every message before it; it
   never moves back, and an id that is not among the messages leaves `seen`. `mark_all_chat_seen`
-  marks through the last message.
+  marks through the last message. When the seen message is gone, both marking and counting
+  compare the instants in `created_at`, including offsets and fractional seconds. If either
+  timestamp is unreadable, they compare the original strings.
 - **46.2** `list_unseen_chat_items(messages, seen, current_user)` lists, oldest first, what the
   reader has not seen past `seen` (everything without one), each a `ChatUnseenItem` of a `kind`
   (`Message` for a message whose content, any part but a tool call, reasoning, a compaction or

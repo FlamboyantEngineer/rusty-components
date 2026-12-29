@@ -309,7 +309,7 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Presets",
-        "Standard shows a group conversation. Assistant includes a model picker, commands and sending options. Open Chat history next to New chat and start typing to filter recent titles. Try “Sunday” to find a long title by its ending. Use the arrow keys and Enter to switch chats. Each keeps its draft. The magnifying glass in the header searches the open conversation. Try the same menu in the docked assistant below, which opens a guide in full Markdown with photos: drag the dock's edge and the messages rewrap without jumping.",
+        "Standard shows a group conversation. Assistant includes a model picker, commands and sending options. Open Chat history next to New chat and type “Sunday” to find a long title by its ending. Use the arrow keys and Enter to switch chats. The highlight follows the chat if the list changes. Each chat keeps its draft. The magnifying glass searches the open conversation and picks up new matches as messages arrive. Try the same menu in the docked assistant below, which opens a guide in full Markdown with photos. Drag the dock's edge and the messages rewrap without jumping.",
         |ui| {
             let [assistant, docked] = &mut state.assistants;
             let column = ((ui.available_width() - 16.0) / 2.0).max(320.0);

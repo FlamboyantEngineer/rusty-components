@@ -161,8 +161,8 @@ impl Search {
         } else {
             matches
         };
-        if out.query_changed || (self.current.is_some() && self.place(&matches).is_none()) {
-            // The newest match is current first.
+        if out.query_changed || index.is_none() {
+            // Matches can arrive after the search returned no results.
             self.current = matches.last().cloned();
         }
         let count = matches.len();

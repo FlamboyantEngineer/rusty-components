@@ -56,8 +56,9 @@ and the stream adapter examples of UIC-CHAT-15.2.
   or, when the failed run continued an earlier reply, that reply as it stood, continued again.
   It does nothing while a reply runs or when the controller's reply did not fail;
   `retry_message(Some(id))` retries only that reply. `can_retry(message)` is true only for the
-  current failed reply while idle. The controller finds its reply by id, so messages the host
-  adds after it stay after it.
+  current failed reply while idle. After restoring a conversation, only a failed last message
+  from the controller's assistant can be retried. The controller finds its reply by id, so
+  messages the host adds after it stay after it.
 - **1.5** Queue (UIC-CHAT-12.5): a message sent while a reply runs waits in `queue`, and when a
   reply finishes the first queued message goes out, and so on. A stopped or failed reply, or a
   finished one still waiting for the reader, holds the queue: the reader's next message joins
