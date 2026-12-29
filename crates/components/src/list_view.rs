@@ -2,7 +2,7 @@
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
 use crate::common::reveal::RevealingScroll as _;
-use crate::common::{memory, setters};
+use crate::common::{forward_setters, memory, setters};
 use crate::fit::{Typeahead, page_target};
 use std::{
     borrow::Cow,
@@ -143,46 +143,26 @@ impl<'a> ListViewItem<'a> {
         }
     }
 
-    /// The muted line under the title.
-    pub fn meta(mut self, meta: impl Into<Cow<'a, str>>) -> Self {
-        self.content = self.content.meta(meta);
-        self
-    }
-
-    /// What assistive technology reads for the meta line in place of its drawn text.
-    pub fn spoken_meta(mut self, spoken: impl Into<Cow<'a, str>>) -> Self {
-        self.content = self.content.spoken_meta(spoken);
-        self
-    }
-
-    /// A glyph beside the title and meta.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.content = self.content.glyph(glyph);
-        self
-    }
-
-    /// Decorative media before the text.
-    pub fn leading(mut self, leading: Leading) -> Self {
-        self.content = self.content.leading(leading);
-        self
-    }
-
-    /// How the leading media is framed.
-    pub fn leading_variant(mut self, variant: LeadingVariant) -> Self {
-        self.content = self.content.leading_variant(variant);
-        self
+    forward_setters! {
+        content:
+        /// The muted line under the title.
+        meta(meta: impl Into<Cow<'a, str>>);
+        /// What assistive technology reads for the meta line in place of its drawn text.
+        spoken_meta(spoken: impl Into<Cow<'a, str>>);
+        /// A glyph beside the title and meta.
+        glyph(glyph: Glyph);
+        /// Decorative media before the text.
+        leading(leading: Leading);
+        /// How the leading media is framed.
+        leading_variant(variant: LeadingVariant);
+        /// `Danger` draws the meta line in the danger color.
+        tone(tone: Tone);
     }
 
     /// An image thumbnail before the text.
     pub fn image(self, texture: TextureId) -> Self {
         self.leading(Leading::Image(texture))
             .leading_variant(LeadingVariant::Image)
-    }
-
-    /// `Danger` draws the meta line in the danger color.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.content = self.content.tone(tone);
-        self
     }
 
     setters! {
