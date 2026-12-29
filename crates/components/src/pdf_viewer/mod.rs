@@ -42,7 +42,7 @@ use crate::zoom_control::{ZoomControl, find_next_zoom_level, zoom_key};
 use crate::{Button, Glyph, LabelLayout, LoadingRegion, Tone, Variant};
 
 pub use attachments::{PdfAttachment, PdfAttachmentFile, PdfAttachmentKind};
-use engine::{Done, Engine, OpenError, RenderKey};
+use engine::{Answer, Done, Engine, OpenError, RenderKey};
 use find::FindState;
 pub use find::{PdfSearch, PdfSearchResult, PdfSearchStatus};
 pub use geometry::PdfPosition;
@@ -798,9 +798,12 @@ impl<'a> PdfViewer<'a> {
 
     /// Takes what the engine finished.
     fn receive(&self, ui: &Ui, id: Id, inner: &mut Inner, out: &mut Report) {
-        for done in inner.engine.poll(ui.ctx()) {
-            match done {
-                Done::Opened { lifetime, result } if lifetime == inner.lifetime => match result {
+        for Done { lifetime, answer } in inner.engine.poll(ui.ctx()) {
+            if lifetime != inner.lifetime {
+                continue;
+            }
+            match answer {
+                Answer::Opened(result) => match result {
                     // Open again after a release: the reader's place is kept.
                     Ok(_) if inner.phase == Phase::Open => {}
                     Ok((sizes, navigation)) => {
@@ -827,12 +830,11 @@ impl<'a> PdfViewer<'a> {
                         out.error = Some(reason);
                     }
                 },
-                Done::Rendered {
-                    lifetime,
+                Answer::Rendered {
                     key,
                     missing_maps,
                     result,
-                } if lifetime == inner.lifetime => {
+                } => {
                     inner.note_missing_maps(missing_maps);
                     if !inner.requested.remove(&key) {
                         continue;
@@ -873,11 +875,7 @@ impl<'a> PdfViewer<'a> {
                         }
                     }
                 }
-                Done::Text {
-                    lifetime,
-                    page,
-                    result,
-                } if lifetime == inner.lifetime => {
+                Answer::Text { page, result } => {
                     inner.text_requested.remove(&page);
                     match result {
                         Ok(text) => {
@@ -888,17 +886,7 @@ impl<'a> PdfViewer<'a> {
                         }
                     }
                 }
-                Done::File {
-                    lifetime,
-                    stream,
-                    result,
-                } if lifetime == inner.lifetime => {
-                    Self::receive_file(inner, stream, result);
-                }
-                Done::Opened { .. }
-                | Done::Rendered { .. }
-                | Done::Text { .. }
-                | Done::File { .. } => {}
+                Answer::File { stream, result } => Self::receive_file(inner, stream, result),
             }
         }
     }
