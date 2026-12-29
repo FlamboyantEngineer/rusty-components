@@ -129,30 +129,6 @@ fn next_checks_the_fields_and_moves_focus_to_the_heading() {
     assert!(has_button(&harness, "Skip"));
 }
 
-// RC-WIZARD-2.2, RC-WIZARD-2.3: a failing check keeps the step, shows its message and marks the
-// step's entry as an error.
-#[test]
-fn a_failing_check_keeps_the_step_with_its_message() {
-    let mut harness = wizard(WizardHost {
-        name: "Ada".to_owned(),
-        check: WizardCheck::Fail("That name is taken.".to_owned()),
-        ..WizardHost::default()
-    });
-    harness.run();
-    press(&mut harness, "Next");
-    assert_eq!(harness.state().current, "");
-    assert!(
-        harness
-            .query_by_label_contains("That name is taken.")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_label_contains("Account Has errors")
-            .is_some()
-    );
-}
-
 // RC-WIZARD-2.2, RC-WIZARD-2.6: a pending check disables the other buttons; leaving through the
 // held current step aborts it.
 #[test]
@@ -675,7 +651,8 @@ fn a_wizard_without_steps_offers_cancel() {
     assert_eq!(harness.state().cancelled, 1);
 }
 
-// RC-WIZARD-2.3: a failure is over once the next attempt starts.
+// RC-WIZARD-2.2, RC-WIZARD-2.3: a failing check keeps the step, shows its message and marks the
+// step's entry as an error; the failure is over once the next attempt starts.
 #[test]
 fn a_new_attempt_clears_the_failure() {
     let mut harness = wizard(WizardHost {
@@ -689,6 +666,7 @@ fn a_new_attempt_clears_the_failure() {
         ["That name is taken.", "Account Has errors"]
             .map(|text| harness.query_by_label_contains(text).is_some())
     };
+    assert_eq!(harness.state().current, "", "the step stays");
     assert_eq!(taken(&harness), [true, true]);
     harness.state_mut().check = WizardCheck::Pending;
     harness.click(Role::Button, "Next").run_steps(3);

@@ -457,12 +457,6 @@ mod tests {
         reason = "LaTeX groups, not format arguments"
     )]
     fn classes_become_alignment_only_inside_tags() {
-        let ready = |source: &str| match render_latex_math(source, MathDisplay::Display) {
-            MathTypeset::Ready(mathml) => mathml,
-            other @ (MathTypeset::Invalid(_) | MathTypeset::Pending) => {
-                panic!("{source}: {other:?}")
-            }
-        };
         let text = ready("\\text{set class=\"big\" here}");
         assert!(text.contains(">set class=\"big\" here</mtext>"), "{text}");
         let text = ready("\\text{a class=\"menv-alignlike\" b}");
@@ -478,8 +472,9 @@ mod tests {
     fn ready(source: &str) -> String {
         match render_latex_math(source, MathDisplay::Display) {
             MathTypeset::Ready(mathml) => mathml,
-            MathTypeset::Invalid(reason) => reason,
-            MathTypeset::Pending => String::new(),
+            other @ (MathTypeset::Invalid(_) | MathTypeset::Pending) => {
+                panic!("{source}: {other:?}")
+            }
         }
     }
 
