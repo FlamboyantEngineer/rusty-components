@@ -17,14 +17,6 @@ pub(crate) enum RedlineSide {
     Both,
 }
 
-/// How a run of words fares: kept, added or removed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WordChange {
-    Equal,
-    Added,
-    Removed,
-}
-
 /// A piece of text under the same marks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MarkedRun {
@@ -35,13 +27,13 @@ pub(crate) struct MarkedRun {
 /// A run of words that the side keeps, adds or removes, cut where its marks change.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RedlineWords {
-    pub(crate) change: WordChange,
+    pub(crate) change: DiffKind,
     pub(crate) runs: Vec<MarkedRun>,
 }
 
 /// Where a hunk's text sits in a block: the block and the byte it starts at.
 struct Placed<'r> {
-    change: WordChange,
+    change: DiffKind,
     text: &'r str,
     block: &'r DocumentBlock,
     start: usize,
@@ -132,11 +124,7 @@ fn place_hunks<'r>(
             *kind == DiffKind::Delete || (*kind == DiffKind::Equal && side == RedlineSide::Old);
         if drawn {
             placed.push(Placed {
-                change: match kind {
-                    DiffKind::Equal => WordChange::Equal,
-                    DiffKind::Insert => WordChange::Added,
-                    DiffKind::Delete => WordChange::Removed,
-                },
+                change: *kind,
                 text,
                 block: if is_old { old_block } else { new_block },
                 start: if is_old { old_offset } else { new_offset },
@@ -152,29 +140,6 @@ fn place_hunks<'r>(
     placed
 }
 
-/// The whole text of the block a side shows, kept, added or removed as the row's change says.
-fn place_whole(row: &ComparedBlockRow, side: RedlineSide) -> Vec<Placed<'_>> {
-    let block = match side {
-        RedlineSide::Old => row.old_block.as_ref(),
-        RedlineSide::New => row.new_block.as_ref(),
-        RedlineSide::Both => row.new_block.as_ref().or(row.old_block.as_ref()),
-    };
-    let Some(block) = block else {
-        return Vec::new();
-    };
-    let change = match row.change {
-        BlockChange::Added => WordChange::Added,
-        BlockChange::Removed => WordChange::Removed,
-        BlockChange::Unchanged | BlockChange::Changed | BlockChange::Moved => WordChange::Equal,
-    };
-    vec![Placed {
-        change,
-        text: &block.text,
-        block,
-        start: 0,
-    }]
-}
-
 /// The block a cell draws: a moved block draws only at its own position on each side.
 pub(crate) fn side_block(row: &ComparedBlockRow, side: RedlineSide) -> Option<&DocumentBlock> {
     match side {
@@ -185,18 +150,28 @@ pub(crate) fn side_block(row: &ComparedBlockRow, side: RedlineSide) -> Option<&D
     }
 }
 
-/// The words a row draws on one side: the old side keeps and removes words, the new side keeps
-/// and adds them, and the inline side shows all three. A row without a word diff draws its block
-/// whole; a moved block draws nothing on the side of its other position.
-pub(crate) fn redline_words(row: &ComparedBlockRow, side: RedlineSide) -> Vec<RedlineWords> {
-    if (side == RedlineSide::Old && row.moved == Some(BlockMove::To))
-        || (side == RedlineSide::New && row.moved == Some(BlockMove::From))
-    {
-        return Vec::new();
-    }
+/// The words a row draws of `block`, its `side_block`: the old side keeps and removes words, the
+/// new side keeps and adds them, and the inline side shows all three. A row without a word diff
+/// draws its block whole, kept, added or removed as the row's change says.
+pub(crate) fn redline_words(
+    row: &ComparedBlockRow,
+    block: &DocumentBlock,
+    side: RedlineSide,
+) -> Vec<RedlineWords> {
     let placed = match &row.words {
         Some(words) => place_hunks(row, words, side),
-        None => place_whole(row, side),
+        None => vec![Placed {
+            change: match row.change {
+                BlockChange::Added => DiffKind::Insert,
+                BlockChange::Removed => DiffKind::Delete,
+                BlockChange::Unchanged | BlockChange::Changed | BlockChange::Moved => {
+                    DiffKind::Equal
+                }
+            },
+            text: &block.text,
+            block,
+            start: 0,
+        }],
     };
     placed
         .into_iter()
@@ -259,7 +234,7 @@ mod tests {
         let comparison = compare_blocks(&old, &new);
         let row = &comparison.rows[0];
         let changes = |side| {
-            redline_words(row, side)
+            redline_words(row, side_block(row, side).unwrap(), side)
                 .iter()
                 .map(|words| {
                     (
@@ -276,16 +251,16 @@ mod tests {
         assert_eq!(
             changes(RedlineSide::Both),
             [
-                (WordChange::Equal, "The quick ".to_owned()),
-                (WordChange::Removed, "brown".to_owned()),
-                (WordChange::Added, "red".to_owned()),
-                (WordChange::Equal, " fox jumps".to_owned()),
+                (DiffKind::Equal, "The quick ".to_owned()),
+                (DiffKind::Delete, "brown".to_owned()),
+                (DiffKind::Insert, "red".to_owned()),
+                (DiffKind::Equal, " fox jumps".to_owned()),
             ]
         );
         assert_eq!(changes(RedlineSide::Old).len(), 3);
         assert_eq!(
             changes(RedlineSide::New)[1],
-            (WordChange::Added, "red".to_owned())
+            (DiffKind::Insert, "red".to_owned())
         );
     }
 }
